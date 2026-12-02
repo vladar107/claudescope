@@ -2,7 +2,7 @@
   "name": "claudescope",
   "version": "0.28.0",
   "private": true,
-  "description": "Local, read-only web app to browse, read, search, and analyze your AI coding-agent transcripts.",
+  "description": "git log for your coding agents — a local, read-only app to read, search, price and watch Claude Code, Codex, Copilot CLI, Junie, opencode, pi, Antigravity and Grok sessions.",
   "keywords": [
     "claude",
     "claude-code",
