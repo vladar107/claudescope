@@ -55,7 +55,7 @@
           # `nix build .#claudescope` and the mismatch error prints the new value.
           npmDeps = pkgs.fetchNpmDeps {
             src = depsLock;
-            hash = "sha256-suzApfs0UtdiKtgbqpZqvYADw+9WQGfFRLRsbU69fS0=";
+            hash = "sha256-ophza4NBRy7/7JN8qkW+39FNrbatz2lbR1z/K1gQ5bc=";
           };
 
           nodejs = node;
