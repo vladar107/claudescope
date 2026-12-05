@@ -727,6 +727,112 @@ export interface SystemInfoResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Sync
+// ---------------------------------------------------------------------------
+
+/** What a sync status error is about. Each code carries a fixed message, never a raw error text. */
+export type SyncErrorCode =
+  | 'cloned-state-dir'
+  | 'manifest-missing'
+  | 'manifest-unreadable'
+  | 'manifest-too-large'
+  | 'previous-shared-file'
+  | 'clock-skew'
+  | 's3'
+  | 'network'
+  | 'not-configured'
+  | 'passphrase-needed'
+  | 'unknown';
+
+export interface SyncError {
+  code: SyncErrorCode;
+  message: string;
+  /** ISO timestamp. */
+  at: string;
+  /** With `s3`: the S3 error code (e.g. `AccessDenied`) and HTTP status. */
+  s3Code?: string;
+  httpStatus?: number;
+}
+
+export interface SyncPushStatus {
+  /** ISO timestamp of the push's end. */
+  at: string;
+  outcome: 'pushed' | 'unchanged' | 'skipped' | 'failed';
+  filesUploaded: number;
+  segmentsUploaded: number;
+  bytesUploaded: number;
+  /** Selected files left out of the push (unreadable, changed while reading, ...). */
+  skippedFiles: number;
+}
+
+export interface SyncPullMachine {
+  machineId: string;
+  status: 'updated' | 'unchanged' | 'skipped' | 'absent';
+  /** With `skipped`: the download skip reason (`decrypt`, `too-new`, ...). */
+  reason?: string;
+}
+
+export interface SyncPullStatus {
+  /** ISO timestamp of the pull's end. */
+  at: string;
+  outcome: 'done' | 'failed';
+  machines: SyncPullMachine[];
+  bytesDownloaded: number;
+  filesWritten: number;
+  filesPruned: number;
+}
+
+export interface SyncStatus {
+  /** In memory only: a restart never reports a run as still going. */
+  running: { push: boolean; pull: boolean };
+  lastPush?: SyncPushStatus;
+  lastPull?: SyncPullStatus;
+  lastPushError?: SyncError;
+  lastPullError?: SyncError;
+  /**
+   * Approximate stored bytes: plaintext sizes of this machine's manifest and
+   * of the mirrors the last pull reported. Grace-period segments and
+   * forgotten machines are not counted.
+   */
+  bucketBytes: number;
+}
+
+/** What sync still needs before it can run. */
+export type SyncMissing = 'endpoint' | 'bucket' | 'accessKeyId' | 'secretAccessKey' | 'passphrase';
+
+/** GET /api/sync. Secrets appear only as booleans. */
+export interface SyncResponse {
+  machineId: string;
+  target: { endpoint: string; region: string; bucket: string; accessKeyId: string } | null;
+  secretSet: boolean;
+  keysSet: boolean;
+  missing: SyncMissing[];
+  download: boolean;
+  pushIntervalMs: number;
+  pullIntervalMs: number;
+  /** Opted-in projects, as `sessions.project_cwd` values. */
+  projects: string[];
+  forgotten: { id: string; name?: string }[];
+  status: SyncStatus;
+}
+
+/** PUT /api/sync/credentials. `null` clears the saved secret. */
+export interface SyncCredentialsRequest {
+  secretAccessKey: string | null;
+}
+
+/** POST /api/sync/passphrase. `create` initialises an empty bucket. */
+export interface SyncPassphraseRequest {
+  passphrase: string;
+  create?: boolean;
+}
+
+/** PUT /api/sync/projects */
+export interface SyncProjectsRequest {
+  projects: string[];
+}
+
+// ---------------------------------------------------------------------------
 // Memory
 // ---------------------------------------------------------------------------
 

@@ -69,6 +69,8 @@ export interface PullOptions {
   client: S3Client;
   keys: SyncKeys;
   localMachineId: string;
+  /** Machine ids this pass neither fetches nor reports, e.g. forgotten machines. */
+  exclude?: ReadonlySet<string>;
   /** Defaults to {@link MIRROR_DIR}. */
   mirrorDir?: string;
   /**
@@ -119,7 +121,7 @@ export interface MachinePullReport {
 
 export type PullResult =
   /** The machine list could not be read; nothing was touched. */
-  | { status: 'failed'; error: string }
+  | { status: 'failed'; error: string; cause?: unknown }
   /** `invalidPrefixes` counts listed prefixes that are no machine id and were never touched. */
   | { status: 'done'; machines: MachinePullReport[]; invalidPrefixes: number };
 
@@ -162,7 +164,7 @@ async function runPull(opts: PullOptions): Promise<PullResult> {
       if (opts.signal?.aborted) return { status: 'failed', error: 'aborted' };
     }
   } catch (err) {
-    return { status: 'failed', error: errorText(err) };
+    return { status: 'failed', error: errorText(err), cause: err };
   }
 
   const known = syncedRoots();
@@ -176,11 +178,12 @@ async function runPull(opts: PullOptions): Promise<PullResult> {
     freeBytes: opts.freeBytes ?? freeBytes,
   };
   const machines: MachinePullReport[] = [];
+  const skipped = (id: string) => id === opts.localMachineId || opts.exclude?.has(id) === true;
   for (const id of listed) {
-    if (id !== opts.localMachineId) machines.push(await new MachinePull(ctx, id).run());
+    if (!skipped(id)) machines.push(await new MachinePull(ctx, id).run());
   }
   for (const id of await mirroredMachines(mirrorDir)) {
-    if (!listed.has(id) && id !== opts.localMachineId) {
+    if (!listed.has(id) && !skipped(id)) {
       machines.push({ machineId: id, status: 'absent', counts: zeroCounts() });
     }
   }

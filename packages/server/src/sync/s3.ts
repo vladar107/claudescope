@@ -98,6 +98,11 @@ const DEFAULT_OBJECT_MAX_BYTES = MAX_SEGMENT_BYTES + ENVELOPE_OVERHEAD;
 /** S3 rejects requests whose clock is off by more than this. */
 const MAX_CLOCK_SKEW_MS = 15 * 60 * 1000;
 const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
+
+/** 3-63 lowercase letters, digits, dots, and hyphens, starting and ending alphanumeric, no `..`. */
+export function isValidBucketName(name: string): boolean {
+  return BUCKET_NAME_RE.test(name) && !name.includes('..');
+}
 /** Server-supplied error text copied into an `S3Error` is cut to this length. */
 const MAX_ERROR_TEXT = 300;
 const EMPTY_BODY = new Uint8Array(0);
@@ -317,7 +322,7 @@ export class S3Client {
     if (endpoint.username || endpoint.password || endpoint.search || endpoint.pathname.replace(/\/+$/, '')) {
       throw new Error('S3 endpoint must be a bare origin, without a path, query, or credentials');
     }
-    if (!BUCKET_NAME_RE.test(config.bucket) || config.bucket.includes('..')) {
+    if (!isValidBucketName(config.bucket)) {
       throw new Error(
         `Invalid S3 bucket name ${JSON.stringify(config.bucket)}: ` +
           'use 3-63 lowercase letters, digits, dots, and hyphens',

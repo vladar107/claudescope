@@ -32,6 +32,7 @@ import {
   expandHome,
   firstExisting,
 } from './config.js';
+import { isValidBucketName } from './sync/s3.js';
 
 export const SETTINGS_SCHEMA_VERSION = 1;
 
@@ -40,6 +41,12 @@ export const SETTINGS_PATH = join(CLAUDESCOPE_HOME, 'settings.json');
 
 /** The longest machine name, local (the setting) or a mirror's `machine.json`. */
 export const MAX_MACHINE_NAME = 64;
+
+/** The shortest sync interval other than 0, so a push can't eat the bucket's write budget. */
+export const MIN_SYNC_INTERVAL_MS = 60_000;
+
+/** Node clamps a `setInterval` delay above this to 1 ms. */
+export const MAX_TIMER_MS = 2_147_483_647;
 
 export type SettingKey =
   | 'claudeProjectsDir'
@@ -55,7 +62,14 @@ export type SettingKey =
   | 'antigravityDir'
   | 'reindexIntervalMs'
   | 'openBrowser'
-  | 'machineName';
+  | 'machineName'
+  | 'syncEndpoint'
+  | 'syncRegion'
+  | 'syncBucket'
+  | 'syncAccessKeyId'
+  | 'syncDownload'
+  | 'syncPushIntervalMs'
+  | 'syncPullIntervalMs';
 
 export interface SettingDef {
   key: SettingKey;
@@ -68,6 +82,18 @@ export interface SettingDef {
   group: 'sources' | 'indexing' | 'startup' | 'sync';
   /** String kind only: the longest accepted value, after trimming. */
   maxLength?: number;
+  /**
+   * Number kind only: the smallest accepted value other than 0 (disabled);
+   * validation falls back to 1000 without it. When set, an env or file value
+   * outside `0 | [minValue, MAX_TIMER_MS]` is ignored like an unparsable one,
+   * so a consumer never receives it.
+   */
+  minValue?: number;
+  /**
+   * String kind only: a format the value must meet. A failing env or file
+   * value is ignored like an over-long one, so a consumer never receives it.
+   */
+  format?: { test: (v: string) => boolean; message: string };
   /** Connector fed by this dir (sources only), for UI labeling. */
   connectorId?: string;
   /** False → the change takes effect on the next `claudescope start`. */
@@ -228,6 +254,81 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     // A hostname can exceed the limit (or, in a container, be empty).
     defaultValue: () => hostname().trim().slice(0, MAX_MACHINE_NAME) || 'localhost',
   },
+  // The empty defaults below mean "not set": a string setting never resolves
+  // to '' from env or file, so only the default can be empty.
+  {
+    key: 'syncEndpoint',
+    envVar: 'CLAUDESCOPE_SYNC_ENDPOINT',
+    kind: 'string',
+    label: 'Sync endpoint',
+    group: 'sync',
+    maxLength: 2048,
+    // The rule S3Client's constructor enforces, checked here so a pasted
+    // bucket URL is refused at save time instead of failing every sync run.
+    format: { test: isBareHttpOrigin, message: 'must be an http(s) origin, without a path, query, or credentials' },
+    live: true,
+    defaultValue: () => '',
+  },
+  {
+    key: 'syncRegion',
+    envVar: 'CLAUDESCOPE_SYNC_REGION',
+    kind: 'string',
+    label: 'Sync region',
+    group: 'sync',
+    maxLength: 64,
+    live: true,
+    defaultValue: () => 'auto',
+  },
+  {
+    key: 'syncBucket',
+    envVar: 'CLAUDESCOPE_SYNC_BUCKET',
+    kind: 'string',
+    label: 'Sync bucket',
+    group: 'sync',
+    maxLength: 63,
+    format: { test: isValidBucketName, message: 'must be 3-63 lowercase letters, digits, dots, and hyphens' },
+    live: true,
+    defaultValue: () => '',
+  },
+  {
+    key: 'syncAccessKeyId',
+    envVar: 'CLAUDESCOPE_SYNC_ACCESS_KEY_ID',
+    kind: 'string',
+    label: 'Sync access key ID',
+    group: 'sync',
+    maxLength: 256,
+    live: true,
+    defaultValue: () => '',
+  },
+  {
+    key: 'syncDownload',
+    envVar: 'CLAUDESCOPE_SYNC_DOWNLOAD',
+    kind: 'boolean',
+    label: 'Download other machines',
+    group: 'sync',
+    live: true,
+    defaultValue: () => false,
+  },
+  {
+    key: 'syncPushIntervalMs',
+    envVar: 'CLAUDESCOPE_SYNC_PUSH_INTERVAL_MS',
+    kind: 'number',
+    label: 'Sync push interval (ms)',
+    group: 'sync',
+    minValue: MIN_SYNC_INTERVAL_MS,
+    live: true,
+    defaultValue: () => 300_000,
+  },
+  {
+    key: 'syncPullIntervalMs',
+    envVar: 'CLAUDESCOPE_SYNC_PULL_INTERVAL_MS',
+    kind: 'number',
+    label: 'Sync pull interval (ms)',
+    group: 'sync',
+    minValue: MIN_SYNC_INTERVAL_MS,
+    live: true,
+    defaultValue: () => 300_000,
+  },
 ] as const;
 
 const DEFS_BY_KEY = new Map(SETTING_DEFS.map((d) => [d.key, d]));
@@ -273,19 +374,44 @@ function readSettingsFile(): Record<string, unknown> {
   return data;
 }
 
-/** A string setting's value trimmed, or null when empty or over `maxLength`. */
+/** Whether `v` is a bare http(s) origin (a trailing slash allowed), as an S3 endpoint must be. */
+export function isBareHttpOrigin(v: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(v);
+  } catch {
+    return false;
+  }
+  return (
+    (url.protocol === 'https:' || url.protocol === 'http:') &&
+    !url.username &&
+    !url.password &&
+    !url.search &&
+    !url.hash &&
+    url.pathname.replace(/\/+$/, '') === ''
+  );
+}
+
+/** A string setting's value trimmed, or null when empty, over `maxLength`, or failing `format`. */
 function normalizedString(def: SettingDef, v: string): string | null {
   const trimmed = v.trim();
   if (trimmed === '') return null;
   if (def.maxLength !== undefined && trimmed.length > def.maxLength) return null;
+  if (def.format && !def.format.test(trimmed)) return null;
   return trimmed;
+}
+
+/** Whether a finite number is usable for the setting (see `SettingDef.minValue`). */
+function numberOk(def: SettingDef, n: number): boolean {
+  if (def.minValue === undefined) return true;
+  return n === 0 || (n >= def.minValue && n <= MAX_TIMER_MS);
 }
 
 /** Whether a raw file value has the right JS type for the setting's kind. */
 function typeOk(def: SettingDef, v: unknown): v is SettingValue {
   if (def.kind === 'path') return typeof v === 'string';
   if (def.kind === 'string') return typeof v === 'string' && normalizedString(def, v) !== null;
-  if (def.kind === 'number') return typeof v === 'number' && Number.isFinite(v);
+  if (def.kind === 'number') return typeof v === 'number' && Number.isFinite(v) && numberOk(def, v);
   return typeof v === 'boolean';
 }
 
@@ -319,7 +445,7 @@ export function resolveSetting(key: SettingKey): ResolvedSetting {
         const n = Number(env);
         // An unparsable number env var is ignored (validate at the boundary,
         // fall through to the file/default) rather than poisoning the value.
-        if (Number.isFinite(n)) return { value: n, source: 'env' };
+        if (Number.isFinite(n) && numberOk(def, n)) return { value: n, source: 'env' };
       } else {
         return { value: env === '1', source: 'env' };
       }
@@ -421,8 +547,12 @@ export function validateSettingsPatch(patch: Record<string, unknown>): SettingsV
         errors[key] = 'must not be empty';
         continue;
       }
-      if (normalizedString(def, value) === null) {
+      if (def.maxLength !== undefined && value.trim().length > def.maxLength) {
         errors[key] = `must be at most ${def.maxLength} characters`;
+        continue;
+      }
+      if (def.format && !def.format.test(value.trim())) {
+        errors[key] = def.format.message;
         continue;
       }
     } else if (def.kind === 'number') {
@@ -430,13 +560,14 @@ export function validateSettingsPatch(patch: Record<string, unknown>): SettingsV
         errors[key] = 'must be an integer';
         continue;
       }
-      if (value !== 0 && value < 1000) {
-        errors[key] = 'must be 0 (disabled) or at least 1000 ms';
+      const min = def.minValue ?? 1000;
+      if (value !== 0 && value < min) {
+        errors[key] = `must be 0 (disabled) or at least ${min} ms`;
         continue;
       }
       // Node clamps setInterval delays over 2^31-1 to 1ms — a "basically
       // never" value would become a busy loop. Reject instead.
-      if (value > 2_147_483_647) {
+      if (value > MAX_TIMER_MS) {
         errors[key] = 'must be at most 2147483647 ms (~24.8 days)';
         continue;
       }
@@ -570,6 +701,35 @@ export function reindexIntervalMs(): number {
 /** This machine's display name, shown beside its sessions on other machines. */
 export function machineName(): string {
   return resolveSetting('machineName').value as string;
+}
+
+/** S3 endpoint of the sync bucket; '' when not set. */
+export function syncEndpoint(): string {
+  return resolveSetting('syncEndpoint').value as string;
+}
+/** S3 signing region of the sync bucket (R2 uses `auto`). */
+export function syncRegion(): string {
+  return resolveSetting('syncRegion').value as string;
+}
+/** Name of the sync bucket; '' when not set. */
+export function syncBucket(): string {
+  return resolveSetting('syncBucket').value as string;
+}
+/** S3 access key id for the sync bucket; '' when not set. The secret lives in `sync/config.ts`. */
+export function syncAccessKeyId(): string {
+  return resolveSetting('syncAccessKeyId').value as string;
+}
+/** Whether other machines' transcripts are pulled into the mirror. */
+export function syncDownload(): boolean {
+  return resolveSetting('syncDownload').value as boolean;
+}
+/** Sync push interval in ms: 0 (disabled) or at least {@link MIN_SYNC_INTERVAL_MS}. */
+export function syncPushIntervalMs(): number {
+  return resolveSetting('syncPushIntervalMs').value as number;
+}
+/** Sync pull interval in ms: 0 (disabled) or at least {@link MIN_SYNC_INTERVAL_MS}. */
+export function syncPullIntervalMs(): number {
+  return resolveSetting('syncPullIntervalMs').value as number;
 }
 
 /** Whether `claudescope start` should open the browser (CLI-consumed). */

@@ -55,12 +55,16 @@ export interface UploadState {
   seqFloor?: number;
 }
 
-const SYNC_STATE_DIR = join(CLAUDESCOPE_HOME, 'sync');
-/** A temp file {@link saveUploadState} writes: `<state file>.<pid>.<8 hex>.tmp`. */
-const TEMP_FILE_RE = /^(push-[0-9a-f]{32}\.json)\.(\d+)\.[0-9a-f]{8}\.tmp$/;
+/** Owner-only dir of sync state: push state, keys, credentials, prefs, and status. */
+export const SYNC_STATE_DIR = join(CLAUDESCOPE_HOME, 'sync');
+/** A temp file of an atomic write of `<file>`: `<file>.<pid>.<8 hex>.tmp`. */
+const TEMP_FILE_RE = /^(.+)\.(\d+)\.[0-9a-f]{8}\.tmp$/;
 
-/** Target endpoints differing only by a trailing slash or letter case share one state file. */
-function normalizeEndpoint(endpoint: string): string {
+/**
+ * Endpoints differing only by a path, trailing slash, or letter case name one
+ * target: they share push state and keys.
+ */
+export function normalizeEndpoint(endpoint: string): string {
   try {
     return new URL(endpoint).origin;
   } catch {
@@ -138,10 +142,11 @@ export function loadUploadState(path: string): UploadState {
 }
 
 /**
- * Remove temp files a save of `path` left behind when its process died
- * mid-write. A temp file of a live process other than this one is left alone.
+ * Remove temp files an atomic write of `path` (`<path>.<pid>.<8 hex>.tmp`)
+ * left behind when its process died mid-write. A temp file of a live process
+ * other than this one is left alone unless `anyPid` is set.
  */
-function sweepTempFiles(path: string): void {
+export function sweepTempFiles(path: string, opts: { anyPid?: boolean } = {}): void {
   const dir = dirname(path);
   let names: string[];
   try {
@@ -153,7 +158,7 @@ function sweepTempFiles(path: string): void {
     const m = TEMP_FILE_RE.exec(name);
     if (!m || m[1] !== basename(path)) continue;
     const pid = Number(m[2]);
-    if (pid !== process.pid && isAlive(pid)) continue;
+    if (!opts.anyPid && pid !== process.pid && isAlive(pid)) continue;
     try {
       unlinkSync(join(dir, name));
     } catch {
