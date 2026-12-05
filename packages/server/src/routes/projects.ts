@@ -7,9 +7,10 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import type { AgentBreakdown, ProjectMeta, SurfaceBreakdown } from '@claudescope/shared';
+import type { AgentBreakdown, MachineBreakdown, ProjectMeta, SurfaceBreakdown } from '@claudescope/shared';
 import { getConnection, queryRows } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
+import { getKnownMachines } from '../data/index.js';
 import { displayNameFromCwd, projectIdFromCwd } from '../data/project-id.js';
 
 export async function registerProjectsRoute(app: FastifyInstance): Promise<void> {
@@ -77,6 +78,35 @@ export async function registerProjectsRoute(app: FastifyInstance): Promise<void>
       surfacesByCwd.set(cwd, list);
     }
 
+    const machineRows = await queryRows(
+      conn,
+      `SELECT project_cwd AS cwd, machine_id, count(*) AS session_count
+       FROM sessions
+       WHERE project_cwd IS NOT NULL AND machine_id IS NOT NULL
+       GROUP BY project_cwd, machine_id`,
+    );
+
+    const known = getKnownMachines();
+    const machinesByCwd = new Map<string, MachineBreakdown[]>();
+    for (const r of machineRows) {
+      const rd = readRow(r, 'projects.machines');
+      const cwd = rd.str('cwd');
+      const machineId = rd.str('machine_id');
+      const machineName = known.get(machineId)?.name;
+      const list = machinesByCwd.get(cwd) ?? [];
+      list.push({ machineId, ...(machineName ? { machineName } : {}), sessionCount: rd.num('session_count') });
+      machinesByCwd.set(cwd, list);
+    }
+    const isLocal = (m: MachineBreakdown): number => Number(known.get(m.machineId)?.isLocal ?? false);
+    for (const list of machinesByCwd.values()) {
+      list.sort(
+        (a, b) =>
+          isLocal(b) - isLocal(a) ||
+          (a.machineName ?? a.machineId).localeCompare(b.machineName ?? b.machineId) ||
+          a.machineId.localeCompare(b.machineId),
+      );
+    }
+
     return rows.map((r): ProjectMeta => {
       const rd = readRow(r, 'projects');
       const cwd = rd.str('cwd');
@@ -92,6 +122,7 @@ export async function registerProjectsRoute(app: FastifyInstance): Promise<void>
         connectorIds: agents.map((a) => a.connectorId),
         agents,
         surfaces: surfacesByCwd.get(cwd) ?? [],
+        machines: machinesByCwd.get(cwd) ?? [],
       };
     });
   });

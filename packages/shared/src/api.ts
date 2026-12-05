@@ -26,6 +26,15 @@ export interface SurfaceBreakdown {
   sessionCount: number;
 }
 
+/** Sessions of a project per machine they were recorded on. */
+export interface MachineBreakdown {
+  /** Machine id (as `SessionMeta.machineId`). */
+  machineId: string;
+  /** That machine's current name (as `SessionMeta.machineName`); absent when the machine is unknown. */
+  machineName?: string;
+  sessionCount: number;
+}
+
 /** Aggregated metadata for a project (a distinct real `cwd`). */
 export interface ProjectMeta {
   /** Stable id derived from the canonical cwd. */
@@ -48,6 +57,11 @@ export interface ProjectMeta {
    * without one are not counted (see `SessionMeta.surface`).
    */
   surfaces: SurfaceBreakdown[];
+  /**
+   * Per-machine session counts: the local machine first, then the others by
+   * name (the order of `GET /api/machines`). Always an array.
+   */
+  machines: MachineBreakdown[];
 }
 
 /** Aggregated metadata for a single session. */
