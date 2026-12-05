@@ -7,7 +7,8 @@
  *     rewritten mirror `machine.json` shows after one idle pass, and a fresh
  *     process has names from the boot seed and from a pass that rewrites
  *     nothing;
- *   - a session id indexed on two machines lists only under the winner;
+ *   - a session id indexed on two machines lists only under the winner, and
+ *     counts only there in the project's machine breakdown;
  *   - events-only analytics filter through the session id, which must still
  *     catch subagent rows (re-keyed to their root session);
  *   - a rule test: every registered `/api/analytics*` route honours the
@@ -32,6 +33,7 @@ import type {
   ImpactResponse,
   LiveResponse,
   MachineInfo,
+  ProjectMeta,
   SearchResponse,
   SearchResult,
   SessionDetailResponse,
@@ -172,7 +174,7 @@ beforeAll(async () => {
   // The mirror's copy of a session also indexed locally: the local copy wins.
   writeSession(m1Root, 'dup', { ...remote, tools: ['Read'], outputTokens: 900 });
 
-  writeMirrorMachine(box.mirrorDir, M2, { id: M2, name: 'tower' });
+  writeMirrorMachine(box.mirrorDir, M2, { id: M2, name: 'atlas' });
   writeSession(m2Root, 'm2-a', { day: '2026-06-05', hour: 12, model: 'claude-opus-4-8', tools: [], outputTokens: 7 });
 
   const Fastify = (await import('fastify')).default;
@@ -222,7 +224,7 @@ describe('sessions carry their machine', () => {
     const { metas } = await listIds('limit=500');
     expect(machineOf(metas, 'loc-a')).toEqual({ machineId: localId(), machineName: 'desk' });
     expect(machineOf(metas, 'rem-a')).toEqual({ machineId: M1, machineName: 'laptop' });
-    expect(machineOf(metas, 'm2-a')).toEqual({ machineId: M2, machineName: 'tower' });
+    expect(machineOf(metas, 'm2-a')).toEqual({ machineId: M2, machineName: 'atlas' });
   });
 
   it('in the detail route, with the subagent run of a mirrored session', async () => {
@@ -233,6 +235,19 @@ describe('sessions carry their machine', () => {
 
   it('in Live, from the snapshot', async () => {
     expect(await liveMeta('loc-a')).toMatchObject({ machineId: localId(), machineName: 'desk' });
+  });
+});
+
+describe('the project machine breakdown', () => {
+  it('counts each machine once per session, local first, named from the map', async () => {
+    const projects = (await get<ProjectMeta[]>('/api/projects')).body;
+    const project = projects.find((p) => p.cwd === CWD)!;
+    expect(project.machines).toEqual([
+      { machineId: localId(), machineName: 'desk', sessionCount: LOCAL_SESSIONS.length },
+      { machineId: M2, machineName: 'atlas', sessionCount: 1 },
+      { machineId: M1, machineName: 'laptop', sessionCount: M1_SESSIONS.length },
+    ]);
+    expect(project.machines.reduce((n, m) => n + m.sessionCount, 0)).toBe(project.sessionCount);
   });
 });
 
@@ -458,8 +473,8 @@ describe('/api/machines', () => {
     const { body } = await get<MachineInfo[]>('/api/machines');
     expect(body).toEqual([
       { id: localId(), name: 'desk', isLocal: true },
+      { id: M2, name: 'atlas', isLocal: false },
       { id: M1, name: 'laptop', isLocal: false },
-      { id: M2, name: 'tower', isLocal: false },
     ]);
   });
 });
@@ -476,7 +491,7 @@ describe('names follow renames within one idle pass', () => {
     expect((await get<SessionDetailResponse>('/api/sessions/rem-a')).body.meta.machineName).toBe('laptop-2');
     expect((await liveMeta('loc-a'))?.machineName).toBe('desk-2');
     const machines = (await get<MachineInfo[]>('/api/machines')).body.map((m) => m.name);
-    expect(machines).toEqual(['desk-2', 'laptop-2', 'tower']);
+    expect(machines).toEqual(['desk-2', 'atlas', 'laptop-2']);
   });
 
   it('fills the names in a fresh process from a pass that rewrites nothing', async () => {
@@ -498,7 +513,7 @@ describe('names follow renames within one idle pass', () => {
     const { metas } = await listIds('limit=500');
     expect(machineOf(metas, 'loc-a').machineName).toBe('desk-2');
     expect(machineOf(metas, 'rem-a').machineName).toBe('laptop-2');
-    expect((await get<MachineInfo[]>('/api/machines')).body.map((m) => m.name)).toEqual(['desk-2', 'laptop-2', 'tower']);
+    expect((await get<MachineInfo[]>('/api/machines')).body.map((m) => m.name)).toEqual(['desk-2', 'atlas', 'laptop-2']);
   });
 });
 
@@ -508,7 +523,7 @@ describe('a mirror machine without a usable machine.json', () => {
     await reindex();
     const m2 = await listIds(`machine=${M2}`);
     expect(m2).toMatchObject({ ids: ['m2-a'], total: 1 });
-    expect(machineOf(m2.metas, 'm2-a')).toEqual({ machineId: M2, machineName: 'tower' });
-    expect((await get<MachineInfo[]>('/api/machines')).body).toContainEqual({ id: M2, name: 'tower', isLocal: false });
+    expect(machineOf(m2.metas, 'm2-a')).toEqual({ machineId: M2, machineName: 'atlas' });
+    expect((await get<MachineInfo[]>('/api/machines')).body).toContainEqual({ id: M2, name: 'atlas', isLocal: false });
   });
 });
