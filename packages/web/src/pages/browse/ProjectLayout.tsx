@@ -15,6 +15,7 @@ import type { ProjectMeta } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
 import { formatCost, formatCount, SummaryStrip } from '../../components';
 import { useDataVersionRefetch } from '../../status/useDataVersionRefetch.js';
+import { ProjectSources } from './ProjectSources.js';
 import '../memory/memory.css';
 
 export interface ProjectOutletContext {
@@ -41,13 +42,19 @@ const tabClass = ({ isActive }: { isActive: boolean }): string =>
 export function ProjectLayout() {
   const { projectId = '' } = useParams<{ projectId: string }>();
   const [project, setProject] = useState<ProjectMeta | null>(null);
+  const [allProjects, setAllProjects] = useState<ProjectMeta[]>([]);
+
+  const showProjects = (projects: ProjectMeta[]): void => {
+    setAllProjects(projects);
+    setProject(projects.find((p) => p.id === projectId) ?? null);
+  };
 
   // Project meta is fetched once for the whole project view; tab switches reuse it.
   useEffect(() => {
     const controller = new AbortController();
     api
       .listProjects(controller.signal)
-      .then((projects) => setProject(projects.find((p) => p.id === projectId) ?? null))
+      .then(showProjects)
       .catch((err: unknown) => {
         if (!isBenignError(err)) console.warn('Failed to load project meta', err);
       });
@@ -59,7 +66,7 @@ export function ProjectLayout() {
   useDataVersionRefetch((signal) => {
     api
       .listProjects(signal)
-      .then((projects) => setProject(projects.find((p) => p.id === projectId) ?? null))
+      .then(showProjects)
       .catch(() => {
         /* transient — the next change retries */
       });
@@ -87,6 +94,7 @@ export function ProjectLayout() {
               {project.cwd}
             </div>
           ) : null}
+          {project ? <ProjectSources project={project} projects={allProjects} /> : null}
         </div>
         {project ? (
           <SummaryStrip
