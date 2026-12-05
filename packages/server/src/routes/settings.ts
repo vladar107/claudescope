@@ -29,13 +29,14 @@ import {
   resolveSetting,
   saveSettings,
   validateSettingsPatch,
+  type SettingDef,
   type SettingKey,
 } from '../settings.js';
 import { rearmTimer, requestPass } from '../indexer-lifecycle.js';
 import { contractHome } from '../util/paths.js';
 
 /** Contract the home dir in path values for display; pass others through. */
-function displayValue(kind: 'path' | 'number' | 'boolean', v: SettingValue): SettingValue {
+function displayValue(kind: SettingDef['kind'], v: SettingValue): SettingValue {
   return kind === 'path' && typeof v === 'string' ? contractHome(v) : v;
 }
 
@@ -131,7 +132,8 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
       if (!def) continue;
       applied.push({ key, live: def.live });
       if (before.get(def.key) !== resolveSetting(def.key).value) {
-        if (def.group === 'sources') sourcesChanged = true;
+        // A machine rename lands in the `machines` table on the next pass.
+        if (def.group === 'sources' || def.group === 'sync') sourcesChanged = true;
         if (def.key === 'reindexIntervalMs') intervalChanged = true;
       }
     }

@@ -554,8 +554,8 @@ export interface EditableSetting {
   key: string;
   /** Human label, e.g. `Claude Code sessions`. */
   label: string;
-  group: 'sources' | 'indexing' | 'startup';
-  type: 'path' | 'number' | 'boolean';
+  group: 'sources' | 'indexing' | 'startup' | 'sync';
+  type: 'path' | 'number' | 'boolean' | 'string';
   /** The env var that overrides this setting, e.g. `CLAUDE_PROJECTS_DIR`.
    *  Absent for settings with no env layer (e.g. `openBrowser`, whose
    *  `OPEN_BROWSER` env var is an internal launcher contract, not an override). */

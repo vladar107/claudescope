@@ -480,6 +480,10 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   query DuckDB per request — candidates, metrics, and cost minutes come from
   `data/live-snapshot.ts`, refreshed in the background on `dataVersion`; a
   per-request query queues behind indexer passes (seconds on a real machine).
+- **A mirror machine is deleted only by its absence.** Discovery failures
+  are isolated per (connector, machine): a throwing root, an unreadable
+  mirror dir, or a torn `mirror/<id>/machine.json` preserves that machine's
+  indexed files and normalize cache. Only an absent `mirror/<id>/` prunes them.
 - **Release is maintainer-only** and tag-triggered (npm Trusted Publishing /
   OIDC). See `CONTRIBUTING.md`.
 

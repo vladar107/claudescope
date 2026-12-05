@@ -25,14 +25,14 @@ export interface NdjsonCache {
 }
 
 /**
- * The cache for one agent. `path()` is a sha1 of the source path truncated to
+ * The cache for one agent. `path()` is a sha256 of the source path truncated to
  * 16 hex chars — deterministic, filesystem-safe, and short enough to stay
  * readable; opencode relies on it accepting its synthetic `<db>#<id>` keys, which
  * aren't valid filenames.
  */
 /** The cache filename a source path maps to. The layout's one naming rule. */
 function cacheFileName(sourcePath: string): string {
-  return `${createHash('sha1').update(sourcePath).digest('hex').slice(0, 16)}.ndjson`;
+  return `${createHash('sha256').update(sourcePath).digest('hex').slice(0, 16)}.ndjson`;
 }
 
 /**

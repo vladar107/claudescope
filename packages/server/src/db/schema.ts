@@ -14,6 +14,9 @@
  *  - sessions: derived per-session metadata (counts, totals, time span, etc).
  *  - pr_links: pr-link events keyed by sessionId.
  *  - titles:   ai-title events keyed by sessionId (latest wins).
+ *  - machines: the local machine and every valid mirror machine.
+ *  - shadowed_sessions: (file, session) pairs dropped because another
+ *              machine's copy of the session won.
  */
 
 // Bump when a persisted table shape changes — OR when derivation logic changes
@@ -63,7 +66,9 @@
 // v28: project_cwd votes on the cwd with Claude Code worktrees folded into their
 //      repo; sessions.cwd (the starting directory, for resume); custom-title wins
 //      over ai-title; events.entrypoint + sessions.surface ("started from").
-export const SCHEMA_VERSION = 28;
+// v29: sync multi-root indexing — files.machine_id + sessions.machine_id, the
+//      `machines` table, and `shadowed_sessions` for one-copy-per-session.
+export const SCHEMA_VERSION = 29;
 
 /** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [
@@ -78,7 +83,10 @@ export const SCHEMA_DDL: readonly string[] = [
      session_id   VARCHAR,
      project_cwd  VARCHAR,
      connector_id VARCHAR,
-     indexed_at   TIMESTAMP DEFAULT now()
+     indexed_at   TIMESTAMP DEFAULT now(),
+     -- Machine the file was recorded on: the local id for a native root, the
+     -- mirror dir's id for a file under mirror/<id>/.
+     machine_id   VARCHAR
    )`,
 
   `CREATE TABLE IF NOT EXISTS events (
@@ -183,7 +191,9 @@ export const SCHEMA_DDL: readonly string[] = [
      cwd           VARCHAR,
      -- Raw client the session was started from (the earliest main-thread
      -- events.entrypoint). NULL when the agent records none.
-     surface       VARCHAR
+     surface       VARCHAR,
+     -- Machine of the session's files (local first, then the lowest id).
+     machine_id    VARCHAR
    )`,
 
   `CREATE TABLE IF NOT EXISTS pr_links (
@@ -232,6 +242,23 @@ export const SCHEMA_DDL: readonly string[] = [
      additions    INTEGER DEFAULT 0,
      deletions    INTEGER DEFAULT 0,
      edit_canonical BOOLEAN DEFAULT TRUE
+   )`,
+
+  // The local machine (is_local) and every mirror machine whose machine.json
+  // is valid, refreshed each pass. A machine whose discovery failed this pass
+  // keeps its row, like its files.
+  `CREATE TABLE IF NOT EXISTS machines (
+     id       VARCHAR PRIMARY KEY,
+     name     VARCHAR,
+     is_local BOOLEAN DEFAULT FALSE
+   )`,
+
+  // A (file, session) pair whose rows were left out of `events` because the
+  // same session is indexed from a higher-priority machine's file. Lets the
+  // loser reload when the winner's file goes away.
+  `CREATE TABLE IF NOT EXISTS shadowed_sessions (
+     file_path  VARCHAR NOT NULL,
+     session_id VARCHAR NOT NULL
    )`,
 
   `CREATE INDEX IF NOT EXISTS idx_events_session ON events (session_id)`,

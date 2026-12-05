@@ -15,12 +15,17 @@
  * STRICTLY READ-ONLY with respect to the source transcripts — files are only read.
  */
 
+import { lstatSync, readdirSync, type Dirent } from 'node:fs';
+import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { IndexingProgress, PricingConfig, ReindexResponse } from '@claudescope/shared';
+import { MIRROR_DIR } from '../config.js';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { connectors } from '../connectors/registry.js';
 import { pruneNdjsonCaches } from '../connectors/ndjson-cache.js';
-import type { AgentConnector, DiscoveredFile } from '../connectors/types.js';
+import type { AgentConnector, DiscoveredFile, SourceRoot } from '../connectors/types.js';
+import { isMachineId, localMachine, readMirrorMachine, type MirrorMachine } from '../machine.js';
+import { supportsSync } from './agent-capabilities.js';
 import { loadPricing } from './pricing.js';
 import { cleanFallbackTitleCandidate } from './title.js';
 import { projectCwdSql } from './project-id.js';
@@ -67,7 +72,14 @@ export function failNextFinalizeForTests(): void {
  *  In memory only — a restart retries once, which is acceptable. */
 const failedLoads = new Map<
   string,
-  { mtime: number; size: number; connectorId: string; attempts: number; retryAtMs: number }
+  {
+    mtime: number;
+    size: number;
+    connectorId: string;
+    machineId: string;
+    attempts: number;
+    retryAtMs: number;
+  }
 >();
 const FAILED_LOAD_BASE_DELAY_MS = 60_000;
 const FAILED_LOAD_MAX_DELAY_MS = 3_600_000;
@@ -349,6 +361,169 @@ function buildCostExpr(pricing: PricingConfig): string {
     ) / 1000000.0`;
 }
 
+/** A discovered file stamped with the machine whose root it was found in. */
+type MachineFile = DiscoveredFile & { machineId: string };
+
+/** Key of one discovery unit: a connector's roots on one machine. */
+function discoveryKey(connectorId: string, machineId: string): string {
+  return `${connectorId}\u0000${machineId}`;
+}
+
+/** What one pass found under {@link MIRROR_DIR}. */
+interface MirrorScan {
+  /** Machines with a valid `machine.json`, whose roots are walked. */
+  machines: MirrorMachine[];
+  /** Present machine dirs with a missing or invalid `machine.json`: a failed
+   *  discovery for every agent of that machine, never a deletion. */
+  failedMachines: Set<string>;
+  /** The mirror dir exists but could not be listed: every remote machine failed. */
+  unreadable: boolean;
+}
+
+/** Mirror problems already logged, so a torn file warns once, not every pass. */
+const warnedMirror = new Set<string>();
+function warnMirrorOnce(key: string, message: string): void {
+  if (warnedMirror.has(key)) return;
+  warnedMirror.add(key);
+  console.warn(`claudescope: ${message}`);
+}
+
+/**
+ * List the mirror machines. Only an ABSENT machine dir means its sessions are
+ * gone; a present one that cannot be trusted is preserved as failed. A dir
+ * whose name is not a machine id was never indexed and is ignored, as is the
+ * local machine's own id (never index this machine twice).
+ */
+function scanMirror(localId: string): MirrorScan {
+  const scan: MirrorScan = { machines: [], failedMachines: new Set(), unreadable: false };
+  let entries: Dirent[];
+  try {
+    entries = readdirSync(MIRROR_DIR, { withFileTypes: true });
+  } catch (err) {
+    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') {
+      scan.unreadable = true;
+      warnMirrorOnce('unreadable', `cannot list ${MIRROR_DIR}; preserving every mirror machine's sessions: ${String(err)}`);
+    }
+    return scan;
+  }
+  warnedMirror.delete('unreadable');
+  for (const entry of entries) {
+    if (!entry.isDirectory() || !isMachineId(entry.name) || entry.name === localId) continue;
+    const machine = readMirrorMachine(join(MIRROR_DIR, entry.name), entry.name);
+    if (machine) {
+      warnedMirror.delete(entry.name);
+      scan.machines.push(machine);
+    } else {
+      scan.failedMachines.add(entry.name);
+      warnMirrorOnce(
+        entry.name,
+        `mirror machine ${entry.name} has no valid machine.json; preserving its indexed sessions`,
+      );
+    }
+  }
+  return scan;
+}
+
+/**
+ * A synced connector's roots under one mirror machine, where present. Only a
+ * root that does not exist is skipped (a symlink or non-directory counts as
+ * absent: mirror input is untrusted); any other error throws, so the pair
+ * counts as failed instead of reading as a deletion. The root is listed here
+ * because connector walks swallow readdir errors and would return no files.
+ */
+function mirrorRoots(connector: AgentConnector, machineId: string): SourceRoot[] {
+  return connector.roots().flatMap((root) => {
+    const path = join(MIRROR_DIR, machineId, connector.id, root.name);
+    try {
+      if (!lstatSync(path).isDirectory()) return [];
+      readdirSync(path);
+      return [{ name: root.name, path }];
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code;
+      if (code === 'ENOENT' || code === 'ENOTDIR') return [];
+      throw err;
+    }
+  });
+}
+
+/**
+ * Bring the `machines` table in line with this pass: the local machine plus
+ * every valid mirror machine, keeping the rows of machines whose discovery
+ * failed. Writes only when something changed, so an idle pass stays
+ * read-only. Returns whether it wrote.
+ */
+type MachineRow = { id: string; name: string; is_local: boolean };
+
+// `files.machine_id` by path, as last read or written through a connection.
+// Converting that column on every idle pass measurably slowed it; only the first
+// pass of a connection reads it, and `loadFile`/`deleteFileRows` keep the map
+// current. A path missing from the map reads as no machine, which reloads it.
+const fileMachines = new WeakMap<DuckDBConnection, Map<string, string>>();
+
+// The `machines` rows as last read or written through a connection. An idle pass
+// runs every few seconds, and a SELECT per pass measurably slowed it.
+const machinesSnapshot = new WeakMap<DuckDBConnection, MachineRow[]>();
+
+async function refreshMachines(
+  conn: DuckDBConnection,
+  local: { id: string; name: string },
+  scan: MirrorScan,
+): Promise<boolean> {
+  let current = machinesSnapshot.get(conn);
+  if (!current) {
+    current = (await queryRows(conn, 'SELECT id, name, is_local FROM machines')).map((r) => ({
+      id: String(r.id),
+      name: String(r.name ?? ''),
+      is_local: Boolean(r.is_local),
+    }));
+    machinesSnapshot.set(conn, current);
+  }
+  const desired = new Map<string, { name: string; isLocal: boolean }>();
+  for (const r of current) {
+    if (r.id !== local.id && (scan.unreadable || scan.failedMachines.has(r.id))) {
+      desired.set(r.id, { name: r.name || r.id, isLocal: false });
+    }
+  }
+  desired.set(local.id, { name: local.name, isLocal: true });
+  for (const m of scan.machines) desired.set(m.id, { name: m.name, isLocal: false });
+
+  const unchanged =
+    current.length === desired.size &&
+    current.every((r) => {
+      const d = desired.get(r.id);
+      return d !== undefined && d.name === r.name && d.isLocal === r.is_local;
+    });
+  if (unchanged) return false;
+
+  await conn.run('DELETE FROM machines');
+  const values = [...desired].map(
+    ([id, d]) => `(${sqlString(id)}, ${sqlString(d.name)}, ${d.isLocal ? 'TRUE' : 'FALSE'})`,
+  );
+  await conn.run(`INSERT INTO machines (id, name, is_local) VALUES ${values.join(', ')}`);
+  machinesSnapshot.set(
+    conn,
+    [...desired].map(([id, d]) => ({ id, name: d.name, is_local: d.isLocal })),
+  );
+  return true;
+}
+
+/**
+ * Delete every indexed row of a file that left its source. Aux deletes come
+ * before the events delete: their subqueries read events to resolve the
+ * file's session ids.
+ */
+async function deleteFileRows(conn: DuckDBConnection, path: string): Promise<void> {
+  const p = sqlString(path);
+  await conn.run(`DELETE FROM titles   WHERE session_id IN (SELECT DISTINCT session_id FROM events WHERE file_path = ${p})`);
+  await conn.run(`DELETE FROM pr_links WHERE session_id IN (SELECT DISTINCT session_id FROM events WHERE file_path = ${p})`);
+  await conn.run(`DELETE FROM events WHERE file_path = ${p}`);
+  await conn.run(`DELETE FROM compactions WHERE file_path = ${p}`);
+  // The file's own record of sessions it lost to another machine's copy.
+  await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${p}`);
+  await conn.run(`DELETE FROM files WHERE path = ${p}`);
+  fileMachines.get(conn)?.delete(path);
+}
+
 /**
  * Load (or reload) a single file's events into the `events` table via the
  * owning connector's projection. Existing rows for the file are deleted first so
@@ -507,7 +682,7 @@ async function electCanonicalUsage(conn: DuckDBConnection): Promise<void> {
  * groups under `<repo>`. `cwd` is the raw directory the session started in,
  * which is where its agent resumes it from.
  */
-async function rebuildSessions(conn: DuckDBConnection): Promise<void> {
+async function rebuildSessions(conn: DuckDBConnection, localMachineId: string): Promise<void> {
   await conn.run('DELETE FROM sessions');
   await conn.run(`
     INSERT INTO sessions
@@ -518,6 +693,17 @@ async function rebuildSessions(conn: DuckDBConnection): Promise<void> {
     session_connector AS (
       SELECT session_id, any_value(connector_id) AS connector_id
       FROM files WHERE session_id IS NOT NULL GROUP BY session_id
+    ),
+    session_machine AS (
+      -- Through events, not files.session_id: that column names one session
+      -- per file, so a session that is never a file's first row has no file
+      -- there. Deterministic when a session spans machines: the local machine
+      -- first, then the lowest id.
+      SELECT e.session_id,
+             arg_min(f.machine_id, (f.machine_id IS DISTINCT FROM ${sqlString(localMachineId)}, f.machine_id)) AS machine_id
+      FROM (SELECT DISTINCT session_id, file_path FROM events) e
+      JOIN files f ON f.path = e.file_path
+      GROUP BY e.session_id
     ),
     modal_cwd AS (
       -- Votes over ALL rows, subagents included: a main-thread-only vote was
@@ -641,7 +827,8 @@ async function rebuildSessions(conn: DuckDBConnection): Promise<void> {
       lt.context_model,
       COALESCE(cc.compaction_count, 0) AS compaction_count,
       stc.cwd,
-      ss.surface
+      ss.surface,
+      sm.machine_id
     FROM agg a
     LEFT JOIN modal_cwd mc ON mc.session_id = a.session_id
     LEFT JOIN start_cwd stc ON stc.session_id = a.session_id
@@ -652,6 +839,7 @@ async function rebuildSessions(conn: DuckDBConnection): Promise<void> {
     LEFT JOIN last_turn lt ON lt.session_id = a.session_id
     LEFT JOIN compaction_counts cc ON cc.session_id = a.session_id
     LEFT JOIN session_surface ss ON ss.session_id = a.session_id
+    LEFT JOIN session_machine sm ON sm.session_id = a.session_id
   `);
 
   // git_branch: most recent non-null branch seen for the session.
@@ -915,60 +1103,113 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     pricingSynced = true;
   };
 
-  // Discover across every root of every registered connector, tagging each file
-  // with its owner. Isolate per-connector discovery failures: a connector that
-  // throws (e.g. a transient SQLite error from the single opencode DB) must NOT
-  // abort the whole reindex, NOR have its previously-indexed sessions pruned just
-  // because it returned nothing this pass. We record it as "failed this pass" and
-  // exclude its files from the prune below (its absence is transient, not a
-  // deletion). Any one root throwing fails the whole connector for this pass.
-  const discovered: { file: DiscoveredFile; connector: AgentConnector }[] = [];
-  const failedConnectors = new Set<string>();
-  for (const connector of connectors) {
+  // Discovery fails per (connector, machine): when any root of the pair throws
+  // (a transient opencode SQLite error, an unreadable mirror tree), the pair's
+  // indexed files are excluded from the prune below, since their absence is
+  // transient, while every other pair still prunes normally.
+  const local = localMachine();
+  const mirror = scanMirror(local.id);
+  // Keyed by path: a source dir pointed inside the mirror yields the same file
+  // under two machines, and the local copy wins (otherwise the file would be
+  // retagged, and reloaded, every pass).
+  const discoveredByPath = new Map<string, { file: MachineFile; connector: AgentConnector }>();
+  const failedDiscovery = new Set<string>();
+  const discoverMachine = (
+    connector: AgentConnector,
+    machineId: string,
+    roots: () => SourceRoot[],
+  ): void => {
     try {
-      const files: DiscoveredFile[] = [];
-      for (const root of connector.roots()) files.push(...connector.discover(root));
-      for (const file of files) discovered.push({ file, connector });
+      const files: MachineFile[] = [];
+      for (const root of roots()) {
+        for (const file of connector.discover(root)) files.push({ ...file, machineId });
+      }
+      for (const file of files) {
+        if (machineId !== local.id && discoveredByPath.has(file.path)) continue;
+        discoveredByPath.set(file.path, { file, connector });
+      }
     } catch (err) {
-      failedConnectors.add(connector.id);
+      failedDiscovery.add(discoveryKey(connector.id, machineId));
+      const where = machineId === local.id ? '' : ` (mirror machine ${machineId})`;
       console.warn(
-        `claudescope: ${connector.id} discovery failed; preserving its indexed sessions this pass:`,
+        `claudescope: ${connector.id} discovery failed${where}; preserving its indexed sessions this pass:`,
         err,
       );
     }
-  }
-
-  // Drop normalize-cache entries whose source file is gone. These hold the
-  // transcript verbatim, so a deleted session must not leave a plaintext copy
-  // behind (nothing removed them before — not the prune below, not a rebuild).
-  // A connector whose discovery just failed is EXCLUDED, for the same reason its
-  // indexed sessions are: its files are missing transiently, not deleted.
-  // Runs every pass, not just passes with work — it is a handful of readdirs
-  // against small directories, dwarfed by discovery's own stat calls, and that
-  // makes it self-healing for orphans left by older versions.
-  const liveByAgent = new Map<string, string[]>();
+  };
   for (const connector of connectors) {
-    if (!failedConnectors.has(connector.id)) liveByAgent.set(connector.id, []);
+    discoverMachine(connector, local.id, () => connector.roots());
+    if (!supportsSync(connector.id)) continue;
+    for (const machine of mirror.machines) {
+      discoverMachine(connector, machine.id, () => mirrorRoots(connector, machine.id));
+    }
   }
-  for (const { file, connector } of discovered) liveByAgent.get(connector.id)?.push(file.path);
-  const prunedCacheFiles = pruneNdjsonCaches(liveByAgent);
-  if (prunedCacheFiles > 0) {
-    console.warn(`claudescope: pruned ${prunedCacheFiles} stale normalize-cache file(s)`);
-  }
+  const discovered = [...discoveredByPath.values()];
 
-  // Build a lookup of already-indexed (path -> mtime,size,connector).
+  const scannedMachines = new Set(mirror.machines.map((m) => m.id));
+  /** Whether a file indexed from this (connector, machine) must survive the pass unseen. */
+  const preserved = (connectorId: string | null, machineId: string | null): boolean => {
+    if (machineId !== null && machineId !== local.id) {
+      if (mirror.unreadable || mirror.failedMachines.has(machineId)) return true;
+    }
+    // A machine id that is no mirror machine is this machine's, possibly under
+    // an id from before the local identity was re-created.
+    const owner = machineId !== null && scannedMachines.has(machineId) ? machineId : local.id;
+    return connectorId !== null && failedDiscovery.has(discoveryKey(connectorId, owner));
+  };
+
+  // Build a lookup of already-indexed (path -> mtime,size,connector,machine).
+  const knownMachines = fileMachines.get(conn);
   const existingRows = await queryRows(
     conn,
-    'SELECT path, mtime_ms, size_bytes, connector_id FROM files',
+    knownMachines
+      ? 'SELECT path, mtime_ms, size_bytes, connector_id FROM files'
+      : 'SELECT path, mtime_ms, size_bytes, connector_id, machine_id FROM files',
   );
-  const existing = new Map<string, { mtime: number; size: number; connectorId: string | null }>();
+  const machineOfFile = knownMachines ?? new Map<string, string>();
+  if (!knownMachines) {
+    for (const r of existingRows) {
+      if (r.machine_id != null) machineOfFile.set(String(r.path), String(r.machine_id));
+    }
+    fileMachines.set(conn, machineOfFile);
+  }
+  const existing = new Map<
+    string,
+    { mtime: number; size: number; connectorId: string | null; machineId: string | null }
+  >();
   for (const r of existingRows) {
     existing.set(String(r.path), {
       mtime: Number(r.mtime_ms),
       size: Number(r.size_bytes),
       connectorId: r.connector_id != null ? String(r.connector_id) : null,
+      machineId: machineOfFile.get(String(r.path)) ?? null,
     });
   }
+
+  // Drop normalize-cache entries whose source file is gone. These hold the
+  // transcript verbatim, so a deleted session must not leave a plaintext copy
+  // behind (nothing removed them before — not the prune below, not a rebuild).
+  // A file whose (connector, machine) discovery failed this pass is KEPT, for
+  // the same reason its indexed rows are: it is missing transiently, not
+  // deleted. Every other entry of the agent is still swept, so one torn mirror
+  // machine cannot pin a deleted local session's plaintext on disk. Runs every
+  // pass, not just passes with work — it is a handful of readdirs against small
+  // directories, dwarfed by discovery's own stat calls, and that makes it
+  // self-healing for orphans left by older versions.
+  const liveByAgent = new Map<string, string[]>(connectors.map((c) => [c.id, []]));
+  for (const { file, connector } of discovered) liveByAgent.get(connector.id)!.push(file.path);
+  for (const [path, meta] of existing) {
+    if (meta.connectorId !== null && preserved(meta.connectorId, meta.machineId)) {
+      liveByAgent.get(meta.connectorId)?.push(path);
+    }
+  }
+  const prunedCacheFiles = pruneNdjsonCaches(liveByAgent);
+  if (prunedCacheFiles > 0) {
+    console.warn(`claudescope: pruned ${prunedCacheFiles} stale normalize-cache file(s)`);
+  }
+
+  const machinesChanged = await refreshMachines(conn, local, mirror);
+  if (machinesChanged) dataVersion += 1;
 
   const discoveredPaths = new Set(discovered.map((d) => d.file.path));
 
@@ -977,10 +1218,10 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
   const editSessions = new Set<string>();
 
   // Drop files that no longer exist on disk (and their events) — but skip files
-  // owned by a connector whose discovery failed this pass (transient, not gone).
+  // whose (connector, machine) discovery failed this pass (transient, not gone).
   let removed = 0;
   for (const [path, meta] of existing) {
-    if (!discoveredPaths.has(path) && !(meta.connectorId && failedConnectors.has(meta.connectorId))) {
+    if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) {
       // A removed file's session must re-extract (or drop) its file_edits rows;
       // resolve the ids while the events still exist.
       const gone = await queryRows(
@@ -988,20 +1229,14 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(path)}`,
       );
       for (const r of gone) editSessions.add(String(r.session_id ?? ''));
-      // Delete stale aux rows before clearing events: the subquery reads events
-      // to resolve session ids, so aux deletes must precede the events delete.
-      await conn.run(`DELETE FROM titles   WHERE session_id IN (SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(path)})`);
-      await conn.run(`DELETE FROM pr_links WHERE session_id IN (SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(path)})`);
-      await conn.run(`DELETE FROM events WHERE file_path = ${sqlString(path)}`);
-      await conn.run(`DELETE FROM compactions WHERE file_path = ${sqlString(path)}`);
-      await conn.run(`DELETE FROM files WHERE path = ${sqlString(path)}`);
+      await deleteFileRows(conn, path);
       removed += 1;
     }
   }
 
   // Precompute the changed set so progress reports a stable total up front.
   for (const [path, meta] of failedLoads) {
-    if (!discoveredPaths.has(path) && !failedConnectors.has(meta.connectorId)) failedLoads.delete(path);
+    if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) failedLoads.delete(path);
   }
   const changed = discovered.filter(({ file }) => {
     const knownFailure = failedLoads.get(file.path);
@@ -1014,7 +1249,13 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
       return false;
     }
     const prev = existing.get(file.path);
-    return !(prev && prev.mtime === file.mtimeMs && prev.size === file.size);
+    // A machine change (the local identity was re-created) retags the file.
+    return !(
+      prev &&
+      prev.mtime === file.mtimeMs &&
+      prev.size === file.size &&
+      prev.machineId === file.machineId
+    );
   });
 
   // Latch as soon as we know this pass has work: `files`/`events` start
@@ -1055,11 +1296,13 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         const cwd = cwdRows.length > 0 ? String(cwdRows[0]?.cwd ?? '') : null;
 
         await conn.run(`
-          INSERT OR REPLACE INTO files (path, mtime_ms, size_bytes, session_id, project_cwd, connector_id, indexed_at)
+          INSERT OR REPLACE INTO files (path, mtime_ms, size_bytes, session_id, project_cwd, connector_id, indexed_at, machine_id)
           VALUES (${sqlString(file.path)}, ${file.mtimeMs}, ${file.size},
                   ${sessionId ? sqlString(sessionId) : 'NULL'},
-                  ${cwd ? sqlString(cwd) : 'NULL'}, ${sqlString(connector.id)}, now())
+                  ${cwd ? sqlString(cwd) : 'NULL'}, ${sqlString(connector.id)}, now(),
+                  ${sqlString(file.machineId)})
         `);
+        machineOfFile.set(file.path, file.machineId);
         reindexed += 1;
         failedLoads.delete(file.path);
 
@@ -1070,7 +1313,7 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         // (the expensive, WAL-hazardous part). Steady-state passes skip this.
         if (!ready && Date.now() - lastPartialRebuild >= PARTIAL_REBUILD_MS) {
           await electCanonicalUsage(conn);
-          await rebuildSessions(conn);
+          await rebuildSessions(conn, local.id);
           lastPartialRebuild = Date.now();
           dataVersion += 1;
         }
@@ -1084,6 +1327,7 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
           mtime: file.mtimeMs,
           size: file.size,
           connectorId: connector.id,
+          machineId: file.machineId,
           attempts,
           retryAtMs: Date.now() + delay,
         });
@@ -1138,7 +1382,7 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     // edit per (uuid, tool_use_id) globally (fork copies dedup).
     await refreshFileEdits(conn, pendingEditSessions);
     await electCanonicalEdits(conn);
-    await rebuildSessions(conn);
+    await rebuildSessions(conn, local.id);
     // The FTS rebuild is the expensive half of finalize, so it — and only it —
     // is debounced: inside the window the pass records the debt and moves on,
     // leaving the derived tables (what the list page watches live) current.

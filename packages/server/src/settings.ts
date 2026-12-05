@@ -22,7 +22,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { homedir } from 'node:os';
+import { homedir, hostname } from 'node:os';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { SettingSource, SettingValue } from '@claudescope/shared';
 import {
@@ -38,6 +38,9 @@ export const SETTINGS_SCHEMA_VERSION = 1;
 /** The user-editable settings file (lives with the rest of the app state). */
 export const SETTINGS_PATH = join(CLAUDESCOPE_HOME, 'settings.json');
 
+/** The longest machine name, local (the setting) or a mirror's `machine.json`. */
+export const MAX_MACHINE_NAME = 64;
+
 export type SettingKey =
   | 'claudeProjectsDir'
   | 'codexSessionsDir'
@@ -51,7 +54,8 @@ export type SettingKey =
   | 'antigravityCliDir'
   | 'antigravityDir'
   | 'reindexIntervalMs'
-  | 'openBrowser';
+  | 'openBrowser'
+  | 'machineName';
 
 export interface SettingDef {
   key: SettingKey;
@@ -59,9 +63,11 @@ export interface SettingDef {
    *  its OPEN_BROWSER var is the internal launcher contract, always pinned by
    *  the daemon spawner, so reading it here would misreport user intent). */
   envVar: string | null;
-  kind: 'path' | 'number' | 'boolean';
+  kind: 'path' | 'number' | 'boolean' | 'string';
   label: string;
-  group: 'sources' | 'indexing' | 'startup';
+  group: 'sources' | 'indexing' | 'startup' | 'sync';
+  /** String kind only: the longest accepted value, after trimming. */
+  maxLength?: number;
   /** Connector fed by this dir (sources only), for UI labeling. */
   connectorId?: string;
   /** False → the change takes effect on the next `claudescope start`. */
@@ -211,6 +217,17 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     live: false, // consumed by the CLI at the next `claudescope start`
     defaultValue: () => true,
   },
+  {
+    key: 'machineName',
+    envVar: 'CLAUDESCOPE_MACHINE_NAME',
+    kind: 'string',
+    label: 'Machine name',
+    group: 'sync',
+    maxLength: MAX_MACHINE_NAME,
+    live: true,
+    // A hostname can exceed the limit (or, in a container, be empty).
+    defaultValue: () => hostname().trim().slice(0, MAX_MACHINE_NAME) || 'localhost',
+  },
 ] as const;
 
 const DEFS_BY_KEY = new Map(SETTING_DEFS.map((d) => [d.key, d]));
@@ -256,9 +273,18 @@ function readSettingsFile(): Record<string, unknown> {
   return data;
 }
 
+/** A string setting's value trimmed, or null when empty or over `maxLength`. */
+function normalizedString(def: SettingDef, v: string): string | null {
+  const trimmed = v.trim();
+  if (trimmed === '') return null;
+  if (def.maxLength !== undefined && trimmed.length > def.maxLength) return null;
+  return trimmed;
+}
+
 /** Whether a raw file value has the right JS type for the setting's kind. */
 function typeOk(def: SettingDef, v: unknown): v is SettingValue {
   if (def.kind === 'path') return typeof v === 'string';
+  if (def.kind === 'string') return typeof v === 'string' && normalizedString(def, v) !== null;
   if (def.kind === 'number') return typeof v === 'number' && Number.isFinite(v);
   return typeof v === 'boolean';
 }
@@ -285,7 +311,11 @@ export function resolveSetting(key: SettingKey): ResolvedSetting {
     const env = process.env[def.envVar];
     if (env != null) {
       if (def.kind === 'path') return { value: expandHome(env), source: 'env' };
-      if (def.kind === 'number') {
+      if (def.kind === 'string') {
+        // An invalid value is ignored, like an unparsable number below.
+        const value = normalizedString(def, env);
+        if (value !== null) return { value, source: 'env' };
+      } else if (def.kind === 'number') {
         const n = Number(env);
         // An unparsable number env var is ignored (validate at the boundary,
         // fall through to the file/default) rather than poisoning the value.
@@ -298,10 +328,10 @@ export function resolveSetting(key: SettingKey): ResolvedSetting {
 
   const fileValue = fileValueOf(key);
   if (fileValue !== undefined) {
-    return {
-      value: def.kind === 'path' ? expandHome(fileValue as string) : fileValue,
-      source: 'file',
-    };
+    let value = fileValue;
+    if (def.kind === 'path') value = expandHome(fileValue as string);
+    else if (def.kind === 'string') value = normalizedString(def, fileValue as string)!;
+    return { value, source: 'file' };
   }
 
   return { value: def.defaultValue(), source: 'default' };
@@ -385,6 +415,15 @@ export function validateSettingsPatch(patch: Record<string, unknown>): SettingsV
         warnings.push({ key, message: 'path does not exist — this source will index nothing' });
       } else if (def.key !== 'opencodeDbPath' && !statSync(expanded).isDirectory()) {
         warnings.push({ key, message: 'path is not a directory' });
+      }
+    } else if (def.kind === 'string') {
+      if (typeof value !== 'string' || value.trim() === '') {
+        errors[key] = 'must not be empty';
+        continue;
+      }
+      if (normalizedString(def, value) === null) {
+        errors[key] = `must be at most ${def.maxLength} characters`;
+        continue;
       }
     } else if (def.kind === 'number') {
       if (typeof value !== 'number' || !Number.isInteger(value)) {
@@ -526,6 +565,11 @@ export function sharedSkillsDirBeside(harnessHome: string): string {
 /** Auto-reindex interval in ms (0 = disabled). */
 export function reindexIntervalMs(): number {
   return resolveSetting('reindexIntervalMs').value as number;
+}
+
+/** This machine's display name, shown beside its sessions on other machines. */
+export function machineName(): string {
+  return resolveSetting('machineName').value as string;
 }
 
 /** Whether `claudescope start` should open the browser (CLI-consumed). */
