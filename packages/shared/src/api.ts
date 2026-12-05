@@ -832,6 +832,42 @@ export interface SyncProjectsRequest {
   projects: string[];
 }
 
+/** 202 from POST /api/sync/push and /api/sync/pull: the run goes on in the background. */
+export interface SyncRunStartedResponse {
+  started: true;
+}
+
+/** Error codes of the /api/sync routes. */
+export type SyncApiErrorCode =
+  | 'invalid-body'
+  | 'not-configured'
+  | 'download-off'
+  | 'invalid-secret'
+  | 'invalid-passphrase'
+  | 'not-initialized'
+  | 'wrong-passphrase'
+  | 'kdf-mismatch'
+  | 'busy'
+  | 'bucket-invalid'
+  | 'bucket-too-new'
+  | 's3'
+  | 'local-io'
+  | 'invalid-projects'
+  | 'invalid-id'
+  | 'local-machine'
+  | 'download-on'
+  | 'download-forced-by-env'
+  | 'mirror-busy';
+
+/** Error body of the /api/sync routes: a fixed code, never request or raw error text. */
+export interface SyncApiError {
+  error: SyncApiErrorCode;
+  /** With `not-configured`: what sync still needs. */
+  missing?: SyncMissing[];
+  /** With `s3`: the mapped storage error. */
+  syncError?: SyncError;
+}
+
 // ---------------------------------------------------------------------------
 // Memory
 // ---------------------------------------------------------------------------
