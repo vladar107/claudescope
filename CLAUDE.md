@@ -490,6 +490,10 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   before any insert, so a losing copy never writes events, titles, or PR
   links. Losers are listed in `shadowed_sessions` and reload when the winner
   is removed or drops the session.
+- **Live and resume are local-only.** A mirror file's mtime is its download
+  time, so every Live query (the snapshot and the detail route's fallback)
+  filters on the local `machine_id`, and resume is never offered for a remote
+  session.
 - **Release is maintainer-only** and tag-triggered (npm Trusted Publishing /
   OIDC). See `CONTRIBUTING.md`.
 
