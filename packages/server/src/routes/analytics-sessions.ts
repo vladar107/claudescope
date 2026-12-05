@@ -62,6 +62,7 @@ export async function registerSessionEfficiencyRoute(app: FastifyInstance): Prom
       from?: string;
       to?: string;
       timeZone?: string;
+      machine?: string;
       sort?: string;
       dir?: string;
       limit?: string;
@@ -80,7 +81,11 @@ export async function registerSessionEfficiencyRoute(app: FastifyInstance): Prom
     const limit = clampInt(req.query.limit, 50, 1, 500);
     const minResponses = clampInt(req.query.minResponses, 1, 1, 1_000_000);
     // Optional project + inclusive date bounds (shared resolution/semantics).
-    const scoped = await scopeFilters(conn, req.query, { cwd: 's.project_cwd', ts: 's.started_at' });
+    const scoped = await scopeFilters(conn, req.query, {
+      cwd: 's.project_cwd',
+      ts: 's.started_at',
+      machine: 's.machine_id',
+    });
     const scopeClause = scoped.map((f) => `AND ${f}`).join('\n          ');
 
     // Context/compactions are NULL (not 0) for agents whose format never records

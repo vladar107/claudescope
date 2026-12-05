@@ -146,7 +146,8 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `architecture-rules.test.ts` (no agent ids under `data/`/`routes/`),
   `connector-error-signal.test.ts` (declared vs emitted error signal per
   connector), `analytics-tool-counts.integration.test.ts` (every route counts
-  tool calls the same way), `duckdb-open.test.ts` (open-failure
+  tool calls the same way), `machine-filter.integration.test.ts` (every
+  `/api/analytics*` route honours `machine`), `duckdb-open.test.ts` (open-failure
   classification), the finalize-recovery and shutdown tests. When a review
   finds a *class* of bug, land the rule test with the fix and extend these
   when adding a connector or route.

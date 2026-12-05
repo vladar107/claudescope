@@ -40,7 +40,7 @@ import { errorSignalsByAgent } from './analytics-errors.js';
 
 export async function registerAgentComparisonRoute(app: FastifyInstance): Promise<void> {
   app.get<{
-    Querystring: { project?: string; from?: string; to?: string; timeZone?: string };
+    Querystring: { project?: string; from?: string; to?: string; timeZone?: string; machine?: string };
   }>('/api/analytics/agents', async (req): Promise<AgentComparisonResponse> => {
     const conn = await getConnection();
 

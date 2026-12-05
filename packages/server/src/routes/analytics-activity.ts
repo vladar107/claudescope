@@ -14,6 +14,7 @@ import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import {
   analyticsTimeZone,
   localTimestampSql,
+  machineFilter,
   scopeFilters,
 } from '../data/analytics-scope.js';
 import { isoDayParam } from '../params.js';
@@ -64,6 +65,7 @@ export async function registerActivityRoute(app: FastifyInstance): Promise<void>
       timeZone?: string;
       tzOffsetMinutes?: string;
       today?: string;
+      machine?: string;
     };
   }>('/api/analytics/activity', async (req): Promise<ActivityResponse> => {
     const conn = await getConnection();
@@ -99,8 +101,8 @@ export async function registerActivityRoute(app: FastifyInstance): Promise<void>
       // Shared (validated) bounds, on the event timestamp.
       ...(await scopeFilters(
         conn,
-        { from: req.query.from, to: req.query.to, timeZone },
-        { ts: 'e.ts' },
+        { from: req.query.from, to: req.query.to, timeZone, machine: req.query.machine },
+        { ts: 'e.ts', sessionId: 'e.session_id' },
       )),
     ];
     const heatmapRows = await queryRows(
@@ -118,14 +120,16 @@ export async function registerActivityRoute(app: FastifyInstance): Promise<void>
       return { dow: rd.num('dow'), hour: rd.num('hour'), count: rd.num('count') };
     });
 
-    // Streak: all-time (ignores the date filter). Same exclusions apply.
+    // Streak: all-time (ignores the date filter, not the machine). Same exclusions apply.
+    const streakMachine = machineFilter(req.query.machine, { sessionId: 'e.session_id' });
     const dayRows = await queryRows(
       conn,
       `SELECT DISTINCT strftime(${localTs}, '%Y-%m-%d') AS day
        FROM events e
        WHERE e.type = 'user'
          AND NOT e.is_sidechain
-         AND e.forked_from_session_id IS NULL`,
+         AND e.forked_from_session_id IS NULL
+         ${streakMachine ? `AND ${streakMachine}` : ''}`,
     );
     const activeDays = dayRows
       .map((r) => readRow(r, 'activity-days').str('day'))

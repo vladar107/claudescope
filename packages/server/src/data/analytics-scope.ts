@@ -1,9 +1,9 @@
 /**
  * Shared scope resolution for the analytics routes: every one of them narrows
  * to "sessions in scope" the same way — an optional project (slug id resolved
- * against `sessions.project_cwd`, like /api/sessions) plus inclusive date
- * bounds on the session start. Centralised here so the slug-resolution loop
- * and the bound semantics can't drift between routes.
+ * against `sessions.project_cwd`, like /api/sessions), an optional machine id,
+ * plus inclusive date bounds on the session start. Centralised here so the
+ * slug-resolution loop and the bound semantics can't drift between routes.
  */
 
 import type { DuckDBConnection } from '@duckdb/node-api';
@@ -19,6 +19,8 @@ export interface AnalyticsScope {
   to?: string;
   /** IANA timezone for calendar bounds and local-day analytics. Defaults to UTC. */
   timeZone?: string;
+  /** Machine id; see {@link machineFilter} for how a raw value is validated. */
+  machine?: string;
 }
 
 /** Column names the filters apply to, qualified for the caller's query. */
@@ -27,13 +29,22 @@ export interface ScopeColumns {
   cwd?: string;
   /** Default `started_at`; may be an expression. */
   ts?: string;
+  /** Default `machine_id`: the sessions table's machine column. */
+  machine?: string;
+  /**
+   * A session id column, for a query over `events` with no sessions join: the
+   * machine filter then becomes `<col> IN (SELECT id FROM sessions WHERE ...)`.
+   * Overrides `machine`.
+   */
+  sessionId?: string;
 }
 
 /**
- * A condition that matches nothing. Used when a project slug resolves to no cwd,
- * so an unknown param returns empty rather than everything. Standard SQL does not
- * process backslash escapes inside single quotes, so this is the literal
- * two-character string `\0` — which no real cwd can be.
+ * A condition that matches nothing. Used when a project slug resolves to no cwd
+ * (or a machine param is unusable), so an unknown param returns empty rather
+ * than everything. Standard SQL does not process backslash escapes inside
+ * single quotes, so this is the literal two-character string `\0` — which no
+ * real cwd can be.
  */
 const NEVER_MATCHES = "'\\0'";
 const UTC = 'UTC';
@@ -130,6 +141,26 @@ export async function projectFilter(
 }
 
 /**
+ * SQL condition restricting sessions to one machine id, or `null` when no
+ * machine is asked for (absent or empty). The raw value comes straight from the
+ * query string, which is untyped at runtime: a repeated `machine` param arrives
+ * as an array, which matches nothing rather than erroring, like an unknown id.
+ *
+ * Every `events.session_id` (subagent and sidechain rows re-key to their root)
+ * is a `sessions.id`, and shadowing keeps one machine's copy of a session, so
+ * the `sessionId` form selects exactly the rows of that machine's sessions.
+ */
+export function machineFilter(
+  raw: unknown,
+  cols: Pick<ScopeColumns, 'machine' | 'sessionId'> = {},
+): string | null {
+  if (raw === undefined || raw === '') return null;
+  const value = typeof raw === 'string' ? sqlString(raw) : NEVER_MATCHES;
+  if (cols.sessionId) return `${cols.sessionId} IN (SELECT id FROM sessions WHERE machine_id = ${value})`;
+  return `${cols.machine ?? 'machine_id'} = ${value}`;
+}
+
+/**
  * SQL filter conditions for the scope. The project slug is resolved to its
  * cwd by scanning the distinct `project_cwd` values (same resolution
  * /api/sessions uses); an unknown slug yields a never-matching condition so
@@ -154,6 +185,8 @@ export async function scopeFilters(
   const timeZone = await analyticsTimeZone(conn, scope.timeZone);
   const filters: string[] = [];
   if (scope.project) filters.push(await projectFilter(conn, scope.project, cwdCol));
+  const machine = machineFilter(scope.machine, cols);
+  if (machine) filters.push(machine);
   if (from) filters.push(`${utcInstantSql(tsCol)} >= ${analyticsBoundSql(from, timeZone)}`);
   if (to) {
     filters.push(

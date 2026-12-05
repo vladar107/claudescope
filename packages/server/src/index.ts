@@ -9,6 +9,7 @@ import fastifyStatic from '@fastify/static';
 import type { FetchedPricing } from '@claudescope/shared';
 import {
   APP_VERSION,
+  DUCKDB_PATH,
   FETCHED_PRICING_PATH,
   OPEN_BROWSER,
   PORT,
@@ -21,6 +22,7 @@ import { writeDaemonRecord } from './daemon.js';
 import { registerRoutes } from './routes/index.js';
 import { registerHostGuard, registerMutationGuard, registerSecurityHeaders } from './security.js';
 import { startIndexer, stopIndexerTimer } from './indexer-lifecycle.js';
+import { seedKnownMachines } from './data/index.js';
 import { refreshPricing } from './data/pricing-refresh.js';
 import { maybeSelfRestart } from './self-restart.js';
 import { installShutdownHandlers } from './shutdown.js';
@@ -76,6 +78,14 @@ async function main(): Promise<void> {
   registerSecurityHeaders(app);
 
   await registerRoutes(app);
+
+  // Machine names come from an in-memory map the indexer keeps; seed it from the
+  // existing index so sessions carry names before the first pass ends. Not
+  // awaited: opening DuckDB can download its extensions, which must not delay
+  // listen past the CLI's health wait. A fresh install has no index to seed from.
+  if (existsSync(DUCKDB_PATH)) {
+    seedKnownMachines().catch((err) => app.log.warn({ err }, 'could not read machine names'));
+  }
 
   // Kick the initial background build and arm the auto-reindex poller. The
   // indexer-lifecycle module owns both so the Settings page can pause/resume/

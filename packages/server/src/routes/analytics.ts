@@ -68,7 +68,14 @@ function groupSource(
 
 export async function registerAnalyticsRoute(app: FastifyInstance): Promise<void> {
   app.get<{
-    Querystring: { groupBy?: string; project?: string; from?: string; to?: string; timeZone?: string };
+    Querystring: {
+      groupBy?: string;
+      project?: string;
+      from?: string;
+      to?: string;
+      timeZone?: string;
+      machine?: string;
+    };
   }>('/api/analytics', async (req): Promise<AnalyticsResponse> => {
     const conn = await getConnection();
     const groupBy = enumParam(req.query.groupBy, 'groupBy', ANALYTICS_GROUPS, 'project');
@@ -78,13 +85,14 @@ export async function registerAnalyticsRoute(app: FastifyInstance): Promise<void
 
     // Scope goes through the shared helper (which validates the bounds); this
     // route filters the EVENT timestamp, not the session start, hence the `ts`
-    // override, and the session's canonical project, hence the `cwd` one.
+    // override, and the session's canonical project, hence the `cwd` one. The
+    // sessions join is optional here, so the machine goes through the session id.
     const filters: string[] = [
       "e.type = 'assistant'",
       ...(await scopeFilters(
         conn,
-        { project, from: req.query.from, to: req.query.to, timeZone },
-        { cwd: 's.project_cwd', ts: 'e.ts' },
+        { project, from: req.query.from, to: req.query.to, timeZone, machine: req.query.machine },
+        { cwd: 's.project_cwd', ts: 'e.ts', sessionId: 'e.session_id' },
       )),
     ];
     const whereSql = `WHERE ${filters.join(' AND ')}`;

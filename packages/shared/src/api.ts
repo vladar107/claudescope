@@ -100,7 +100,21 @@ export interface SessionMeta {
    * sessions whose rows carry no such field.
    */
   surface?: string;
+  /** Id of the machine the session was recorded on (see {@link MachineInfo}). */
+  machineId?: string;
+  /** That machine's current name, looked up at read time; absent when the machine is unknown. */
+  machineName?: string;
 }
+
+/** A machine whose sessions the index holds: this one, or one synced from a mirror. */
+export interface MachineInfo {
+  id: string;
+  name: string;
+  isLocal: boolean;
+}
+
+/** GET /api/machines: the local machine first, then the others by name. */
+export type MachinesResponse = MachineInfo[];
 
 /** A single full-text search hit. */
 export interface SearchResult {
@@ -164,6 +178,8 @@ export interface SessionsQuery {
   branch?: string;
   /** Exact match on the session's surface (the Claude Code client it started from), e.g. `claude-desktop`. */
   surface?: string;
+  /** Only sessions recorded on this machine id; an unknown id matches nothing. */
+  machine?: string;
   /** Max rows returned (default 50, max 500). */
   limit?: number;
   /** Rows to skip before the page (default 0). */
@@ -245,6 +261,8 @@ export interface AnalyticsDateRangeQuery {
   to?: string;
   /** IANA time zone for date-only bounds and local-day grouping (default UTC at the raw HTTP API). */
   timeZone?: string;
+  /** Only sessions recorded on this machine id; an unknown id matches nothing. */
+  machine?: string;
 }
 
 /** GET /api/analytics query parameters; bounds filter event timestamps. */

@@ -446,12 +446,6 @@ function mirrorRoots(connector: AgentConnector, machineId: string): SourceRoot[]
   });
 }
 
-/**
- * Bring the `machines` table in line with this pass: the local machine plus
- * every valid mirror machine, keeping the rows of machines whose discovery
- * failed. Writes only when something changed, so an idle pass stays
- * read-only. Returns whether it wrote.
- */
 type MachineRow = { id: string; name: string; is_local: boolean };
 
 // `files.machine_id` by path, as last read or written through a connection.
@@ -464,11 +458,31 @@ const fileMachines = new WeakMap<DuckDBConnection, Map<string, string>>();
 // runs every few seconds, and a SELECT per pass measurably slowed it.
 const machinesSnapshot = new WeakMap<DuckDBConnection, MachineRow[]>();
 
-async function refreshMachines(
-  conn: DuckDBConnection,
-  local: { id: string; name: string },
-  scan: MirrorScan,
-): Promise<boolean> {
+/** A machine's display name and whether it is this machine. */
+export interface KnownMachine {
+  name: string;
+  isLocal: boolean;
+}
+
+// The machines by id, as the `machines` table holds them: seeded at boot, then
+// replaced on every pass, idle ones included, so a rename shows within one pass.
+// Session reads name a session's machine from this instead of joining
+// `machines`, so the sessions routes and the Live snapshot need no extra SQL.
+// Module-global because `rowToSessionMeta` is synchronous and has no connection.
+let knownMachines: ReadonlyMap<string, KnownMachine> = new Map();
+
+/** The machines the index knows, by id: `GET /api/machines` and every session's machine name. */
+export function getKnownMachines(): ReadonlyMap<string, KnownMachine> {
+  return knownMachines;
+}
+
+/** Test seam: forget the machines map, as a process restart does. */
+export function resetKnownMachinesForTests(): void {
+  knownMachines = new Map();
+}
+
+/** The `machines` rows of a connection: read once, then kept by {@link refreshMachines}. */
+async function machineRows(conn: DuckDBConnection): Promise<MachineRow[]> {
   let current = machinesSnapshot.get(conn);
   if (!current) {
     current = (await queryRows(conn, 'SELECT id, name, is_local FROM machines')).map((r) => ({
@@ -478,7 +492,31 @@ async function refreshMachines(
     }));
     machinesSnapshot.set(conn, current);
   }
-  const desired = new Map<string, { name: string; isLocal: boolean }>();
+  return current;
+}
+
+/**
+ * Fill the machines map from the `machines` table, so names are served before
+ * the first pass ends. Called at boot; the first pass reuses the rows it read.
+ */
+export async function seedKnownMachines(): Promise<void> {
+  const rows = await machineRows(await getConnection());
+  knownMachines = new Map(rows.map((r) => [r.id, { name: r.name, isLocal: r.is_local }]));
+}
+
+/**
+ * Bring the `machines` table in line with this pass: the local machine plus
+ * every valid mirror machine, keeping the rows of machines whose discovery
+ * failed. Writes only when something changed, so an idle pass stays
+ * read-only. Returns whether it wrote.
+ */
+async function refreshMachines(
+  conn: DuckDBConnection,
+  local: { id: string; name: string },
+  scan: MirrorScan,
+): Promise<boolean> {
+  const current = await machineRows(conn);
+  const desired = new Map<string, KnownMachine>();
   for (const r of current) {
     if (r.id !== local.id && (scan.unreadable || scan.failedMachines.has(r.id))) {
       desired.set(r.id, { name: r.name || r.id, isLocal: false });
@@ -493,7 +531,10 @@ async function refreshMachines(
       const d = desired.get(r.id);
       return d !== undefined && d.name === r.name && d.isLocal === r.is_local;
     });
-  if (unchanged) return false;
+  if (unchanged) {
+    knownMachines = desired;
+    return false;
+  }
 
   await conn.run('DELETE FROM machines');
   const values = [...desired].map(
@@ -504,6 +545,7 @@ async function refreshMachines(
     conn,
     [...desired].map(([id, d]) => ({ id, name: d.name, is_local: d.isLocal })),
   );
+  knownMachines = desired;
   return true;
 }
 
