@@ -24,7 +24,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { grokSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parentSessionDirOf, parseGrokSession, subagentMetas, toCanonicalRows } from './normalize.js';
@@ -68,8 +68,8 @@ function foldedStat(chatPath: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> 
  * exact path shape skips `session_search.sqlite`, the per-cwd
  * `prompt_history.jsonl`, and the session dir's other files by construction.
  */
-function discover(): DiscoveredFile[] {
-  const sessionsDir = grokSessionsDir(); // resolve once per pass
+function discover(root: SourceRoot): DiscoveredFile[] {
+  const sessionsDir = root.path;
   const out: DiscoveredFile[] = [];
   let cwdDirs: import('node:fs').Dirent[];
   try {
@@ -161,6 +161,7 @@ export const grokConnector: AgentConnector = {
   get sourceDir() {
     return grokSessionsDir();
   },
+  roots: () => [{ name: 'sessions', path: grokSessionsDir() }],
   discover,
   skills: grokSkills,
   mcpServers: grokMcpServers,

@@ -18,7 +18,7 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { copilotSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parseCopilotSession, toCanonicalRows, type CopilotSession } from './normalize.js';
@@ -30,8 +30,8 @@ import { copilotHookEntries, copilotMcpServers, copilotPlugins } from './extensi
 const cache = ndjsonCache('copilot');
 
 /** Collect every `<uuid>/events.jsonl` under the Copilot session-state dir. */
-function discover(): DiscoveredFile[] {
-  const sessionsDir = copilotSessionsDir(); // resolve once per pass
+function discover(root: SourceRoot): DiscoveredFile[] {
+  const sessionsDir = root.path;
   const out: DiscoveredFile[] = [];
   let dirs: import('node:fs').Dirent[];
   try {
@@ -114,6 +114,7 @@ export const copilotConnector: AgentConnector = {
   get sourceDir() {
     return copilotSessionsDir();
   },
+  roots: () => [{ name: 'session-state', path: copilotSessionsDir() }],
   discover,
   prepare,
   eventsProjectionSql,

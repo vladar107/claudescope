@@ -465,10 +465,6 @@ export function antigravityCliDir(): string {
 export function antigravityDesktopDir(): string {
   return pathOf('antigravityDir');
 }
-/** Every Antigravity appDataDir the connector scans (both surfaces). */
-export function antigravityDirs(): string[] {
-  return [antigravityCliDir(), antigravityDesktopDir()];
-}
 /**
  * The Antigravity source dir reported to `/api/sources` — the first surface
  * that exists (CLI or desktop), resolved per call.
