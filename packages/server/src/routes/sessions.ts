@@ -1,5 +1,5 @@
 /**
- * GET /api/sessions — one page of sessions: optional project/agent/branch/surface
+ * GET /api/sessions — one page of sessions: optional project/agent/branch/surface/machine
  * filters, a sort key, and a lightweight text query (`q`, matching the title,
  * git branch, session id, or model). Paged with `limit` (default 50, max 500)
  * and `offset`; the unpaged match count rides in the `X-Total-Count` header
@@ -23,7 +23,8 @@ import { isZeroRated, SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import { getConnection, queryRows, sqlLikeEscape, sqlString } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
 import { displayNameFromCwd, projectIdFromCwd } from '../data/project-id.js';
-import { projectFilter } from '../data/analytics-scope.js';
+import { machineFilter, projectFilter } from '../data/analytics-scope.js';
+import { getKnownMachines } from '../data/index.js';
 import { BadRequestError } from '../params.js';
 import { toIso } from './projects.js';
 import { assembleThread, buildSubagentRuns } from '../data/parser.js';
@@ -119,6 +120,13 @@ export function rowToSessionMeta(r: Record<string, unknown>): SessionMeta {
     const surface = rd.str('surface');
     if (surface) meta.surface = surface;
   }
+  // The name is looked up, not joined, so a rename shows without a reindex.
+  const machineId = rd.str('machine_id');
+  if (machineId) {
+    meta.machineId = machineId;
+    const machineName = getKnownMachines().get(machineId)?.name;
+    if (machineName) meta.machineName = machineName;
+  }
   return meta;
 }
 
@@ -131,6 +139,7 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       agent?: string;
       branch?: string;
       surface?: string;
+      machine?: string;
       limit?: string;
       offset?: string;
     };
@@ -153,6 +162,8 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
     // `project` is the slug id; resolution + the unknown-slug sentinel are shared
     // with /api/search and the analytics routes.
     if (project) where.push(await projectFilter(conn, project));
+    const machine = machineFilter(req.query.machine);
+    if (machine) where.push(machine);
     if (q && q.trim()) {
       // The haystack the web list used to filter client-side. COALESCE keeps it
       // NULL-safe: a session with no recorded branch would otherwise make the

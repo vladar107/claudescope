@@ -47,6 +47,7 @@ export async function registerImpactRoute(app: FastifyInstance): Promise<void> {
       from?: string;
       to?: string;
       timeZone?: string;
+      machine?: string;
     };
   }>('/api/analytics/impact', async (req): Promise<ImpactResponse> => {
     const conn = await getConnection();
@@ -58,7 +59,7 @@ export async function registerImpactRoute(app: FastifyInstance): Promise<void> {
     const tsExpr = 'COALESCE(fe.ts, s.started_at)';
     const filters = [
       'fe.edit_canonical',
-      ...(await scopeFilters(conn, req.query, { cwd: 's.project_cwd', ts: tsExpr })),
+      ...(await scopeFilters(conn, req.query, { cwd: 's.project_cwd', ts: tsExpr, machine: 's.machine_id' })),
     ];
 
     const baseSql = `

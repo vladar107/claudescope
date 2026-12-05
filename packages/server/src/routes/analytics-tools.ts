@@ -27,7 +27,14 @@ const TOOL_USAGE_KINDS = ['tool', 'skill'] as const;
 
 export async function registerToolsRoute(app: FastifyInstance): Promise<void> {
   app.get<{
-    Querystring: { kind?: string; project?: string; from?: string; to?: string; timeZone?: string };
+    Querystring: {
+      kind?: string;
+      project?: string;
+      from?: string;
+      to?: string;
+      timeZone?: string;
+      machine?: string;
+    };
   }>('/api/analytics/tools', async (req): Promise<ToolUsageResponse> => {
     const conn = await getConnection();
     const kind: ToolUsageKind = enumParam(req.query.kind, 'kind', TOOL_USAGE_KINDS, 'tool');
@@ -39,7 +46,9 @@ export async function registerToolsRoute(app: FastifyInstance): Promise<void> {
     ];
     // Project scope resolves like every other analytics route; date bounds stay
     // on the event timestamp (a call belongs to the day it happened).
-    filters.push(...(await scopeFilters(conn, req.query, { cwd: 's.project_cwd', ts: 'e.ts' })));
+    filters.push(
+      ...(await scopeFilters(conn, req.query, { cwd: 's.project_cwd', ts: 'e.ts', machine: 's.machine_id' })),
+    );
 
     const agent = `COALESCE(u.connector_id, ${sqlString(DEFAULT_CONNECTOR_ID)})`;
     const nameExpr =

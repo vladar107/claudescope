@@ -27,6 +27,7 @@ import {
   analyticsBoundSql,
   analyticsTimeZone,
   localTimestampSql,
+  machineFilter,
   scopeFilters,
 } from '../data/analytics-scope.js';
 import { readRow } from '../db/row.js';
@@ -61,7 +62,7 @@ async function defaultRange(
 
 export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
   app.get<{
-    Querystring: { from?: string; to?: string; timeZone?: string };
+    Querystring: { from?: string; to?: string; timeZone?: string; machine?: string };
   }>('/api/analytics/digest', async (req): Promise<DigestResponse> => {
     const conn = await getConnection();
     const timeZone = await analyticsTimeZone(conn, req.query.timeZone);
@@ -71,7 +72,8 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
 
     // Shared (validated) bounds on the session start — a session belongs to the
     // range its START falls in. Both bounds are always present (defaultRange).
-    const filters = await scopeFilters(conn, { from, to, timeZone });
+    const machine = req.query.machine;
+    const filters = await scopeFilters(conn, { from, to, timeZone, machine });
     const whereSql = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
     const scopedCte = `WITH scoped AS (SELECT * FROM sessions ${whereSql})`;
 
@@ -177,12 +179,14 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
         })()
       : null;
 
-    // All-time prompt streak (local days) as of the range end.
+    // All-time prompt streak (local days) as of the range end, on the machine asked for.
+    const streakMachine = machineFilter(machine, { sessionId: 'e.session_id' });
     const dayRows = await queryRows(
       conn,
       `SELECT DISTINCT strftime(${localTimestampSql('e.ts', timeZone)}, '%Y-%m-%d') AS day
        FROM events e
-       WHERE e.type = 'user' AND NOT e.is_sidechain AND e.forked_from_session_id IS NULL`,
+       WHERE e.type = 'user' AND NOT e.is_sidechain AND e.forked_from_session_id IS NULL
+         ${streakMachine ? `AND ${streakMachine}` : ''}`,
     );
     const todayRows = await queryRows(
       conn,
@@ -229,7 +233,7 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
 
     // Reliability — roll up the shared per-agent aggregation. Agents whose
     // formats carry no error signal are listed, not zero-counted.
-    const signals = await errorSignalsByAgent(conn, { from, to, timeZone });
+    const signals = await errorSignalsByAgent(conn, { from, to, timeZone, machine });
     const known = signals.filter((s) => s.toolErrors !== null);
     const errors: DigestErrors | null = known.length
       ? {
