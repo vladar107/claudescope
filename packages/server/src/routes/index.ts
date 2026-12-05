@@ -31,6 +31,7 @@ import { registerSkillsRoute } from './skills.js';
 import { registerSubagentsRoute } from './subagents.js';
 import { registerExtensionsRoute } from './extensions.js';
 import { registerSettingsRoute } from './settings.js';
+import { registerSyncRoutes } from './sync.js';
 import { registerIndexerRoutes } from './indexer.js';
 import { registerPricingRoute } from './pricing.js';
 import { registerSystemRoute } from './system.js';
@@ -107,6 +108,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await registerSubagentsRoute(app);
   await registerExtensionsRoute(app);
   await registerSettingsRoute(app);
+  await registerSyncRoutes(app);
   await registerIndexerRoutes(app);
   await registerPricingRoute(app);
   await registerSystemRoute(app);
