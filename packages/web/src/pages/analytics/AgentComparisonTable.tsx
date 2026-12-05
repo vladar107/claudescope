@@ -2,9 +2,9 @@
  * Cross-agent comparison table (Analytics → Agents): one row per agent over
  * the sessions in scope. Metrics an agent's source format cannot honestly
  * report arrive as `null` from the API and render as an "n/a" marker with the
- * reason in the tooltip — never as 0 (Antigravity stores no tokens; Copilot
- * only session-level usage; Junie's delegation is invisible). Client-side
- * sorting is enough here — the row count is the number of agents.
+ * reason in the tooltip — never as 0 (Copilot records only session-level
+ * usage; Junie's delegation is invisible). Client-side sorting is enough
+ * here — the row count is the number of agents.
  *
  * Reuses the session-efficiency table classes: same visual table, different
  * data shape.

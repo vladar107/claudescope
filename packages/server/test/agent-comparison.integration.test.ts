@@ -1,12 +1,13 @@
 /**
  * Cross-agent comparison endpoint integration tests.
  *
- * Builds one index from three agents' synthetic sources (Claude Code, Copilot,
- * Antigravity — the three usage-granularity classes) and exercises
- * /api/analytics/agents. Focus on the bug-prone edges:
- *   - null-vs-0 semantics: Antigravity (no token data) must report null tokens/
- *     cost/ratios while its counts stay real; Copilot (session-level usage)
- *     must report real session totals but null per-response ratios;
+ * Builds one index from three agents' synthetic sources (Claude Code and
+ * Antigravity per response, Copilot session-level) and exercises
+ * /api/analytics/agents. No shipped connector is `none` any more, so that
+ * class has no fixture. Focus on the bug-prone edges:
+ *   - null-vs-0 semantics: Copilot (session-level usage) must report real
+ *     session totals but null per-response ratios, and Antigravity's error and
+ *     interrupt columns stay null while its usage is real;
  *   - a crashed Copilot session (no shutdown) still counts as a session while
  *     adding zero usage;
  *   - usage_canonical dedup: a multi-block split counts as ONE response;
@@ -145,7 +146,7 @@ function writeCopilotSession(uuid: string, sessionId: string, withShutdown: bool
   );
 }
 
-// --- Antigravity fixtures (no token data) ------------------------------------
+// --- Antigravity fixtures (per-response usage) -------------------------------
 
 const AG = '44444444-4444-4444-4444-444444444444';
 const agAt = (s: number): string => `2026-07-01T12:00:${String(s).padStart(2, '0')}Z`;
@@ -158,6 +159,18 @@ const agStep = (stepIndex: number, source: string, type: string, extra: Record<s
   ...extra,
 });
 
+/** Each Antigravity response's tokens. */
+const AG_USAGE = [
+  { input: 1000, output: 200, cacheRead: 5000, cacheWrite: 0 },
+  { input: 2000, output: 300, cacheRead: 6000, cacheWrite: 0 },
+];
+const agUsage = (u: (typeof AG_USAGE)[number]) => ({
+  model: 'gemini-x-test',
+  input_tokens: u.input,
+  cache_read_tokens: u.cacheRead,
+  output_tokens: u.output,
+});
+
 function writeAntigravityFixtures(): void {
   const dir = join(antigravityDir, 'brain', AG, '.system_generated', 'logs');
   mkdirSync(dir, { recursive: true });
@@ -166,9 +179,10 @@ function writeAntigravityFixtures(): void {
     agStep(1, 'MODEL', 'PLANNER_RESPONSE', {
       content: 'Listing the directory.',
       tool_calls: [{ name: 'list_dir', args: { DirectoryPath: '/tmp/agents-agproj', toolAction: 'List' } }],
+      ...agUsage(AG_USAGE[0]!),
     }),
     agStep(2, 'MODEL', 'LIST_DIRECTORY', { content: '{"name":"README.md"}' }),
-    agStep(3, 'MODEL', 'PLANNER_RESPONSE', { content: 'All done.' }),
+    agStep(3, 'MODEL', 'PLANNER_RESPONSE', { content: 'All done.', ...agUsage(AG_USAGE[1]!) }),
   ]));
   writeFileSync(
     join(antigravityDir, 'history.jsonl'),
@@ -221,17 +235,21 @@ describe('GET /api/analytics/agents', () => {
     expect(m.get('antigravity')!.toolCalls).toBe(1);
   });
 
-  it('reports null (never 0) for Antigravity token/cost metrics', async () => {
+  it('reports real per-response token/cost metrics for Antigravity', async () => {
     const ag = byAgent(await fetchAgents()).get('antigravity')!;
-    expect(ag.usageGranularity).toBe('none');
-    expect(ag.totalTokens).toBeNull();
-    expect(ag.inputTokens).toBeNull();
-    expect(ag.costUsd).toBeNull();
-    expect(ag.costPerSession).toBeNull();
-    expect(ag.costPerResponse).toBeNull();
-    expect(ag.tokensPerResponse).toBeNull();
-    expect(ag.cacheHitRatio).toBeNull();
-    expect(ag.availabilityNote).toMatch(/no token counts/i);
+    expect(ag.usageGranularity).toBe('per-response');
+    const sum = (k: keyof (typeof AG_USAGE)[number]) => AG_USAGE.reduce((n, u) => n + u[k], 0);
+    expect(ag.inputTokens).toBe(sum('input'));
+    expect(ag.outputTokens).toBe(sum('output'));
+    expect(ag.cacheReadTokens).toBe(sum('cacheRead'));
+    expect(ag.totalTokens).toBe(sum('input') + sum('output') + sum('cacheRead'));
+    // Exact pricing is the connector suite's job; here the figures are real, not null.
+    expect(ag.costUsd).toBeGreaterThan(0);
+    expect(ag.costPerSession).toBeGreaterThan(0);
+    expect(ag.costPerResponse).toBeGreaterThan(0);
+    expect(ag.tokensPerResponse).not.toBeNull();
+    expect(ag.cacheHitRatio).not.toBeNull();
+    expect(ag.availabilityNote).toMatch(/CLI only/);
     // No error signal in the format either — folded error columns stay null.
     expect(ag.toolErrors).toBeNull();
     expect(ag.errorRate).toBeNull();

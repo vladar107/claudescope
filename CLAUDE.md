@@ -263,12 +263,23 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `ANTIGRAVITY_DIR`. `transcript_full.jsonl` is authoritative — **ignore the buggy
   `transcript.jsonl`**. `cwd` is resolved out-of-band from
   `~/.gemini/<surface>/history.jsonl` (fallback the `(unknown — Antigravity)`
-  project bucket). Tool results are separate typed records (`VIEW_FILE` /
-  `LIST_DIRECTORY` / `CODE_ACTION`) correlated by order. Subagents are separate
-  conversations linked by `SYSTEM_MESSAGE sender=<id>`, re-parented under the root
-  session (`is_sidechain`) and nested via a canonical `Task` tool_use. **No token
-  counts** in the transcripts (the per-conversation SQLite is opaque protobuf,
-  ignored) → cost 0, tokens unavailable by design.
+  project bucket). Desktop tool results are typed records (`VIEW_FILE` /
+  `LIST_DIRECTORY` / `CODE_ACTION`) correlated by order; the CLI answers every
+  call with a positional `GENERIC` record instead (one per call, in order, after
+  its `PLANNER_RESPONSE`), and a file with no typed record pairs every call that
+  way. CLI `write_file`/`edit_file` map to `Write`/`Edit`/`MultiEdit` only when
+  that result is `DONE` without `error` and its response got every result
+  (a short response leaves positions ambiguous). Subagents are separate
+  conversations re-parented under the root session (`is_sidechain`) and nested
+  via a canonical `Task`: the CLI's spawn result names the child
+  (`conversationId` → exact `toolUseId`); otherwise the child's step-0
+  `SYSTEM_MESSAGE sender=<parent>` links it by exact prompt; the desktop
+  `sender=` / "Conversation ID" zip runs only for desktop-shaped conversations,
+  never in completion order. Usage is per response: each CLI
+  `PLANNER_RESPONSE` carries `model` and its own `input_tokens` /
+  `cache_read_tokens` (additive, not a subset) / `output_tokens`, so its row is
+  prompt-sized; the compaction `CHECKPOINT`'s own call is not counted, and
+  desktop transcripts may carry no tokens at all.
 - **xAI Grok CLI connector** (`connectors/grok/`) — a session is a DIRECTORY
   (`~/.grok/sessions/<encoded-cwd>/<uuid>/`) spreading facts across three files:
   `chat_history.jsonl` is the message spine (OpenAI-Responses style; no
@@ -368,17 +379,19 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   main-thread rows of the file-keyed `compactions` aux table. The API reports
   both as *absent* (not 0) for agents whose format never records them — decided
   in `data/agent-capabilities.ts`, never inferred from the data. Context needs
-  **prompt-sized** rows (Claude Code, Codex, pi, opencode): Junie sums every LLM
-  call of a turn into one row and Grok records one total per user turn, so a
-  "context" read from them would be a fabrication, not merely session-level
-  like Copilot's. Compaction
+  **prompt-sized** rows (Claude Code, Codex, pi, opencode, Antigravity): Junie
+  sums every LLM call of a turn into one row and Grok records one total per
+  user turn, so a "context" read from them would be a fabrication, not merely
+  session-level like Copilot's. Compaction
   markers differ per agent: Claude Code's is a `system`/`compact_boundary` row
   (the 2025 format flagged the summary user turn `isCompactSummary`; mid-period
   files carry both, so boundaries win and summaries are only counted in files
   with no boundary); Codex's is the top-level `compacted` record (the
   `compaction` item and `context_compacted` event belong to the same
   compaction — never count them); pi's is the `compaction` entry; Copilot's is
-  `session.context_changed` with reason `compaction`. Normalizers synthesize
+  `session.context_changed` with reason `compaction`; Antigravity's is a
+  `CHECKPOINT` starting `# Resuming from a compaction` (the desktop
+  `{{ CHECKPOINT n }}` truncation scaffolding is not one). Normalizers synthesize
   the Claude Code system-row shape so the parser and the aux projection have one
   path; the window percentage is best-effort from pricing (`contextWindow`,
   LiteLLM `max_input_tokens`) and is never stored.

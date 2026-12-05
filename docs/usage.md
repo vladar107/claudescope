@@ -20,5 +20,5 @@
   stuck* when it has written nothing for the threshold you pick — a long
   command and a pending approval look the same. What each agent cannot record
   shows as "not recorded" rather than zero: Copilot's cost lands only at session
-  end, Antigravity records no tokens, mid-run messages between agents exist only
-  for Claude Code and Codex, and Junie records no subagent linkage at all.
+  end, mid-run messages between agents exist only for Claude Code and Codex, and
+  Junie records no subagent linkage at all.

@@ -527,11 +527,23 @@ describe('live activity, compactions and cost', () => {
 
   it('omits cost for an agent without per-response usage', async () => {
     const { toLiveSession } = await import('../src/routes/live.js');
-    const meta = { id: 'x', connectorId: 'antigravity' } as Parameters<typeof toLiveSession>[0];
+    const meta = { id: 'x', connectorId: 'copilot' } as Parameters<typeof toLiveSession>[0];
     const s = toLiveSession(meta, 0, { state: 'idle', subagents: { running: 0, done: 0 }, runs: [], activity: [] }, Date.now(), [
       { minute: 1, costUsd: 1 },
     ]);
     expect(s.costMinutes).toBeUndefined();
+  });
+
+  it('keeps cost minutes for Antigravity, which records usage per response', async () => {
+    const { toLiveSession } = await import('../src/routes/live.js');
+    const meta = { id: 'x', connectorId: 'antigravity' } as Parameters<typeof toLiveSession>[0];
+    const nowMs = Date.now();
+    const minute = Math.floor(nowMs / 60_000);
+    const s = toLiveSession(meta, 0, { state: 'idle', subagents: { running: 0, done: 0 }, runs: [], activity: [] }, nowMs, [
+      { minute, costUsd: 1 },
+    ]);
+    expect(s.usageGranularity).toBe('per-response');
+    expect(s.costMinutes).toEqual([{ minute, costUsd: 1 }]);
   });
 });
 

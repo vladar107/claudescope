@@ -209,8 +209,11 @@ async function junieRows(): Promise<CanonicalRow[]> {
   return toCanonicalRows(parseSession(file)!, file);
 }
 
-/** Antigravity: `invoke_subagent` fans `Subagents[]` out to one `Task` per entry, `TypeName` the type. */
-async function antigravitySession(conv: string, typeNames: string[]): Promise<CanonicalRow[]> {
+/**
+ * Antigravity: `invoke_subagent` fans `Subagents[]` out to one `Task` per entry, `TypeName` the type.
+ * `flat` writes the CLI shape instead: one call per subagent with flat `{Prompt, TypeName}` args.
+ */
+async function antigravitySession(conv: string, typeNames: string[], flat = false): Promise<CanonicalRow[]> {
   const dir = join(antigravityDir, 'brain', conv, '.system_generated', 'logs');
   mkdirSync(dir, { recursive: true });
   const file = join(dir, 'transcript_full.jsonl');
@@ -223,10 +226,12 @@ async function antigravitySession(conv: string, typeNames: string[]): Promise<Ca
       step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nmap the caves\n</USER_REQUEST>' }),
       step(1, 'MODEL', 'PLANNER_RESPONSE', {
         content: 'Delegating.',
-        tool_calls: [{ name: 'invoke_subagent', args: {
-          Subagents: typeNames.map((t) => ({ Prompt: `Map the caves as ${t}.`, Role: 'Explorer', TypeName: t, Workspace: 'inherit' })),
-          toolAction: 'Invoke', toolSummary: 'Invoke',
-        } }],
+        tool_calls: flat
+          ? typeNames.map((t) => ({ name: 'invoke_subagent', args: { Prompt: `Map the caves as ${t}.`, Role: 'Explorer', TypeName: t } }))
+          : [{ name: 'invoke_subagent', args: {
+            Subagents: typeNames.map((t) => ({ Prompt: `Map the caves as ${t}.`, Role: 'Explorer', TypeName: t, Workspace: 'inherit' })),
+            toolAction: 'Invoke', toolSummary: 'Invoke',
+          } }],
       }),
     ]),
   );
@@ -319,6 +324,11 @@ describe('connectors that declare a subagent-invocation signal', () => {
 
   it('names every entry of an Antigravity invoke_subagent fan-out', async () => {
     const rows = await antigravitySession('88888888-8888-8888-8888-888888888888', [AGENT, 'research']);
+    expect(rows.filter((r) => r.subagent_names !== '').map((r) => r.subagent_names)).toEqual([`${AGENT},research`]);
+  });
+
+  it('names each flat-args Antigravity invoke_subagent call (the CLI shape)', async () => {
+    const rows = await antigravitySession('99999999-9999-9999-9999-999999999999', [AGENT, 'research'], true);
     expect(rows.filter((r) => r.subagent_names !== '').map((r) => r.subagent_names)).toEqual([`${AGENT},research`]);
   });
 });
