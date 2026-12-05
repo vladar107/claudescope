@@ -133,6 +133,10 @@ export interface SearchResult {
   endedAt?: string;
   /** Estimated cost of the hit's whole session (as `SessionMeta.totalCostUsd`). */
   totalCostUsd?: number;
+  /** Machine of the hit's session (as `SessionMeta.machineId`). */
+  machineId?: string;
+  /** That machine's current name (as `SessionMeta.machineName`). */
+  machineName?: string;
 }
 
 /** One row of an analytics aggregation, grouped per `groupBy`. */
@@ -243,6 +247,11 @@ export interface SearchQuery {
    * tokenized search dilutes, and for the columns FTS doesn't index.
    */
   literal?: boolean;
+  /**
+   * Machine id: only that machine's session hits, and memory hits only for the
+   * local machine (memory is read from this machine's home dirs).
+   */
+  machine?: string;
 }
 
 export type AnalyticsGroupBy = 'project' | 'model' | 'day' | 'agent';

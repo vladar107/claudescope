@@ -5,7 +5,9 @@
  * `doc_id`); memory is searched live (it isn't indexed). The `scope` param picks
  * which: `sessions` (default), `all` (both), or `memory` (memory only). Both
  * kinds carry a snippet with matched terms highlighted via `<mark>`. Optional
- * filters: `project` (slug) and `type` (user|assistant|all; sessions only).
+ * filters: `project` (slug), `type` (user|assistant|all; sessions only), and
+ * `machine` (a machine id; memory belongs to the local machine, so another
+ * machine's id drops memory hits).
  *
  * `literal=true` swaps the transcript half for an exact substring match over
  * text, failed tool-result bodies, tool names and skill names (newest first);
@@ -23,7 +25,9 @@ import type {
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { readRow, type RowReader } from '../db/row.js';
 import { projectIdFromCwd } from '../data/project-id.js';
-import { projectFilter } from '../data/analytics-scope.js';
+import { machineFilter, projectFilter } from '../data/analytics-scope.js';
+import { getKnownMachines } from '../data/index.js';
+import { localMachine } from '../machine.js';
 import { DEFAULT_CONNECTOR_ID } from '../data/agent-capabilities.js';
 import { toIso } from './projects.js';
 import { collectMemory } from '../data/memory.js';
@@ -38,16 +42,25 @@ const SEARCH_SCOPES = ['sessions', 'all', 'memory'] as const;
 /** Session columns every transcript hit carries, read as `SessionMeta` names them. */
 const SESSION_COLUMNS = `s.connector_id AS connector_id,
        s.ended_at AS ended_at,
-       s.total_cost_usd AS total_cost_usd`;
+       s.total_cost_usd AS total_cost_usd,
+       s.machine_id AS machine_id`;
 
-function sessionFields(
-  rd: RowReader,
-): Pick<SearchResult, 'connectorId' | 'endedAt' | 'totalCostUsd'> {
-  return {
+type SessionFields = Pick<SearchResult, 'connectorId' | 'endedAt' | 'totalCostUsd' | 'machineId' | 'machineName'>;
+
+function sessionFields(rd: RowReader): SessionFields {
+  const fields: SessionFields = {
     connectorId: rd.str('connector_id') || DEFAULT_CONNECTOR_ID,
     endedAt: toIso(rd.req('ended_at')),
     totalCostUsd: rd.num('total_cost_usd'),
   };
+  // Looked up, not joined, as in `rowToSessionMeta`: a rename shows without a reindex.
+  const machineId = rd.str('machine_id');
+  if (machineId) {
+    fields.machineId = machineId;
+    const machineName = getKnownMachines().get(machineId)?.name;
+    if (machineName) fields.machineName = machineName;
+  }
+  return fields;
 }
 
 /** Sessions (BM25) search. Empty unless scope includes sessions. */
@@ -56,6 +69,7 @@ async function searchSessions(
   terms: string[],
   type: SearchType,
   project: string | undefined,
+  machine: unknown,
   format: SnippetFormat,
 ): Promise<SearchResult[]> {
   // The FTS index is keyed by `events.doc_id`, unique per row (see schema.ts).
@@ -69,6 +83,8 @@ async function searchSessions(
   const filters: string[] = ['score IS NOT NULL'];
   if (type === 'user' || type === 'assistant') filters.push(`role = ${sqlString(type)}`);
   if (project) filters.push(await projectFilter(conn, project));
+  const machineCond = machineFilter(machine);
+  if (machineCond) filters.push(machineCond);
 
   const rows = await queryRows(
     conn,
@@ -123,6 +139,7 @@ async function searchLiteral(
   q: string,
   type: SearchType,
   project: string | undefined,
+  machine: unknown,
   format: SnippetFormat,
 ): Promise<SearchResult[]> {
   const conn = await getConnection();
@@ -139,6 +156,8 @@ async function searchLiteral(
   ];
   if (type === 'user' || type === 'assistant') filters.push(`e.role = ${sqlString(type)}`);
   if (project) filters.push(await projectFilter(conn, project, 's.project_cwd'));
+  const machineCond = machineFilter(machine, { machine: 's.machine_id' });
+  if (machineCond) filters.push(machineCond);
 
   const rows = await queryRows(
     conn,
@@ -249,6 +268,7 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
       scope?: string;
       format?: string;
       literal?: string;
+      machine?: string;
     };
   }>('/api/search', async (req): Promise<SearchResponse> => {
     const q = (req.query.q ?? '').trim();
@@ -260,6 +280,8 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
     const scope = enumParam(req.query.scope, 'scope', SEARCH_SCOPES, 'sessions');
     const format: SnippetFormat = req.query.format === 'plain' ? 'plain' : 'html';
     const literal = req.query.literal === 'true' || req.query.literal === '1';
+    const machine: unknown = req.query.machine;
+    const memoryOnThisMachine = machine === undefined || machine === '' || machine === localMachine().id;
 
     // Each kind is guarded so a failure in one (e.g. an FTS edge case) still
     // returns the other rather than 500-ing the whole request.
@@ -267,8 +289,8 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
       scope === 'memory'
         ? []
         : await (literal
-            ? searchLiteral(q, type, project, format)
-            : searchSessions(q, terms, type, project, format)
+            ? searchLiteral(q, type, project, machine, format)
+            : searchSessions(q, terms, type, project, machine, format)
           ).catch((err) => {
             // Don't 500 the whole request, but don't let a real FTS regression
             // silently look like "no results" either — leave a trace.
@@ -276,7 +298,7 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
             return [];
           });
     const memory =
-      scope === 'sessions'
+      scope === 'sessions' || !memoryOnThisMachine
         ? []
         : await searchMemory(terms, project, format).catch((err) => {
             req.log.warn({ err }, 'memory search failed');
