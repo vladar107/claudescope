@@ -16,6 +16,7 @@ import type { FastifyInstance } from 'fastify';
 import { isReindexInFlight, reindex } from './data/index.js';
 import { closeConnection } from './db/duckdb.js';
 import { stopIndexerTimer } from './indexer-lifecycle.js';
+import { stopSyncScheduler } from './sync/scheduler.js';
 
 /**
  * How long shutdown waits for an in-flight index pass to drain.
@@ -129,10 +130,14 @@ export function installShutdownHandlers(
 
   const deps: ShutdownDeps = {
     log: (msg) => app.log.info(msg),
-    // Only the reindex poller is stopped here; the boot-time pricing,
-    // update-check and self-restart intervals are cleared by index.ts's
-    // `onClose` hooks when app.close() runs below.
-    stopTimers: stopIndexerTimer,
+    // The reindex poller and the sync scheduler are stopped here (a sync run
+    // is aborted, not drained: push and pull are crash-safe); the boot-time
+    // pricing, update-check and self-restart intervals are cleared by
+    // index.ts's `onClose` hooks when app.close() runs below.
+    stopTimers: () => {
+      stopIndexerTimer();
+      stopSyncScheduler();
+    },
     // reindex() hands back the in-flight promise when a pass is running, so
     // this joins that pass instead of starting another one.
     inFlightPass: () => (isReindexInFlight() ? reindex() : null),

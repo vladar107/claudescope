@@ -55,8 +55,11 @@ export interface FakeS3 {
   stallNext(match?: (req: FakeRequest) => boolean): void;
   /** When true, `If-None-Match: *` on PUT is ignored and the object overwritten. */
   ignoreIfNoneMatch: boolean;
-  /** Called with each authenticated request before it is served, e.g. to land a racing write. */
-  onRequest: ((req: FakeRequest) => void) | undefined;
+  /**
+   * Called with each authenticated request before it is served, e.g. to land
+   * a racing write. A returned promise holds the request until it settles.
+   */
+  onRequest: ((req: FakeRequest) => void | Promise<void>) | undefined;
   close(): Promise<void>;
 }
 
@@ -245,7 +248,8 @@ export async function startFakeS3(
       return sendError(res, 400, 'XAmzContentSHA256Mismatch', 'The provided x-amz-content-sha256 header does not match.', head);
     }
 
-    fake.onRequest?.(record);
+    const hold = fake.onRequest?.(record);
+    if (hold) await hold;
     const injectedIdx = injected.findIndex((i) => i.match(record));
     if (injectedIdx >= 0) {
       const { error } = injected.splice(injectedIdx, 1)[0]!;

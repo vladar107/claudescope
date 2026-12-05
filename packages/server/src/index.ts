@@ -27,6 +27,7 @@ import { seedProjectLinks } from './data/project-links.js';
 import { refreshPricing } from './data/pricing-refresh.js';
 import { maybeSelfRestart } from './self-restart.js';
 import { installShutdownHandlers } from './shutdown.js';
+import { startSyncScheduler, stopSyncScheduler } from './sync/scheduler.js';
 import { refreshLatestVersion } from './update-check.js';
 import { openBrowser } from './util/open-browser.js';
 import { connectorById, connectors, detectedConnectors } from './connectors/registry.js';
@@ -95,6 +96,8 @@ async function main(): Promise<void> {
   // restart indexing and re-arm the interval at runtime.
   startIndexer(app.log);
   app.addHook('onClose', async () => stopIndexerTimer());
+  startSyncScheduler(app.log);
+  app.addHook('onClose', async () => stopSyncScheduler());
 
   // Auto-refresh pricing from LiteLLM: once at boot when the snapshot is
   // missing/stale (>24h), then on an interval so long-running daemons track new
