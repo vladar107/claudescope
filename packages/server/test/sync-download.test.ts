@@ -36,6 +36,7 @@ import {
   type ManifestFile,
 } from '../src/sync/format.js';
 import { STATE_FILE_NAME } from '../src/sync/mirror-fs.js';
+import { readMirrorMachine } from '../src/machine.js';
 import { S3Client } from '../src/sync/s3.js';
 import { startFakeS3, type FakeRequest, type FakeS3 } from './fake-s3.js';
 
@@ -231,6 +232,20 @@ describe('sync download', () => {
     resetRequests();
     expect(await pullOne(w)).toMatchObject({ status: 'updated', counts: { filesWritten: 1 } });
     expect(segmentGets()).toEqual(segKeysOf(w, 'p/c.jsonl'));
+  });
+
+  it("machine.json carries the writer's home; an unusable home is left out and the machine stays readable", async () => {
+    const w = new Writer(fake, keys);
+    w.set('p/a.jsonl', ['a']);
+    w.push();
+    await pullOne(w);
+    const machineJson = () => JSON.parse(readFileSync(join(mirrorDir, w.id, 'machine.json'), 'utf8'));
+    expect(machineJson()).toEqual({ id: w.id, name: 'laptop', home: '/Users/me' });
+
+    w.push({ machine: { id: w.id, name: 'laptop', installNonce: 'nonce', home: 'relative/home' } });
+    await pullOne(w);
+    expect(machineJson()).toEqual({ id: w.id, name: 'laptop' });
+    expect(readMirrorMachine(join(mirrorDir, w.id), w.id)).toEqual({ id: w.id, name: 'laptop' });
   });
 
   it('an appended file fetches only its new segment', async () => {

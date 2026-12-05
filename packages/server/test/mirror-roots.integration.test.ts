@@ -268,7 +268,7 @@ describe('a source dir pointed inside the mirror', () => {
 describe('untrusted machine.json', () => {
   it('skips an oversized machine.json', async () => {
     const dir = randomUUID();
-    writeMirrorMachine(box.mirrorDir, dir, { id: dir, name: 'x'.repeat(5000) });
+    writeMirrorMachine(box.mirrorDir, dir, { id: dir, name: 'x'.repeat(20_000) });
     writeAgentSession('claude-code', mirrorRoot(box.mirrorDir, dir, 'claude-code'), { sessionId: 'oversized-session' });
     await reindex();
     expect((await sessionMachines()).has('oversized-session')).toBe(false);

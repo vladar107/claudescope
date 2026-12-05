@@ -293,4 +293,26 @@ describe('mirror fs', () => {
     expect(await writeMachineFile(machineDir, { id, name: 'desk' })).toBe(true);
     expect(readMirrorMachine(machineDir, id)).toEqual({ id, name: 'desk' });
   });
+
+  it('a home is kept only when it is an absolute path without control characters, and never costs the machine', async () => {
+    await ensureMachineDir(mirrorDir, id);
+    const homeOf = (home: unknown) => {
+      writeFileSync(join(machineDir, 'machine.json'), JSON.stringify({ id, name: 'n', home }));
+      const m = readMirrorMachine(machineDir, id);
+      expect(m).toMatchObject({ id, name: 'n' });
+      return m!.home;
+    };
+    expect(homeOf('/home/alice')).toBe('/home/alice');
+    expect(homeOf('C:\\Users\\alice')).toBe('C:\\Users\\alice');
+    expect(homeOf('C:/Users/alice')).toBe('C:/Users/alice');
+    for (const bad of ['home/alice', '~/x', 'C:', 'C:Users', '', '/home/a\nlice', '/home/a\u0000', 42, null]) {
+      expect(homeOf(bad)).toBeUndefined();
+    }
+    expect(homeOf(`/${'a'.repeat(1023)}`)).toHaveLength(1024);
+    expect(homeOf(`/${'a'.repeat(1024)}`)).toBeUndefined();
+    // The longest home the reader keeps, fully escaped, still fits the reader's size cap.
+    const longest = `/${'\ud800'.repeat(1023)}`;
+    expect(await writeMachineFile(machineDir, { id, name: '\u0001'.repeat(64), home: longest })).toBe(true);
+    expect(readMirrorMachine(machineDir, id)?.home).toBe(longest);
+  });
 });
