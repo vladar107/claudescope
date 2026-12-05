@@ -5,7 +5,7 @@
  */
 
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, rmSync, statSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
@@ -307,7 +307,25 @@ export function sqlLikeEscape(value: string): string {
  * Only for the glob argument itself — anywhere the path is COMPARED (e.g. the
  * `file_path` column, or a `DELETE … WHERE file_path = …`) must keep using the
  * raw path via {@link sqlString}, or file identity breaks.
+ *
+ * Throws for a file DuckDB cannot stat safely (see {@link assertDuckDbCanStat}),
+ * so the caller skips it before any query runs.
  */
 export function sqlPath(path: string): string {
+  assertDuckDbCanStat(path);
   return sqlString(path.replace(/[*?[]/g, (c) => `[${c}]`));
+}
+
+/**
+ * DuckDB on Windows converts a file's mtime with `localtime`, which returns
+ * NULL for a time before 1970. DuckDB raises that as an InternalException,
+ * which invalidates the database: every later query on the shared connection
+ * fails until a restart. A plain error here instead fails only this file's load.
+ */
+function assertDuckDbCanStat(path: string): void {
+  if (process.platform !== 'win32') return;
+  const mtimeMs = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
+  if (mtimeMs !== undefined && mtimeMs < 0) {
+    throw new Error(`DuckDB on Windows cannot read a file modified before 1970: ${path}`);
+  }
 }
