@@ -534,8 +534,8 @@ Query commands (read-only; start the background server on first use):
   analytics        Token/cost aggregates [--group-by project|model|day|agent|tool|skill]
                    [--project id] [--machine id|name] [--from date] [--to date] [--timezone IANA]
                    (tool|skill count calls, not tokens/cost)
-  digest           Week-in-review Markdown [--from date] [--to date] [--timezone IANA]
-                   (default: last 7 calendar days in the machine time zone)
+  digest           Week-in-review Markdown [--machine id|name] [--from date] [--to date]
+                   [--timezone IANA] (default: last 7 calendar days in the machine time zone)
   resolve          Which session a terminal belongs to [--session id] [--cwd path]
                    (exact id, else the live/newest session of the project at or
                    nearest above --cwd; exits 0 for every match, including none)
@@ -725,6 +725,7 @@ export async function main(): Promise<void> {
           from: values.from,
           to: values.to,
           timeZone: values.timezone ?? detectedTimeZone(),
+          machine: machineFlag(values.machine),
           json: values.json,
         };
         return (client) => queryDigest(client, args);
