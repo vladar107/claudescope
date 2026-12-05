@@ -126,4 +126,5 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0099 | [Slim README, reference docs, and the website](./0099-slim-readme-and-docs.md) | done |
 | 0100 | [herdr plugin: pane to session, search to resume, cost](./0100-herdr-plugin.md) | done |
 | 0101 | [Claude Code desktop sessions: worktree projects, custom titles, surface](./0101-claude-desktop-sessions.md) | done |
-| 0102 | [Sync sessions across machines](./0102-cross-machine-sync.md) | proposed |
+| 0102 | [Sync sessions across machines](./0102-cross-machine-sync.md) | in-progress |
+| 0103 | [Sync: multi-root indexing and machine identity](./0103-sync-multi-root-indexing.md) | done |
