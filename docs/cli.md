@@ -73,7 +73,7 @@ and message anchors are URL-encoded before the browser opens. See
 agent, tool, skill) to that project's sessions; take the id from `projects` or
 from `resolve`.
 
-`sessions --machine <id|name>` and `analytics --machine <id|name>` keep what
+`sessions`, `analytics`, and `digest` take `--machine <id|name>` to keep what
 was recorded on one machine. The value is a machine id or a name, matched in
 this order: an id in any case, an exact name, then a name in any case. A name
 that two machines share needs the id. A value that matches no machine is an

@@ -3,8 +3,8 @@
  * a real daemon API with a local machine and one mirror. The resolution rules
  * are pinned in machine-resolve.test.ts; this file checks the wiring: a name
  * reaches the API as an id on every call path (sessions, analytics, tool
- * usage, and the MCP tools, which call the client directly), and MCP session
- * rows name their machine once there are two.
+ * usage, digest, and the MCP tools, which call the client directly), and MCP
+ * session rows name their machine once there are two.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -12,7 +12,7 @@ import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { AnalyticsResponse, SessionMeta, ToolUsageResponse } from '@claudescope/shared';
+import type { AnalyticsResponse, DigestResponse, SessionMeta, ToolUsageResponse } from '@claudescope/shared';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { jsonl, mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
@@ -125,6 +125,13 @@ describe('CLI --machine', () => {
       await query.queryAnalytics(client, { groupBy: 'tool', machine: 'desk', timeZone: 'UTC', json: true }),
     ) as ToolUsageResponse;
     expect(tools.rows.map((r) => r.tool)).toEqual(['Bash']);
+  });
+
+  it('digest narrows to one machine', async () => {
+    const range = { from: '2026-06-01', to: '2026-06-01', timeZone: 'UTC', json: true };
+    const digest = JSON.parse(await query.queryDigest(client, { ...range, machine: 'laptop' })) as DigestResponse;
+    expect(digest.totals.sessions).toBe(1);
+    expect(digest.models.map((r) => r.key)).toEqual(['claude-sonnet-4-5']);
   });
 
   it('rejects an unknown name with the known machines, even with --json', async () => {

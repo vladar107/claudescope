@@ -285,13 +285,20 @@ export interface DigestArgs {
   from?: string;
   to?: string;
   timeZone?: string;
+  /** Machine id or name; resolved through {@link resolveMachine}. */
+  machine?: string;
   json?: boolean;
 }
 
 /** Week-in-review digest — the human output IS the shared Markdown renderer,
  *  so the CLI prints exactly what the web "Copy as Markdown" button copies. */
 export async function queryDigest(client: ApiClient, args: DigestArgs): Promise<string> {
-  const res = await client.digest({ from: args.from, to: args.to, timeZone: args.timeZone });
+  const res = await client.digest({
+    from: args.from,
+    to: args.to,
+    timeZone: args.timeZone,
+    machine: await machineIdFor(client, args.machine),
+  });
   if (args.json) return json(res);
   return digestToMarkdown(res).trimEnd();
 }
