@@ -316,16 +316,22 @@ export function sqlPath(path: string): string {
   return sqlString(path.replace(/[*?[]/g, (c) => `[${c}]`));
 }
 
+const WRAPPED_PRE_EPOCH_MS = 2 ** 31 * 1000;
+
 /**
  * DuckDB on Windows converts a file's mtime with `localtime`, which returns
  * NULL for a time before 1970. DuckDB raises that as an InternalException,
  * which invalidates the database: every later query on the shared connection
  * fails until a restart. A plain error here instead fails only this file's load.
+ *
+ * Node on Windows (22 and 24) reports such an mtime with its seconds wrapped to
+ * an unsigned 32-bit value, so a day before 1970 reads as 2106. A time at or
+ * past 2^31 seconds (2038-01-19) is therefore taken as a wrapped pre-1970 one.
  */
 function assertDuckDbCanStat(path: string): void {
   if (process.platform !== 'win32') return;
   const mtimeMs = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
-  if (mtimeMs !== undefined && mtimeMs < 0) {
+  if (mtimeMs !== undefined && (mtimeMs < 0 || mtimeMs >= WRAPPED_PRE_EPOCH_MS)) {
     throw new Error(`DuckDB on Windows cannot read a file modified before 1970: ${path}`);
   }
 }
