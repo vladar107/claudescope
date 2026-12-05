@@ -169,15 +169,15 @@ export function SessionListPage() {
       });
   });
 
-  const machines = useMachines();
-  const showMachines = machines.length > 1;
-
-  useEffect(() => {
-    if (machine !== undefined && machines.length > 0 && !machines.some((m) => m.id === machine)) setMachine(undefined);
-  }, [machine, machines]);
+  const showMachines = useMachines().length > 1;
 
   const agents = project?.agents ?? [];
   const surfaces = project?.surfaces ?? [];
+  const projectMachines = project?.machines ?? [];
+
+  useEffect(() => {
+    if (machine !== undefined && project && !projectMachines.some((m) => m.machineId === machine)) setMachine(undefined);
+  }, [project, machine, projectMachines]);
 
   useEffect(() => {
     setSurface(undefined);
@@ -237,8 +237,8 @@ export function SessionListPage() {
         </div>
       ) : null}
 
-      {/* Machine filter — only meaningful when 2+ machines are synced. */}
-      {showMachines ? (
+      {/* Machine filter — only meaningful when the project spans 2+ machines. */}
+      {projectMachines.length > 1 ? (
         <div className="tv-agent-filter" role="group" aria-label="Filter by machine">
           <span className="tv-agent-filter__caption">Machine</span>
           <button
@@ -248,14 +248,15 @@ export function SessionListPage() {
           >
             All
           </button>
-          {machines.map((m) => (
+          {projectMachines.map((m) => (
             <button
-              key={m.id}
+              key={m.machineId}
               type="button"
-              className={machine === m.id ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
-              onClick={() => setMachine(m.id)}
+              className={machine === m.machineId ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
+              onClick={() => setMachine(m.machineId)}
             >
-              {machineLabel(m.id, m.name)}
+              {machineLabel(m.machineId, m.machineName)}
+              <span className="tv-agent-filter__count">{m.sessionCount}</span>
             </button>
           ))}
         </div>
