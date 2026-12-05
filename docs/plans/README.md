@@ -134,4 +134,5 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0107 | [Sync: machine filter in the CLI and MCP](./0107-sync-machine-filter-cli-mcp.md) | done |
 | 0109 | [Sync: machine on search results](./0109-sync-machine-on-search.md) | done |
 | 0110 | [Sync: per-project machine filter](./0110-sync-project-machine-filter.md) | done |
+| 0112 | [Sync: match projects across machines](./0112-sync-project-matching.md) | done |
 | 0113 | [Sync: purge this machine's uploads](./0113-sync-purge-uploads.md) | done |
