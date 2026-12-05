@@ -135,5 +135,6 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0108 | [Improve Antigravity CLI support](./0108-improve-antigravity-support.md) | done |
 | 0109 | [Sync: machine on search results](./0109-sync-machine-on-search.md) | done |
 | 0110 | [Sync: per-project machine filter](./0110-sync-project-machine-filter.md) | done |
+| 0111 | [Sync: scheduling, settings, and status](./0111-sync-schedule.md) | done |
 | 0112 | [Sync: match projects across machines](./0112-sync-project-matching.md) | done |
 | 0113 | [Sync: purge this machine's uploads](./0113-sync-purge-uploads.md) | done |
