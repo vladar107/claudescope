@@ -8,9 +8,9 @@
  * rename never touches the identity.
  *
  * Other machines describe themselves in `mirror/<id>/machine.json` as
- * `{ id, name }`. That input is untrusted (it arrives through sync), so
+ * `{ id, name, home? }`. That input is untrusted (it arrives through sync), so
  * {@link readMirrorMachine} accepts it only when the id is a well-formed id
- * equal to its directory name.
+ * equal to its directory name, and drops a home that {@link mirrorHome} rejects.
  */
 
 import { randomBytes, randomUUID } from 'node:crypto';
@@ -31,8 +31,11 @@ import { MAX_MACHINE_NAME, machineName } from './settings.js';
 /** A canonical lowercase UUID. Also what makes an id safe as a directory name. */
 const MACHINE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
-/** A mirror `machine.json` larger than this is not read. */
-const MAX_MIRROR_MACHINE_FILE = 4096;
+/** A mirror `machine.json` larger than this is not read. Fits a maximal name and home, both fully escaped. */
+const MAX_MIRROR_MACHINE_FILE = 16384;
+
+/** Longest home dir a mirror `machine.json` may carry, in UTF-16 code units. */
+const MAX_MIRROR_HOME = 1024;
 
 export function isMachineId(v: unknown): v is string {
   return typeof v === 'string' && MACHINE_ID_PATTERN.test(v);
@@ -55,6 +58,19 @@ export interface LocalMachine {
 export interface MirrorMachine {
   id: string;
   name: string;
+  /** The machine's home dir, when it sent a usable one: what its project paths are matched under. */
+  home?: string;
+}
+
+/**
+ * A remote machine's home dir if it is usable: an absolute POSIX (`/…`) or
+ * Windows (`X:\…`, `X:/…`) path of at most {@link MAX_MIRROR_HOME} code
+ * units with no control characters. Anything else is undefined.
+ */
+export function mirrorHome(v: unknown): string | undefined {
+  if (typeof v !== 'string' || v.length > MAX_MIRROR_HOME) return undefined;
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(v) || /\p{Cc}/u.test(v)) return undefined;
+  return v;
 }
 
 function parseIdentity(raw: string): MachineIdentity | null {
@@ -177,7 +193,7 @@ export function resetLocalMachineForTests(): void {
  * null when the file is missing, unreadable, oversized, malformed, or names an
  * id other than `dirName`. Control, format, and line/paragraph separator
  * characters are stripped from the name, and a name that ends up empty falls
- * back to the id.
+ * back to the id. An unusable home is left out; the machine stays valid.
  */
 export function readMirrorMachine(machineDir: string, dirName: string): MirrorMachine | null {
   const path = join(machineDir, 'machine.json');
@@ -193,5 +209,6 @@ export function readMirrorMachine(machineDir: string, dirName: string): MirrorMa
   if (!isMachineId(o.id) || o.id !== dirName) return null;
   const name =
     typeof o.name === 'string' ? o.name.replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, '').trim().slice(0, MAX_MACHINE_NAME) : '';
-  return { id: o.id, name: name || o.id };
+  const home = mirrorHome(o.home);
+  return home === undefined ? { id: o.id, name: name || o.id } : { id: o.id, name: name || o.id, home };
 }

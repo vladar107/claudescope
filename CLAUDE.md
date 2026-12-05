@@ -504,6 +504,13 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   time, so every Live query (the snapshot and the detail route's fallback)
   filters on the local `machine_id`, and resume is never offered for a remote
   session.
+- **A remote session's `project_cwd` is rewritten after the rebuild.**
+  `applyProjectLinks` (`data/project-links.ts`) moves remote sessions into the
+  local project at the same path under home, or the one a manual rule in
+  `project-map.json` names. The raw remote cwd then lives only in the
+  `project_links` snapshot in `meta`, so read remote project paths from
+  there. A rule or home change goes through `requestRelink()` (the
+  `relinkOwed` latch, which rebuilds only `sessions`), never `derivedDirty`.
 - **Release is maintainer-only** and tag-triggered (npm Trusted Publishing /
   OIDC). See `CONTRIBUTING.md`.
 

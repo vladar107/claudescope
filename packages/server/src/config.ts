@@ -116,6 +116,12 @@ export const DUCKDB_PATH = process.env.DUCKDB_PATH ?? join(CLAUDESCOPE_HOME, 'in
 export const MACHINE_IDENTITY_PATH = join(CLAUDESCOPE_HOME, 'machine.json');
 
 /**
+ * The user's project-link rules (a remote project mapped onto a local one, or
+ * kept apart) — see `data/project-links.ts`. Follows {@link CLAUDESCOPE_HOME}.
+ */
+export const PROJECT_MAP_PATH = join(CLAUDESCOPE_HOME, 'project-map.json');
+
+/**
  * Other machines' transcripts: `mirror/<machineId>/machine.json` plus
  * `mirror/<machineId>/<agentId>/<rootName>/` in the shape of that agent's
  * native root. Written by sync, only ever read by the indexer. Follows

@@ -34,6 +34,7 @@ import { dirname, join, relative, sep } from 'node:path';
 import { STATE_DIR_MODE, STATE_FILE_MODE, ensureStateDir } from '../config.js';
 import { connectors } from '../connectors/registry.js';
 import { supportsSync } from '../data/agent-capabilities.js';
+import { mirrorHome } from '../machine.js';
 import { MAX_MACHINE_NAME } from '../settings.js';
 import { isSafeRelPath, isSegmentId, type ManifestFile } from './format.js';
 
@@ -544,13 +545,21 @@ export class SyncStateBook {
 }
 
 /**
- * Write the machine's `machine.json` as `{ id, name }`, atomically and only
- * when its content changes. The name is capped as the reader caps it, so the
- * file always stays under the reader's size limit. Returns whether it wrote.
+ * Write the machine's `machine.json` as `{ id, name, home? }`, atomically and
+ * only when its content changes. The name is capped as the reader caps it, and
+ * a home the reader would reject is left out, so the file always stays under
+ * the reader's size limit. Returns whether it wrote.
  */
-export async function writeMachineFile(machineDir: string, machine: { id: string; name: string }): Promise<boolean> {
+export async function writeMachineFile(
+  machineDir: string,
+  machine: { id: string; name: string; home?: string },
+): Promise<boolean> {
   const path = join(machineDir, MACHINE_FILE_NAME);
-  const content = `${JSON.stringify({ id: machine.id, name: [...machine.name].slice(0, MAX_MACHINE_NAME).join('') })}\n`;
+  const content = `${JSON.stringify({
+    id: machine.id,
+    name: [...machine.name].slice(0, MAX_MACHINE_NAME).join(''),
+    home: mirrorHome(machine.home),
+  })}\n`;
   try {
     if ((await readFile(path, 'utf8')) === content) return false;
   } catch {

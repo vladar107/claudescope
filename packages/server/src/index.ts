@@ -23,6 +23,7 @@ import { registerRoutes } from './routes/index.js';
 import { registerHostGuard, registerMutationGuard, registerSecurityHeaders } from './security.js';
 import { startIndexer, stopIndexerTimer } from './indexer-lifecycle.js';
 import { seedKnownMachines } from './data/index.js';
+import { seedProjectLinks } from './data/project-links.js';
 import { refreshPricing } from './data/pricing-refresh.js';
 import { maybeSelfRestart } from './self-restart.js';
 import { installShutdownHandlers } from './shutdown.js';
@@ -79,12 +80,14 @@ async function main(): Promise<void> {
 
   await registerRoutes(app);
 
-  // Machine names come from an in-memory map the indexer keeps; seed it from the
-  // existing index so sessions carry names before the first pass ends. Not
-  // awaited: opening DuckDB can download its extensions, which must not delay
-  // listen past the CLI's health wait. A fresh install has no index to seed from.
+  // Machine names and project links come from in-memory state the indexer
+  // keeps; seed it from the existing index so sessions carry names before the
+  // first pass ends. Not awaited: opening DuckDB can download its extensions,
+  // which must not delay listen past the CLI's health wait. A fresh install has
+  // no index to seed from.
   if (existsSync(DUCKDB_PATH)) {
     seedKnownMachines().catch((err) => app.log.warn({ err }, 'could not read machine names'));
+    seedProjectLinks().catch((err) => app.log.warn({ err }, 'could not read project links'));
   }
 
   // Kick the initial background build and arm the auto-reindex poller. The

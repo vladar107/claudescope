@@ -30,6 +30,7 @@ import { loadPricing } from './pricing.js';
 import { cleanFallbackTitleCandidate } from './title.js';
 import { projectCwdSql } from './project-id.js';
 import { electCanonicalEdits, refreshFileEdits } from './file-edits.js';
+import { applyProjectLinks, projectLinkInputsStale, refreshRemoteHomes } from './project-links.js';
 
 /** Tracks whether the initial index build has finished (server readiness). */
 let ready = false;
@@ -56,6 +57,16 @@ let derivedDirty = false;
 /** Sessions whose `file_edits` are owed a refresh, carried across a failed
  *  finalize so a later pass with no file changes still repairs them. */
 let pendingEditSessions = new Set<string>();
+/** True while `sessions` owes a regroup because a project-link input (a rule
+ *  or a remote home) changed with no transcript changing. Cheaper than
+ *  {@link derivedDirty}: a pass that owes only this rebuilds `sessions` and
+ *  nothing else. Cleared only once a `sessions` rebuild has succeeded. */
+let relinkOwed = false;
+/** Set by {@link requestRelink}; the next pass to start turns it into
+ *  {@link relinkOwed}. Consumed at the start of a pass, never set on
+ *  `relinkOwed` directly: a pass already rebuilding `sessions` would clear
+ *  that after the request without having seen the new rules. */
+let relinkRequested = false;
 /** Test seam: makes the NEXT finalize step throw once, so the recovery path
  *  above can be exercised without fabricating a broken table state. */
 let failNextFinalize = false;
@@ -474,6 +485,12 @@ let knownMachines: ReadonlyMap<string, KnownMachine> = new Map();
 /** The machines the index knows, by id: `GET /api/machines` and every session's machine name. */
 export function getKnownMachines(): ReadonlyMap<string, KnownMachine> {
   return knownMachines;
+}
+
+/** Whether the machines map holds any machine besides this one. */
+function hasRemoteMachine(): boolean {
+  for (const m of knownMachines.values()) if (!m.isLocal) return true;
+  return false;
 }
 
 /** Test seam: forget the machines map, as a process restart does. */
@@ -1064,6 +1081,7 @@ async function rebuildSessions(conn: DuckDBConnection, localMachineId: string): 
   `);
 
   await applyFallbackTitles(conn);
+  await applyProjectLinks(conn, localMachineId, hasRemoteMachine());
 }
 
 /**
@@ -1250,6 +1268,30 @@ export async function reindex(opts?: { flushFts?: boolean }): Promise<ReindexRes
 }
 
 /**
+ * Regroup projects after a project-link rule changed: owe a `sessions`
+ * rebuild (which re-applies the links) and resolve once a pass that started
+ * after this call has completed. A pass already running may have read the old
+ * rules, so it is waited out and another runs. Rejects when that pass fails;
+ * the owed rebuild stays latched for the next one.
+ */
+export async function requestRelink(): Promise<void> {
+  relinkRequested = true;
+  const stale = inFlight;
+  for (;;) {
+    const current = inFlight;
+    if (current === null) {
+      await reindex();
+      return;
+    }
+    if (current !== stale) {
+      await current;
+      return;
+    }
+    await current.catch(() => {});
+  }
+}
+
+/**
  * Discard the DuckDB file and rebuild the index from scratch (the danger-zone
  * "Rebuild index" action). Runs through the same {@link inFlight} slot as
  * {@link reindex}, so a poller tick during the rebuild coalesces onto it
@@ -1294,6 +1336,10 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
 
 async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse> {
   const start = Date.now();
+  if (relinkRequested) {
+    relinkRequested = false;
+    relinkOwed = true;
+  }
   const conn = await getConnection();
   const flushFts = opts?.flushFts === true;
   // Read the persisted staleness flag once per process, before anything can
@@ -1422,6 +1468,15 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
 
   const machinesChanged = await refreshMachines(conn, local, mirror);
   if (machinesChanged) dataVersion += 1;
+  // A changed home can link or unlink projects with no file changing.
+  const homesChanged = await refreshRemoteHomes(
+    conn,
+    mirror.machines,
+    (id) => mirror.unreadable || mirror.failedMachines.has(id),
+  );
+  // Inputs that changed in an earlier process (a rule saved, or a home
+  // persisted, before a stop cut off the regroup) are caught by a digest.
+  if (homesChanged || (await projectLinkInputsStale(conn, hasRemoteMachine()))) relinkOwed = true;
 
   const discoveredPaths = new Set(discovered.map((d) => d.file.path));
 
@@ -1596,6 +1651,14 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
       // `dataVersion` bump: nothing the list consumers watch changed, and search
       // reads the index directly. A flush request needs no special case here: a
       // fresh index has nothing to rebuild.
+      //
+      // A regroup owed alone needs only `sessions`: no transcript changed, so
+      // the elections and the FTS index are current.
+      if (relinkOwed) {
+        await rebuildSessions(conn, local.id);
+        relinkOwed = false;
+        dataVersion += 1;
+      }
       if (ftsStale) await rebuildFtsIndex(conn);
       ready = true;
       return { reindexed, failed, durationMs: Date.now() - start };
@@ -1622,6 +1685,7 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     await refreshFileEdits(conn, pendingEditSessions);
     await electCanonicalEdits(conn);
     await rebuildSessions(conn, local.id);
+    relinkOwed = false;
     // The FTS rebuild is the expensive half of finalize, so it — and only it —
     // is debounced: inside the window the pass records the debt and moves on,
     // leaving the derived tables (what the list page watches live) current.
