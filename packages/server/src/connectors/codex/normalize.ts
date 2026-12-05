@@ -30,7 +30,7 @@
  */
 
 import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type {
   AssistantEvent,
   ContentBlock,
@@ -45,6 +45,7 @@ import { skillNamesCsv } from '../skill-names.js';
 import { subagentNamesCsv } from '../subagent-names.js';
 import { toolErrorCount, toolErrorText } from '../tool-errors.js';
 import { compactionRow, type CanonicalRow } from '../canonical.js';
+import { segmentsUnder } from '../sync-files.js';
 import { num, rec, str } from '../json.js';
 
 interface CodexLine {
@@ -153,10 +154,7 @@ export function listRollouts(rootPath: string): RolloutFile[] {
   return out;
 }
 
-function isWithin(root: string, path: string): boolean {
-  const rel = relative(root, path);
-  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
-}
+const isWithin = (root: string, path: string): boolean => segmentsUnder(root, path) !== null;
 
 /**
  * The sessions root that holds `filePath`: the deepest root walked in this

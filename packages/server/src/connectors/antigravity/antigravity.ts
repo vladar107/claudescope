@@ -20,10 +20,12 @@
  */
 
 import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { MemorySource, RawEvent } from '@claudescope/shared';
 import { antigravityCliDir, antigravityDesktopDir, antigravitySourceDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import { filterJsonlEntries, isFileWithin, segmentsUnder, sharedFileAt } from '../sync-files.js';
 import { canonicalProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import {
@@ -33,6 +35,7 @@ import {
   rootConvId,
   subagentMetaFor,
   toCanonicalRows,
+  uploadedImagePaths,
 } from './normalize.js';
 import { antigravityGlobalMemory } from './memory.js';
 import { antigravitySkills } from './skills.js';
@@ -131,6 +134,39 @@ function globalMemory(): MemorySource[] {
   return antigravityGlobalMemory();
 }
 
+/**
+ * A transcript travels with the uploaded images its `USER_INPUT` records list
+ * (`brain/<conv-id>/<name>`). Its `cwd` comes from the root's shared
+ * `history.jsonl`, uploaded filtered to the selected conversations' lines.
+ * Subagent conversations are transcripts of their own, linked from the root
+ * conversation's records.
+ */
+const sync: SyncFiles = {
+  companions: (filePath) =>
+    uploadedImagePaths(filePath).filter((p) => isFileWithin(dirname(p), p)),
+  sharedFiles: (root) => sharedFileAt(root, 'history.jsonl'),
+  filterShared(sharedPath, content, selected, root) {
+    if (sharedPath !== join(root.path, 'history.jsonl')) return '';
+    const convIds = new Set<string>();
+    for (const p of selected) {
+      const segs = segmentsUnder(root.path, p);
+      if (
+        segs?.length === 5 &&
+        segs[0] === 'brain' &&
+        segs[2] === '.system_generated' &&
+        segs[3] === 'logs' &&
+        segs[4] === 'transcript_full.jsonl'
+      ) {
+        convIds.add(segs[1]!);
+      }
+    }
+    return filterJsonlEntries(
+      content,
+      (e) => typeof e.conversationId === 'string' && convIds.has(e.conversationId),
+    );
+  },
+};
+
 export const antigravityConnector: AgentConnector = {
   id: 'antigravity',
   label: 'Antigravity',
@@ -144,6 +180,7 @@ export const antigravityConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  sync,
   globalMemory,
   skills: antigravitySkills,
   subagents: antigravitySubagents,
