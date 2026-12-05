@@ -174,7 +174,7 @@ describe('manifest', () => {
     seq: 3,
     writtenAt: '2026-12-05T10:00:00.000Z',
     machine: { id: '0f8fad5b-d9cb-469f-a165-70867728950e', name: 'laptop', installNonce: 'n1', home: '/Users/me' },
-    projects: [{ cwd: '/Users/me/src/app', gitRemote: 'https://github.com/me/app.git' }],
+    projects: [{ cwd: '/Users/me/src/app' }],
     files: [
       {
         agent: 'claude-code',
@@ -199,6 +199,11 @@ describe('manifest', () => {
   it('accepts a valid manifest and drops unknown fields', () => {
     const res = parseManifest(JSON.stringify({ ...valid(), futureOptional: true }));
     expect(res).toEqual({ status: 'ok', manifest: valid() });
+  });
+
+  it('drops a git remote an older writer put on a project', () => {
+    const m = { ...valid(), projects: [{ cwd: '/Users/me/src/app', gitRemote: 'https://github.com/me/app.git' }] };
+    expect(parseManifest(JSON.stringify(m))).toEqual({ status: 'ok', manifest: valid() });
   });
 
   it('rejects unsafe relPaths', () => {

@@ -58,9 +58,9 @@ Risks.
   and `files/`) are uploaded as they are. Each connector declares both through
   a new `AgentConnector` hook, so the uploader stays agent-agnostic.
 - **The manifest carries machine metadata.** Machine name, home dir, and the
-  git remote of each uploaded project's cwd (read from `<cwd>/.git/config` at
-  upload time and passed through `redact.ts`, because remote URLs can embed
-  tokens). Cross-machine project matching gets its data from here.
+  cwd of each uploaded project. Cross-machine project matching gets its data
+  from here. Git remotes are not uploaded: the owner judged them a needless
+  disclosure, so matching uses the path relative to the home dir.
 - **Upload is per project and off by default; download is one switch.** A
   project uploads only when opted in on that machine. Download pulls everything
   every other machine uploaded. Turning a project off only stops new uploads.
@@ -196,8 +196,7 @@ authentication; a second bucket initialisation is refused; downgraded
 ### Card 4 — Sync upload
 
 Local-only selection by session root, companions and filtered shared files,
-the manifest's git remotes (redacted), append segments, compaction, manifest
-last, grace-period deletion of unreferenced segments, install-nonce check.
+append segments, compaction, manifest last, grace-period deletion of unreferenced segments, install-nonce check.
 
 Acceptance, against an in-process fake S3 server: a non-opted project never
 leaves the machine (checked in every shared file); a mirror file is never
@@ -248,9 +247,9 @@ end-to-end run on an R2 bucket from two machines.
 
 ### Follow-up cards
 
-- **Match projects across machines:** by name and git remote from the
-  manifest, plus manual mapping of a remote project onto a local one. Needs
-  Cards 4 and 2.
+- **Match projects across machines:** by path relative to the home dir from
+  the manifest, plus manual mapping of a remote project onto a local one. Needs
+  Cards 5 and 2 ([0112](./0112-sync-project-matching.md)).
 - **Purge this machine's uploads:** delete everything under this machine's
   prefix, for an accidental opt-in (random segment names make manual cleanup
   impractical). Needs Card 4.
