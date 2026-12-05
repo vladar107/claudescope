@@ -763,6 +763,23 @@ describe('sync download', () => {
     expect(fake.requests.filter((r) => r.key === undefined)).toHaveLength(1);
   });
 
+  it('an excluded machine is neither pulled nor reported, in the bucket or already mirrored', async () => {
+    const kept = new Writer(fake, keys);
+    kept.set('p/a.jsonl', ['a']);
+    kept.push();
+    const forgotten = new Writer(fake, keys);
+    forgotten.set('p/b.jsonl', ['b']);
+    forgotten.push();
+    const mirroredGone = randomUUID();
+    mkdirSync(join(mirrorDir, mirroredGone, 'claude-code', 'projects'), { recursive: true });
+    writeFileSync(join(mirrorDir, mirroredGone, 'machine.json'), JSON.stringify({ id: mirroredGone, name: 'old' }));
+    const res = await pull({ exclude: new Set([forgotten.id, mirroredGone]) });
+    expect(machineReport(res, kept.id)).toMatchObject({ status: 'updated' });
+    expect(res.status === 'done' && res.machines.map((m) => m.machineId)).toEqual([kept.id]);
+    expect(existsSync(join(mirrorDir, forgotten.id))).toBe(false);
+    expect(fake.requests.some((r) => r.key?.includes(forgotten.id))).toBe(false);
+  });
+
   it('an abort stops the pass before the next S3 call', async () => {
     const w = new Writer(fake, keys);
     w.set('p/a.jsonl', ['a1', 'a2']);
