@@ -404,7 +404,8 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   source paths directly; the normalize cache's sha1 names carry no
   metacharacters. `sqlPath` also refuses a file dated before 1970 on Windows:
   DuckDB's stat of it throws an InternalException that invalidates the shared
-  database until a restart.
+  database until a restart. Node on Windows reports such an mtime wrapped past
+  2038, never negative, so `mtimeMs < 0` alone never detects it there.
 - **Every SIGTERM of a recorded daemon PID goes through `terminateDaemon`**,
   which checks ownership first (`daemonOwnsPid` → `planWedgeAction`): a crashed
   daemon's PID can be recycled by an unrelated process, so `stop`, `restart`,

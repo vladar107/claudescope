@@ -82,7 +82,8 @@ describe('a transcript dated before 1970', () => {
     } catch {
       ctx.skip();
     }
-    if (statSync(preEpoch).mtimeMs >= 0) ctx.skip();
+    // Node on Windows reports a pre-1970 mtime wrapped past 2038, never negative.
+    if (process.platform !== 'win32' && statSync(preEpoch).mtimeMs >= 0) ctx.skip();
     // Mirrored transcripts land at mtime 0: the upload clamps pre-1970 to it.
     utimesSync(epoch, new Date(0), new Date(0));
     writeSession('after');
