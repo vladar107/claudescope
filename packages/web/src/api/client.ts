@@ -154,6 +154,8 @@ export interface SearchParams {
   scope?: SearchScope;
   /** Exact mode: one case-insensitive substring, newest first (`literal=true`). */
   literal?: boolean;
+  /** Machine id; another machine than this one also drops memory hits. */
+  machine?: string;
 }
 
 export interface AnalyticsParams {
@@ -229,7 +231,7 @@ export const api = {
     );
   },
 
-  /** GET /api/search?q=&project=&type=&scope=&literal= */
+  /** GET /api/search?q=&project=&type=&scope=&literal=&machine= */
   search(params: SearchParams, signal?: AbortSignal): Promise<SearchResponse> {
     return request<SearchResponse>(
       `/search${qs({
@@ -238,6 +240,7 @@ export const api = {
         type: params.type,
         scope: params.scope,
         literal: params.literal ? 'true' : undefined,
+        machine: params.machine,
       })}`,
       { signal },
     );

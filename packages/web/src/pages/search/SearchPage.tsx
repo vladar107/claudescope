@@ -16,8 +16,12 @@
  * first (`literal=true` on the API) — for error lines and identifiers that
  * tokenized search dilutes. Memory hits stay ranked either way.
  *
- * Query state lives in the URL (?q=&project=&type=&scope=&exact=) so searches
- * are shareable and survive reloads.
+ * With more than one machine synced, each session card shows its machine and a
+ * machine filter narrows the hits; memory is this machine's, so filtering on
+ * another machine leaves no memory hits.
+ *
+ * Query state lives in the URL (?q=&project=&type=&scope=&exact=&machine=) so
+ * searches are shareable and survive reloads.
  */
 
 import { useEffect, useMemo, useRef, useState } from 'react';
@@ -31,7 +35,8 @@ import type {
   SearchType,
 } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
-import { AgentBadge, ErrorBox, SearchField, Spinner } from '../../components';
+import { useMachines } from '../../api/useMachines.js';
+import { AgentBadge, ErrorBox, MachineBadge, machineLabel, SearchField, Spinner } from '../../components';
 import './search.css';
 
 /** A session's matches, grouped from the flat result list. */
@@ -39,6 +44,8 @@ interface SessionGroup {
   sessionId: string;
   projectId: string;
   title: string;
+  machineId?: string;
+  machineName?: string;
   matches: SearchResult[];
 }
 
@@ -73,12 +80,15 @@ function SearchGroup({
   projectName,
   maxScore,
   showRelevance,
+  showMachine,
 }: {
   group: SessionGroup;
   projectName?: string;
   maxScore: number;
   /** Off in exact mode, where hits are ordered by recency and carry no score. */
   showRelevance: boolean;
+  /** On once more than one machine is known. */
+  showMachine: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? group.matches : group.matches.slice(0, GROUP_COLLAPSE);
@@ -98,6 +108,9 @@ function SearchGroup({
           {group.title || 'Untitled session'}
         </Link>
         {projectName ? <span className="tv-chip">{projectName}</span> : null}
+        {showMachine && group.machineId ? (
+          <MachineBadge machineId={group.machineId} machineName={group.machineName} />
+        ) : null}
         <span className="tv-search__group-count">
           {group.matches.length} match{group.matches.length === 1 ? '' : 'es'}
         </span>
@@ -177,6 +190,7 @@ export function SearchPage() {
   const project = searchParams.get('project') ?? '';
   const type = asSearchType(searchParams.get('type'));
   const scope = asSearchScope(searchParams.get('scope'));
+  const machine = searchParams.get('machine') ?? '';
   // Exact mode only reaches the transcript half of a search, so in memory-only
   // scope the switch is hidden and the flag is inert.
   const exact = searchParams.get('exact') === '1' && scope !== 'memory';
@@ -189,6 +203,11 @@ export function SearchPage() {
   const [searched, setSearched] = useState(false);
 
   const [projects, setProjects] = useState<ProjectMeta[]>([]);
+  const machines = useMachines();
+  const showMachines = machines.length > 1;
+  // A machine from the URL that the list does not hold (not loaded, or the
+  // fetch failed) still filters, so it stays visible and clearable.
+  const unlistedMachine = machine !== '' && !machines.some((m) => m.id === machine);
 
   // The role filter only applies to session transcripts; hide it for memory-only.
   const showRoleFilter = scope !== 'memory';
@@ -219,6 +238,13 @@ export function SearchPage() {
     return () => controller.abort();
   }, []);
 
+  // A selected machine that is no longer known would filter every hit away.
+  useEffect(() => {
+    if (machine && machines.length > 0 && !machines.some((m) => m.id === machine)) {
+      patchParams({ machine: '' });
+    }
+  }, [machine, machines]);
+
   // Track the latest debounce timer so filter changes restart the wait.
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -244,7 +270,14 @@ export function SearchPage() {
       setLoading(true);
       api
         .search(
-          { q: trimmed, project: project || undefined, type, scope, literal: exact },
+          {
+            q: trimmed,
+            project: project || undefined,
+            type,
+            scope,
+            literal: exact,
+            machine: machine || undefined,
+          },
           controller.signal,
         )
         .then((res) => {
@@ -265,7 +298,7 @@ export function SearchPage() {
       controller.abort();
       if (debounceRef.current) clearTimeout(debounceRef.current);
     };
-  }, [query, project, type, scope, exact]);
+  }, [query, project, type, scope, exact, machine]);
 
   const hasQuery = query.trim() !== '';
 
@@ -287,7 +320,16 @@ export function SearchPage() {
     for (const r of sessions) {
       const g = map.get(r.sessionId);
       if (g) g.matches.push(r);
-      else map.set(r.sessionId, { sessionId: r.sessionId, projectId: r.projectId, title: r.title, matches: [r] });
+      else {
+        map.set(r.sessionId, {
+          sessionId: r.sessionId,
+          projectId: r.projectId,
+          title: r.title,
+          machineId: r.machineId,
+          machineName: r.machineName,
+          matches: [r],
+        });
+      }
     }
     return [...map.values()];
   }, [sessions]);
@@ -327,6 +369,22 @@ export function SearchPage() {
             </option>
           ))}
         </select>
+        {showMachines || unlistedMachine ? (
+          <select
+            className="tv-search__select"
+            value={machine}
+            aria-label="Machine"
+            onChange={(e) => patchParams({ machine: e.target.value })}
+          >
+            <option value="">All machines</option>
+            {unlistedMachine ? <option value={machine}>{machineLabel(machine)}</option> : null}
+            {machines.map((m) => (
+              <option key={m.id} value={m.id}>
+                {machineLabel(m.id, m.name)}
+              </option>
+            ))}
+          </select>
+        ) : null}
         <select
           className="tv-search__select"
           value={scope}
@@ -418,6 +476,7 @@ export function SearchPage() {
                     projectName={projectNameById.get(g.projectId)}
                     maxScore={maxScore}
                     showRelevance={!exact}
+                    showMachine={showMachines}
                   />
                 ))}
               </div>
