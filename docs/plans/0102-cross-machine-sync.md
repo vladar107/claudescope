@@ -219,21 +219,29 @@ rejected; nothing is written outside `~/.claudescope`.
 ### Card 6 — Sync scheduling, settings, and status
 
 Sync settings and owner-only credential storage in `settings.ts`; a schedule
-next to the indexer poller with its own interval; status (last push and pull,
-bytes, last error, skipped machines) persisted in the state dir so it survives
-a restart; API routes for status, "Push now", "Pull now", "Forget machine",
-and "Delete downloaded data".
+next to the indexer poller with its own push and pull intervals, both 5
+minutes by default; status (last push and pull, bytes, bucket size, last
+error, skipped machines) persisted in the state dir so it survives a restart;
+API routes for status, "Push now", "Pull now", "Forget machine", and "Delete
+downloaded data".
+
+A push never runs per index pass. Each push writes its new segments plus one
+manifest, and R2's free tier allows 1M write requests (PUT, LIST) a month; a
+push every 15 seconds from a busy machine would use a large share of that.
+The bucket size is the sum of segment sizes in this machine's manifest and
+the manifests the last pull fetched, so it costs no extra list calls.
 
 Acceptance: env overrides saved values; the settings API never returns a
-secret; status survives a restart; an env-gated test runs a push and a pull
-against a real bucket when credentials are set and is skipped otherwise.
+secret; status survives a restart; two changes inside one push interval
+produce one push; an env-gated test runs a push and a pull against a real
+bucket when credentials are set and is skipped otherwise.
 
 ### Card 7 — Settings tabs and the Sync tab
 
 Tabs on the Settings page; the Sync tab holds the backend (endpoint, region,
 bucket, access key, secret), passphrase setup with the no-recovery warning,
 machine name, the download switch, intervals, the per-project upload list
-(all off), status, and the actions from Card 6.
+(all off), status with the bucket size, and the actions from Card 6.
 
 Acceptance: the web build passes; Playwright screenshots of the tab; a manual
 end-to-end run on an R2 bucket from two machines.
@@ -294,6 +302,8 @@ real `~/.claudescope`. The real-bucket test is env-gated.
 - **Clock skew:** SigV4 rejects requests from a clock that is far off; the
   error is surfaced as such. Ordering never uses cross-machine mtimes.
 - **R2 credentials** for the manual test come from the owner and never enter
-  the repo.
+  the repo. The env-gated test reads `R2_ENDPOINT`, `R2_BUCKET`,
+  `R2_ACCESS_KEY_ID`, and `R2_SECRET_ACCESS_KEY`; the owner's test bucket
+  `claudescope-sync-test` deletes objects after one day.
 - **opencode left out:** "full transcripts" covers every agent except
   opencode in the first version (confirmed by the owner).
