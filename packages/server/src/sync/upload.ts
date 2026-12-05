@@ -28,6 +28,7 @@ import { open as openFile, stat, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { localMachine } from '../machine.js';
+import { isPreEpochMtime } from '../util/mtime.js';
 import { ENVELOPE_OVERHEAD, EnvelopeAuthError, open, seal, type SyncKeys } from './envelope.js';
 import {
   FORMAT_VERSION,
@@ -489,7 +490,7 @@ async function planFiles(
 }
 
 /** A manifest mtime is never negative (a reader refuses it); a file dated before 1970 records 0. */
-const manifestMtime = (mtimeMs: number): number => Math.max(0, mtimeMs);
+const manifestMtime = (mtimeMs: number): number => (isPreEpochMtime(mtimeMs) ? 0 : mtimeMs);
 
 /**
  * Upload the jobs' segments, then commit the manifest. When a segment PUT
@@ -689,7 +690,7 @@ async function diffDisk(path: string, prev: ManifestFile | undefined): Promise<D
     const st = await fsStep(() => fh.stat());
     if (!st.isFile()) throw new SkipFile('unreadable');
     // A pre-1970 mtime is recorded as 0, so it can't tell an edit apart: read the file.
-    if (prev && st.mtimeMs >= 0 && isUnchanged(prev, st)) return { kind: 'keep' };
+    if (prev && !isPreEpochMtime(st.mtimeMs) && isUnchanged(prev, st)) return { kind: 'keep' };
     const hash = createHash('sha256');
     let prefixSha256: string | undefined;
     if (prev && st.size >= prev.size) {

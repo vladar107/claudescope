@@ -241,7 +241,8 @@ describe('push', () => {
       ctx.skip();
     }
     ctx.onTestFinished(() => undatePreEpoch(p.path));
-    if (statSync(p.path).mtimeMs >= 0) ctx.skip();
+    // Node on Windows reports a pre-1970 mtime wrapped past 2038, never negative.
+    if (process.platform !== 'win32' && statSync(p.path).mtimeMs >= 0) ctx.skip();
     const bucket = await newBucket();
 
     expect(await bucket.push([p.cwd])).toMatchObject({ status: 'pushed', seq: 1 });
@@ -261,7 +262,7 @@ describe('push', () => {
       } catch {
         return false;
       }
-      return statSync(p.path).mtimeMs < 0;
+      return process.platform === 'win32' || statSync(p.path).mtimeMs < 0;
     };
     ctx.onTestFinished(() => undatePreEpoch(p.path));
     if (!backdate()) ctx.skip();
