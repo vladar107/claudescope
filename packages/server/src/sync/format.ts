@@ -127,7 +127,7 @@ export interface Manifest {
   seq: number;
   writtenAt: string;
   machine: { id: string; name: string; installNonce: string; home: string };
-  projects: { cwd: string; gitRemote?: string }[];
+  projects: { cwd: string }[];
   files: ManifestFile[];
 }
 
@@ -214,9 +214,7 @@ export function parseManifest(json: string): ParseManifestResult {
 
     const projects = arr(m.projects, 'projects').map((v, i) => {
       const p = obj(v, `projects[${i}]`);
-      const project: Manifest['projects'][number] = { cwd: str(p.cwd, `projects[${i}].cwd`, { nonEmpty: true }) };
-      if (p.gitRemote !== undefined) project.gitRemote = str(p.gitRemote, `projects[${i}].gitRemote`);
-      return project;
+      return { cwd: str(p.cwd, `projects[${i}].cwd`, { nonEmpty: true }) };
     });
 
     const seenFiles = new Set<string>();
