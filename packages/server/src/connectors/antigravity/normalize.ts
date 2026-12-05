@@ -354,6 +354,23 @@ function resolveImage(convDir: string, absPath: string): ContentBlock | null {
   return resolveImageWithin(convDir, join(convDir, name));
 }
 
+/**
+ * The conversation-dir paths {@link resolveImage} may read for a transcript:
+ * one per image its `USER_INPUT` records list, whether or not it exists.
+ */
+export function uploadedImagePaths(filePath: string): string[] {
+  const convDir = convDirFromPath(filePath);
+  const out = new Set<string>();
+  for (const r of readRecords(filePath)) {
+    if (str(r.type) !== 'USER_INPUT') continue;
+    for (const p of extractImagePaths(str(r.content))) {
+      const name = basename(p);
+      if (name) out.add(join(convDir, name));
+    }
+  }
+  return [...out];
+}
+
 // --- tool mapping -----------------------------------------------------------
 
 type ToolKind = 'read' | 'write' | 'list';

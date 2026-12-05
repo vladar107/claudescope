@@ -47,7 +47,7 @@
  */
 
 import { readFileSync } from 'node:fs';
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, extname, join } from 'node:path';
 import type {
   AssistantEvent,
   ContentBlock,
@@ -56,7 +56,7 @@ import type {
   ToolResultBlock,
   UserEvent,
 } from '@claudescope/shared';
-import { resolveImageWithin } from '../safe-image.js';
+import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
 import { toolNamesCsv } from '../tool-names.js';
 import { skillNamesCsv } from '../skill-names.js';
 import { subagentNamesCsv } from '../subagent-names.js';
@@ -193,6 +193,39 @@ function resolveImage(sessionDir: string, displayName: string): ContentBlock | n
   if (!name) return null;
   const filesDir = join(sessionDir, 'files');
   return resolveImageWithin(filesDir, join(filesDir, name));
+}
+
+/**
+ * The `files/<name>` paths {@link resolveImage} may read for a session: every
+ * image-named `file` attachment of a `user.message`, whether or not it exists.
+ */
+export function attachmentImagePaths(eventsPath: string): string[] {
+  let raw: string;
+  try {
+    raw = readFileSync(eventsPath, 'utf8');
+  } catch {
+    return [];
+  }
+  const filesDir = join(dirname(eventsPath), 'files');
+  const out = new Set<string>();
+  for (const line of raw.split('\n')) {
+    let ev: CopilotEvent;
+    try {
+      ev = JSON.parse(line) as CopilotEvent;
+    } catch {
+      continue;
+    }
+    if (ev?.type !== 'user.message') continue;
+    const atts = rec(ev.data).attachments;
+    for (const a of Array.isArray(atts) ? atts : []) {
+      const att = rec(a);
+      const name = basename(str(att.displayName));
+      if (str(att.type) === 'file' && name && IMAGE_MIME[extname(name).toLowerCase()]) {
+        out.add(join(filesDir, name));
+      }
+    }
+  }
+  return [...out];
 }
 
 /** A `user.message` → canonical blocks: the literal text (which already carries the

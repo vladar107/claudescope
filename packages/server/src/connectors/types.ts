@@ -67,6 +67,37 @@ export interface SourceRoot {
   path: string;
 }
 
+/**
+ * What a sync upload carries for a connector's transcripts, so a mirror root
+ * indexes exactly like the native one. Paths are absolute and lie under
+ * `root.path`; the uploader stores each at its path relative to the root.
+ * Implemented by every connector `supportsSync` names (the rule test walks the
+ * registry), and by no other.
+ */
+export interface SyncFiles {
+  /**
+   * The files this connector reads, besides the transcript itself, when it
+   * indexes or loads `filePath` (a discovered transcript under `root`). They
+   * belong to that transcript's session alone and are uploaded unchanged.
+   * Only existing regular files whose real path stays inside the session's own
+   * dir are returned.
+   */
+  companions(filePath: string, root: SourceRoot): string[];
+  /**
+   * The existing files under `root` that hold entries of every session (a
+   * cross-project index). They are never uploaded as they are, only through
+   * {@link filterShared}.
+   */
+  sharedFiles(root: SourceRoot): string[];
+  /**
+   * `content` of the shared file `sharedPath` reduced to the entries of the
+   * `selected` transcripts (discovered paths under `root`). Must never emit an
+   * entry of an unselected session: an entry it can't attribute, or can't
+   * parse, is dropped.
+   */
+  filterShared(sharedPath: string, content: string, selected: readonly string[], root: SourceRoot): string;
+}
+
 /** A discovered source file with the stats used for incremental change detection. */
 export interface DiscoveredFile {
   path: string;
@@ -255,6 +286,13 @@ export interface AgentConnector {
    * connector. Paths are absolute; the data layer contracts them.
    */
   mcpServers?(): McpServerEntry[];
+
+  /**
+   * The files a sync upload carries with this agent's transcripts (see
+   * {@link SyncFiles}). Present exactly for the connectors `supportsSync`
+   * names.
+   */
+  sync?: SyncFiles;
 
   /** Optional: recognizers for mid-run messages between agents (see {@link InterAgentSignals}). */
   interAgentSignals?: InterAgentSignals;

@@ -22,7 +22,8 @@ import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { piSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parentSessionFile, parsePiSession, subagentRuns, toCanonicalRows } from './normalize.js';
@@ -128,6 +129,13 @@ async function loadSession(_sessionId: string, paths: string[]): Promise<Session
   return { mainEvents, subagents };
 }
 
+/**
+ * A pi session file is self-contained: subagent runs
+ * (`<sessionBase>/<runId>/run-N/session.jsonl`) are discovered transcripts of
+ * their own, uploaded with their session, and pi keeps no cross-project file.
+ */
+const sync: SyncFiles = { companions: () => [], ...NO_SHARED_FILES };
+
 export const piConnector: AgentConnector = {
   id: 'pi',
   label: 'pi',
@@ -141,6 +149,7 @@ export const piConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  sync,
   skills: piSkills,
   subagents: piSubagents,
   plugins: piPlugins,

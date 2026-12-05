@@ -24,7 +24,8 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { grokSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parentSessionDirOf, parseGrokSession, subagentMetas, toCanonicalRows } from './normalize.js';
@@ -154,6 +155,29 @@ async function loadSession(_sessionId: string, paths: string[]): Promise<Session
   return { mainEvents, subagents };
 }
 
+/**
+ * A session dir's other files that normalize reads: `summary.json` (cwd,
+ * title), `updates.jsonl` (timestamps, usage), and each
+ * `subagents/<child-id>/meta.json` (the parent-side link that re-keys a child
+ * session dir under this one). Child session dirs are transcripts of their
+ * own. Grok keeps no cross-project file that indexing reads.
+ */
+const sync: SyncFiles = {
+  companions(chatPath) {
+    const sessionDir = dirname(chatPath);
+    const candidates = [join(sessionDir, 'summary.json'), join(sessionDir, 'updates.jsonl')];
+    let children: string[] = [];
+    try {
+      children = readdirSync(join(sessionDir, 'subagents'));
+    } catch {
+      /* no subagents dir — most sessions */
+    }
+    for (const id of children) candidates.push(join(sessionDir, 'subagents', id, 'meta.json'));
+    return candidates.filter((p) => isFileWithin(sessionDir, p));
+  },
+  ...NO_SHARED_FILES,
+};
+
 export const grokConnector: AgentConnector = {
   id: 'grok',
   label: 'Grok CLI',
@@ -171,6 +195,7 @@ export const grokConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  sync,
   statFile: foldedStat,
   resumeSpec: (id) => ({
     resumeArgv: ['grok', '--resume', id],

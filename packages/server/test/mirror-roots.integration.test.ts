@@ -36,8 +36,7 @@ process.env.CLAUDESCOPE_MACHINE_NAME = 'local-box';
 
 const { reindex } = await import('../src/data/index.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
-const { connectors } = await import('../src/connectors/registry.js');
-const { connectorsWithSync, connectorsWithoutSync } = await import('../src/data/agent-capabilities.js');
+const { connectorsWithoutSync } = await import('../src/data/agent-capabilities.js');
 const { loadMachineIdentity, localMachine, resetLocalMachineForTests } = await import('../src/machine.js');
 const { MACHINE_IDENTITY_PATH, MIRROR_DIR } = await import('../src/config.js');
 const { ndjsonCache } = await import('../src/connectors/ndjson-cache.js');
@@ -71,17 +70,6 @@ beforeAll(async () => {
 afterAll(async () => {
   await closeConnection();
   rmSync(box.work, { recursive: true, force: true });
-});
-
-describe('connector classification', () => {
-  it('declares every connector as synced or not, exactly once', () => {
-    const synced = new Set(connectorsWithSync());
-    const unsynced = new Set(connectorsWithoutSync());
-    for (const c of connectors) {
-      expect(synced.has(c.id) !== unsynced.has(c.id), c.id).toBe(true);
-    }
-    expect([...synced].sort()).toEqual([...SYNCED_AGENTS].sort());
-  });
 });
 
 describe('local identity', () => {

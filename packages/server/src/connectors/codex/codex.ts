@@ -17,7 +17,8 @@
 
 import { codexSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { codexGlobalMemory } from './memory.js';
@@ -159,6 +160,13 @@ async function loadSession(sessionId: string, paths: string[]): Promise<SessionD
   return { mainEvents, subagents };
 }
 
+/**
+ * A rollout is self-contained: subagent and guardian rollouts are transcripts
+ * of their own (discovered, and uploaded with their session), and Codex keeps
+ * no cross-project file under the sessions dir that indexing reads.
+ */
+const sync: SyncFiles = { companions: () => [], ...NO_SHARED_FILES };
+
 export const codexConnector: AgentConnector = {
   id: 'codex',
   label: 'Codex',
@@ -174,6 +182,7 @@ export const codexConnector: AgentConnector = {
   fallbackTitleCandidateSql,
   interAgentSignals: codexInterAgentSignals,
   loadSession,
+  sync,
   globalMemory: codexGlobalMemory,
   skills: codexSkills,
   subagents: codexSubagents,

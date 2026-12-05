@@ -15,13 +15,14 @@
  */
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { copilotSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
-import { parseCopilotSession, toCanonicalRows, type CopilotSession } from './normalize.js';
+import { attachmentImagePaths, parseCopilotSession, toCanonicalRows, type CopilotSession } from './normalize.js';
 import { copilotGlobalMemory } from './memory.js';
 import { copilotSkills } from './skills.js';
 import { copilotSubagents } from './subagents.js';
@@ -107,6 +108,25 @@ async function loadSession(
   return { mainEvents, subagents, ...(endedAt ? { endedAt } : {}) };
 }
 
+/**
+ * A session's `workspace.yaml` (title) and the saved screenshots its
+ * `user.message` attachments name under `files/` — never the rest of `files/`,
+ * which also holds session-scoped memory. Copilot keeps no cross-project file
+ * that indexing reads.
+ */
+const sync: SyncFiles = {
+  companions(eventsPath) {
+    const sessionDir = dirname(eventsPath);
+    const filesDir = join(sessionDir, 'files');
+    const workspace = join(sessionDir, 'workspace.yaml');
+    return [
+      ...(isFileWithin(sessionDir, workspace) ? [workspace] : []),
+      ...attachmentImagePaths(eventsPath).filter((p) => isFileWithin(filesDir, p)),
+    ];
+  },
+  ...NO_SHARED_FILES,
+};
+
 export const copilotConnector: AgentConnector = {
   id: 'copilot',
   label: 'GitHub Copilot CLI',
@@ -120,6 +140,7 @@ export const copilotConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  sync,
   globalMemory: copilotGlobalMemory,
   skills: copilotSkills,
   subagents: copilotSubagents,

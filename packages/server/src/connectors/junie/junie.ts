@@ -17,7 +17,8 @@ import type { MemorySource } from '@claudescope/shared';
 import { junieHome, junieSessionsDir } from '../../settings.js';
 import { contractHome } from '../../util/paths.js';
 import type { SessionData } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import { filterJsonlEntries, segmentsUnder, sharedFileAt } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parseSession, toCanonicalRows } from './normalize.js';
@@ -115,6 +116,27 @@ function globalMemory(): MemorySource[] {
   }
 }
 
+/**
+ * A session's `events.jsonl` reads nothing else from its dir (pasted images
+ * live under `~/.junie`, outside the sessions root, and are not synced). Its
+ * title, `projectDir`, and start time come from the shared `index.jsonl`
+ * ({@link discover} enumerates sessions from it too), uploaded filtered to the
+ * selected sessions' lines.
+ */
+const sync: SyncFiles = {
+  companions: () => [],
+  sharedFiles: (root) => sharedFileAt(root, 'index.jsonl'),
+  filterShared(sharedPath, content, selected, root) {
+    if (sharedPath !== join(root.path, 'index.jsonl')) return '';
+    const ids = new Set<string>();
+    for (const p of selected) {
+      const segs = segmentsUnder(root.path, p);
+      if (segs?.length === 2 && segs[1] === 'events.jsonl') ids.add(segs[0]!);
+    }
+    return filterJsonlEntries(content, (e) => typeof e.sessionId === 'string' && ids.has(e.sessionId));
+  },
+};
+
 export const junieConnector: AgentConnector = {
   id: 'junie',
   label: 'Junie',
@@ -128,6 +150,7 @@ export const junieConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  sync,
   globalMemory,
   skills: junieSkills,
   subagents: junieSubagents,

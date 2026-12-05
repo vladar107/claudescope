@@ -11,12 +11,13 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { RawEvent } from '@claudescope/shared';
 import { claudeProjectsDir } from '../../settings.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
 import { globalMemory, memorySlugForCwd, projectMemory } from './memory.js';
 import { claudeCodeHooks, claudeCodeMcpServers, claudeCodePlugins } from './extensions.js';
@@ -498,6 +499,20 @@ async function loadSession(sessionId: string, paths: string[]): Promise<SessionD
   return { mainEvents, subagents };
 }
 
+/**
+ * A subagent transcript travels with the `agent-<id>.meta.json` sidecar that
+ * {@link readSubagentMeta} reads; a main transcript reads nothing beside it.
+ * Claude Code keeps no cross-project file under the projects dir.
+ */
+const sync: SyncFiles = {
+  companions(filePath, root) {
+    if (!segmentsUnder(root.path, filePath)?.includes('subagents')) return [];
+    const metaPath = filePath.replace(/\.jsonl$/, '.meta.json');
+    return metaPath !== filePath && isFileWithin(dirname(filePath), metaPath) ? [metaPath] : [];
+  },
+  ...NO_SHARED_FILES,
+};
+
 export const claudeCodeConnector: AgentConnector = {
   id: 'claude-code',
   label: 'Claude Code',
@@ -510,6 +525,7 @@ export const claudeCodeConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  sync,
   globalMemory,
   projectMemory,
   projectMemorySlug: memorySlugForCwd,
