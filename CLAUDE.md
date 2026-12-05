@@ -402,7 +402,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `file_path` column and every `WHERE file_path =` keep the raw path because
   `files.path` is compared literally. Only the Claude Code connector reads
   source paths directly; the normalize cache's sha1 names carry no
-  metacharacters.
+  metacharacters. `sqlPath` also refuses a file dated before 1970 on Windows:
+  DuckDB's stat of it throws an InternalException that invalidates the shared
+  database until a restart.
 - **Every SIGTERM of a recorded daemon PID goes through `terminateDaemon`**,
   which checks ownership first (`daemonOwnsPid` → `planWedgeAction`): a crashed
   daemon's PID can be recycled by an unrelated process, so `stop`, `restart`,
