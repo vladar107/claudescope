@@ -484,6 +484,13 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   are isolated per (connector, machine): a throwing root, an unreadable
   mirror dir, or a torn `mirror/<id>/machine.json` preserves that machine's
   indexed files and normalize cache. Only an absent `mirror/<id>/` prunes them.
+- **Download never prunes on doubt** (`sync/download.ts`). Nothing is created
+  under `mirror/<id>/` before that machine's manifest decrypts and validates
+  (a bare dir reads as a failed machine). Files are assembled in
+  `mirror/<id>/.staging/`, never inside a connector root, and renamed in once
+  verified. Prune, then `seq` and ETag, are written only after every file of
+  the pass succeeded, in that order, so a crash before them refetches the
+  manifest instead of trusting a 304.
 - **One copy of a session is indexed across machines.** When a session id
   appears in files from several machines, `loadFile` keeps local first, then
   the lowest machine id, and decides on the staged event AND aux session ids
