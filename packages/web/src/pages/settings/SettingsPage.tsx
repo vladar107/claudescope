@@ -10,6 +10,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router';
 import {
   DollarSign,
   Moon,
@@ -35,6 +36,7 @@ import { useRenderingPreferences } from '../../rendering/RenderingProvider.js';
 import { useServerStatus } from '../../status/StatusProvider.js';
 import { useTheme, type ThemeChoice } from '../../theme/ThemeProvider.js';
 import { SettingRow } from './SettingRow.js';
+import { SyncTab } from './SyncTab.js';
 import './settings.css';
 
 const THEME_OPTIONS: { value: ThemeChoice; label: string; icon: LucideIcon }[] = [
@@ -121,6 +123,15 @@ export function SettingsPage() {
   const [rebuildOpen, setRebuildOpen] = useState(false);
   const [rebuildBusy, setRebuildBusy] = useState(false);
 
+  // The open tab lives in the URL (`?tab=sync`) so a link can point at it;
+  // switching replaces the entry instead of stacking history. The draft lives
+  // here, so unsaved edits survive a tab switch.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const tab = searchParams.get('tab') === 'sync' ? 'sync' : 'general';
+  const selectTab = (t: 'general' | 'sync') =>
+    setSearchParams(t === 'general' ? {} : { tab: t }, { replace: true });
+  const [settingsRevision, setSettingsRevision] = useState(0);
+
   const { theme, setTheme } = useTheme();
   const {
     markdownEnabled,
@@ -161,6 +172,8 @@ export function SettingsPage() {
       ),
     [editable, draft],
   );
+  const dirtyKeySet = useMemo(() => new Set(dirtyKeys.map((s) => s.key)), [dirtyKeys]);
+  const syncRows = useMemo(() => editable.filter((s) => s.group === 'sync'), [editable]);
 
   const setDraftValue = useCallback((key: string, v: SettingValue) => {
     setDraft((d) => ({ ...d, [key]: v }));
@@ -191,7 +204,7 @@ export function SettingsPage() {
     const clientErrors: Record<string, string> = {};
     for (const s of dirtyKeys) {
       const v = draft[s.key];
-      if (s.type === 'path') {
+      if (s.type === 'path' || s.type === 'string') {
         const trimmed = String(v).trim();
         patch[s.key] = trimmed === '' ? null : trimmed; // empty clears to default
       } else if (s.type === 'number') {
@@ -218,6 +231,7 @@ export function SettingsPage() {
       seedDraft(res.settings);
       setWarnings(res.warnings);
       setFieldErrors({});
+      setSettingsRevision((r) => r + 1);
       const deferred = res.applied.filter((a) => !a.live).length;
       setNotice(
         deferred > 0 ? 'Saved — some changes take effect on the next start.' : 'Saved — applied live.',
@@ -343,289 +357,320 @@ export function SettingsPage() {
         </div>
       ) : null}
 
-      {/* ---- Service lifecycle (indexer) ---------------------------------- */}
-      <section className="tv-settings__section">
-        <div className="tv-settings__section-head">
-          <div>
-            <h2 className="tv-settings__section-title">Service Lifecycle</h2>
-            <p className="tv-settings__desc">
-              Controls background indexing — the app stays browsable while paused. The server
-              itself is managed from the terminal (<code className="tv-mono">claudescope stop</code>).
-            </p>
-          </div>
-          <span className={`tv-settings__chip tv-settings__chip--${state}`}>
-            <span className="tv-settings__chip-dot" aria-hidden="true" />
-            {(STATE_LABELS[state] ?? state).toUpperCase()}
-          </span>
-        </div>
-        <div className="tv-settings__tiles">
-          <ActionTile
-            icon={Play}
-            label="Start"
-            disabled={!paused || actionBusy !== null}
-            busy={actionBusy === 'start'}
-            onClick={() => void runIndexerAction('start')}
-          />
-          <ActionTile
-            icon={Square}
-            label="Stop"
-            disabled={paused || building || actionBusy !== null}
-            busy={actionBusy === 'stop'}
-            onClick={() => void runIndexerAction('stop')}
-          />
-          <ActionTile
-            icon={RotateCcw}
-            label="Restart"
-            disabled={building || actionBusy !== null}
-            busy={actionBusy === 'restart'}
-            onClick={() => void runIndexerAction('restart')}
-          />
-          <ActionTile
-            icon={DollarSign}
-            label="Price Sync"
-            busy={pricingBusy}
-            onClick={() => void syncPricing()}
-          />
-          <ActionTile
-            icon={RefreshCw}
-            label="Check Update"
-            busy={updateCheckBusy}
-            onClick={() => void checkUpdate()}
-          />
-        </div>
-        <div className="tv-settings__meta">
-          {system ? (
-            <>
-              v{system.version} · up {formatUptime(system.startedAt)}
-              {availableVersion ? (
-                <>
-                  {' · '}
-                  <span className="tv-settings__hint--warn">
-                    v{availableVersion} available:{' '}
-                    <code className="tv-mono">{system.updateCommand}</code>
-                  </span>
-                </>
-              ) : updateCheckError ? (
-                <span className="tv-settings__hint--warn"> · update check failed</span>
-              ) : updateCheckedNow ? (
-                ' · up to date (checked now)'
-              ) : system.latestVersion ? (
-                ' · no update in cached daily check'
-              ) : (
-                ' · update status unavailable'
-              )}
-            </>
-          ) : null}
-          {pricingResult ? <> · {pricingResult}</> : null}
-          {paused ? <> · paused until resumed or restart (not persisted)</> : null}
-        </div>
-      </section>
-
-      {/* ---- Global configuration | Appearance ---------------------------- */}
-      <div className="tv-settings__grid2">
-        <section className="tv-card tv-settings__card">
-          <h2 className="tv-settings__card-title">Global Configuration</h2>
-          <div className="tv-settings__row">
-            <div className="tv-settings__row-head">
-              <span className="tv-settings__label">Local Port</span>
-              <span className="tv-settings__badge tv-settings__badge--readonly">read-only</span>
-            </div>
-            <input
-              className="tv-settings__input tv-mono"
-              value={String(port?.value ?? '')}
-              disabled
-            />
-            <div className="tv-settings__hints">
-              <span className="tv-settings__hint">
-                Set with <code className="tv-mono">--port</code> or{' '}
-                <code className="tv-mono">$PORT</code>
-              </span>
-            </div>
-          </div>
-          {openBrowser ? (
-            <SettingRow
-              setting={openBrowser}
-              value={draft[openBrowser.key] ?? baselineOf(openBrowser)}
-              error={fieldErrors[openBrowser.key]}
-              dirty={dirtyKeys.some((d) => d.key === openBrowser.key)}
-              onChange={(v) => setDraftValue(openBrowser.key, v)}
-            />
-          ) : null}
-        </section>
-
-        <section className="tv-card tv-settings__card">
-          <h2 className="tv-settings__card-title">Appearance</h2>
-          <span className="tv-settings__label">Theme Preference</span>
-          <div className="tv-settings__theme-tiles" role="group" aria-label="Theme">
-            {THEME_OPTIONS.map((o) => {
-              const Icon = o.icon;
-              return (
-                <button
-                  key={o.value}
-                  type="button"
-                  className={
-                    theme === o.value
-                      ? 'tv-settings__theme-tile is-active'
-                      : 'tv-settings__theme-tile'
-                  }
-                  onClick={() => setTheme(o.value)}
-                  aria-pressed={theme === o.value}
-                >
-                  <Icon size={20} aria-hidden="true" />
-                  <span>{o.label}</span>
-                </button>
-              );
-            })}
-          </div>
-          <div className="tv-settings__hints">
-            <span className="tv-settings__hint">Stored per browser, not on the server.</span>
-          </div>
-          <div className="tv-settings__appearance-divider" />
-          <span className="tv-settings__label">Transcript Rendering</span>
-          <div
-            className="tv-settings__rendering-options"
-            role="group"
-            aria-label="Transcript rendering"
+      <div className="tv-settings__tabs" role="tablist" aria-label="Settings sections">
+        {(['general', 'sync'] as const).map((t) => (
+          <button
+            key={t}
+            type="button"
+            role="tab"
+            id={`tab-${t}`}
+            aria-selected={tab === t}
+            aria-controls={`panel-${t}`}
+            className={tab === t ? 'tv-tab is-active' : 'tv-tab'}
+            onClick={() => selectTab(t)}
           >
-            <label className="tv-settings__toggle">
-              <input
-                type="checkbox"
-                checked={markdownEnabled}
-                onChange={(event) => setMarkdownEnabled(event.target.checked)}
-              />
-              <span>Render Markdown</span>
-            </label>
-            <label
-              className={
-                markdownEnabled
-                  ? 'tv-settings__toggle'
-                  : 'tv-settings__toggle is-disabled'
-              }
-            >
-              <input
-                type="checkbox"
-                checked={mermaidEnabled}
-                disabled={!markdownEnabled}
-                onChange={(event) => setMermaidEnabled(event.target.checked)}
-              />
-              <span>Render Mermaid diagrams</span>
-            </label>
-          </div>
-          <div className="tv-settings__hints">
-            <span className="tv-settings__hint">
-              Applies immediately and is stored per browser. Individual transcript blocks can
-              override the Markdown default.
-            </span>
-          </div>
-        </section>
+            {t === 'general' ? 'General' : 'Sync'}
+          </button>
+        ))}
       </div>
 
-      {/* ---- Path configuration ------------------------------------------- */}
-      <section className="tv-card tv-settings__card">
-        <div className="tv-settings__card-head">
-          <h2 className="tv-settings__card-title">Path Configuration</h2>
-        </div>
-        <p className="tv-settings__desc">
-          Agent transcript sources are read-only — Claudescope never writes to them. Path changes
-          apply live; sessions from a previous directory leave the index.
-        </p>
-        <div className="tv-settings__row">
-          <div className="tv-settings__row-head">
-            <span className="tv-settings__label">Claudescope home</span>
-            <span className="tv-settings__badge tv-settings__badge--readonly">read-only</span>
-            <code className="tv-settings__envvar tv-mono">$CLAUDESCOPE_HOME</code>
-          </div>
-          <input
-            className="tv-settings__input tv-mono"
-            value={String(home?.value ?? '')}
-            disabled
-          />
-        </div>
-        <div className="tv-settings__grid2 tv-settings__grid2--tight">
-          {sources.map((s) => (
-            <SettingRow
-              key={s.key}
-              setting={s}
-              value={draft[s.key] ?? baselineOf(s)}
-              error={fieldErrors[s.key]}
-              dirty={dirtyKeys.some((d) => d.key === s.key)}
-              onChange={(v) => setDraftValue(s.key, v)}
-            />
-          ))}
-        </div>
-      </section>
+      {tab === 'general' ? (
+        <div id="panel-general" role="tabpanel" aria-labelledby="tab-general" className="tv-settings__panel">
+          {/* ---- Service lifecycle (indexer) ---------------------------------- */}
+          <section className="tv-settings__section">
+            <div className="tv-settings__section-head">
+              <div>
+                <h2 className="tv-settings__section-title">Service Lifecycle</h2>
+                <p className="tv-settings__desc">
+                  Controls background indexing — the app stays browsable while paused. The server
+                  itself is managed from the terminal (<code className="tv-mono">claudescope stop</code>).
+                </p>
+              </div>
+              <span className={`tv-settings__chip tv-settings__chip--${state}`}>
+                <span className="tv-settings__chip-dot" aria-hidden="true" />
+                {(STATE_LABELS[state] ?? state).toUpperCase()}
+              </span>
+            </div>
+            <div className="tv-settings__tiles">
+              <ActionTile
+                icon={Play}
+                label="Start"
+                disabled={!paused || actionBusy !== null}
+                busy={actionBusy === 'start'}
+                onClick={() => void runIndexerAction('start')}
+              />
+              <ActionTile
+                icon={Square}
+                label="Stop"
+                disabled={paused || building || actionBusy !== null}
+                busy={actionBusy === 'stop'}
+                onClick={() => void runIndexerAction('stop')}
+              />
+              <ActionTile
+                icon={RotateCcw}
+                label="Restart"
+                disabled={building || actionBusy !== null}
+                busy={actionBusy === 'restart'}
+                onClick={() => void runIndexerAction('restart')}
+              />
+              <ActionTile
+                icon={DollarSign}
+                label="Price Sync"
+                busy={pricingBusy}
+                onClick={() => void syncPricing()}
+              />
+              <ActionTile
+                icon={RefreshCw}
+                label="Check Update"
+                busy={updateCheckBusy}
+                onClick={() => void checkUpdate()}
+              />
+            </div>
+            <div className="tv-settings__meta">
+              {system ? (
+                <>
+                  v{system.version} · up {formatUptime(system.startedAt)}
+                  {availableVersion ? (
+                    <>
+                      {' · '}
+                      <span className="tv-settings__hint--warn">
+                        v{availableVersion} available:{' '}
+                        <code className="tv-mono">{system.updateCommand}</code>
+                      </span>
+                    </>
+                  ) : updateCheckError ? (
+                    <span className="tv-settings__hint--warn"> · update check failed</span>
+                  ) : updateCheckedNow ? (
+                    ' · up to date (checked now)'
+                  ) : system.latestVersion ? (
+                    ' · no update in cached daily check'
+                  ) : (
+                    ' · update status unavailable'
+                  )}
+                </>
+              ) : null}
+              {pricingResult ? <> · {pricingResult}</> : null}
+              {paused ? <> · paused until resumed or restart (not persisted)</> : null}
+            </div>
+          </section>
 
-      {/* ---- Advanced runtime + danger zone -------------------------------- */}
-      <section className="tv-card tv-settings__card">
-        <h2 className="tv-settings__card-title">Advanced Runtime</h2>
-        <div className="tv-settings__grid2">
-          <div>
-            {interval ? (
+          {/* ---- Global configuration | Appearance ---------------------------- */}
+          <div className="tv-settings__grid2">
+            <section className="tv-card tv-settings__card">
+              <h2 className="tv-settings__card-title">Global Configuration</h2>
               <div className="tv-settings__row">
                 <div className="tv-settings__row-head">
-                  <span className="tv-settings__label">Reindex Interval (ms)</span>
-                  {interval.source === 'env' ? (
-                    <span className="tv-settings__badge tv-settings__badge--env">env</span>
-                  ) : null}
+                  <span className="tv-settings__label">Local Port</span>
+                  <span className="tv-settings__badge tv-settings__badge--readonly">read-only</span>
                 </div>
-                <div className="tv-settings__slider-row">
-                  <input
-                    type="range"
-                    className="tv-settings__slider"
-                    min={0}
-                    max={60000}
-                    step={1000}
-                    value={Math.min(intervalNum, 60000)}
-                    onChange={(e) => setDraftValue(interval.key, e.target.value)}
-                    aria-label="Reindex interval"
-                  />
-                  <input
-                    type="number"
-                    className={
-                      fieldErrors[interval.key]
-                        ? 'tv-settings__input tv-settings__input--num tv-mono is-invalid'
-                        : 'tv-settings__input tv-settings__input--num tv-mono'
-                    }
-                    value={intervalDraft}
-                    onChange={(e) => setDraftValue(interval.key, e.target.value)}
-                  />
-                </div>
+                <input
+                  className="tv-settings__input tv-mono"
+                  value={String(port?.value ?? '')}
+                  disabled
+                />
                 <div className="tv-settings__hints">
-                  {fieldErrors[interval.key] ? (
-                    <span className="tv-settings__hint tv-settings__hint--error">
-                      {fieldErrors[interval.key]}
-                    </span>
-                  ) : null}
                   <span className="tv-settings__hint">
-                    How often the agent sources are scanned for new sessions. 0 disables.
+                    Set with <code className="tv-mono">--port</code> or{' '}
+                    <code className="tv-mono">$PORT</code>
                   </span>
-                  {interval.source === 'env' && interval.fileValue !== undefined ? (
-                    <span className="tv-settings__hint tv-settings__hint--warn">
-                      Saved value is overridden by ${interval.envVar}
-                    </span>
-                  ) : null}
                 </div>
               </div>
-            ) : null}
+              {openBrowser ? (
+                <SettingRow
+                  setting={openBrowser}
+                  value={draft[openBrowser.key] ?? baselineOf(openBrowser)}
+                  error={fieldErrors[openBrowser.key]}
+                  dirty={dirtyKeys.some((d) => d.key === openBrowser.key)}
+                  onChange={(v) => setDraftValue(openBrowser.key, v)}
+                />
+              ) : null}
+            </section>
+
+            <section className="tv-card tv-settings__card">
+              <h2 className="tv-settings__card-title">Appearance</h2>
+              <span className="tv-settings__label">Theme Preference</span>
+              <div className="tv-settings__theme-tiles" role="group" aria-label="Theme">
+                {THEME_OPTIONS.map((o) => {
+                  const Icon = o.icon;
+                  return (
+                    <button
+                      key={o.value}
+                      type="button"
+                      className={
+                        theme === o.value
+                          ? 'tv-settings__theme-tile is-active'
+                          : 'tv-settings__theme-tile'
+                      }
+                      onClick={() => setTheme(o.value)}
+                      aria-pressed={theme === o.value}
+                    >
+                      <Icon size={20} aria-hidden="true" />
+                      <span>{o.label}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <div className="tv-settings__hints">
+                <span className="tv-settings__hint">Stored per browser, not on the server.</span>
+              </div>
+              <div className="tv-settings__appearance-divider" />
+              <span className="tv-settings__label">Transcript Rendering</span>
+              <div
+                className="tv-settings__rendering-options"
+                role="group"
+                aria-label="Transcript rendering"
+              >
+                <label className="tv-settings__toggle">
+                  <input
+                    type="checkbox"
+                    checked={markdownEnabled}
+                    onChange={(event) => setMarkdownEnabled(event.target.checked)}
+                  />
+                  <span>Render Markdown</span>
+                </label>
+                <label
+                  className={
+                    markdownEnabled
+                      ? 'tv-settings__toggle'
+                      : 'tv-settings__toggle is-disabled'
+                  }
+                >
+                  <input
+                    type="checkbox"
+                    checked={mermaidEnabled}
+                    disabled={!markdownEnabled}
+                    onChange={(event) => setMermaidEnabled(event.target.checked)}
+                  />
+                  <span>Render Mermaid diagrams</span>
+                </label>
+              </div>
+              <div className="tv-settings__hints">
+                <span className="tv-settings__hint">
+                  Applies immediately and is stored per browser. Individual transcript blocks can
+                  override the Markdown default.
+                </span>
+              </div>
+            </section>
           </div>
 
-          <div className="tv-settings__danger">
-            <h3 className="tv-settings__danger-title">⚠ Danger Zone</h3>
+          {/* ---- Path configuration ------------------------------------------- */}
+          <section className="tv-card tv-settings__card">
+            <div className="tv-settings__card-head">
+              <h2 className="tv-settings__card-title">Path Configuration</h2>
+            </div>
             <p className="tv-settings__desc">
-              Discards the local index (a rebuildable cache) and re-indexes every transcript.
-              History is re-priced at current rates. Cannot be undone.
+              Agent transcript sources are read-only — Claudescope never writes to them. Path changes
+              apply live; sessions from a previous directory leave the index.
             </p>
-            <button
-              type="button"
-              className="tv-btn tv-btn--danger"
-              disabled={building}
-              onClick={() => setRebuildOpen(true)}
-            >
-              Rebuild Index
-            </button>
-          </div>
+            <div className="tv-settings__row">
+              <div className="tv-settings__row-head">
+                <span className="tv-settings__label">Claudescope home</span>
+                <span className="tv-settings__badge tv-settings__badge--readonly">read-only</span>
+                <code className="tv-settings__envvar tv-mono">$CLAUDESCOPE_HOME</code>
+              </div>
+              <input
+                className="tv-settings__input tv-mono"
+                value={String(home?.value ?? '')}
+                disabled
+              />
+            </div>
+            <div className="tv-settings__grid2 tv-settings__grid2--tight">
+              {sources.map((s) => (
+                <SettingRow
+                  key={s.key}
+                  setting={s}
+                  value={draft[s.key] ?? baselineOf(s)}
+                  error={fieldErrors[s.key]}
+                  dirty={dirtyKeys.some((d) => d.key === s.key)}
+                  onChange={(v) => setDraftValue(s.key, v)}
+                />
+              ))}
+            </div>
+          </section>
+
+          {/* ---- Advanced runtime + danger zone -------------------------------- */}
+          <section className="tv-card tv-settings__card">
+            <h2 className="tv-settings__card-title">Advanced Runtime</h2>
+            <div className="tv-settings__grid2">
+              <div>
+                {interval ? (
+                  <div className="tv-settings__row">
+                    <div className="tv-settings__row-head">
+                      <span className="tv-settings__label">Reindex Interval (ms)</span>
+                      {interval.source === 'env' ? (
+                        <span className="tv-settings__badge tv-settings__badge--env">env</span>
+                      ) : null}
+                    </div>
+                    <div className="tv-settings__slider-row">
+                      <input
+                        type="range"
+                        className="tv-settings__slider"
+                        min={0}
+                        max={60000}
+                        step={1000}
+                        value={Math.min(intervalNum, 60000)}
+                        onChange={(e) => setDraftValue(interval.key, e.target.value)}
+                        aria-label="Reindex interval"
+                      />
+                      <input
+                        type="number"
+                        className={
+                          fieldErrors[interval.key]
+                            ? 'tv-settings__input tv-settings__input--num tv-mono is-invalid'
+                            : 'tv-settings__input tv-settings__input--num tv-mono'
+                        }
+                        value={intervalDraft}
+                        onChange={(e) => setDraftValue(interval.key, e.target.value)}
+                      />
+                    </div>
+                    <div className="tv-settings__hints">
+                      {fieldErrors[interval.key] ? (
+                        <span className="tv-settings__hint tv-settings__hint--error">
+                          {fieldErrors[interval.key]}
+                        </span>
+                      ) : null}
+                      <span className="tv-settings__hint">
+                        How often the agent sources are scanned for new sessions. 0 disables.
+                      </span>
+                      {interval.source === 'env' && interval.fileValue !== undefined ? (
+                        <span className="tv-settings__hint tv-settings__hint--warn">
+                          Saved value is overridden by ${interval.envVar}
+                        </span>
+                      ) : null}
+                    </div>
+                  </div>
+                ) : null}
+              </div>
+
+              <div className="tv-settings__danger">
+                <h3 className="tv-settings__danger-title">⚠ Danger Zone</h3>
+                <p className="tv-settings__desc">
+                  Discards the local index (a rebuildable cache) and re-indexes every transcript.
+                  History is re-priced at current rates. Cannot be undone.
+                </p>
+                <button
+                  type="button"
+                  className="tv-btn tv-btn--danger"
+                  disabled={building}
+                  onClick={() => setRebuildOpen(true)}
+                >
+                  Rebuild Index
+                </button>
+              </div>
+            </div>
+          </section>
         </div>
-      </section>
+      ) : (
+        <SyncTab
+          rows={syncRows}
+          draft={draft}
+          fieldErrors={fieldErrors}
+          dirtyKeys={dirtyKeySet}
+          onChange={setDraftValue}
+          baselineOf={baselineOf}
+          settingsRevision={settingsRevision}
+        />
+      )}
 
       {rebuildOpen ? (
         <ConfirmDialog

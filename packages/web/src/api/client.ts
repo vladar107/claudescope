@@ -42,6 +42,11 @@ import type {
   SkillsResponse,
   SourcesResponse,
   SubagentsResponse,
+  SyncCredentialsRequest,
+  SyncPassphraseRequest,
+  SyncProjectsRequest,
+  SyncResponse,
+  SyncRunStartedResponse,
   SystemInfoResponse,
   ToolUsageKind,
   ToolUsageResponse,
@@ -474,5 +479,57 @@ export const api = {
   /** POST /api/system/update-check — bypass the daily cache and check now. */
   refreshUpdateCheck(signal?: AbortSignal): Promise<SystemInfoResponse> {
     return request<SystemInfoResponse>('/system/update-check', { method: 'POST', signal });
+  },
+
+  /** GET /api/sync — sync setup and status; secrets appear only as booleans. */
+  getSync(signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>('/sync', { signal });
+  },
+
+  /** POST /api/sync/push — 202; the outcome lands in the status. */
+  syncPush(signal?: AbortSignal): Promise<SyncRunStartedResponse> {
+    return request<SyncRunStartedResponse>('/sync/push', { method: 'POST', body: {}, signal });
+  },
+
+  /** POST /api/sync/pull — 202; the outcome lands in the status. */
+  syncPull(signal?: AbortSignal): Promise<SyncRunStartedResponse> {
+    return request<SyncRunStartedResponse>('/sync/pull', { method: 'POST', body: {}, signal });
+  },
+
+  /** PUT /api/sync/credentials — save the S3 secret, or clear it with `null`. */
+  setSyncCredentials(req: SyncCredentialsRequest, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>('/sync/credentials', { method: 'PUT', body: req, signal });
+  },
+
+  /** POST /api/sync/passphrase — open the bucket, or initialise it with `create`. */
+  setupSyncPassphrase(req: SyncPassphraseRequest, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>('/sync/passphrase', { method: 'POST', body: req, signal });
+  },
+
+  /** PUT /api/sync/projects — replace the projects this machine uploads. */
+  setSyncProjects(req: SyncProjectsRequest, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>('/sync/projects', { method: 'PUT', body: req, signal });
+  },
+
+  /** POST /api/sync/machines/:id/forget — stop pulling a machine and drop its mirror. */
+  forgetSyncMachine(id: string, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(`/sync/machines/${encodeURIComponent(id)}/forget`, {
+      method: 'POST',
+      body: {},
+      signal,
+    });
+  },
+
+  /** DELETE /api/sync/machines/:id/forget — pull a forgotten machine again. */
+  unforgetSyncMachine(id: string, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(`/sync/machines/${encodeURIComponent(id)}/forget`, {
+      method: 'DELETE',
+      signal,
+    });
+  },
+
+  /** POST /api/sync/mirror/delete — remove every downloaded machine. */
+  deleteSyncMirror(signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>('/sync/mirror/delete', { method: 'POST', body: {}, signal });
   },
 };
