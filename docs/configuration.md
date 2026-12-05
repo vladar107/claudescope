@@ -17,6 +17,14 @@ All optional — set via environment variables.
 | `GROK_SESSIONS_DIR`   | `~/.grok/sessions`     | Where to read xAI Grok CLI transcripts from. A leading `~` is expanded. |
 | `CLAUDESCOPE_HOME`    | `~/.claudescope`       | Where the app keeps its own state (index, pricing copy, logs, PID).    |
 | `CLAUDESCOPE_MACHINE_NAME` | hostname    | The name other machines show on this machine's sessions once sync is on. |
+| `CLAUDESCOPE_SYNC_ENDPOINT` | unset       | S3-compatible endpoint for sync, as an http(s) origin without a path. |
+| `CLAUDESCOPE_SYNC_REGION` | `auto`        | Region used to sign sync requests. |
+| `CLAUDESCOPE_SYNC_BUCKET` | unset         | Bucket that holds the synced transcripts. |
+| `CLAUDESCOPE_SYNC_ACCESS_KEY_ID` | unset  | Access key ID for the sync bucket. |
+| `CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY` | unset | Secret access key for the sync bucket. Overrides the saved one. |
+| `CLAUDESCOPE_SYNC_DOWNLOAD` | off         | Set to `1` to download other machines' sessions. |
+| `CLAUDESCOPE_SYNC_PUSH_INTERVAL_MS` | `300000` | How often to push this machine's opted-in projects. `0` disables; otherwise at least `60000`. |
+| `CLAUDESCOPE_SYNC_PULL_INTERVAL_MS` | `300000` | How often to pull other machines' sessions. `0` disables; otherwise at least `60000`. |
 | `DUCKDB_EXTENSION_DIR`| `~/.claudescope/duckdb-extensions` | Where DuckDB keeps its `json`/`fts` extensions. Point it at `~/.duckdb/extensions` to reuse a machine-wide cache. |
 | `REINDEX_INTERVAL_MS` | `15000`                | How often to auto-pick-up new/updated sessions. Set `0` to disable.    |
 | `FTS_REBUILD_MIN_INTERVAL_MS` | `60000`       | Minimum gap between full-text index rebuilds while sessions keep changing; the first quiet scan catches up. Set `0` to rebuild on every scan. |

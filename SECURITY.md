@@ -60,6 +60,14 @@ None of these are misused; they're listed here so you can verify that.
   A directory or file an older version created with the default umask keeps its
   old mode, so run `chmod -R go-rwx ~/.claudescope` to tighten those.
 
+### Sync state
+
+With sync configured, `~/.claudescope/sync/` holds the S3 secret access key
+(`credentials.json`, unless `CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY` supplies it),
+the encryption keys derived per bucket (`keys-<hash>.json`), the opted-in
+projects, and the sync status, all owner-only. The passphrase is never stored.
+The settings and sync APIs report secrets only as set or unset.
+
 ### Network
 
 - **Binds to `127.0.0.1` only** (`packages/server/src/index.ts`) — the server is
