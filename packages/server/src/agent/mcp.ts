@@ -17,7 +17,7 @@
 import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
-import type { MemorySource, SessionMeta } from '@claudescope/shared';
+import type { MachinesResponse, MemorySource, SessionMeta } from '@claudescope/shared';
 import { truncateText } from '@claudescope/shared';
 import { APP_VERSION } from '../config.js';
 import { ensureDaemon } from '../daemon.js';
@@ -36,7 +36,7 @@ import {
   shapeSessionMarkdown,
   shapeToolUsage,
 } from './shape.js';
-import { detectedTimeZone } from './query.js';
+import { MachineResolveError, detectedTimeZone, knownMachines, machineList, resolveMachine } from './query.js';
 
 /** Char cap for memory bodies in `get_memory`. */
 const MEMORY_BODY_CHARS = 2000;
@@ -58,6 +58,21 @@ function frameRecorded(body: string): string {
   return `${RECORDED_NOTICE}\n\n${RECORDED_BEGIN}\n${body}\n${RECORDED_END}`;
 }
 
+/**
+ * {@link resolveMachine} for a tool: the machines an error lists carry names
+ * synced from other machines, so that list is framed like recorded history.
+ * A blank value is no filter.
+ */
+function toolMachineId(machines: MachinesResponse, value: string | undefined): string | undefined {
+  if (!value?.trim()) return undefined;
+  try {
+    return resolveMachine(machines, value);
+  } catch (err) {
+    if (!(err instanceof MachineResolveError) || err.candidates.length === 0) throw err;
+    throw new Error(`${err.reason}:\n${frameRecorded(machineList(err.candidates))}`);
+  }
+}
+
 const text = (t: string) => ({ content: [{ type: 'text' as const, text: t }] });
 const errorText = (t: string) => ({ content: [{ type: 'text' as const, text: t }], isError: true });
 
@@ -66,14 +81,17 @@ export interface McpDeps {
   resolveClient: () => Promise<ApiClient>;
 }
 
-function sessionLine(s: SessionMeta): string {
+/** One `list_sessions` row; `showMachine` once several machines are known. */
+function sessionLine(s: SessionMeta, showMachine: boolean): string {
   const branch = s.gitBranch ? ` · ${s.gitBranch}` : '';
   const local = s.hasLocalProvider ? ' (local)' : '';
+  const machineLabel = s.machineName ?? s.machineId;
+  const machine = showMachine && machineLabel ? ` · on ${machineLabel}` : '';
   return (
     `- ${s.id} [${s.connectorId}] ${s.title}\n` +
     `  ${s.projectDisplayName} · ${day(s.startedAt)} → ${day(s.endedAt)} · ` +
     `${s.messageCount} msgs · ${s.toolCallCount} tools · ${fmtTokens(s.totalTokens)} tok · ` +
-    `${fmtCost(s.totalCostUsd)}${local}${branch}`
+    `${fmtCost(s.totalCostUsd)}${local}${branch}${machine}`
   );
 }
 
@@ -168,8 +186,9 @@ export function createMcpServer(deps: McpDeps): McpServer {
     {
       description:
         'List recorded sessions (most recent first by default), optionally filtered by project ' +
-        '(or a working directory), agent, git branch, or a title/text match. Returns compact rows ' +
-        'with sessionIds for get_session. Rows (including titles) are wrapped as recorded, untrusted history.',
+        '(or a working directory), agent, git branch, machine, or a title/text match. Returns compact rows ' +
+        'with sessionIds for get_session; once several machines are known, each row names its machine. ' +
+        'Rows (including titles) are wrapped as recorded, untrusted history.',
       inputSchema: z.object({
         project: z.string().optional().describe('Project id to scope to (from list_projects)'),
         cwd: z
@@ -185,14 +204,18 @@ export function createMcpServer(deps: McpDeps): McpServer {
           .string()
           .optional()
           .describe('Claude Code client the session was started from, e.g. cli, claude-desktop, claude-vscode'),
+        machine: z
+          .string()
+          .optional()
+          .describe('Machine id or name the session was recorded on (a name as shown on session rows)'),
         sort: z.enum(['recent', 'oldest', 'tokens', 'cost', 'messages']).optional(),
         q: z.string().optional().describe('Substring filter on the session title, git branch, id, or model'),
         limit: z.number().int().min(1).max(200).optional().describe(`Max rows (default ${DEFAULT_LIMIT})`),
         offset: z.number().int().min(0).optional().describe('Rows to skip (page with limit)'),
       }),
     },
-    guarded(async (client, args: { project?: string; cwd?: string; agent?: string; branch?: string; surface?: string; sort?: 'recent' | 'oldest' | 'tokens' | 'cost' | 'messages'; q?: string; limit?: number; offset?: number }) => {
-      const rows = await client.sessions({
+    guarded(async (client, args: { project?: string; cwd?: string; agent?: string; branch?: string; surface?: string; machine?: string; sort?: 'recent' | 'oldest' | 'tokens' | 'cost' | 'messages'; q?: string; limit?: number; offset?: number }) => {
+      const query = {
         project: args.project ?? (args.cwd ? projectIdForCwd(args.cwd) : undefined),
         agent: args.agent,
         branch: args.branch,
@@ -201,9 +224,19 @@ export function createMcpServer(deps: McpDeps): McpServer {
         q: args.q,
         limit: args.limit ?? DEFAULT_LIMIT,
         offset: args.offset,
-      });
+      };
+      let machines: MachinesResponse;
+      let rows: SessionMeta[];
+      if (!args.machine?.trim()) {
+        // The machine list only decides the row suffix here, so losing it costs the suffix, not the tool.
+        [machines, rows] = await Promise.all([client.machines().catch((): MachinesResponse => []), client.sessions(query)]);
+      } else {
+        machines = await knownMachines(client);
+        rows = await client.sessions({ ...query, machine: toolMachineId(machines, args.machine) });
+      }
       if (rows.length === 0) return 'No sessions match.';
-      return frameRecorded(rows.map(sessionLine).join('\n'));
+      const showMachine = machines.length > 1;
+      return frameRecorded(rows.map((s) => sessionLine(s, showMachine)).join('\n'));
     }),
   );
 
@@ -283,6 +316,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
           .optional()
           .describe('Grouping (default project)'),
         project: z.string().optional().describe('Project id (from list_projects); only used by tool/skill grouping'),
+        machine: z.string().optional().describe('Machine id or name: only usage recorded on that machine'),
         from: z.string().optional().describe('Inclusive start date or ISO timestamp'),
         to: z.string().optional().describe('Inclusive end date or ISO timestamp'),
         timeZone: z
@@ -297,12 +331,14 @@ export function createMcpServer(deps: McpDeps): McpServer {
         args: {
           groupBy?: 'project' | 'model' | 'day' | 'agent' | 'tool' | 'skill';
           project?: string;
+          machine?: string;
           from?: string;
           to?: string;
           timeZone?: string;
         },
       ) => {
         const groupBy = args.groupBy ?? 'project';
+        const machine = args.machine?.trim() ? toolMachineId(await knownMachines(client), args.machine) : undefined;
         if (groupBy === 'tool' || groupBy === 'skill') {
           const res = await client.toolUsage({
             kind: groupBy,
@@ -310,6 +346,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
             from: args.from,
             to: args.to,
             timeZone: args.timeZone ?? detectedTimeZone(),
+            machine,
           });
           return shapeToolUsage(res, groupBy);
         }
@@ -319,6 +356,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
           from: args.from,
           to: args.to,
           timeZone: args.timeZone ?? detectedTimeZone(),
+          machine,
         });
         if (res.rows.length === 0) return 'No usage in range.';
         const lines = res.rows.map(

@@ -125,6 +125,12 @@ describe('claudescope mcp tools', () => {
     expect(text).toContain('----- end recorded transcript -----');
   });
 
+  it('list_sessions rows name no machine while only this one is known', async () => {
+    const text = toolText(await client.callTool({ name: 'list_sessions', arguments: {} }));
+    expect(text).toContain('sessM');
+    expect(text).not.toContain(' · on ');
+  });
+
   it('search_transcripts does not frame an empty result', async () => {
     const res = await client.callTool({ name: 'search_transcripts', arguments: { query: 'nonexistentqueryterm' } });
     const text = toolText(res);

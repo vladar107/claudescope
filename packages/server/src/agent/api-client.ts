@@ -15,6 +15,7 @@ import type {
   HealthResponse,
   LiveQuery,
   LiveResponse,
+  MachinesResponse,
   MemoryResponse,
   ProjectMemoryResponse,
   ProjectsResponse,
@@ -60,6 +61,10 @@ export class ApiClient {
 
   projects(): Promise<ProjectsResponse> {
     return this.get('/api/projects');
+  }
+
+  machines(): Promise<MachinesResponse> {
+    return this.get('/api/machines');
   }
 
   sessions(q: SessionsQuery = {}): Promise<SessionMeta[]> {

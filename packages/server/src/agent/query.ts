@@ -14,12 +14,14 @@ import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
 import type {
   AnalyticsGroupBy,
   LiveSession,
+  MachinesResponse,
   SearchScope,
   SearchType,
   SessionMeta,
   SessionSort,
 } from '@claudescope/shared';
 import { LIVE_DEFAULT_WINDOW_MINUTES, digestToMarkdown } from '@claudescope/shared';
+import { isMachineId } from '../machine.js';
 import { ApiError, type ApiClient } from './api-client.js';
 import { matchProject, resolveById, resolveByProject, type ResolveResult } from './resolve.js';
 import {
@@ -51,7 +53,70 @@ export function detectedTimeZone(): string {
 /** Cap for free-text columns (titles, cwds) so one long value can't blow up the table. */
 const MAX_CELL = 60;
 
+/** How long {@link knownMachines} waits for a just-started daemon to know its machines, and how often it asks. */
+const MACHINES_WAIT_MS = 5000;
+const MACHINES_POLL_MS = 250;
+
 const clip = (s: string): string => (s.length > MAX_CELL ? `${s.slice(0, MAX_CELL - 1)}…` : s);
+
+export const machineList = (machines: MachinesResponse): string =>
+  machines.map((m) => `${JSON.stringify(m.name)} (${m.id})`).join(', ');
+
+/** A machine value that names no single machine; `candidates` are the machines to pick from. */
+export class MachineResolveError extends Error {
+  constructor(
+    readonly reason: string,
+    readonly candidates: MachinesResponse,
+  ) {
+    super(candidates.length > 0 ? `${reason}: ${machineList(candidates)}` : reason);
+  }
+}
+
+/**
+ * The machine id a `--machine` / MCP `machine` value names: a known id (any
+ * case), else the one machine with that exact name, else the one with that
+ * name in any case. Names come from other machines through sync, so the error
+ * quotes them. An unknown UUID passes through only while no machine is known
+ * (the daemon's machine map is still empty): there a correct id must not
+ * fail, and anywhere else it is a typo that would silently match nothing.
+ */
+export function resolveMachine(machines: MachinesResponse, value: string): string {
+  const v = value.trim();
+  const lower = v.toLowerCase();
+  if (machines.some((m) => m.id === lower)) return lower;
+  if (machines.length === 0) {
+    if (isMachineId(lower)) return lower;
+    throw new MachineResolveError(
+      `Unknown machine ${JSON.stringify(v)}: no machines are known yet; retry in a few seconds`,
+      [],
+    );
+  }
+  for (const matches of [machines.filter((m) => m.name === v), machines.filter((m) => m.name.toLowerCase() === lower)]) {
+    if (matches.length === 1) return matches[0]!.id;
+    if (matches.length > 1) throw new MachineResolveError(`Machine name ${JSON.stringify(v)} is ambiguous; pass the id`, matches);
+  }
+  throw new MachineResolveError(`Unknown machine ${JSON.stringify(v)}; known machines`, machines);
+}
+
+/**
+ * The daemon's machine list. A daemon the CLI just started answers health
+ * before its machine map is seeded, so an empty list is polled briefly before
+ * it counts.
+ */
+export async function knownMachines(client: ApiClient, waitMs = MACHINES_WAIT_MS): Promise<MachinesResponse> {
+  const deadline = Date.now() + waitMs;
+  let machines = await client.machines();
+  while (machines.length === 0 && Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, MACHINES_POLL_MS));
+    machines = await client.machines();
+  }
+  return machines;
+}
+
+/** {@link resolveMachine} against {@link knownMachines}; no request without a value. */
+export async function machineIdFor(client: ApiClient, value: string | undefined): Promise<string | undefined> {
+  return value === undefined ? undefined : resolveMachine(await knownMachines(client), value);
+}
 
 export interface SearchArgs {
   query: string;
@@ -83,6 +148,8 @@ export interface SessionsArgs {
   agent?: string;
   branch?: string;
   surface?: string;
+  /** Machine id or name; resolved through {@link resolveMachine}. */
+  machine?: string;
   sort?: SessionSort;
   q?: string;
   limit?: number;
@@ -97,6 +164,7 @@ export async function querySessions(client: ApiClient, args: SessionsArgs): Prom
     agent: args.agent,
     branch: args.branch,
     surface: args.surface,
+    machine: await machineIdFor(client, args.machine),
     sort: args.sort,
     q: args.q,
     limit: args.limit ?? DEFAULT_LIMIT,
@@ -165,11 +233,14 @@ export interface AnalyticsArgs {
   from?: string;
   to?: string;
   timeZone?: string;
+  /** Machine id or name; resolved through {@link resolveMachine}. */
+  machine?: string;
   json?: boolean;
 }
 
 export async function queryAnalytics(client: ApiClient, args: AnalyticsArgs): Promise<string> {
   const groupBy = args.groupBy ?? 'project';
+  const machine = await machineIdFor(client, args.machine);
   if (groupBy === 'tool' || groupBy === 'skill') {
     const res = await client.toolUsage({
       kind: groupBy,
@@ -177,6 +248,7 @@ export async function queryAnalytics(client: ApiClient, args: AnalyticsArgs): Pr
       from: args.from,
       to: args.to,
       timeZone: args.timeZone,
+      machine,
     });
     if (args.json) return json(res);
     return shapeToolUsage(res, groupBy);
@@ -188,6 +260,7 @@ export async function queryAnalytics(client: ApiClient, args: AnalyticsArgs): Pr
     from: args.from,
     to: args.to,
     timeZone: args.timeZone,
+    machine,
   });
   if (args.json) return json(res);
   if (res.rows.length === 0) return 'No usage in range.';
