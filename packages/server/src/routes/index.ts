@@ -1,6 +1,6 @@
 /**
  * API route registration. Wires the health check plus every feature route per
- * the API contract: projects, sessions (list + detail), search, analytics,
+ * the API contract: projects, project links, sessions (list + detail), search, analytics,
  * machines, sources, memory, skills, subagents, extensions, and reindex.
  */
 
@@ -12,6 +12,7 @@ import { BadRequestError } from '../params.js';
 import { getIndexerStatus } from '../indexer-lifecycle.js';
 import { updateAvailable } from '../update-check.js';
 import { registerProjectsRoute } from './projects.js';
+import { registerProjectLinksRoutes } from './project-links.js';
 import { registerSessionsRoutes } from './sessions.js';
 import { registerMachinesRoute } from './machines.js';
 import { registerLiveRoutes } from './live.js';
@@ -87,6 +88,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   });
 
   await registerProjectsRoute(app);
+  await registerProjectLinksRoutes(app);
   await registerSessionsRoutes(app);
   await registerMachinesRoute(app);
   await registerLiveRoutes(app);

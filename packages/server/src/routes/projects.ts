@@ -7,10 +7,11 @@
  */
 
 import type { FastifyInstance } from 'fastify';
-import type { AgentBreakdown, MachineBreakdown, ProjectMeta, SurfaceBreakdown } from '@claudescope/shared';
+import type { AgentBreakdown, MachineBreakdown, ProjectMeta, ProjectSource, SurfaceBreakdown } from '@claudescope/shared';
 import { getConnection, queryRows } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
-import { getKnownMachines } from '../data/index.js';
+import { getKnownMachines, type KnownMachine } from '../data/index.js';
+import { getProjectLinks } from '../data/project-links.js';
 import { displayNameFromCwd, projectIdFromCwd } from '../data/project-id.js';
 
 export async function registerProjectsRoute(app: FastifyInstance): Promise<void> {
@@ -97,20 +98,19 @@ export async function registerProjectsRoute(app: FastifyInstance): Promise<void>
       list.push({ machineId, ...(machineName ? { machineName } : {}), sessionCount: rd.num('session_count') });
       machinesByCwd.set(cwd, list);
     }
-    const isLocal = (m: MachineBreakdown): number => Number(known.get(m.machineId)?.isLocal ?? false);
-    for (const list of machinesByCwd.values()) {
-      list.sort(
-        (a, b) =>
-          isLocal(b) - isLocal(a) ||
-          (a.machineName ?? a.machineId).localeCompare(b.machineName ?? b.machineId) ||
-          a.machineId.localeCompare(b.machineId),
-      );
-    }
+    const machineKey = (m: MachineBreakdown): MachineKey => ({
+      isLocal: known.get(m.machineId)?.isLocal ?? false,
+      name: m.machineName ?? m.machineId,
+      id: m.machineId,
+    });
+    for (const list of machinesByCwd.values()) list.sort((a, b) => compareMachines(machineKey(a), machineKey(b)));
+    const sourcesByCwd = projectSources(known, machinesByCwd);
 
     return rows.map((r): ProjectMeta => {
       const rd = readRow(r, 'projects');
       const cwd = rd.str('cwd');
       const agents = agentsByCwd.get(cwd) ?? [];
+      const sources = sourcesByCwd?.get(cwd);
       return {
         id: projectIdFromCwd(cwd),
         cwd,
@@ -123,9 +123,66 @@ export async function registerProjectsRoute(app: FastifyInstance): Promise<void>
         agents,
         surfaces: surfacesByCwd.get(cwd) ?? [],
         machines: machinesByCwd.get(cwd) ?? [],
+        ...(sourcesByCwd ? { sources: sources ?? [] } : {}),
       };
     });
   });
+}
+
+interface MachineKey {
+  isLocal: boolean;
+  name: string;
+  id: string;
+}
+
+/** The local machine first, then by name, then by id. */
+function compareMachines(a: MachineKey, b: MachineKey): number {
+  return Number(b.isLocal) - Number(a.isLocal) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
+}
+
+/**
+ * The machines in each project, by project cwd, or null with one machine
+ * known. The local machine's part comes from the per-machine breakdown; the
+ * remote ones from the project-links snapshot of the last `sessions` rebuild,
+ * which holds each remote project's raw cwd (the column itself is rewritten
+ * when linked).
+ */
+function projectSources(
+  known: ReadonlyMap<string, KnownMachine>,
+  machinesByCwd: ReadonlyMap<string, MachineBreakdown[]>,
+): Map<string, ProjectSource[]> | null {
+  if (known.size <= 1) return null;
+  const byCwd = new Map<string, ProjectSource[]>();
+  const add = (projectCwd: string, source: ProjectSource): void => {
+    const list = byCwd.get(projectCwd) ?? [];
+    list.push(source);
+    byCwd.set(projectCwd, list);
+  };
+
+  for (const [cwd, list] of machinesByCwd) {
+    for (const m of list) {
+      if (!known.get(m.machineId)?.isLocal) continue;
+      add(cwd, { machineId: m.machineId, machineName: m.machineName ?? m.machineId, isLocal: true, cwd });
+    }
+  }
+
+  for (const l of getProjectLinks()) {
+    if (known.get(l.machineId)?.isLocal) continue;
+    add(l.localCwd ?? l.remoteCwd, {
+      machineId: l.machineId,
+      machineName: known.get(l.machineId)?.name ?? l.machineId,
+      isLocal: false,
+      cwd: l.remoteCwd,
+      ...(l.link ? { link: l.link } : {}),
+      ...(l.rule ? { rule: l.rule } : {}),
+    });
+  }
+
+  const sourceKey = (s: ProjectSource): MachineKey => ({ isLocal: s.isLocal, name: s.machineName, id: s.machineId });
+  for (const list of byCwd.values()) {
+    list.sort((a, b) => compareMachines(sourceKey(a), sourceKey(b)) || a.cwd.localeCompare(b.cwd));
+  }
+  return byCwd;
 }
 
 /** DuckDB TIMESTAMP values come back as Date or string; normalize to ISO. */
