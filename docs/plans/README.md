@@ -133,3 +133,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0106 | [Sync: machine on sessions in the API and UI](./0106-sync-machine-on-sessions.md) | done |
 | 0107 | [Sync: machine filter in the CLI and MCP](./0107-sync-machine-filter-cli-mcp.md) | done |
 | 0109 | [Sync: machine on search results](./0109-sync-machine-on-search.md) | done |
+| 0110 | [Sync: per-project machine filter](./0110-sync-project-machine-filter.md) | done |
