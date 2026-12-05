@@ -33,6 +33,7 @@ import {
   type SettingKey,
 } from '../settings.js';
 import { rearmTimer, requestPass } from '../indexer-lifecycle.js';
+import { rearmSyncTimers } from '../sync/scheduler.js';
 import { contractHome } from '../util/paths.js';
 
 /** Contract the home dir in path values for display; pass others through. */
@@ -127,6 +128,7 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
     const applied: SettingsUpdateResponse['applied'] = [];
     let sourcesChanged = false;
     let intervalChanged = false;
+    let syncTimersChanged = false;
     for (const key of Object.keys(patch)) {
       const def = SETTING_DEFS.find((d) => d.key === key);
       if (!def) continue;
@@ -135,10 +137,14 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
         // A machine rename lands in the `machines` table on the next pass.
         if (def.group === 'sources' || def.group === 'sync') sourcesChanged = true;
         if (def.key === 'reindexIntervalMs') intervalChanged = true;
+        if (def.key === 'syncPushIntervalMs' || def.key === 'syncPullIntervalMs' || def.key === 'syncDownload') {
+          syncTimersChanged = true;
+        }
       }
     }
 
     if (intervalChanged) rearmTimer();
+    if (syncTimersChanged) rearmSyncTimers();
     if (sourcesChanged) {
       // Fire and forget: the pass surfaces through /api/health + dataVersion.
       requestPass().catch((err) => app.log.warn({ err }, 'post-settings reindex failed'));
