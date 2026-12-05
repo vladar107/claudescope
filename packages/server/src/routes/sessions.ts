@@ -36,6 +36,7 @@ import {
   hasPromptSizedUsage,
   hasSurfaceSignal,
 } from '../data/agent-capabilities.js';
+import { localMachine } from '../machine.js';
 import { connectorById } from '../connectors/registry.js';
 import { buildResumeInfo } from '../connectors/resume.js';
 import { resolveWindow, subagentsInWindow, truncateToolChars } from '../data/window.js';
@@ -242,7 +243,9 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       // The starting directory, not project_cwd: the agent finds the transcript
       // by the directory it started in, and project_cwd folds worktrees away.
       const cwd = readRow(row, 'sessions').str('cwd');
-      const resume = buildResumeInfo(connectorById(meta.connectorId), id, cwd || null);
+      // A mirrored session's directory belongs to another machine: nothing to resume here.
+      const isLocal = readRow(row, 'sessions').str('machine_id') === localMachine().id;
+      const resume = isLocal ? buildResumeInfo(connectorById(meta.connectorId), id, cwd || null) : undefined;
 
       const res: SessionDetailResponse = { meta, thread, subagents };
 

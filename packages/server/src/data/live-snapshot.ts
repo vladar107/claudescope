@@ -15,6 +15,7 @@
 
 import { LIVE_WINDOW_MINUTES, type LiveMinuteCost } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
+import { localMachine } from '../machine.js';
 import { reindexIntervalMs } from '../settings.js';
 import { usageGranularity } from './agent-capabilities.js';
 import { usageRowsSql } from './analytics-metrics.js';
@@ -49,8 +50,8 @@ async function build(): Promise<LiveSnapshot> {
   const fileRows = await queryRows(
     conn,
     `SELECT session_id, path, connector_id, mtime_ms FROM files
-     WHERE session_id IN (
-       SELECT session_id FROM files WHERE session_id IS NOT NULL
+     WHERE machine_id = ${sqlString(localMachine().id)} AND session_id IN (
+       SELECT session_id FROM files WHERE session_id IS NOT NULL AND machine_id = ${sqlString(localMachine().id)}
        GROUP BY session_id HAVING max(mtime_ms) >= ${floor}
      )`,
   );

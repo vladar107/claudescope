@@ -39,6 +39,7 @@ import {
 import { assembleThread, buildSubagentRuns } from '../data/parser.js';
 import { COST_KEEP_MS, getLiveSnapshot, type LiveSnapshot, type SnapshotFile } from '../data/live-snapshot.js';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
+import { localMachine } from '../machine.js';
 import { reindexIntervalMs } from '../settings.js';
 import { rowToSessionMeta } from './sessions.js';
 
@@ -232,7 +233,9 @@ async function findCandidate(
       const conn = await getConnection();
       const fileRows = await queryRows(
         conn,
-        `SELECT path, connector_id, mtime_ms FROM files WHERE session_id = ${sqlString(id)}`,
+        // A mirrored session ran on another machine, so it is never live here.
+        `SELECT path, connector_id, mtime_ms FROM files
+         WHERE session_id = ${sqlString(id)} AND machine_id = ${sqlString(localMachine().id)}`,
       );
       const sessionRows = await queryRows(conn, `SELECT * FROM sessions WHERE id = ${sqlString(id)}`);
       if (fileRows.length === 0 || sessionRows.length === 0) return null;
