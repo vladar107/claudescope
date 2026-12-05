@@ -257,6 +257,10 @@
   color: var(--tv-accent);
   border-color: var(--tv-accent);
 }
+.tv-settings__badge--ok {
+  color: var(--tv-success);
+  border-color: var(--tv-success);
+}
 .tv-settings__badge--readonly,
 .tv-settings__badge--default {
   color: var(--tv-fg-faint);
@@ -341,4 +345,229 @@
   font-weight: 600;
   color: var(--tv-danger);
   letter-spacing: 0.03em;
+}
+
+/* Tabs (General | Sync) */
+.tv-settings__tabs {
+  display: flex;
+  gap: var(--tv-space-1);
+  border-bottom: 1px solid var(--tv-border);
+}
+.tv-settings__panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tv-space-4);
+}
+
+/* Sync tab. Its env var names are long, so row heads wrap and grid cells may
+   shrink below their content instead of pushing the card past the page. */
+.tv-sync .tv-settings__row-head {
+  flex-wrap: wrap;
+}
+.tv-sync .tv-settings__grid2 > * {
+  min-width: 0;
+}
+.tv-sync__steps {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tv-space-2) var(--tv-space-4);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: var(--tv-fs-md);
+  color: var(--tv-fg-muted);
+}
+.tv-sync__steps li {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--tv-space-2);
+}
+.tv-sync__steps li.is-done,
+.tv-sync__steps li.is-next {
+  color: var(--tv-fg);
+}
+.tv-sync__step-mark {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--tv-border-strong);
+  border-radius: 50%;
+  font-size: var(--tv-fs-sm);
+  font-weight: 700;
+}
+.tv-sync__steps li.is-done > .tv-sync__step-mark {
+  border-color: var(--tv-success);
+  background: var(--tv-success);
+  color: var(--tv-bg);
+}
+.tv-sync__steps li.is-next > .tv-sync__step-mark {
+  border-color: var(--tv-warning);
+  color: var(--tv-warning);
+}
+
+.tv-sync__run {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--tv-space-3);
+}
+.tv-sync__run-tiles {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: var(--tv-space-3);
+}
+.tv-sync__stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: var(--tv-space-3);
+}
+.tv-sync__stat {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  padding: var(--tv-space-3);
+  border: 1px solid var(--tv-border);
+  border-radius: var(--tv-radius);
+  background: var(--tv-bg-elevated);
+}
+.tv-sync__stat-value {
+  font-size: var(--tv-fs-lg);
+  font-weight: 600;
+}
+@media (max-width: 900px) {
+  .tv-sync__run {
+    grid-template-columns: 1fr;
+  }
+}
+
+.tv-sync__inline {
+  display: flex;
+  align-items: center;
+  gap: var(--tv-space-2);
+}
+.tv-sync__inline .tv-settings__input {
+  flex: 1;
+  min-width: 0;
+}
+.tv-sync__divided {
+  padding-top: var(--tv-space-3);
+  border-top: 1px solid var(--tv-border);
+}
+.tv-sync__ok {
+  color: var(--tv-success);
+  border-color: var(--tv-success);
+}
+.tv-sync__warning {
+  padding: var(--tv-space-3);
+  border: 1px solid var(--tv-warning);
+  border-radius: var(--tv-radius);
+  background: var(--tv-bg-inset);
+  font-size: var(--tv-fs-md);
+  line-height: 1.5;
+}
+.tv-sync__warning strong {
+  color: var(--tv-warning);
+}
+
+/* Upload list: filter row, then a capped scroll box with sticky group heads. */
+.tv-sync__filters {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tv-space-3);
+}
+.tv-sync__scroll {
+  max-height: 410px;
+  overflow-y: auto;
+  border: 1px solid var(--tv-border);
+  border-radius: var(--tv-radius);
+}
+.tv-sync__group {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 6px var(--tv-space-3);
+  border-bottom: 1px solid var(--tv-border);
+  background: var(--tv-bg-inset);
+  font-size: var(--tv-fs-sm);
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--tv-fg-muted);
+}
+.tv-sync__list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tv-sync__project {
+  display: flex;
+  align-items: center;
+  gap: var(--tv-space-3);
+  padding: 10px var(--tv-space-3);
+  border-bottom: 1px solid var(--tv-border);
+}
+.tv-sync__project-name {
+  display: inline-block;
+  width: 160px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-sync__path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--tv-fs-sm);
+  color: var(--tv-fg-faint);
+}
+.tv-sync__project .tv-settings__hint {
+  white-space: nowrap;
+}
+.tv-sync__empty {
+  margin: 0;
+  padding: var(--tv-space-4) var(--tv-space-3);
+  color: var(--tv-fg-muted);
+  font-size: var(--tv-fs-md);
+}
+
+/* Download card */
+.tv-sync__stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tv-space-3);
+}
+.tv-sync__machines {
+  display: flex;
+  flex-direction: column;
+  gap: var(--tv-space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.tv-sync__machines li {
+  display: flex;
+  align-items: center;
+  gap: var(--tv-space-2);
+}
+.tv-sync__machine-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: var(--tv-fs-md);
+}
+.tv-sync__machines li.is-forgotten .tv-sync__machine-name {
+  color: var(--tv-fg-faint);
+}
+.tv-sync__row-action {
+  padding: 2px 10px;
+  font-size: var(--tv-fs-sm);
+}
+.tv-sync__danger {
+  align-self: start;
 }
