@@ -378,3 +378,19 @@
 .tv-chip--machine {
   font-family: var(--tv-font-mono);
 }
+
+/* Machine matching line under the project cwd. */
+.tv-project-sources {
+  margin-top: var(--tv-space-2);
+  font-size: var(--tv-fs-sm);
+  color: var(--tv-fg-muted);
+}
+.tv-project-sources__row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tv-space-2);
+}
+.tv-project-sources__row .tv-linkbtn {
+  font-size: var(--tv-fs-sm);
+}
