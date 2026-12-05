@@ -375,3 +375,6 @@
 :root[data-theme='light'] .tv-chip--agent.tv-agent--grok {
   color: #40484f;
 }
+.tv-chip--machine {
+  font-family: var(--tv-font-mono);
+}

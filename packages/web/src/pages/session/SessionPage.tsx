@@ -3,7 +3,8 @@ import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowUpRight, GitBranch, GitPullRequest, MessageSquare, RefreshCw, RotateCcw, Wrench } from 'lucide-react';
 import type { SessionDetailResponse, SessionMeta, SubagentRun } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
-import { AgentBadge, ErrorBox, formatCost, formatCount, LocalBadge, ModelChips, Spinner } from '../../components';
+import { useMachines } from '../../api/useMachines.js';
+import { AgentBadge, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, ModelChips, Spinner } from '../../components';
 import {
   contextLabel,
   contextLevel,
@@ -167,6 +168,7 @@ function SessionView({
   const title = meta.title || 'Untitled session';
   const duration = formatDuration(meta.startedAt, meta.endedAt);
   const [searchParams] = useSearchParams();
+  const machines = useMachines();
 
   // Only render turns that actually carry visible content.
   const items = useMemo(() => thread.filter((t) => hasRenderableContent(t.blocks)), [thread]);
@@ -534,6 +536,9 @@ function SessionView({
         {/* Tier one stats: agent + models, then cost (the bold figure) + tokens + duration. */}
         <div className="tv-session__primary">
           <AgentBadge connectorId={meta.connectorId} />
+          {machines.length > 1 && meta.machineId ? (
+            <MachineBadge machineId={meta.machineId} machineName={meta.machineName} />
+          ) : null}
           <ModelChips models={meta.models} />
           {meta.hasLocalProvider ? <LocalBadge /> : null}
           <span className="tv-session__sep" aria-hidden="true">

@@ -3,7 +3,8 @@ import { Link } from 'react-router';
 import { RotateCcw } from 'lucide-react';
 import type { SessionMeta, SessionSort } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
-import { AgentBadge, agentLabel, ErrorBox, formatCost, formatCount, LocalBadge, ModelChips, SearchField, Spinner, SurfaceBadge, surfaceLabel } from '../../components';
+import { useMachines } from '../../api/useMachines.js';
+import { AgentBadge, agentLabel, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, machineLabel, ModelChips, SearchField, Spinner, SurfaceBadge, surfaceLabel } from '../../components';
 import { contextLevel, contextLabel, formatBytes, formatDateTime, timeAgo } from './format.js';
 import { useProjectContext } from './ProjectLayout.js';
 import { useDataVersionRefetch } from '../../status/useDataVersionRefetch.js';
@@ -47,6 +48,7 @@ export function SessionListPage() {
   const [filter, setFilter] = useState('');
   const [debouncedQ, setDebouncedQ] = useState('');
   const [agent, setAgent] = useState<string | undefined>(undefined);
+  const [machine, setMachine] = useState<string | undefined>(undefined);
   const [surface, setSurface] = useState<string | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [loadingMore, setLoadingMore] = useState(false);
@@ -80,6 +82,7 @@ export function SessionListPage() {
           project: projectId,
           sort,
           agent,
+          machine,
           surface,
           q: debouncedQ || undefined,
           limit: PAGE_SIZE,
@@ -98,7 +101,7 @@ export function SessionListPage() {
         setLoading(false);
       });
     return () => controller.abort();
-  }, [projectId, sort, agent, surface, debouncedQ, reloadKey]);
+  }, [projectId, sort, agent, machine, surface, debouncedQ, reloadKey]);
 
   function loadMore() {
     moreRef.current?.abort();
@@ -112,6 +115,7 @@ export function SessionListPage() {
           project: projectId,
           sort,
           agent,
+          machine,
           surface,
           q: debouncedQ || undefined,
           limit: PAGE_SIZE,
@@ -148,6 +152,7 @@ export function SessionListPage() {
           project: projectId,
           sort,
           agent,
+          machine,
           surface,
           q: debouncedQ || undefined,
           limit: Math.min(MAX_LIMIT, Math.max(PAGE_SIZE, rows.length)),
@@ -163,6 +168,13 @@ export function SessionListPage() {
         /* transient — the next change retries */
       });
   });
+
+  const machines = useMachines();
+  const showMachines = machines.length > 1;
+
+  useEffect(() => {
+    if (machine !== undefined && machines.length > 0 && !machines.some((m) => m.id === machine)) setMachine(undefined);
+  }, [machine, machines]);
 
   const agents = project?.agents ?? [];
   const surfaces = project?.surfaces ?? [];
@@ -225,6 +237,30 @@ export function SessionListPage() {
         </div>
       ) : null}
 
+      {/* Machine filter — only meaningful when 2+ machines are synced. */}
+      {showMachines ? (
+        <div className="tv-agent-filter" role="group" aria-label="Filter by machine">
+          <span className="tv-agent-filter__caption">Machine</span>
+          <button
+            type="button"
+            className={machine === undefined ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
+            onClick={() => setMachine(undefined)}
+          >
+            All
+          </button>
+          {machines.map((m) => (
+            <button
+              key={m.id}
+              type="button"
+              className={machine === m.id ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
+              onClick={() => setMachine(m.id)}
+            >
+              {machineLabel(m.id, m.name)}
+            </button>
+          ))}
+        </div>
+      ) : null}
+
       {/* Started-from filter — only meaningful when the project spans 2+ surfaces. */}
       {surfaces.length > 1 ? (
         <div className="tv-agent-filter" role="group" aria-label="Filter by started from">
@@ -275,7 +311,7 @@ export function SessionListPage() {
           </div>
           <ul className="tv-list">
             {rows.map((s) => (
-              <SessionRow key={s.id} session={s} />
+              <SessionRow key={s.id} session={s} showMachine={showMachines} />
             ))}
           </ul>
           {moreError ? (
@@ -300,7 +336,7 @@ export function SessionListPage() {
   );
 }
 
-function SessionRow({ session }: { session: SessionMeta }) {
+function SessionRow({ session, showMachine }: { session: SessionMeta; showMachine: boolean }) {
   const title = session.title || 'Untitled session';
   return (
     <li className="tv-card tv-session-row">
@@ -350,6 +386,9 @@ function SessionRow({ session }: { session: SessionMeta }) {
         {/* One tidy meta line: agent + models, then the numbers with cost bold. */}
         <div className="tv-session-row__meta-line">
           <AgentBadge connectorId={session.connectorId} />
+          {showMachine && session.machineId ? (
+            <MachineBadge machineId={session.machineId} machineName={session.machineName} />
+          ) : null}
           <SurfaceBadge surface={session.surface} />
           <ModelChips models={session.models} />
           {session.hasLocalProvider ? <LocalBadge /> : null}

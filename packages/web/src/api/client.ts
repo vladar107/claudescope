@@ -15,6 +15,7 @@ import type {
   IndexerStatus,
   LiveCountResponse,
   LiveResponse,
+  MachinesResponse,
   LiveSessionDetail,
   MemoryResponse,
   PricingRefreshResponse,
@@ -123,6 +124,7 @@ export interface ListSessionsParams {
   sort?: SessionSort;
   q?: string;
   agent?: string;
+  machine?: string;
   surface?: string;
   limit?: number;
   offset?: number;
@@ -194,6 +196,7 @@ export const api = {
         sort: params.sort,
         q: params.q,
         agent: params.agent,
+        machine: params.machine,
         surface: params.surface,
         limit: params.limit,
         offset: params.offset,
@@ -206,6 +209,11 @@ export const api = {
     const raw = headers.get(SESSIONS_TOTAL_HEADER);
     const total = raw && raw.trim() ? Number(raw) : Number.NaN;
     return { rows: data, total: Number.isFinite(total) ? total : data.length };
+  },
+
+  /** GET /api/machines — the local machine first, then every mirrored one. */
+  listMachines(signal?: AbortSignal): Promise<MachinesResponse> {
+    return request<MachinesResponse>('/machines', { signal });
   },
 
   /** GET /api/sessions/:id */
