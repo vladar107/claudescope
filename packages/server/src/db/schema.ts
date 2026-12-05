@@ -68,7 +68,10 @@
 //      over ai-title; events.entrypoint + sessions.surface ("started from").
 // v29: sync multi-root indexing — files.machine_id + sessions.machine_id, the
 //      `machines` table, and `shadowed_sessions` for one-copy-per-session.
-export const SCHEMA_VERSION = 29;
+// v30: Antigravity CLI re-normalization — subagents re-key under their parent,
+//      tool results pair with their calls, compactions become rows, CLI file
+//      edits reach `file_edits`, and responses carry their token usage.
+export const SCHEMA_VERSION = 30;
 
 /** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [

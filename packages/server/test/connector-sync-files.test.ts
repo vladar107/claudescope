@@ -167,13 +167,17 @@ function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixtu
             status: 'DONE',
             created_at: '2026-06-01T10:00:02.000Z',
             content: `<USER_REQUEST>\nlook\n</USER_REQUEST>\n- /home/someone/.gemini/antigravity-cli/brain/${id}/uploaded_media_${which}.png`,
+            media: [{ mime_type: 'image/png', uri: `/home/someone/.gemini/antigravity-cli/brain/${id}/.user_uploaded/upload_${which}.png` }],
           },
         ]),
       );
       const image = join(convDir, `uploaded_media_${which}.png`);
       writeFileSync(image, PNG);
       writeFileSync(join(convDir, 'uploaded_media_unlisted.png'), PNG);
-      companions.set(file, [image]);
+      const upload = join(convDir, '.user_uploaded', `upload_${which}.png`);
+      mkdirSync(dirname(upload), { recursive: true });
+      writeFileSync(upload, PNG);
+      companions.set(file, [image, upload]);
       return { id, cwd, transcripts: [file], companions };
     }
   }
@@ -272,6 +276,42 @@ describe('companion containment', () => {
       const lines = readFileSync(a.transcripts[0]!, 'utf8').split('\n').filter(Boolean);
       writeFileSync(a.transcripts[0]!, lines.slice(0, -1).join('\n') + '\n');
     }
+  });
+});
+
+describe.skipIf(process.platform === 'win32')('antigravity companion containment', () => {
+  /** A transcript outside every indexed root whose one USER_INPUT lists `name` under `.user_uploaded/`. */
+  function conversation(name: string): { transcript: string; uploads: string } {
+    const id = randomUUID();
+    const convDir = join(box.work, 'containment', 'antigravity', 'brain', id);
+    const transcript = join(convDir, '.system_generated', 'logs', 'transcript_full.jsonl');
+    mkdirSync(dirname(transcript), { recursive: true });
+    const listed = `/home/someone/.gemini/antigravity-cli/brain/${id}/.user_uploaded/${name}`;
+    writeFileSync(
+      transcript,
+      jsonl([{ step_index: 0, source: 'USER_EXPLICIT', type: 'USER_INPUT', content: `<USER_REQUEST>\nx\n</USER_REQUEST>\n- ${listed}`, media: [{ uri: listed }] }]),
+    );
+    return { transcript, uploads: join(convDir, '.user_uploaded') };
+  }
+  const companions = (transcript: string): string[] =>
+    connectorOf('antigravity').sync!.companions(transcript, sourceRoots.get('antigravity')!);
+
+  it('never names a symlinked file in .user_uploaded/ that leaves the conversation dir', () => {
+    const outside = join(box.work, 'ag-secret.png');
+    writeFileSync(outside, PNG);
+    const { transcript, uploads } = conversation('linked.png');
+    mkdirSync(uploads);
+    symlinkSync(outside, join(uploads, 'linked.png'));
+    expect(companions(transcript)).toEqual([]);
+  });
+
+  it('never names a file under a .user_uploaded/ dir symlinked outside the conversation dir', () => {
+    const outsideDir = join(box.work, 'ag-outside-uploads');
+    mkdirSync(outsideDir);
+    writeFileSync(join(outsideDir, 'shot.png'), PNG);
+    const { transcript, uploads } = conversation('shot.png');
+    symlinkSync(outsideDir, uploads);
+    expect(companions(transcript)).toEqual([]);
   });
 });
 

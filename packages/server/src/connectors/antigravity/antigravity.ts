@@ -13,26 +13,27 @@
  * into the main transcript and one {@link SubagentSource} per subagent, which the
  * thread assembler nests at the parent's `invoke_subagent` (→ `Task`) call.
  *
- * There are no token counts, so cost is unavailable by design (every row is zero,
- * counted once). Global memory is `~/.gemini/config/agents/AGENTS.md` / `GEMINI.md`.
+ * Usage is per response (CLI `PLANNER_RESPONSE` records), so cost is a pricing
+ * estimate like any agent's. Global memory is `~/.gemini/config/agents/AGENTS.md` / `GEMINI.md`.
  *
  * STRICTLY READ-ONLY with respect to ~/.gemini — files are only ever read.
  */
 
 import { existsSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import type { MemorySource, RawEvent } from '@claudescope/shared';
 import { antigravityCliDir, antigravityDesktopDir, antigravitySourceDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { filterJsonlEntries, isFileWithin, segmentsUnder, sharedFileAt } from '../sync-files.js';
-import { canonicalProjectionSql } from '../canonical.js';
+import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import {
+  convDirFromPath,
   getContext,
   listTranscripts,
   parseAntigravitySession,
-  rootConvId,
+  ancestorConvIds,
   subagentMetaFor,
   toCanonicalRows,
   uploadedImagePaths,
@@ -64,11 +65,15 @@ function discover(root: SourceRoot): DiscoveredFile[] {
     // the child's change-detection key, so when the parent gains (or loses) the
     // link, the indexer re-processes the child instead of leaving a stale
     // session_id behind (the child's own bytes never change once it finishes).
-    let mtimeMs = t.mtimeMs;
-    if (subagents.has(t.convId)) {
-      const rootMtime = mtimeByConv.get(rootConvId(t.convId, subagents));
-      if (rootMtime !== undefined) mtimeMs = Math.max(mtimeMs, rootMtime);
-    }
+    // Every ancestor's mtime is folded in, plus the hop count: a parent synced in
+    // later keeps its source mtime, which can be older than the child's, so max()
+    // alone wouldn't move. The root changes exactly when the chain does, and a
+    // longer chain never lowers the max, so the key moves whenever the root does.
+    const ancestors = ancestorConvIds(t.convId, subagents);
+    const mtimeMs =
+      ancestors.length === 0
+        ? t.mtimeMs
+        : Math.max(t.mtimeMs, ...ancestors.map((c) => mtimeByConv.get(c) ?? 0)) + ancestors.length;
     out.push({ path: t.path, mtimeMs, size: t.size });
   }
   return out;
@@ -84,9 +89,10 @@ function eventsProjectionSql(filePath: string): string {
   return canonicalProjectionSql(cache.path(filePath), { provider: false });
 }
 
-/** Antigravity stores no title → rely on the first-user-message fallback. */
-function auxProjections(_filePath: string): AuxProjections {
-  return {};
+/** Antigravity stores no title → rely on the first-user-message fallback; only the
+ *  compaction markers the normalizer wrote into the cache are projected. */
+function auxProjections(filePath: string): AuxProjections {
+  return { compactions: compactionsProjectionSql(cache.path(filePath)) };
 }
 
 /**
@@ -116,6 +122,8 @@ async function loadSession(
         agentId: parsed.convId,
         agentType: meta?.agentType ?? '',
         description: meta?.description ?? '',
+        ...(meta?.prompt ? { prompt: meta.prompt } : {}),
+        ...(meta?.toolUseId ? { toolUseId: meta.toolUseId } : {}),
         ...(parentAgentId ? { parentAgentId } : {}),
         events: parsed.events,
       });
@@ -136,14 +144,18 @@ function globalMemory(): MemorySource[] {
 
 /**
  * A transcript travels with the uploaded images its `USER_INPUT` records list
- * (`brain/<conv-id>/<name>`). Its `cwd` comes from the root's shared
- * `history.jsonl`, uploaded filtered to the selected conversations' lines.
+ * (`brain/<conv-id>/.user_uploaded/<name>`, or legacy `brain/<conv-id>/<name>`),
+ * contained to the conversation dir (see `imageCandidates`). Its `cwd` comes
+ * from the root's shared `history.jsonl`, uploaded filtered to the selected
+ * conversations' lines.
  * Subagent conversations are transcripts of their own, linked from the root
  * conversation's records.
  */
 const sync: SyncFiles = {
-  companions: (filePath) =>
-    uploadedImagePaths(filePath).filter((p) => isFileWithin(dirname(p), p)),
+  companions: (filePath) => {
+    const convDir = convDirFromPath(filePath);
+    return uploadedImagePaths(filePath).filter((p) => isFileWithin(convDir, p));
+  },
   sharedFiles: (root) => sharedFileAt(root, 'history.jsonl'),
   filterShared(sharedPath, content, selected, root) {
     if (sharedPath !== join(root.path, 'history.jsonl')) return '';

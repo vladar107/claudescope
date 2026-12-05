@@ -968,9 +968,9 @@ async function rebuildSessions(conn: DuckDBConnection, localMachineId: string): 
       -- usage_canonical — context is the size of ONE prompt, not a sum, and the
       -- per-content-block rows of a single call all repeat the same usage, so
       -- the uuid tie-break below picks an identical value either way. (The
-      -- tie-break is lexicographic; it only has to be deterministic, because a
-      -- ts tie between DIFFERENT calls needs a connector with no real clock,
-      -- and those have no prompt-sized usage to read a context from anyway.)
+      -- tie-break is lexicographic. A ts tie between DIFFERENT calls needs a
+      -- coarse clock; a connector with one and prompt-sized usage must give
+      -- its rows uuids that sort in append order.)
       SELECT session_id, context_tokens, context_model FROM (
         SELECT session_id,
                input_tokens + cache_read_tokens + cache_write_tokens AS context_tokens,

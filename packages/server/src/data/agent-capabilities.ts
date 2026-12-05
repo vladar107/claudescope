@@ -19,7 +19,8 @@ export const DEFAULT_CONNECTOR_ID = 'claude-code';
  * - copilot: tokens live only in `session.shutdown`, attached to the last
  *   assistant row — session totals are real, per-response ratios are not, and
  *   crashed/still-running sessions (no shutdown) carry no usage at all.
- * - antigravity: transcripts carry no token counts by design.
+ * - antigravity: per response from the CLI's `PLANNER_RESPONSE` records; a
+ *   transcript without token fields (desktop) indexes at zero, not n/a.
  * Unknown connectors default to per-response (the canonical event contract
  * carries per-event tokens).
  */
@@ -30,7 +31,7 @@ const USAGE_GRANULARITY: Record<string, AgentUsageGranularity> = {
   opencode: 'per-response',
   junie: 'per-response',
   copilot: 'session-level',
-  antigravity: 'none',
+  antigravity: 'per-response',
   grok: 'per-response',
 };
 
@@ -44,11 +45,12 @@ export function usageGranularity(connectorId: string): AgentUsageGranularity {
  * per-response granularity: Junie sums every LLM call of an agentic loop into
  * the turn's single row, and Grok attaches one `turn_completed` total per user
  * turn — real totals, but a "context" read from them would be a fabrication
- * (a long Junie turn exceeds any model's window). Unknown connectors are NOT
+ * (a long Junie turn exceeds any model's window). Antigravity qualifies: each
+ * `PLANNER_RESPONSE` is one model call. Unknown connectors are NOT
  * assumed to qualify: a wrong absence is a missing figure, a wrong presence is
  * a wrong one.
  */
-const PROMPT_SIZED_USAGE = new Set(['claude-code', 'codex', 'pi', 'opencode']);
+const PROMPT_SIZED_USAGE = new Set(['claude-code', 'codex', 'pi', 'opencode', 'antigravity']);
 
 export function hasPromptSizedUsage(connectorId: string): boolean {
   return PROMPT_SIZED_USAGE.has(connectorId);
@@ -62,10 +64,11 @@ export function connectorsWithPromptSizedUsage(): string[] {
  * Agents whose format records a context-compaction marker: Claude Code
  * (`system`/`compact_boundary`, or the 2025 `isCompactSummary` user turn),
  * Codex (`compacted` rollout record), pi (`compaction` entry), Copilot
- * (`session.context_changed` with reason `compaction`). For every other agent
+ * (`session.context_changed` with reason `compaction`), Antigravity (a `CHECKPOINT`
+ * record whose content starts "# Resuming from a compaction"). For every other agent
  * a compaction count of 0 means "unknown", so the API omits it.
  */
-const COMPACTION_SIGNAL = new Set(['claude-code', 'codex', 'pi', 'copilot']);
+const COMPACTION_SIGNAL = new Set(['claude-code', 'codex', 'pi', 'copilot', 'antigravity']);
 
 export function hasCompactionSignal(connectorId: string): boolean {
   return COMPACTION_SIGNAL.has(connectorId);
@@ -369,7 +372,7 @@ const USAGE_AVAILABILITY_NOTES: Record<string, string> = {
   copilot:
     'Copilot records usage once per session (at shutdown), so per-response ratios are unavailable; crashed or still-running sessions carry no usage.',
   antigravity:
-    'Antigravity transcripts carry no token counts — tokens and cost are unavailable by design.',
+    "Antigravity tokens are recorded by the CLI only (desktop transcripts may carry none and read as zero), and a compaction's own model call is not counted.",
   junie: 'Junie delegates via plain terminal commands, so subagent usage is invisible.',
   grok: 'Grok records usage once per user turn (in updates.jsonl); a session whose updates file is missing or truncated reports zero tokens.',
 };
@@ -381,7 +384,8 @@ export function usageAvailabilityNote(connectorId: string): string | undefined {
 /** The same, for the error/interrupt signals (see {@link hasToolErrorSignal}). */
 const ERROR_AVAILABILITY_NOTES: Record<string, string> = {
   junie: 'Junie tool results are plain strings — the format has no error signal.',
-  antigravity: 'Antigravity result records carry no error signal.',
+  antigravity:
+    'Antigravity desktop result records carry no error signal; CLI results that report an error are not counted as tool errors yet.',
   copilot: 'Copilot counts permission-denied calls as errors.',
 };
 
