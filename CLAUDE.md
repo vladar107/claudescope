@@ -484,6 +484,12 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   are isolated per (connector, machine): a throwing root, an unreadable
   mirror dir, or a torn `mirror/<id>/machine.json` preserves that machine's
   indexed files and normalize cache. Only an absent `mirror/<id>/` prunes them.
+- **One copy of a session is indexed across machines.** When a session id
+  appears in files from several machines, `loadFile` keeps local first, then
+  the lowest machine id, and decides on the staged event AND aux session ids
+  before any insert, so a losing copy never writes events, titles, or PR
+  links. Losers are listed in `shadowed_sessions` and reload when the winner
+  is removed or drops the session.
 - **Release is maintainer-only** and tag-triggered (npm Trusted Publishing /
   OIDC). See `CONTRIBUTING.md`.
 

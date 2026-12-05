@@ -525,18 +525,100 @@ async function deleteFileRows(conn: DuckDBConnection, path: string): Promise<voi
 }
 
 /**
+ * Whether machine `a`'s copy of a session beats machine `b`'s: the local
+ * machine first, then remote machines by id ascending.
+ */
+function machineOutranks(a: string, b: string, localId: string): boolean {
+  if (a === b) return false;
+  if (a === localId) return true;
+  if (b === localId) return false;
+  return a < b;
+}
+
+/** A `(file_path, session_id)` pair as a SQL VALUES row. */
+const pairValue = (filePath: string, sessionId: string): string =>
+  `(${sqlString(filePath)}, ${sqlString(sessionId)})`;
+
+/** One load's outcome under one-copy-per-session (see {@link resolveShadowing}). */
+interface Shadowing {
+  /** Session ids of the staged rows that another machine's copy outranks. */
+  lost: string[];
+  /** Other machines' indexed files this load outranks, per session id. */
+  beaten: Map<string, string[]>;
+}
+
+/**
+ * Decide, per session id in the staged rows, which machine's copy is indexed.
+ * The competitors are the indexed rows of the same session id in files of any
+ * other machine (`events JOIN files`, since `events` has no machine column).
+ * Files of the same machine never compete: a Claude Code subagent file or a
+ * re-keyed Codex child rollout shares its parent's session id. NULL or empty
+ * session ids are never shadowed.
+ *
+ * Staged aux rows count too: a file can carry a title or PR link for a session
+ * with no event in it, and their replace-on-insert would overwrite the
+ * winner's. Such a session can be lost but never beats another copy.
+ */
+async function resolveShadowing(
+  conn: DuckDBConnection,
+  staged: { events: string; aux: string[] },
+  filePath: string,
+  machineId: string,
+  localId: string,
+): Promise<Shadowing> {
+  const stagedIds = [staged.events, ...staged.aux]
+    .map((table) => `SELECT session_id FROM ${table}`)
+    .join(' UNION ');
+  const rows = await queryRows(
+    conn,
+    `
+    SELECT DISTINCT e.session_id, e.file_path, f.machine_id,
+      e.session_id IN (SELECT session_id FROM ${staged.events}) AS has_events
+    FROM events e JOIN files f ON f.path = e.file_path
+    WHERE e.file_path <> ${sqlString(filePath)}
+      AND f.machine_id IS DISTINCT FROM ${sqlString(machineId)}
+      AND e.session_id IN (
+        SELECT session_id FROM (${stagedIds})
+        WHERE session_id IS NOT NULL AND session_id <> ''
+      )
+    `,
+  );
+  const lost = new Set<string>();
+  const beaten = new Map<string, string[]>();
+  for (const r of rows) {
+    const sessionId = String(r.session_id);
+    if (machineOutranks(String(r.machine_id ?? ''), machineId, localId)) {
+      lost.add(sessionId);
+    } else if (r.has_events) {
+      beaten.set(sessionId, [...(beaten.get(sessionId) ?? []), String(r.file_path)]);
+    }
+  }
+  for (const sessionId of lost) beaten.delete(sessionId);
+  return { lost: [...lost], beaten };
+}
+
+/**
  * Load (or reload) a single file's events into the `events` table via the
  * owning connector's projection. Existing rows for the file are deleted first so
  * re-indexing a changed file is a clean replace. The canonical column list and
  * the central cost expression are applied here; only the inner projection (and
  * the optional aux projections) are agent-specific.
+ *
+ * One copy per session wins (see {@link resolveShadowing}): a session another
+ * machine's copy outranks is dropped from the staged rows and recorded in
+ * `shadowed_sessions`; a session this file outranks has the other copy's rows
+ * deleted and recorded there instead. `shadowCheck: false` skips the lookup
+ * when no file of another machine can exist. Returns the session ids whose
+ * indexed rows changed hands, for the `file_edits` refresh.
  */
 async function loadFile(
   conn: DuckDBConnection,
   connector: AgentConnector,
-  file: DiscoveredFile,
+  file: MachineFile,
   costExpr: string,
-): Promise<void> {
+  localId: string,
+  shadowCheck: boolean,
+): Promise<string[]> {
   const path = sqlString(file.path);
   // Formats that can't be projected per-row normalize to a canonical NDJSON
   // first. Runs before anything is deleted, so a prepare failure is a no-op.
@@ -587,16 +669,43 @@ async function loadFile(
 
   // Aux projections read the same source file, so stage them too — otherwise a
   // malformed title record would fail after `events` had already been swapped.
+  // The insert below is positional; the alias only names the session column
+  // (Claude Code's projection calls it `sessionId`) for the shadow filter.
   const aux = connector.auxProjections(file.path);
   if (aux.titles) {
-    await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedTitles} AS ${aux.titles}`);
+    await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedTitles} AS SELECT * FROM (${aux.titles}) AS t(session_id)`);
   }
   if (aux.prLinks) {
-    await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedPrLinks} AS ${aux.prLinks}`);
+    await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedPrLinks} AS SELECT * FROM (${aux.prLinks}) AS p(session_id)`);
   }
   if (aux.compactions) {
     await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedCompactions} AS ${aux.compactions}`);
   }
+
+  // Decided on the staged rows, before the swap writes anything: a losing copy
+  // must never reach `titles`, which is session-keyed with replace semantics.
+  const shadowing: Shadowing = shadowCheck
+    ? await resolveShadowing(
+        conn,
+        {
+          events: stagedEvents,
+          aux: [...(aux.titles ? [stagedTitles] : []), ...(aux.prLinks ? [stagedPrLinks] : [])],
+        },
+        file.path,
+        file.machineId,
+        localId,
+      )
+    : { lost: [], beaten: new Map() };
+  if (shadowing.lost.length > 0) {
+    const ids = shadowing.lost.map(sqlString).join(', ');
+    await conn.run(`DELETE FROM ${stagedEvents} WHERE session_id IN (${ids})`);
+    if (aux.titles) await conn.run(`DELETE FROM ${stagedTitles} WHERE session_id IN (${ids})`);
+    if (aux.prLinks) await conn.run(`DELETE FROM ${stagedPrLinks} WHERE session_id IN (${ids})`);
+    if (aux.compactions) await conn.run(`DELETE FROM ${stagedCompactions} WHERE session_id IN (${ids})`);
+  }
+  const beatenPairs = [...shadowing.beaten].flatMap(([sessionId, paths]) =>
+    paths.map((p) => pairValue(p, sessionId)),
+  );
 
   // Swap. From here the statements are table-to-table copies — no source file,
   // no interpolated pricing, nothing left that can realistically fail.
@@ -612,6 +721,41 @@ async function loadFile(
   // subagent transcript shares its parent's session id, so a session-keyed
   // delete here would drop the sibling file's rows on every reload.
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
+  // A reload re-decides every session of the file, so its old losses go.
+  await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${path}`);
+  if (beatenPairs.length > 0) {
+    // The beaten copy's session-keyed aux rows go too; this file writes its own
+    // below. Its other files on the same machine lose with it: the lookup
+    // returned every file of that machine holding the session.
+    const won = [...shadowing.beaten.keys()].map(sqlString).join(', ');
+    await conn.run(`DELETE FROM titles   WHERE session_id IN (${won})`);
+    await conn.run(`DELETE FROM pr_links WHERE session_id IN (${won})`);
+    const beaten = `(VALUES ${beatenPairs.join(', ')}) AS b(file_path, session_id)`;
+    await conn.run(
+      `DELETE FROM events USING ${beaten} WHERE events.file_path = b.file_path AND events.session_id = b.session_id`,
+    );
+    await conn.run(
+      `DELETE FROM compactions USING ${beaten} WHERE compactions.file_path = b.file_path AND compactions.session_id = b.session_id`,
+    );
+    await conn.run(`
+      INSERT INTO shadowed_sessions (file_path, session_id)
+      SELECT b.file_path, b.session_id FROM ${beaten}
+      WHERE NOT EXISTS (
+        SELECT 1 FROM shadowed_sessions s WHERE s.file_path = b.file_path AND s.session_id = b.session_id
+      )
+    `);
+    // `files.session_id` names only rows that remain (NULL once all are gone).
+    const beatenPaths = [...new Set([...shadowing.beaten.values()].flat())].map(sqlString).join(', ');
+    await conn.run(`
+      UPDATE files SET session_id = (SELECT e.session_id FROM events e WHERE e.file_path = files.path LIMIT 1)
+      WHERE path IN (${beatenPaths})
+    `);
+  }
+  if (shadowing.lost.length > 0) {
+    await conn.run(
+      `INSERT INTO shadowed_sessions (file_path, session_id) VALUES ${shadowing.lost.map((s) => pairValue(file.path, s)).join(', ')}`,
+    );
+  }
   await conn.run(`INSERT INTO events SELECT * FROM ${stagedEvents}`);
   if (aux.titles) {
     await conn.run(`INSERT OR REPLACE INTO titles (session_id, title) SELECT * FROM ${stagedTitles}`);
@@ -624,6 +768,32 @@ async function loadFile(
   if (aux.compactions) {
     await conn.run(`INSERT INTO compactions SELECT * FROM ${stagedCompactions}`);
   }
+  return [...shadowing.lost, ...shadowing.beaten.keys()];
+}
+
+/**
+ * After a file's rows are deleted, put back in line the copies it had beaten:
+ * every file recorded in `shadowed_sessions` for a session no indexed row
+ * holds any more gets `mtime_ms = -1`, so it reloads (and re-decides) as soon
+ * as it is discovered — this pass, or a later one if its root failed
+ * discovery now. Returns the paths marked.
+ */
+async function releaseShadowedCopies(conn: DuckDBConnection, sessionIds: string[]): Promise<string[]> {
+  const ids = sessionIds.filter((s) => s.length > 0);
+  if (ids.length === 0) return [];
+  const rows = await queryRows(
+    conn,
+    `
+    SELECT DISTINCT s.file_path FROM shadowed_sessions s
+    WHERE s.session_id IN (${ids.map(sqlString).join(', ')})
+      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id = s.session_id)
+    `,
+  );
+  const paths = rows.map((r) => String(r.file_path));
+  if (paths.length > 0) {
+    await conn.run(`UPDATE files SET mtime_ms = -1 WHERE path IN (${paths.map(sqlString).join(', ')})`);
+  }
+  return paths;
 }
 
 /**
@@ -1185,17 +1355,17 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
       machineId: machineOfFile.get(String(r.path)) ?? null,
     });
   }
+  // Sessions can only be shadowed once files of two machines meet; a
+  // single-machine index skips the per-load lookup.
+  const multiMachine =
+    discovered.some(({ file }) => file.machineId !== local.id) ||
+    [...existing.values()].some((m) => m.machineId !== local.id);
 
-  // Drop normalize-cache entries whose source file is gone. These hold the
-  // transcript verbatim, so a deleted session must not leave a plaintext copy
-  // behind (nothing removed them before — not the prune below, not a rebuild).
-  // A file whose (connector, machine) discovery failed this pass is KEPT, for
-  // the same reason its indexed rows are: it is missing transiently, not
-  // deleted. Every other entry of the agent is still swept, so one torn mirror
-  // machine cannot pin a deleted local session's plaintext on disk. Runs every
-  // pass, not just passes with work — it is a handful of readdirs against small
-  // directories, dwarfed by discovery's own stat calls, and that makes it
-  // self-healing for orphans left by older versions.
+  // Drop normalize-cache entries whose source file is gone: they hold the
+  // transcript verbatim. A file of a failed (connector, machine) is kept like its
+  // indexed rows, per file, so one torn mirror machine cannot pin a deleted local
+  // session's plaintext. Runs every pass (cheap), which also clears orphans
+  // left by older versions.
   const liveByAgent = new Map<string, string[]>(connectors.map((c) => [c.id, []]));
   for (const { file, connector } of discovered) liveByAgent.get(connector.id)!.push(file.path);
   for (const [path, meta] of existing) {
@@ -1230,6 +1400,16 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
       );
       for (const r of gone) editSessions.add(String(r.session_id ?? ''));
       await deleteFileRows(conn, path);
+      // Copies this file had beaten reload in its place. Mirrored into the
+      // snapshot so the `changed` filter below sees them this pass.
+      const released = await releaseShadowedCopies(
+        conn,
+        gone.map((r) => String(r.session_id ?? '')),
+      );
+      for (const p of released) {
+        const prev = existing.get(p);
+        if (prev) prev.mtime = -1;
+      }
       removed += 1;
     }
   }
@@ -1279,15 +1459,32 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
       // so a later edit retries it) and carry on.
       try {
         await ensurePricingTable();
-        await loadFile(conn, connector, file, costExpr);
+        // Sessions the file held before this load: one it no longer carries
+        // releases the copies it had beaten, as a removal does.
+        const before = multiMachine && existing.has(file.path)
+          ? (await queryRows(
+              conn,
+              `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)}`,
+            )).map((r) => String(r.session_id ?? ''))
+          : [];
+        const handedOver = await loadFile(conn, connector, file, costExpr, local.id, multiMachine);
+        for (const s of handedOver) editSessions.add(s);
+        const after = (
+          await queryRows(conn, `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)}`)
+        ).map((r) => String(r.session_id ?? ''));
+        if (before.length > 0) {
+          const kept = new Set(after);
+          const dropped = before.filter((s) => !kept.has(s));
+          for (const s of dropped) editSessions.add(s);
+          for (const p of await releaseShadowedCopies(conn, dropped)) {
+            const prev = existing.get(p);
+            if (prev) prev.mtime = -1;
+          }
+        }
 
         // Determine the session id from loaded events (filename usually matches,
         // but the event sessionId is authoritative).
-        const sidRows = await queryRows(
-          conn,
-          `SELECT session_id FROM events WHERE file_path = ${sqlString(file.path)} LIMIT 1`,
-        );
-        const sessionId = sidRows.length > 0 ? String(sidRows[0]?.session_id ?? '') : null;
+        const sessionId = after[0] ?? null;
         if (sessionId) editSessions.add(sessionId);
         const cwdRows = await queryRows(
           conn,
