@@ -328,6 +328,29 @@ export function connectorsWithoutSurfaceSignal(): string[] {
   return [...NO_SURFACE_SIGNAL];
 }
 
+/**
+ * Agents whose transcripts sync between machines: the indexer reads each of
+ * their roots again under `mirror/<machineId>/<agentId>/<rootName>/`. opencode
+ * keeps every session in one shared SQLite DB, which has no per-session files
+ * to mirror. Every connector must sit in exactly one of the two sets
+ * (`mirror-roots.integration.test.ts`); an unknown one is not synced, so no
+ * mirror dir is ever handed to a connector that was not built for it.
+ */
+const SYNC_SUPPORT = new Set(['claude-code', 'codex', 'junie', 'pi', 'copilot', 'antigravity', 'grok']);
+const NO_SYNC_SUPPORT = new Set(['opencode']);
+
+export function supportsSync(connectorId: string): boolean {
+  return SYNC_SUPPORT.has(connectorId);
+}
+
+export function connectorsWithSync(): string[] {
+  return [...SYNC_SUPPORT];
+}
+
+export function connectorsWithoutSync(): string[] {
+  return [...NO_SYNC_SUPPORT];
+}
+
 /** Why an agent's subagent usage is unavailable (see {@link hasSubagentInvocationSignal}). */
 const SUBAGENT_USAGE_NOTES: Record<string, string> = {
   junie: "Junie's transcripts don't record which subagent it delegated to, so subagent usage is unavailable.",

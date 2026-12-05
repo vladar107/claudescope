@@ -110,6 +110,20 @@ export const CLAUDESCOPE_HOME = expandHome(
 export const DUCKDB_PATH = process.env.DUCKDB_PATH ?? join(CLAUDESCOPE_HOME, 'index.duckdb');
 
 /**
+ * The local machine's identity (`{ id, installNonce, createdAt }`), created once
+ * and never rewritten — see `machine.ts`. Follows {@link CLAUDESCOPE_HOME}.
+ */
+export const MACHINE_IDENTITY_PATH = join(CLAUDESCOPE_HOME, 'machine.json');
+
+/**
+ * Other machines' transcripts: `mirror/<machineId>/machine.json` plus
+ * `mirror/<machineId>/<agentId>/<rootName>/` in the shape of that agent's
+ * native root. Written by sync, only ever read by the indexer. Follows
+ * {@link CLAUDESCOPE_HOME}.
+ */
+export const MIRROR_DIR = join(CLAUDESCOPE_HOME, 'mirror');
+
+/**
  * Where DuckDB stores the `json`/`fts` extensions. The node client doesn't
  * bundle them, so DuckDB downloads them itself on first run (and after every
  * DuckDB version bump) — by default into `~/.duckdb/extensions`, a write

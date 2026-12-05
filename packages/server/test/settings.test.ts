@@ -119,6 +119,19 @@ describe('resolveSetting precedence (env > file > default, per call)', () => {
     expect(resolveSetting('grokSessionsDir').source).toBe('default');
   });
 
+  it('string key: values are trimmed, and an empty or over-long one falls through a layer', () => {
+    writeSettings({ machineName: '  studio  ' });
+    process.env.CLAUDESCOPE_MACHINE_NAME = '   ';
+    expect(resolveSetting('machineName')).toEqual({ value: 'studio', source: 'file' });
+
+    process.env.CLAUDESCOPE_MACHINE_NAME = ' laptop ';
+    expect(resolveSetting('machineName')).toEqual({ value: 'laptop', source: 'env' });
+
+    delete process.env.CLAUDESCOPE_MACHINE_NAME;
+    writeSettings({ machineName: 'x'.repeat(65) });
+    expect(resolveSetting('machineName').source).toBe('default');
+  });
+
   it('openBrowser has NO env layer: OPEN_BROWSER never overrides file/default', () => {
     // OPEN_BROWSER is the internal launcher contract, always pinned by the
     // daemon spawner — reading it would misreport user intent.
@@ -275,6 +288,13 @@ describe('validateSettingsPatch', () => {
       key: 'codexSessionsDir',
       message: expect.stringContaining('$CODEX_SESSIONS_DIR'),
     });
+  });
+
+  it('machineName: empty and over-long rejected, 64 characters accepted', () => {
+    expect(validateSettingsPatch({ machineName: '  ' }).errors).toHaveProperty('machineName');
+    expect(validateSettingsPatch({ machineName: 'x'.repeat(65) }).errors).toHaveProperty('machineName');
+    expect(validateSettingsPatch({ machineName: 42 }).errors).toHaveProperty('machineName');
+    expect(validateSettingsPatch({ machineName: ` ${'x'.repeat(64)} ` }).errors).toEqual({});
   });
 
   it('null clears are always valid', () => {
