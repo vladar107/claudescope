@@ -37,6 +37,7 @@ claudescope session <id> --tail 20              # last 20 turns
 claudescope open --session <id> --around <uuid> # open that hit in the web app
 claudescope analytics --group-by day --timezone Europe/Amsterdam --json | jq '.rows[] | [.key, .costUsd]'
 claudescope analytics --group-by model --project <id> --from 2026-06-01  # one project's spend
+claudescope sessions --machine laptop           # sessions recorded on a synced machine
 claudescope resolve --session <id> --cwd "$PWD" --json  # which session is this terminal?
 claudescope digest --from 2026-06-23 --to 2026-06-29 --timezone Europe/Amsterdam
 claudescope live --window 5                     # what each agent is doing right now
@@ -71,6 +72,14 @@ and message anchors are URL-encoded before the browser opens. See
 `analytics --project <id>` restricts every grouping (project, model, day,
 agent, tool, skill) to that project's sessions; take the id from `projects` or
 from `resolve`.
+
+`sessions --machine <id|name>` and `analytics --machine <id|name>` keep what
+was recorded on one machine. The value is a machine id or a name, matched in
+this order: an id in any case, an exact name, then a name in any case. A name
+that two machines share needs the id. A value that matches no machine is an
+error that lists the known machines as `"name" (id)`, also with `--json`; the
+`machineId` and `machineName` fields of `sessions --json` show them too. The
+MCP `list_sessions` and `get_analytics` tools take the same `machine` input.
 
 `resolve [--session <id>] [--cwd <path>]` answers "which session is this
 terminal running?" for editor and multiplexer integrations. At least one flag

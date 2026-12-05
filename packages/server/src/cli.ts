@@ -430,6 +430,14 @@ function enumFlag<T extends string>(name: string, v: string | undefined, allowed
   return v as T;
 }
 
+/** `--machine`: an id or a name, resolved against the daemon's machines at query time. */
+function machineFlag(value: string | undefined): string | undefined {
+  if (value !== undefined && value.trim().length === 0) {
+    throw new UsageError('--machine expects a non-empty machine id or name');
+  }
+  return value;
+}
+
 /** Run one read-only query subcommand against the (auto-started) daemon and
  *  print its output. `prepare` validates flags and returns the command — it runs
  *  BEFORE the daemon is (maybe) spawned, so a bad flag never starts anything.
@@ -517,14 +525,14 @@ Query commands (read-only; start the background server on first use):
                    [--project id] [--role user|assistant] [--scope sessions|memory|all] [--limit N]
                    [--literal] (exact substring, for errors/identifiers)
   sessions         List sessions [--project id] [--cwd path] [--agent id] [--branch name] [--surface name]
-                   [--sort recent|oldest|tokens|cost|messages] [--q substr]
+                   [--machine id|name] [--sort recent|oldest|tokens|cost|messages] [--q substr]
                    [--limit N] [--offset N]
   session <id>     One session as Markdown — a window of turns, pageable
                    [--offset N] [--limit N] [--around uuid] [--radius N] [--tail N]
                    [--max-tool-chars N] [--redact]
   projects         List projects
   analytics        Token/cost aggregates [--group-by project|model|day|agent|tool|skill]
-                   [--project id] [--from date] [--to date] [--timezone IANA]
+                   [--project id] [--machine id|name] [--from date] [--to date] [--timezone IANA]
                    (tool|skill count calls, not tokens/cost)
   digest           Week-in-review Markdown [--from date] [--to date] [--timezone IANA]
                    (default: last 7 calendar days in the machine time zone)
@@ -575,6 +583,7 @@ function parseCliArgs() {
         agent: { type: 'string' },
         branch: { type: 'string' },
         surface: { type: 'string' },
+        machine: { type: 'string' },
         role: { type: 'string' },
         scope: { type: 'string' },
         literal: { type: 'boolean' },
@@ -673,6 +682,7 @@ export async function main(): Promise<void> {
           agent: values.agent,
           branch: values.branch,
           surface: values.surface,
+          machine: machineFlag(values.machine),
           sort: enumFlag('sort', values.sort, ['recent', 'oldest', 'tokens', 'cost', 'messages'] as const),
           q: values.q,
           limit: intFlag('limit', values.limit),
@@ -725,6 +735,7 @@ export async function main(): Promise<void> {
         const args = {
           groupBy: enumFlag('group-by', values['group-by'], ['project', 'model', 'day', 'agent', 'tool', 'skill'] as const),
           project: values.project,
+          machine: machineFlag(values.machine),
           from: values.from,
           to: values.to,
           timeZone: values.timezone ?? detectedTimeZone(),
