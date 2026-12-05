@@ -58,9 +58,11 @@ import {
   type FilePlan,
 } from './upload-plan.js';
 import { entryKey, select, type Candidate } from './upload-select.js';
+import { purgeMachinePrefix, type PurgeResult } from './purge.js';
 import { loadUploadState, saveUploadState, uploadStatePath, type UploadState } from './upload-state.js';
 
 export { PreviousSharedFileError } from './upload-select.js';
+export { PurgeIncompleteError, type PurgeResult } from './purge.js';
 
 export interface PushOptions {
   client: S3Client;
@@ -148,6 +150,14 @@ export class ManifestUnreadableError extends Error {
   }
 }
 
+/** A push that was waiting when a purge of its target was requested; it never ran. */
+export class PushCancelledError extends Error {
+  constructor() {
+    super("The sync push was cancelled because this machine's uploads are being purged");
+    this.name = 'PushCancelledError';
+  }
+}
+
 /** The next manifest would exceed what a reader accepts; nothing was uploaded. */
 export class ManifestTooLargeError extends Error {
   constructor(
@@ -176,10 +186,12 @@ interface QueuedPush {
   /** The signals of every caller joined into this push. */
   signals: AbortSignal[];
   promise: Promise<PushResult>;
+  /** Set by a purge requested while this push waited: it rejects instead of running. */
+  cancelled?: boolean;
 }
 
-/** The running and the waiting push per target, keyed by push state path. */
-const queues = new Map<string, { running?: Promise<PushResult>; waiting?: QueuedPush }>();
+/** The running push or purge and the waiting push per target, keyed by push state path. */
+const queues = new Map<string, { running?: Promise<unknown>; waiting?: QueuedPush }>();
 
 /**
  * Run one push. Pushes to one target never overlap: a call made while one
@@ -203,6 +215,7 @@ export function pushOnce(opts: PushOptions): Promise<PushResult> {
   const signals = opts.signal ? [opts.signal] : [];
   let queued: QueuedPush | undefined;
   const promise = running.then(settled, settled).then(() => {
+    if (queued!.cancelled) throw new PushCancelledError();
     queue.waiting = undefined;
     const { opts: latest } = queued!;
     return start(key, signals.length > 0 ? { ...latest, signal: AbortSignal.any(signals) } : latest);
@@ -215,7 +228,11 @@ export function pushOnce(opts: PushOptions): Promise<PushResult> {
 const settled = (): void => undefined;
 
 function start(key: string, opts: PushOptions): Promise<PushResult> {
-  const run = runPush(opts);
+  return occupy(key, runPush(opts));
+}
+
+/** Record `run` as the target's running push or purge until it settles. */
+function occupy<T>(key: string, run: Promise<T>): Promise<T> {
   const queue = queues.get(key)!;
   queue.running = run;
   const clear = (): void => {
@@ -225,6 +242,67 @@ function start(key: string, opts: PushOptions): Promise<PushResult> {
   };
   run.then(clear, clear);
   return run;
+}
+
+export interface PurgeOptions {
+  client: S3Client;
+  /** Read the remote manifest's `seq`, which the next push continues above. */
+  keys: SyncKeys;
+  /** Identifies the local state file; the client already points at the same bucket. */
+  target: { endpoint: string; bucket: string };
+  /** Checked before every S3 call. An abort leaves the purge partial; running it again finishes it. */
+  signal?: AbortSignal;
+}
+
+/**
+ * Delete everything this machine uploaded to `target` and reset its push
+ * state, so the next push uploads from scratch. Only the highest `seq`
+ * reached survives, as {@link UploadState.seqFloor}: the next manifest
+ * continues above it, so readers accept it and prune the purged files from
+ * their mirrors. A purge does not change which projects are opted in; a push
+ * made afterwards uploads them again.
+ *
+ * A purge never overlaps a push to the same target: it runs after the running
+ * one, and a push waiting when the purge is requested is rejected with
+ * {@link PushCancelledError}, because its projects were chosen before the
+ * purge. A push requested later runs after it. The state is reset only once
+ * the prefix lists empty; a purge cut short keeps it, so the next push
+ * refuses with {@link ManifestMissingError} instead of uploading next to the
+ * remains.
+ */
+export function purgeUploads(opts: PurgeOptions): Promise<PurgeResult> {
+  const machineId = localMachine().id;
+  const key = uploadStatePath(opts.target, machineId);
+  let queue = queues.get(key);
+  if (!queue) queues.set(key, (queue = {}));
+  if (queue.waiting) {
+    queue.waiting.cancelled = true;
+    queue.waiting = undefined;
+  }
+  const before = queue.running ?? Promise.resolve();
+  const run = before.then(settled, settled).then(async () => {
+    opts.signal?.throwIfAborted();
+    const state = loadUploadState(key);
+    const remote = await remoteSeq(opts.client, opts.keys, machineId);
+    const seqFloor = Math.max(state.seqFloor ?? 0, state.manifest?.seq ?? 0, state.pendingSeq ?? 0, remote ?? 0);
+    const result = await purgeMachinePrefix(opts.client, machineId, opts.signal);
+    saveUploadState(key, { gc: {}, sharedCache: {}, ...(seqFloor > 0 ? { seqFloor } : {}) });
+    return result;
+  });
+  return occupy(key, run);
+}
+
+/** The `seq` of this machine's remote manifest, or undefined when there is none or it does not read. */
+async function remoteSeq(client: S3Client, keys: SyncKeys, machineId: string): Promise<number | undefined> {
+  const res = await client.getObject(manifestKey(machineId), { maxBytes: MAX_MANIFEST_BYTES });
+  if (res.status !== 'ok') return undefined;
+  try {
+    const parsed = parseManifest(open(keys.encKey, res.body, manifestAad(machineId)).toString('utf8'));
+    return parsed.status === 'ok' ? parsed.manifest.seq : undefined;
+  } catch (err) {
+    if (err instanceof EnvelopeAuthError) return undefined;
+    throw err;
+  }
 }
 
 interface UploadJob {
@@ -329,7 +407,7 @@ async function runPush(opts: PushOptions): Promise<PushResult> {
   const next: Manifest = {
     formatVersion: FORMAT_VERSION,
     minReaderVersion: MIN_READER_VERSION,
-    seq: (prev?.seq ?? 0) + 1,
+    seq: Math.max(prev?.seq ?? 0, state.seqFloor ?? 0) + 1,
     writtenAt: new Date(pass.now).toISOString(),
     machine: { id: machine.id, name: machine.name, installNonce: machine.installNonce, home: homedir() },
     projects: nextProjects(prev, projects, selection.projectsWithEntries),

@@ -48,6 +48,11 @@ export interface UploadState {
    * manifest entry; otherwise the push reads the copy back from the bucket.
    */
   sharedCache: Record<string, { sha256: string; content: string }>;
+  /**
+   * The highest `seq` this machine reached before a purge. Readers refuse a
+   * manifest below the `seq` they applied, so the next push continues above it.
+   */
+  seqFloor?: number;
 }
 
 const SYNC_STATE_DIR = join(CLAUDESCOPE_HOME, 'sync');
@@ -127,6 +132,7 @@ export function loadUploadState(path: string): UploadState {
 
   if (isNonNegative(o.lastSweepAt)) state.lastSweepAt = o.lastSweepAt;
   if (isNonNegative(o.pendingSeq) && Number.isSafeInteger(o.pendingSeq)) state.pendingSeq = o.pendingSeq;
+  if (isNonNegative(o.seqFloor) && Number.isSafeInteger(o.seqFloor)) state.seqFloor = o.seqFloor;
   if (o.interrupted === true) state.interrupted = true;
   return state;
 }
