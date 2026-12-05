@@ -49,6 +49,7 @@ import type {
 import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
 import { toolNamesCsv } from '../tool-names.js';
 import { skillNamesCsv } from '../skill-names.js';
+import { toolErrorCount, toolErrorText } from '../tool-errors.js';
 import { subagentNamesCsv } from '../subagent-names.js';
 import { compactionRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
@@ -1073,7 +1074,10 @@ export function parseAntigravitySession(
       const target = callId ? genericTarget.get(callId) : undefined;
       const result = callId ? generic.results.get(callId) : undefined;
       if (target && result) {
-        emitUser(ts, [{ type: 'tool_result', tool_use_id: target, content: result.content }]);
+        const failed = result.status === 'ERROR' || result.hasError;
+        emitUser(ts, [
+          { type: 'tool_result', tool_use_id: target, content: result.content, ...(failed ? { is_error: true } : {}) },
+        ]);
         continue;
       }
     }
@@ -1138,10 +1142,10 @@ export function toCanonicalRows(session: AntigravitySession, filePath: string): 
       is_sidechain: session.isSidechain,
       tool_use_count: content.filter((b) => b.type === 'tool_use').length,
       tool_names: toolNamesCsv(content),
-      // Typed desktop records carry no error signal; the CLI GENERIC `error` only
-      // gates edit mapping and is not surfaced as a tool error yet.
-      tool_error_count: null,
-      tool_error_text: null,
+      // Only a GENERIC result can fail (status `ERROR` or an `error` field);
+      // typed desktop records carry no status and always count as successes.
+      tool_error_count: toolErrorCount(content),
+      tool_error_text: toolErrorText(content),
       skill_names: skillNamesCsv(content),
       subagent_names: subagentNamesCsv(content),
       text_content: text,

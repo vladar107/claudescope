@@ -168,7 +168,7 @@ async function junieRows(): Promise<CanonicalRow[]> {
   return toCanonicalRows(parseSession(file)!, file);
 }
 
-/** Antigravity: a typed result record for a failed command — no error signal. */
+/** Antigravity: a CLI `GENERIC` result reporting status `ERROR`. */
 async function antigravityRows(): Promise<CanonicalRow[]> {
   const conv = '55555555-5555-5555-5555-555555555555';
   const dir = join(antigravityDir, 'brain', conv, '.system_generated', 'logs');
@@ -182,10 +182,10 @@ async function antigravityRows(): Promise<CanonicalRow[]> {
     jsonl([
       step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nbuild it\n</USER_REQUEST>' }),
       step(1, 'MODEL', 'PLANNER_RESPONSE', {
-        content: 'Reading the build script.',
-        tool_calls: [{ name: 'view_file', args: { AbsolutePath: '/tmp/errproj/missing.ts', toolAction: 'View', toolSummary: 'View' } }],
+        content: 'Building.',
+        tool_calls: [{ name: 'run_command', args: { CommandLine: 'npm run build', toolAction: 'Run', toolSummary: 'Run' } }],
       }),
-      step(2, 'MODEL', 'VIEW_FILE', { content: 'Error: no such file or directory' }),
+      step(2, 'MODEL', 'GENERIC', { status: 'ERROR', content: '', error: 'exit status 1: sh: vitest: command not found' }),
     ]),
   );
   const { parseAntigravitySession, toCanonicalRows } = await import('../src/connectors/antigravity/normalize.js');
@@ -269,7 +269,7 @@ describe('tool-error signal declaration', () => {
 });
 
 describe('connectors that declare a tool-error signal', () => {
-  it.each(['codex', 'pi', 'opencode', 'copilot'])('counts a failed tool call (%s)', (id) => {
+  it.each(['codex', 'pi', 'opencode', 'copilot', 'antigravity'])('counts a failed tool call (%s)', (id) => {
     expect(hasToolErrorSignal(id)).toBe(true);
     const rows = rowsByConnector.get(id)!;
     expect(rows.length).toBeGreaterThan(0);
@@ -280,7 +280,7 @@ describe('connectors that declare a tool-error signal', () => {
 });
 
 describe('connectors whose format records no tool-error signal', () => {
-  it.each(['junie', 'antigravity', 'grok'])('leaves every row NULL (%s)', (id) => {
+  it.each(['junie', 'grok'])('leaves every row NULL (%s)', (id) => {
     expect(hasToolErrorSignal(id)).toBe(false);
     const rows = rowsByConnector.get(id)!;
     expect(rows.length).toBeGreaterThan(0);

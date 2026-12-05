@@ -71,7 +71,9 @@
 // v30: Antigravity CLI re-normalization — subagents re-key under their parent,
 //      tool results pair with their calls, compactions become rows, CLI file
 //      edits reach `file_edits`, and responses carry their token usage.
-export const SCHEMA_VERSION = 30;
+// v31: Antigravity failed GENERIC results set `is_error`, so tool_error_count
+//      becomes a number for existing Antigravity rows.
+export const SCHEMA_VERSION = 31;
 
 /** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [
