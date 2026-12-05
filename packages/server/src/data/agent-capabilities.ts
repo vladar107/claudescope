@@ -83,17 +83,18 @@ export function connectorsWithCompactionSignal(): string[] {
  * carries a real number: Claude Code (`tool_result.is_error`, derived in SQL),
  * Codex (`is_error` plus the exec/custom envelope's exit code), pi
  * (`toolResult.isError`), opencode (`state.status === 'error'`), Copilot
- * (`tool.execution_complete.success === false`). Junie's "modified: path" result
- * strings, Antigravity's typed result records and Grok's bare `tool_result`
- * bodies carry no such flag — their normalizers emit NULL so analytics reads
- * "unavailable" rather than a fabricated 0.
+ * (`tool.execution_complete.success === false`), Antigravity (a CLI `GENERIC`
+ * result with status `ERROR` or an `error` field). Junie's "modified: path"
+ * result strings and Grok's bare `tool_result` bodies carry no such flag —
+ * their normalizers emit NULL so analytics reads "unavailable" rather than a
+ * fabricated 0.
  */
-const TOOL_ERROR_SIGNAL = new Set(['claude-code', 'codex', 'pi', 'opencode', 'copilot']);
+const TOOL_ERROR_SIGNAL = new Set(['claude-code', 'codex', 'pi', 'opencode', 'copilot', 'antigravity']);
 
 /** The other side of {@link TOOL_ERROR_SIGNAL} — every remaining connector must
  *  be listed here, so adding an agent forces a deliberate classification
  *  (enforced by `connector-error-signal.test.ts`). */
-const NO_TOOL_ERROR_SIGNAL = new Set(['junie', 'antigravity', 'grok']);
+const NO_TOOL_ERROR_SIGNAL = new Set(['junie', 'grok']);
 
 export function hasToolErrorSignal(connectorId: string): boolean {
   return TOOL_ERROR_SIGNAL.has(connectorId);
@@ -385,7 +386,7 @@ export function usageAvailabilityNote(connectorId: string): string | undefined {
 const ERROR_AVAILABILITY_NOTES: Record<string, string> = {
   junie: 'Junie tool results are plain strings — the format has no error signal.',
   antigravity:
-    'Antigravity desktop result records carry no error signal; CLI results that report an error are not counted as tool errors yet.',
+    'Antigravity desktop result records (file views, directory listings, code actions) carry no error signal, so only failures reported by a generic tool result are counted.',
   copilot: 'Copilot counts permission-denied calls as errors.',
 };
 

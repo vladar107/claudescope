@@ -250,9 +250,8 @@ describe('GET /api/analytics/agents', () => {
     expect(ag.tokensPerResponse).not.toBeNull();
     expect(ag.cacheHitRatio).not.toBeNull();
     expect(ag.availabilityNote).toMatch(/CLI only/);
-    // No error signal in the format either — folded error columns stay null.
-    expect(ag.toolErrors).toBeNull();
-    expect(ag.errorRate).toBeNull();
+    // Failed CLI results are counted (none here); interrupts are never recorded.
+    expect(ag.toolErrors).toBe(0);
     expect(ag.interrupts).toBeNull();
   });
 

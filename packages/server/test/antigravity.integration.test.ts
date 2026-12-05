@@ -966,7 +966,7 @@ describe('antigravity uploaded images', () => {
 });
 
 describe('antigravity CLI tool results and system notices', () => {
-  type Block = Record<string, unknown> & { result?: { content: unknown } };
+  type Block = Record<string, unknown> & { result?: { content: unknown; isError?: boolean } };
   type Item = { role: string; blocks: Block[] };
   const thread = async (id: string): Promise<Item[]> => (await get(`/api/sessions/${id}`)).json().thread;
   const tools = (items: Item[]): Block[] => items.flatMap((t) => t.blocks).filter((b) => b.kind === 'tool');
@@ -994,6 +994,17 @@ describe('antigravity CLI tool results and system notices', () => {
     expect(resultOf(tool(items, 'Read', { file_path: '/tmp/only/x.txt' }))).toContain('x contents');
     // An empty-content failure renders its error text as the result.
     expect(resultOf(tool(items, 'Bash', { command: 'false' }))).toContain('exit status 1: kiwifail');
+  });
+
+  it('flags a GENERIC result with status ERROR or an error field as a failed call', async () => {
+    const cli = await thread(CLI);
+    expect(tool(cli, 'Bash', { command: 'whoami' }).result?.isError).toBe(true);
+    // A backgrounded call and a typed record are not failures.
+    expect(tool(cli, 'Bash', { command: 'ls' }).result?.isError).toBe(false);
+    expect(tool(cli, 'Read', { file_path: '/tmp/cli/b.txt' }).result?.isError).toBe(false);
+    const only = await thread(CLI_ONLY);
+    expect(tool(only, 'Bash', { command: 'false' }).result?.isError).toBe(true);
+    expect(tool(only, 'Read', { file_path: '/tmp/only/x.txt' }).result?.isError).toBe(false);
   });
 
   it('does not pair a GENERIC across a USER_INPUT', async () => {
