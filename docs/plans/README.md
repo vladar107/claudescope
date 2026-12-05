@@ -129,3 +129,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0102 | [Sync sessions across machines](./0102-cross-machine-sync.md) | in-progress |
 | 0103 | [Sync: multi-root indexing and machine identity](./0103-sync-multi-root-indexing.md) | done |
 | 0105 | [Sync: download](./0105-sync-download.md) | done |
+| 0106 | [Sync: machine on sessions in the API and UI](./0106-sync-machine-on-sessions.md) | done |
