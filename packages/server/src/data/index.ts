@@ -915,17 +915,20 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     pricingSynced = true;
   };
 
-  // Discover across every registered connector, tagging each file with its owner.
-  // Isolate per-connector discovery failures: a connector that throws (e.g. a
-  // transient SQLite error from the single opencode DB) must NOT abort the whole
-  // reindex, NOR have its previously-indexed sessions pruned just because it
-  // returned nothing this pass. We record it as "failed this pass" and exclude its
-  // files from the prune below (its absence is transient, not a deletion).
+  // Discover across every root of every registered connector, tagging each file
+  // with its owner. Isolate per-connector discovery failures: a connector that
+  // throws (e.g. a transient SQLite error from the single opencode DB) must NOT
+  // abort the whole reindex, NOR have its previously-indexed sessions pruned just
+  // because it returned nothing this pass. We record it as "failed this pass" and
+  // exclude its files from the prune below (its absence is transient, not a
+  // deletion). Any one root throwing fails the whole connector for this pass.
   const discovered: { file: DiscoveredFile; connector: AgentConnector }[] = [];
   const failedConnectors = new Set<string>();
   for (const connector of connectors) {
     try {
-      for (const file of connector.discover()) discovered.push({ file, connector });
+      const files: DiscoveredFile[] = [];
+      for (const root of connector.roots()) files.push(...connector.discover(root));
+      for (const file of files) discovered.push({ file, connector });
     } catch (err) {
       failedConnectors.add(connector.id);
       console.warn(

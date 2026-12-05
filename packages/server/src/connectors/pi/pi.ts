@@ -22,7 +22,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { piSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parentSessionFile, parsePiSession, subagentRuns, toCanonicalRows } from './normalize.js';
@@ -40,7 +40,7 @@ const cache = ndjsonCache('pi');
  * shape and the parent's immutable session id, both fixed from the moment the
  * child exists, so its re-key never changes retroactively.
  */
-function discover(): DiscoveredFile[] {
+function discover(root: SourceRoot): DiscoveredFile[] {
   const out: DiscoveredFile[] = [];
   const walk = (dir: string): void => {
     let entries: import('node:fs').Dirent[];
@@ -63,7 +63,7 @@ function discover(): DiscoveredFile[] {
       }
     }
   };
-  walk(piSessionsDir());
+  walk(root.path);
   return out;
 }
 
@@ -135,6 +135,7 @@ export const piConnector: AgentConnector = {
   get sourceDir() {
     return piSessionsDir();
   },
+  roots: () => [{ name: 'sessions', path: piSessionsDir() }],
   discover,
   prepare,
   eventsProjectionSql,

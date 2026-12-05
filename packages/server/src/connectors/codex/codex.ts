@@ -17,7 +17,7 @@
 
 import { codexSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { codexGlobalMemory } from './memory.js';
@@ -36,15 +36,15 @@ import { codexSubagents } from './subagents.js';
 const cache = ndjsonCache('codex');
 
 /**
- * Every `rollout-*.jsonl` under the Codex sessions dir. Subagent rollouts are
+ * Every `rollout-*.jsonl` under one Codex sessions root. Subagent rollouts are
  * included as ordinary files — they re-key to their root session at prepare time.
  * Unlike antigravity, no mtime folding is needed: a child's parent link lives in
  * its OWN `session_meta` from creation, so it never changes after the fact.
- * This walk also feeds `getCodexContext()` for the rest of the pass — see
- * `listRollouts` in `normalize.ts`.
+ * This walk also feeds `getCodexContext()` for that root for the rest of the
+ * pass — see `listRollouts` in `normalize.ts`.
  */
-function discover(): DiscoveredFile[] {
-  return listRollouts();
+function discover(root: SourceRoot): DiscoveredFile[] {
+  return listRollouts(root.path);
 }
 
 /**
@@ -166,6 +166,7 @@ export const codexConnector: AgentConnector = {
   get sourceDir() {
     return codexSessionsDir();
   },
+  roots: () => [{ name: 'sessions', path: codexSessionsDir() }],
   discover,
   prepare,
   eventsProjectionSql,

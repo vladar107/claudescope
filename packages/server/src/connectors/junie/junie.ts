@@ -17,7 +17,7 @@ import type { MemorySource } from '@claudescope/shared';
 import { junieHome, junieSessionsDir } from '../../settings.js';
 import { contractHome } from '../../util/paths.js';
 import type { SessionData } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parseSession, toCanonicalRows } from './normalize.js';
@@ -32,8 +32,8 @@ const cache = ndjsonCache('junie');
  * session's `events.jsonl`. Reading from the index (rather than walking dirs)
  * mirrors how Junie itself enumerates sessions and skips stray subdirectories.
  */
-function discover(): DiscoveredFile[] {
-  const sessionsDir = junieSessionsDir(); // resolve once per pass
+function discover(root: SourceRoot): DiscoveredFile[] {
+  const sessionsDir = root.path;
   const indexPath = join(sessionsDir, 'index.jsonl');
   let raw: string;
   try {
@@ -122,6 +122,7 @@ export const junieConnector: AgentConnector = {
   get sourceDir() {
     return junieSessionsDir();
   },
+  roots: () => [{ name: 'sessions', path: junieSessionsDir() }],
   discover,
   prepare,
   eventsProjectionSql,

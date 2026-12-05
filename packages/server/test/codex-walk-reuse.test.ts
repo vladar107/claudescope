@@ -130,7 +130,7 @@ afterAll(() => {
 
 describe('codex walk reuse', () => {
   it('reuses discover()\'s walk instead of re-walking per subagent prepare', async () => {
-    const discovered = codexConnector.discover();
+    const discovered = codexConnector.discover(codexConnector.roots()[0]!);
     expect(discovered.length).toBe(3);
 
     vi.mocked(readdirSync).mockClear();
@@ -174,7 +174,99 @@ describe('codex walk reuse', () => {
     for (const row of rows) expect(row.session_id).toBe(rootId);
 
     // The next discover() re-walks and refreshes the memo with the new file.
-    codexConnector.discover();
-    expect(getCodexContext().parents.get(lateChildId)).toBe(rootId);
+    codexConnector.discover(codexConnector.roots()[0]!);
+    expect(getCodexContext(latePath).parents.get(lateChildId)).toBe(rootId);
+  });
+});
+
+/** A rollout under `<root>/2026/01/02/`, a subagent of `parentId` when given. */
+function writeRolloutIn(root: string, id: string, parentId?: string): string {
+  const dir = join(root, '2026', '01', '02');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, `rollout-2026-01-02T10-00-00-${id}.jsonl`);
+  const meta = parentId
+    ? { id, cwd: '/tmp/codexproj', thread_source: 'subagent', source: { subagent: { thread_spawn: { parent_thread_id: parentId, agent_role: 'explorer' } } } }
+    : { id, cwd: '/tmp/codexproj' };
+  writeFileSync(
+    file,
+    jsonl([
+      { type: 'session_meta', timestamp: ts(40), payload: meta },
+      { type: 'turn_context', timestamp: ts(41), payload: { model: 'gpt-5.4' } },
+      { type: 'response_item', timestamp: ts(42), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: `hello ${id}` }] } },
+    ]),
+  );
+  return file;
+}
+
+function sessionIdsOf(path: string): string[] {
+  const raw = readFileSync(ndjsonCache('codex').path(path), 'utf8');
+  return [...new Set(raw.trim().split('\n').map((line) => (JSON.parse(line) as CanonicalRow).session_id))];
+}
+
+describe('codex context per root', () => {
+  // A depth-2 subagent resolves its root thread through the parent map, so it
+  // only lands on the right session when the map comes from its OWN root.
+  const mirrorRoot = join(work, 'mirror', 'codex', 'sessions');
+  const mirrorIds = ['codex-mirror-root', '019f3333-aaaa-7bbb-8ccc-000000000001', '019f3333-aaaa-7bbb-8ccc-000000000002'];
+
+  it('links each root\'s subagents within that root and walks each root once', async () => {
+    writeRolloutIn(mirrorRoot, mirrorIds[0]!);
+    writeRolloutIn(mirrorRoot, mirrorIds[1]!, mirrorIds[0]);
+    const mirrorGrandchild = writeRolloutIn(mirrorRoot, mirrorIds[2]!, mirrorIds[1]);
+
+    codexConnector.discover(codexConnector.roots()[0]!);
+    expect(codexConnector.discover({ name: 'sessions', path: mirrorRoot })).toHaveLength(3);
+
+    vi.mocked(readdirSync).mockClear();
+    await codexConnector.prepare(grandchildPath);
+    await codexConnector.prepare(mirrorGrandchild);
+    const walks = vi
+      .mocked(readdirSync)
+      .mock.calls.filter((call) => String(call[0]).startsWith(codexDir) || String(call[0]).startsWith(mirrorRoot));
+    expect(walks).toHaveLength(0);
+
+    expect(sessionIdsOf(grandchildPath)).toEqual([rootId]);
+    expect(sessionIdsOf(mirrorGrandchild)).toEqual([mirrorIds[0]]);
+  });
+
+  it('resolves a file under a root not yet walked in this process from that root', async () => {
+    const otherRoot = join(work, 'other', 'codex', 'sessions');
+    const ids = ['codex-other-root', '019f4444-aaaa-7bbb-8ccc-000000000001', '019f4444-aaaa-7bbb-8ccc-000000000002'];
+    writeRolloutIn(otherRoot, ids[0]!);
+    writeRolloutIn(otherRoot, ids[1]!, ids[0]);
+    const grandchild = writeRolloutIn(otherRoot, ids[2]!, ids[1]);
+
+    await codexConnector.prepare(grandchild);
+    expect(sessionIdsOf(grandchild)).toEqual([ids[0]]);
+  });
+});
+
+describe('codex root changes', () => {
+  it('a stale deeper root never shadows the walked root that now contains it', async () => {
+    const outer = join(work, 'moved', 'codex');
+    const inner = join(outer, 'sessions');
+    const ids = ['codex-moved-root', '019f5555-aaaa-7bbb-8ccc-000000000001', '019f5555-aaaa-7bbb-8ccc-000000000002'];
+    writeRolloutIn(inner, ids[0]!);
+    codexConnector.discover({ name: 'sessions', path: inner });
+
+    // The sessions dir setting moves up a level; new rollouts land after the old walk.
+    writeRolloutIn(inner, ids[1]!, ids[0]);
+    const grandchild = writeRolloutIn(inner, ids[2]!, ids[1]);
+    codexConnector.discover({ name: 'sessions', path: outer });
+
+    await codexConnector.prepare(grandchild);
+    expect(sessionIdsOf(grandchild)).toEqual([ids[0]]);
+  });
+
+  it('never walks the own dir of a stray file outside every root', async () => {
+    const strayDir = join(work, 'stray');
+    mkdirSync(join(strayDir, 'deep'), { recursive: true });
+    const stray = join(strayDir, `rollout-2026-01-03T10-00-00-${'019f6666-aaaa-7bbb-8ccc-000000000001'}.jsonl`);
+    writeFileSync(stray, jsonl([{ type: 'session_meta', timestamp: ts(50), payload: { id: 'stray', cwd: '/tmp/x', thread_source: 'subagent', source: { subagent: { thread_spawn: { parent_thread_id: 'stray-parent' } } } } }]));
+
+    vi.mocked(readdirSync).mockClear();
+    await codexConnector.prepare(stray);
+    const walks = vi.mocked(readdirSync).mock.calls.filter((call) => String(call[0]).startsWith(strayDir));
+    expect(walks).toHaveLength(0);
   });
 });

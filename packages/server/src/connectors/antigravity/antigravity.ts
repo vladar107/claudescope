@@ -21,9 +21,9 @@
 
 import { existsSync } from 'node:fs';
 import type { MemorySource, RawEvent } from '@claudescope/shared';
-import { antigravityDirs, antigravitySourceDir } from '../../settings.js';
+import { antigravityCliDir, antigravityDesktopDir, antigravitySourceDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import {
@@ -40,27 +40,33 @@ import { antigravitySubagents } from './subagents.js';
 
 const cache = ndjsonCache('antigravity');
 
-/** Every transcript across both Antigravity appDataDirs. */
-function discover(): DiscoveredFile[] {
+/** Both appDataDirs share the format, one root per surface. */
+function roots(): SourceRoot[] {
+  return [
+    { name: 'cli', path: antigravityCliDir() },
+    { name: 'app', path: antigravityDesktopDir() },
+  ];
+}
+
+/** Every transcript under one Antigravity appDataDir. */
+function discover(root: SourceRoot): DiscoveredFile[] {
+  const transcripts = listTranscripts(root.path);
+  if (transcripts.length === 0) return [];
+  const { subagents } = getContext(root.path);
+  const mtimeByConv = new Map(transcripts.map((t) => [t.convId, t.mtimeMs]));
   const out: DiscoveredFile[] = [];
-  for (const dir of antigravityDirs()) {
-    const transcripts = listTranscripts(dir);
-    if (transcripts.length === 0) continue;
-    const { subagents } = getContext(dir);
-    const mtimeByConv = new Map(transcripts.map((t) => [t.convId, t.mtimeMs]));
-    for (const t of transcripts) {
-      // A subagent is re-parented under its root conversation at prepare time
-      // using the cross-file linkage map. Fold the root transcript's mtime into
-      // the child's change-detection key, so when the parent gains (or loses) the
-      // link, the indexer re-processes the child instead of leaving a stale
-      // session_id behind (the child's own bytes never change once it finishes).
-      let mtimeMs = t.mtimeMs;
-      if (subagents.has(t.convId)) {
-        const rootMtime = mtimeByConv.get(rootConvId(t.convId, subagents));
-        if (rootMtime !== undefined) mtimeMs = Math.max(mtimeMs, rootMtime);
-      }
-      out.push({ path: t.path, mtimeMs, size: t.size });
+  for (const t of transcripts) {
+    // A subagent is re-parented under its root conversation at prepare time
+    // using the cross-file linkage map. Fold the root transcript's mtime into
+    // the child's change-detection key, so when the parent gains (or loses) the
+    // link, the indexer re-processes the child instead of leaving a stale
+    // session_id behind (the child's own bytes never change once it finishes).
+    let mtimeMs = t.mtimeMs;
+    if (subagents.has(t.convId)) {
+      const rootMtime = mtimeByConv.get(rootConvId(t.convId, subagents));
+      if (rootMtime !== undefined) mtimeMs = Math.max(mtimeMs, rootMtime);
     }
+    out.push({ path: t.path, mtimeMs, size: t.size });
   }
   return out;
 }
@@ -132,6 +138,7 @@ export const antigravityConnector: AgentConnector = {
   get sourceDir() {
     return antigravitySourceDir();
   },
+  roots,
   discover,
   prepare,
   eventsProjectionSql,

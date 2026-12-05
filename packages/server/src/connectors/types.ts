@@ -57,6 +57,16 @@ export interface InterAgentSignals {
   isAsyncLaunch?(input: unknown, resultText: string): boolean;
 }
 
+/**
+ * One directory tree a connector reads transcripts from. `name` is a stable,
+ * short identifier for the root within its connector (it names the root's
+ * directory in a sync mirror), `path` its absolute location.
+ */
+export interface SourceRoot {
+  name: string;
+  path: string;
+}
+
 /** A discovered source file with the stats used for incremental change detection. */
 export interface DiscoveredFile {
   path: string;
@@ -99,11 +109,21 @@ export interface AgentConnector {
   /** Human-friendly agent name, e.g. `'Claude Code'`. */
   label: string;
 
-  /** Read-only source directory this connector reads from. */
+  /** Read-only source directory this connector reads from, for display and detection. */
   sourceDir: string;
 
-  /** Locate every transcript file this agent owns, with mtime/size for change detection. */
-  discover(): DiscoveredFile[];
+  /**
+   * The connector's local transcript roots, resolved per call so a settings
+   * change applies live. Names are unique per connector and never change.
+   */
+  roots(): SourceRoot[];
+
+  /**
+   * Locate every transcript file under `root` (one of {@link roots}), with
+   * mtime/size for change detection. Walks only that root, and resolves any
+   * cross-file context (subagent linkage, side files) within it.
+   */
+  discover(root: SourceRoot): DiscoveredFile[];
 
   /**
    * Optional pre-pass run before {@link eventsProjectionSql}, for formats that

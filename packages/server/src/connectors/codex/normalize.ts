@@ -30,7 +30,7 @@
  */
 
 import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, dirname, isAbsolute, join, relative, sep } from 'node:path';
 import type {
   AssistantEvent,
   ContentBlock,
@@ -111,12 +111,13 @@ export interface RolloutFile {
   size: number;
 }
 
-/** The result of the most recent {@link listRollouts} walk in this process,
- *  reused by {@link getCodexContext} so a pass walks the sessions dir once. */
-let lastRollouts: RolloutFile[] | null = null;
+/** The most recent {@link listRollouts} walk of each root in this process,
+ *  keyed by root path and reused by {@link getCodexContext} so a pass walks
+ *  each root once. */
+const lastRollouts = new Map<string, RolloutFile[]>();
 
-/** Recursively collect every `rollout-*.jsonl` under the Codex sessions dir. */
-export function listRollouts(): RolloutFile[] {
+/** Recursively collect every `rollout-*.jsonl` under one sessions root. */
+export function listRollouts(rootPath: string): RolloutFile[] {
   const out: RolloutFile[] = [];
   const walk = (dir: string): void => {
     let entries: import('node:fs').Dirent[];
@@ -139,9 +140,39 @@ export function listRollouts(): RolloutFile[] {
       }
     }
   };
-  walk(codexSessionsDir());
-  lastRollouts = out;
+  walk(rootPath);
+  // A root nested in this one, or containing it, is a stale walk (the sessions
+  // dir setting moved) — drop it so it can never shadow the root just walked.
+  for (const key of [...lastRollouts.keys()]) {
+    if (isWithin(rootPath, key) || isWithin(key, rootPath)) {
+      lastRollouts.delete(key);
+      ctxCache.delete(key);
+    }
+  }
+  lastRollouts.set(rootPath, out);
   return out;
+}
+
+function isWithin(root: string, path: string): boolean {
+  const rel = relative(root, path);
+  return rel !== '' && rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
+}
+
+/**
+ * The sessions root that holds `filePath`: the deepest root walked in this
+ * process or the local sessions dir. A file under neither (a root not yet
+ * discovered in this process) falls back to the dir above its Codex
+ * `YYYY/MM/DD` path, then to the local sessions dir — never to the file's own
+ * dir, which could be any tree.
+ */
+function rootOf(filePath: string): string {
+  let best: string | null = null;
+  for (const root of [...lastRollouts.keys(), codexSessionsDir()]) {
+    if (isWithin(root, filePath) && (best === null || root.length > best.length)) best = root;
+  }
+  if (best !== null) return best;
+  const m = dirname(filePath).match(/^(.*)[\\/]\d{4}[\\/]\d{2}[\\/]\d{2}$/);
+  return m?.[1] || codexSessionsDir();
 }
 
 /** Read a file's first line (the `session_meta` record) without loading the whole
@@ -185,7 +216,8 @@ interface CodexContext {
   paths: Map<string, string>;
 }
 
-let ctxCache: { fp: string; ctx: CodexContext } | null = null;
+/** Per-root memo of {@link getCodexContext}, keyed by root path. */
+const ctxCache = new Map<string, { fp: string; ctx: CodexContext }>();
 
 /** Cheap fingerprint: every rollout's (path, mtime, size). */
 function fingerprint(files: RolloutFile[]): string {
@@ -196,21 +228,19 @@ function fingerprint(files: RolloutFile[]): string {
 }
 
 /**
- * The memoized subagent parent-map for the sessions dir, built by reading only
- * each rollout's first line (`session_meta` carries `thread_source` and
- * `source.subagent.thread_spawn.parent_thread_id`). Rebuilt only when the file
- * list changes. Fingerprints {@link lastRollouts} (the walk `discover()`
- * already did this pass) instead of walking again — falling back to its own
- * walk only when nothing has been remembered yet in this process — so a pass
- * preparing N subagent rollouts still walks the sessions dir exactly once.
- * The read path (`loadSession`) therefore sees at most one poll interval of
- * staleness, which only affects a grandchild spawned within that interval and
- * is corrected by the next pass's `discover()`.
+ * The memoized subagent parent-map (from each rollout's `session_meta` line)
+ * for the root that holds `filePath` ({@link rootOf}), so a mirror's
+ * subagents link only to parents in the same root. It reuses this pass's walk
+ * in {@link lastRollouts} so N subagent rollouts still cost one walk per
+ * root; the read path can therefore lag one poll interval behind a newly
+ * spawned grandchild, until the next `discover()`.
  */
-export function getCodexContext(): CodexContext {
-  const files = lastRollouts ?? listRollouts();
+export function getCodexContext(filePath: string): CodexContext {
+  const root = rootOf(filePath);
+  const files = lastRollouts.get(root) ?? listRollouts(root);
   const fp = fingerprint(files);
-  if (ctxCache && ctxCache.fp === fp) return ctxCache.ctx;
+  const cached = ctxCache.get(root);
+  if (cached && cached.fp === fp) return cached.ctx;
   const parents = new Map<string, string>();
   const paths = new Map<string, string>();
   for (const f of files) {
@@ -228,7 +258,7 @@ export function getCodexContext(): CodexContext {
     if (id && parent) parents.set(id, parent);
   }
   const ctx = { parents, paths };
-  ctxCache = { fp, ctx };
+  ctxCache.set(root, { fp, ctx });
   // The parent-model timeline cache below is keyed by path but has no
   // fingerprint of its own — tie its lifetime to this one so a rollout list
   // change (a parent rewritten, a file removed) can't serve a stale timeline.
@@ -364,7 +394,7 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
   // guardian names its parent with a TOP-LEVEL `parent_thread_id` and no spawn
   // call links back from the parent — see the module doc.
   const parentThreadId = str(meta.parent_thread_id) || undefined;
-  const ctx = getCodexContext();
+  const ctx = getCodexContext(path);
   const indexSessionId = parentThreadId ? rootThreadId(parentThreadId, ctx.parents) : sessionId;
   const parentPath = parentThreadId ? ctx.paths.get(parentThreadId) : undefined;
   const modelProvider = str(meta.model_provider) || undefined;
@@ -949,7 +979,7 @@ export function parseRollout(path: string): CodexSession | null {
     parentThreadId = parentId || undefined;
     if (parentId) {
       isSidechain = true;
-      indexSessionId = rootThreadId(parentId, getCodexContext().parents);
+      indexSessionId = rootThreadId(parentId, getCodexContext(path).parents);
     }
   }
 

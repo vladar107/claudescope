@@ -16,7 +16,7 @@ import type { RawEvent } from '@claudescope/shared';
 import { claudeProjectsDir } from '../../settings.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
 import { globalMemory, memorySlugForCwd, projectMemory } from './memory.js';
 import { claudeCodeHooks, claudeCodeMcpServers, claudeCodePlugins } from './extensions.js';
@@ -182,7 +182,7 @@ const SUBAGENT_NAMES_EXPR = `
  * top level holds `<encoded-cwd>/<session>.jsonl`; sidechain events live in a
  * `<session-uuid>/` subdirectory beside the file, so we recurse.
  */
-function discover(): DiscoveredFile[] {
+function discover(root: SourceRoot): DiscoveredFile[] {
   const out: DiscoveredFile[] = [];
 
   const walk = (dir: string): void => {
@@ -207,7 +207,7 @@ function discover(): DiscoveredFile[] {
     }
   };
 
-  walk(claudeProjectsDir());
+  walk(root.path);
   return out;
 }
 
@@ -505,6 +505,7 @@ export const claudeCodeConnector: AgentConnector = {
   get sourceDir() {
     return claudeProjectsDir();
   },
+  roots: () => [{ name: 'projects', path: claudeProjectsDir() }],
   discover,
   eventsProjectionSql,
   auxProjections,

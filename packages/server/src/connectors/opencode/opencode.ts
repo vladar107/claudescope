@@ -16,7 +16,7 @@
 import { existsSync } from 'node:fs';
 import { opencodeDataDir, opencodeDbPath } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { listSessions, readSession, statSession } from './db.js';
@@ -43,8 +43,8 @@ function parseKey(filePath: string): { dbPath: string; sessionId: string } {
  * failure for "all opencode sessions deleted" (the indexer isolates a throwing
  * connector and preserves its prior files — see `data/index.ts`).
  */
-function discover(): DiscoveredFile[] {
-  const dbPath = opencodeDbPath(); // resolve once per pass
+function discover(root: SourceRoot): DiscoveredFile[] {
+  const dbPath = root.path;
   return listSessions(dbPath).map((s) => ({
     path: `${dbPath}#${s.id}`,
     mtimeMs: s.mtimeMs,
@@ -120,6 +120,9 @@ export const opencodeConnector: AgentConnector = {
   get sourceDir() {
     return opencodeDataDir();
   },
+  // The root is the DB file itself: its path can be configured apart from the
+  // data dir.
+  roots: () => [{ name: 'db', path: opencodeDbPath() }],
   discover,
   prepare,
   eventsProjectionSql,
