@@ -62,6 +62,48 @@ export interface ProjectMeta {
    * name (the order of `GET /api/machines`). Always an array.
    */
   machines: MachineBreakdown[];
+  /**
+   * Every machine whose sessions sit in this project: the local machine (its
+   * cwd is the project's) when it has sessions here, and each remote
+   * `(machine, cwd)` grouped here, linked or not. Local first, then by machine
+   * name, then cwd. Present only when more than one machine is known.
+   */
+  sources?: ProjectSource[];
+}
+
+/** What joined a remote project to a local one: a user rule, or the same path under each machine's home dir. */
+export type ProjectLinkKind = 'manual' | 'home-path';
+
+/** One machine's part of a project (see {@link ProjectMeta.sources}). */
+export interface ProjectSource {
+  machineId: string;
+  machineName: string;
+  isLocal: boolean;
+  /** The project's cwd on that machine. */
+  cwd: string;
+  /** How a remote source joined this project; absent for a local source and for a remote project shown on its own. */
+  link?: ProjectLinkKind;
+  /** A saved manual rule for this source: 'link' or 'separate'. */
+  rule?: 'link' | 'separate';
+}
+
+/**
+ * PUT /api/project-links: group a remote project under a local one, or keep
+ * it apart. DELETE /api/project-links?machineId=&remoteCwd= clears the rule
+ * back to automatic matching.
+ */
+export interface ProjectLinkRequest {
+  machineId: string;
+  /** The project's cwd as the remote machine recorded it. */
+  remoteCwd: string;
+  /** A local project cwd, or null to keep the remote project separate. */
+  localCwd: string | null;
+}
+
+/** Answer to PUT and DELETE /api/project-links. */
+export interface ProjectLinkResponse {
+  /** Id of the project the remote source belongs to after the change. */
+  projectId: string;
 }
 
 /** Aggregated metadata for a single session. */

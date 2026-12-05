@@ -19,6 +19,8 @@ import type {
   LiveSessionDetail,
   MemoryResponse,
   PricingRefreshResponse,
+  ProjectLinkRequest,
+  ProjectLinkResponse,
   ProjectMemoryResponse,
   ProjectsResponse,
   RebuildStartedResponse,
@@ -406,6 +408,19 @@ export const api = {
       `/projects/${encodeURIComponent(projectId)}/memory`,
       { signal },
     );
+  },
+
+  /** PUT /api/project-links — group a remote project under a local one, or keep it apart (`localCwd: null`). */
+  setProjectLink(req: ProjectLinkRequest, signal?: AbortSignal): Promise<ProjectLinkResponse> {
+    return request<ProjectLinkResponse>('/project-links', { method: 'PUT', body: req, signal });
+  },
+
+  /** DELETE /api/project-links?machineId=&remoteCwd= — back to automatic matching. */
+  clearProjectLink(machineId: string, remoteCwd: string, signal?: AbortSignal): Promise<ProjectLinkResponse> {
+    return request<ProjectLinkResponse>(`/project-links${qs({ machineId, remoteCwd })}`, {
+      method: 'DELETE',
+      signal,
+    });
   },
 
   /** POST /api/reindex */
