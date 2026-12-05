@@ -13,7 +13,9 @@
  *   - a rule test: every registered `/api/analytics*` route honours the
  *     filter, and a route missing from the table below fails it;
  *   - the raw param is untrusted: an injection attempt and a repeated param
- *     match nothing and are never an error; an empty one is no filter.
+ *     match nothing and are never an error; an empty one is no filter;
+ *   - search hits carry the machine too, and memory (read live from this
+ *     machine) drops out when the search names any other machine.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -30,6 +32,8 @@ import type {
   ImpactResponse,
   LiveResponse,
   MachineInfo,
+  SearchResponse,
+  SearchResult,
   SessionDetailResponse,
   SessionEfficiencyResponse,
   SessionMeta,
@@ -378,6 +382,74 @@ describe('every analytics route honours the machine filter', () => {
       expect(values, query).toEqual([]);
     }
     expect(await witness(route)).toEqual(unfiltered);
+  });
+});
+
+describe('search hits carry their machine and honour the filter', () => {
+  const MEMORY_TITLE = 'search-machine-fact';
+
+  beforeAll(() => {
+    const memDir = join(localRoot, CWD.replace(/[^a-zA-Z0-9]/g, '-'), 'memory');
+    mkdirSync(memDir, { recursive: true });
+    writeFileSync(join(memDir, 'fact.md'), `---\nname: ${MEMORY_TITLE}\n---\n\nstart here\n`);
+  });
+
+  async function search(query: string): Promise<SearchResponse> {
+    const res = await get<SearchResponse>(`/api/search?q=start&${query}`);
+    expect(res.status, query).toBe(200);
+    return res.body;
+  }
+  const sessionIds = (hits: SearchResult[]): string[] => [...new Set(hits.map((h) => h.sessionId))].sort();
+  const hasFact = (body: SearchResponse): boolean => body.memory.some((m) => m.title === MEMORY_TITLE);
+
+  const MODES = [
+    ['ranked', ''],
+    ['literal', 'literal=true'],
+  ];
+
+  it.each(MODES)('names each hit by its session machine (%s)', async (_label, mode) => {
+    const { sessions } = await search(mode);
+    expect(sessionIds(sessions)).toEqual(['dup', 'loc-a', 'm2-a', 'rem-a', 'rem-b']);
+    const { metas } = await listIds('limit=500');
+    for (const hit of sessions) {
+      expect({ machineId: hit.machineId, machineName: hit.machineName }, hit.sessionId).toEqual(machineOf(metas, hit.sessionId));
+    }
+    expect(sessions.find((h) => h.sessionId === 'rem-a')?.machineId).toBe(M1);
+  });
+
+  it('names a hit from a mirrored subagent row by its root session machine', async () => {
+    const hits = (await get<SearchResponse>('/api/search?q=explore%20please&literal=true')).body.sessions;
+    expect(hits.length).toBeGreaterThan(0);
+    expect(hits.every((h) => h.sessionId === 'rem-a' && h.machineId === M1)).toBe(true);
+    expect((await get<SearchResponse>(`/api/search?q=explore%20please&literal=true&machine=${localId()}`)).body.sessions).toEqual([]);
+  });
+
+  it.each(MODES)('narrows to one machine (%s)', async (_label, mode) => {
+    expect(sessionIds((await search(`${mode}&machine=${M1}`)).sessions)).toEqual(M1_SESSIONS);
+    expect(sessionIds((await search(`${mode}&machine=${localId()}`)).sessions)).toEqual(LOCAL_SESSIONS);
+  });
+
+  it.each([
+    ['an unknown id', `machine=${randomUUID()}`],
+    ['an injection attempt', `machine=${encodeURIComponent("' OR 1=1 --")}`],
+    ['a repeated param', `machine=${M1}&machine=${M1}`],
+  ])('finds no session hits for %s, without an error', async (_label, query) => {
+    expect((await search(query)).sessions).toEqual([]);
+    expect((await search(`literal=true&${query}`)).sessions).toEqual([]);
+  });
+
+  it('applies no filter for an empty param', async () => {
+    expect(sessionIds((await search('machine=')).sessions)).toEqual(sessionIds((await search('')).sessions));
+  });
+
+  it('keeps memory hits for this machine only', async () => {
+    expect(hasFact(await search('scope=all'))).toBe(true);
+    expect(hasFact(await search(`scope=all&machine=${localId()}`))).toBe(true);
+    expect(hasFact(await search(`scope=memory&machine=${localId()}`))).toBe(true);
+    for (const query of [`machine=${M1}`, `machine=${randomUUID()}`, `machine=${localId()}&machine=${localId()}`]) {
+      expect((await search(`scope=all&${query}`)).memory, query).toEqual([]);
+      expect((await search(`scope=memory&${query}`)).memory, query).toEqual([]);
+    }
   });
 });
 
