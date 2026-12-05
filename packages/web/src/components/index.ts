@@ -13,6 +13,7 @@ export { Spinner, type SpinnerProps } from './Spinner.js';
 export { ErrorBox, type ErrorBoxProps } from './ErrorBox.js';
 export { ErrorBoundary, type ErrorBoundaryProps } from './ErrorBoundary.js';
 export { AgentBadge, agentLabel, type AgentBadgeProps } from './AgentBadge.js';
+export { MachineBadge, machineLabel, type MachineBadgeProps } from './MachineBadge.js';
 export { LocalBadge } from './LocalBadge.js';
 export { SurfaceBadge, surfaceLabel } from './SurfaceBadge.js';
 export { ModelChips, shortModel, type ModelChipsProps } from './ModelChips.js';
