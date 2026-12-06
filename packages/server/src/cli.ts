@@ -31,7 +31,6 @@ import {
   ensureStateDir,
 } from './config.js';
 import { claudeProjectsDir, openBrowserOnStart } from './settings.js';
-import { detectedConnectors } from './connectors/registry.js';
 import { contractHome } from './util/paths.js';
 import {
   DAEMON_FILE,
@@ -48,7 +47,6 @@ import {
   waitForHealth,
   type DaemonRecord,
 } from './daemon.js';
-import { runMcpServer } from './agent/mcp.js';
 import { sessionStartHookMain } from './agent/hook.js';
 import { ApiClient } from './agent/api-client.js';
 import {
@@ -65,7 +63,6 @@ import {
 import { ensureDaemon } from './daemon.js';
 import { PKG, getLatestVersion, isNewer } from './update-check.js';
 import { detectInstallMethod } from './install-method.js';
-import { refreshPricing } from './data/pricing-refresh.js';
 import { openBrowser } from './util/open-browser.js';
 
 // Daemon lifecycle primitives live in daemon.js (shared with the MCP server);
@@ -167,7 +164,7 @@ async function start(port: number, open: boolean): Promise<void> {
     return;
   }
   console.log(`\n✓ claudescope running → ${url}`);
-  console.log(`  ${sourcesLine()}`);
+  console.log(`  ${await sourcesLine()}`);
   if (open) openBrowser(url);
   await maybeNotifyUpdate(false);
 }
@@ -259,7 +256,8 @@ function loopbackUrl(port: number): string | null {
 /** One-line summary of the agent transcript sources found on this machine, for
  *  the post-start banner. Falls back to the (always-configured) Claude Code
  *  dir when nothing is detected yet, so the line is never empty. */
-function sourcesLine(): string {
+async function sourcesLine(): Promise<string> {
+  const { detectedConnectors } = await import('./connectors/registry.js');
   const dirs = detectedConnectors().map((c) => contractHome(c.sourceDir));
   const shown = dirs.length > 0 ? dirs : [contractHome(claudeProjectsDir())];
   return `Sources: ${shown.join(', ')} (read-only)`;
@@ -384,6 +382,7 @@ async function maybeNotifyUpdate(force: boolean): Promise<void> {
 /** Run a one-shot pricing refresh and print a concise summary. */
 async function pricingUpdate(): Promise<void> {
   try {
+    const { refreshPricing } = await import('./data/pricing-refresh.js');
     const { modelCount, changed, path } = await refreshPricing();
     console.log(`✓ Pricing updated: ${modelCount} models (${changed} changed) → ${path}`);
     console.log('  A running server picks up the new rates automatically (newly indexed events).');
@@ -644,6 +643,7 @@ export async function main(): Promise<void> {
     case 'mcp':
       // Stdio MCP server: stdout is the protocol channel — nothing else may
       // print to it. The server ensures the daemon on first tool use.
+      const { runMcpServer } = await import('./agent/mcp.js');
       await runMcpServer();
       break;
     case 'search':
