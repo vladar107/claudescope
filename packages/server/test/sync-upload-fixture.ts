@@ -96,6 +96,7 @@ export interface UploadHarness {
 export async function uploadHarness(opts: { prefix: string; passphrase: string }): Promise<UploadHarness> {
   const box = sandboxEnv(opts.prefix);
   const { closeConnection } = await import('../src/db/duckdb.js');
+  const { isReindexInFlight, reindex } = await import('../src/data/index.js');
   const { localMachine } = await import('../src/machine.js');
   const { S3Client } = await import('../src/sync/s3.js');
   const { deriveKeys } = await import('../src/sync/envelope.js');
@@ -113,6 +114,9 @@ export async function uploadHarness(opts: { prefix: string; passphrase: string }
     await Promise.all(openBuckets.splice(0).map((f) => f.close()));
   });
   afterAll(async () => {
+    // A pull starts an index pass that nothing awaits. Closing DuckDB under it
+    // frees the instance mid-query, which kills the worker on Windows.
+    while (isReindexInFlight()) await reindex().catch(() => {});
     await closeConnection();
     rmSync(box.work, { recursive: true, force: true });
   });
