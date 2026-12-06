@@ -1,12 +1,12 @@
 id = "claudescope"
 name = "Claudescope"
-version = "0.1.0"
+version = "0.2.0"
 min_herdr_version = "0.9.5"
 description = "Open a pane's agent session in Claudescope, search and resume past sessions, and see the project's cost"
 platforms = ["linux", "macos"]
 
 [[build]]
-command = ["sh", "bin/install-keys.sh", "--build"]
+command = ["sh", "bin/build.sh"]
 platforms = ["linux", "macos"]
 
 [[actions]]

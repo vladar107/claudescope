@@ -47,7 +47,7 @@ reject_out() { if grep -qF -- "$1" "$T/out"; then fail "unexpected in output: $1
 sandbox() {
   T=$(mktemp -d "${TMPDIR:-/tmp}/csh-herdr-test.XXXXXX")
   mkdir -p "$T/tools" "$T/cs" "$T/herdr" "$T/fzf" "$T/home" "$T/cshome" "$T/config" "$T/state" "$T/tmp" "$T/app/src"
-  for tool in cat sed grep tr head tail cut mktemp rm mkdir mv cp date dirname basename dd stty env wc sort ls sleep; do
+  for tool in cat sed grep tr head tail cut mktemp rm mkdir mv cp date dirname basename dd stty env wc sort ls sleep readlink; do
     p=$(command -v "$tool") && ln -s "$p" "$T/tools/$tool"
   done
   ln -s "$(command -v "$1")" "$T/tools/sh"
@@ -71,7 +71,8 @@ new_case() {
   STUB_MATCH=id STUB_PANE=agent STUB_LIVE_EXIT=0 STUB_UNKNOWN=''
   STUB_FZF_VERSION='' STUB_SESSIONS='' STUB_K7='' RUN_TZ=''
   WITH_JQ=1 WITH_FZF=1 CSH_SRC_PANE='' HERDR_PANE_ID=w1:p1 CSH_PICK_FILE=''
-  STUB_DELAY='' STUB_BARRIER='' STUB_RELOAD_FAIL=''
+  STUB_DELAY='' STUB_BARRIER='' STUB_RELOAD_FAIL='' BUILD_PATH=$T/tools
+  rm -f "$T/tools/npm" "$T/state/cli-path"
   CFG=$T/hconf/config.toml
   rm -rf "$T/home/.local" "$T/home/.config/herdr"
   chmod -R u+w "$T/hconf" 2>/dev/null
@@ -116,23 +117,35 @@ run() {
   run_env "$T/tools/sh" "$ROOT/bin/$rs_script" "$@" >"$T/out" 2>&1
 }
 
-# run_build: install-keys.sh --build the way herdr runs a [[build]]
-# command: no HERDR_* variables at all (HERDR_CONFIG_PATH aside, the test
-# hook), the stub herdr only reachable as `herdr` on PATH.
+# run_build: build.sh the way herdr runs a [[build]] command: no HERDR_*
+# variables at all (HERDR_CONFIG_PATH aside, the test hook), the stub herdr
+# only reachable as `herdr` on PATH (BUILD_PATH, the tools dir by default).
 run_build() {
   rm -f "$T/tools/jq" "$T/tools/fzf"
   ln -s "$JQ" "$T/tools/jq"
   ln -sf "$T/herdr/herdr" "$T/tools/herdr"
-  env -i HOME="$T/home" PATH="$T/tools" TMPDIR="$T/tmp" TERM=dumb \
+  env -i HOME="$T/home" PATH="$BUILD_PATH" TMPDIR="$T/tmp" TERM=dumb \
     STUB_LOG="$STUB_LOG" STUB_FIXTURES="$FIXTURES" HERDR_CONFIG_PATH="$CFG" \
     STUB_RELOAD_FAIL="$STUB_RELOAD_FAIL" \
-    "$T/tools/sh" "$ROOT/bin/install-keys.sh" --build >"$T/out" 2>&1
+    "$T/tools/sh" "$ROOT/bin/build.sh" >"$T/out" 2>&1
   rb_rc=$?
   rm -f "$T/tools/herdr"
   return $rb_rc
 }
 
 answers() { printf '%s\n' "$@" >"$T/answers"; }
+
+# stub_npm <prefix>: an `npm` on PATH that logs its argv and answers
+# `config get prefix` with <prefix>.
+stub_npm() {
+  {
+    printf '#!/bin/sh\n'
+    # shellcheck disable=SC2016 # the stub's own code, expanded when it runs
+    printf 'l=npm; for a; do l="$l <$a>"; done; printf "%%s\\n" "$l" >>"$STUB_LOG"\n'
+    printf 'printf "%%s\\n" "%s"\n' "$1"
+  } >"$T/tools/npm"
+  chmod +x "$T/tools/npm"
+}
 
 URL=http://127.0.0.1:4317/sessions
 
@@ -259,6 +272,66 @@ suite() {
   printf 'CLAUDESCOPE_BIN=%s/nowhere/claudescope\n' "$T" >"$T/config/.env"
   run open-session.sh </dev/null
   expect "<--body> <claudescope CLI not found. Set CLAUDESCOPE_BIN=/path/to/claudescope in $T/config/.env>"
+  printf '# plugin config\nexport CLAUDESCOPE_BIN="%s"\n' "$T/cs/claudescope" >"$T/config/.env"
+
+  # --- the CLI path recorded at install -------------------------------------------
+  # A search that falls through must stop at the npm stub's prefix, never reach
+  # a real install in /opt/homebrew or /usr/local.
+  mkdir -p "$T/npmprefix/bin"
+  cp "$T/cs/claudescope" "$T/npmprefix/bin/claudescope"
+  new_case cli-recorded
+  printf '# plugin config\n' >"$T/config/.env"
+  printf '%s\n' "$T/cs/claudescope" >"$T/state/cli-path"
+  stub_npm "$T/npmprefix"
+  run open-session.sh </dev/null
+  expect "claudescope <resolve> <--json> <--session=$A>"
+  reject "npm <"
+
+  new_case cli-recorded-stale
+  printf '# plugin config\n' >"$T/config/.env"
+  printf '%s\n' "$T/nowhere/claudescope" >"$T/state/cli-path"
+  stub_npm "$T/npmprefix"
+  run open-session.sh </dev/null
+  expect "npm <config> <get> <prefix>"
+  expect "claudescope <resolve> <--json> <--session=$A>"
+
+  new_case cli-recorded-derived-dir
+  printf '# plugin config\n' >"$T/config/.env"
+  mkdir -p "$T/home/.local/state/herdr/plugins/claudescope"
+  printf '%s\n' "$T/cs/claudescope" >"$T/home/.local/state/herdr/plugins/claudescope/cli-path"
+  stub_npm "$T/npmprefix"
+  run open-session.sh </dev/null
+  expect "claudescope <resolve> <--json> <--session=$A>"
+  reject "npm <"
+
+  # Run from the state dir, where the relative record would resolve.
+  new_case cli-recorded-relative
+  printf '# plugin config\n' >"$T/config/.env"
+  ln -s "$T/cs" "$T/state/cs"
+  printf 'cs/claudescope\n' >"$T/state/cli-path"
+  stub_npm "$T/npmprefix"
+  (cd "$T/state" && run open-session.sh </dev/null)
+  expect "npm <config> <get> <prefix>"
+  rm -f "$T/state/cs"
+
+  new_case cli-fnm-alias-before-record
+  printf '# plugin config\n' >"$T/config/.env"
+  printf '%s\n' "$T/cs/claudescope" >"$T/state/cli-path"
+  mkdir -p "$T/home/.local/share/fnm/aliases/default/bin"
+  sed 's/^line=claudescope$/line=fnm-claudescope/' "$T/cs/claudescope" >"$T/home/.local/share/fnm/aliases/default/bin/claudescope"
+  chmod +x "$T/home/.local/share/fnm/aliases/default/bin/claudescope"
+  stub_npm "$T/npmprefix"
+  run open-session.sh </dev/null
+  expect "fnm-claudescope <resolve> <--json> <--session=$A>"
+  reject "npm <"
+
+  new_case cli-wrong-bin-ignores-record
+  printf 'CLAUDESCOPE_BIN=%s/nowhere/claudescope\n' "$T" >"$T/config/.env"
+  printf '%s\n' "$T/cs/claudescope" >"$T/state/cli-path"
+  run open-session.sh </dev/null
+  expect "<--body> <claudescope CLI not found. Set CLAUDESCOPE_BIN=/path/to/claudescope in $T/config/.env>"
+  reject "claudescope <"
+  rm -rf "$T/npmprefix"
   printf '# plugin config\nexport CLAUDESCOPE_BIN="%s"\n' "$T/cs/claudescope" >"$T/config/.env"
 
   # --- action → popup ------------------------------------------------------------
@@ -809,6 +882,45 @@ EOF2
   printf 'CLAUDESCOPE_KEY_SEARCH=prefix+y\n' >>"$T/config/.env"
   run install-keys.sh </dev/null
   cfg_has 'key = "prefix+y"'
+
+  # --- build.sh records the CLI path ------------------------------------------------
+  new_case build-records-cli
+  BUILD_PATH=$T/cs:$T/tools
+  run_build
+  if [ "$(cat "$BSTATE/cli-path" 2>/dev/null)" = "$T/cs/claudescope" ]; then pass; else fail "the CLI on PATH is recorded"; fi
+  expect_out "claudescope CLI: $T/cs/claudescope"
+  cfg_has "$BEGIN"
+  reject "claudescope <"
+
+  new_case build-records-fnm-target
+  mkdir -p "$T/fnmver/bin" "$T/home/.local/state/fnm_multishells"
+  cp "$T/cs/claudescope" "$T/fnmver/bin/claudescope"
+  ln -s "$T/fnmver" "$T/home/.local/state/fnm_multishells/123_456"
+  BUILD_PATH=$T/home/.local/state/fnm_multishells/123_456/bin:$T/tools
+  run_build
+  if [ "$(cat "$BSTATE/cli-path" 2>/dev/null)" = "$T/fnmver/bin/claudescope" ]; then pass; else fail "an fnm per-shell path is recorded through its link target"; fi
+  rm -rf "$T/fnmver"
+
+  new_case build-replaces-stale-record
+  mkdir -p "$BSTATE" "$T/old" "$T/npmprefix/bin"
+  cp "$T/cs/claudescope" "$T/old/claudescope"
+  cp "$T/cs/claudescope" "$T/npmprefix/bin/claudescope"
+  printf '%s\n' "$T/old/claudescope" >"$BSTATE/cli-path"
+  stub_npm "$T/npmprefix"
+  run_build
+  if [ "$(cat "$BSTATE/cli-path" 2>/dev/null)" = "$T/npmprefix/bin/claudescope" ]; then pass; else fail "the build records the search result, not the old record"; fi
+  rm -rf "$T/old" "$T/npmprefix"
+
+  new_case build-cli-not-found
+  mkdir -p "$BSTATE" "$T/home/.config/herdr/plugins/config/claudescope"
+  printf '%s\n' "$T/cs/claudescope" >"$BSTATE/cli-path"
+  printf 'CLAUDESCOPE_BIN=%s/nowhere/claudescope\n' "$T" >"$T/home/.config/herdr/plugins/config/claudescope/.env"
+  run_build
+  rc=$?
+  if [ "$rc" -eq 0 ]; then pass; else fail "build without a CLI exits 0 (got $rc)"; fi
+  if [ -e "$BSTATE/cli-path" ]; then fail "an old record is removed when no CLI is found"; else pass; fi
+  expect_out "claudescope CLI not found; actions will search for it (or set CLAUDESCOPE_BIN in $T/home/.config/herdr/plugins/config/claudescope/.env)"
+  cfg_has "$BEGIN"
 
   rm -rf "$T"
 }

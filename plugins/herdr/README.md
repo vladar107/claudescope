@@ -85,14 +85,19 @@ description = "Claudescope: project cost"
 ## Finding the CLI
 
 herdr runs plugin commands with its server's environment, which often lacks
-the directories fnm, nvm, or a global npm install add to `PATH`. The plugin
+the directories fnm, nvm, or a global npm install add to `PATH`. The install
+(and every `herdr plugin update`) records where `claudescope` is in your shell
+in the plugin's state directory, and the install output names it. The plugin
 looks for `claudescope` in this order:
 
 1. `CLAUDESCOPE_BIN` in the plugin's `.env` file
    (`$(herdr plugin config-dir claudescope)/.env`). The file is read, never
    executed.
 2. `PATH`.
-3. The fnm default alias, the npm global prefix, and Homebrew.
+3. The fnm default alias.
+4. The path recorded at install, while it is still an executable file.
+5. The npm global prefix, then Homebrew and Nix. Asking npm for its prefix
+   starts Node, so this step is the slow one.
 
 If none works, a notification names the `.env` file to set, for example:
 

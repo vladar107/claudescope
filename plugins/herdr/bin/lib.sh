@@ -69,10 +69,44 @@ csh_try_dir() {
   [ -n "$1" ] && [ -f "$1/claudescope" ] && [ -x "$1/claudescope" ] && printf '%s/claudescope\n' "$1"
 }
 
+# csh_derived_state_dir: the plugin's state dir as a [[build]] step derives it
+# (it gets no herdr env); actions get HERDR_PLUGIN_STATE_DIR instead.
+csh_derived_state_dir() {
+  printf '%s/herdr/plugins/%s\n' "${XDG_STATE_HOME:-$HOME/.local/state}" "$CSH_PLUGIN_ID"
+}
+
+# csh_recorded_cli: the CLI path the install recorded (see csh_record_cli),
+# when it is still an absolute path to an executable file. Read, never run.
+# The build writes to the derived dir, so it is read there too in case herdr's
+# state dir differs.
+csh_recorded_cli() {
+  [ -z "${CSH_SKIP_RECORD:-}" ] || return 1
+  for crc_dir in ${HERDR_PLUGIN_STATE_DIR:+"$HERDR_PLUGIN_STATE_DIR"} "$(csh_derived_state_dir)"; do
+    crc_v=
+    [ -r "$crc_dir/cli-path" ] || continue
+    IFS= read -r crc_v <"$crc_dir/cli-path" || [ -n "$crc_v" ] || continue
+    case $crc_v in /*) ;; *) continue ;; esac
+    if [ -f "$crc_v" ] && [ -x "$crc_v" ]; then
+      printf '%s\n' "$crc_v"
+      return 0
+    fi
+  done
+  return 1
+}
+
+# csh_npm_bin: the npm global bin dir. `npm config get prefix` is a Node start,
+# so the search reaches it only after the cheaper candidates.
+csh_npm_bin() {
+  command -v npm >/dev/null 2>&1 || return 1
+  cnb_v=$(npm config get prefix 2>/dev/null) && [ -n "$cnb_v" ] && printf '%s/bin\n' "$cnb_v"
+}
+
 # csh_find_cli: path of the claudescope executable. herdr's server PATH usually
 # lacks fnm/nvm/npm-global dirs, so known install locations are tried after
-# PATH. A CLAUDESCOPE_BIN that is set but wrong fails instead of silently
-# picking another install.
+# PATH, with the path recorded at install ahead of the ones that cost a Node
+# start (npm). fnm's default alias goes before the record, which may name one
+# Node version's install. A CLAUDESCOPE_BIN that is set but wrong fails
+# instead of silently picking another install.
 csh_find_cli() {
   if cfc_v=$(csh_env_value CLAUDESCOPE_BIN "$(csh_env_file)"); then
     if [ -f "$cfc_v" ] && [ -x "$cfc_v" ]; then
@@ -85,15 +119,12 @@ csh_find_cli() {
     printf '%s\n' "$cfc_v"
     return 0
   fi
-  cfc_npm=
-  if command -v npm >/dev/null 2>&1; then
-    cfc_npm=$(npm config get prefix 2>/dev/null) && cfc_npm="$cfc_npm/bin"
-  fi
   { [ -n "${FNM_DIR:-}" ] && csh_try_dir "$FNM_DIR/aliases/default/bin"; } ||
     csh_try_dir "${XDG_DATA_HOME:-$HOME/.local/share}/fnm/aliases/default/bin" ||
     csh_try_dir "$HOME/.local/share/fnm/aliases/default/bin" ||
     csh_try_dir "$HOME/Library/Application Support/fnm/aliases/default/bin" ||
-    csh_try_dir "$cfc_npm" ||
+    csh_recorded_cli ||
+    csh_try_dir "$(csh_npm_bin)" ||
     csh_try_dir "$HOME/.npm-global/bin" ||
     csh_try_dir "$HOME/.volta/bin" ||
     csh_try_dir /opt/homebrew/bin ||
@@ -102,6 +133,45 @@ csh_find_cli() {
     csh_try_dir "$HOME/.nix-profile/bin" ||
     csh_try_dir "/etc/profiles/per-user/${USER:-}/bin" ||
     csh_try_dir /run/current-system/sw/bin
+}
+
+# csh_record_cli: at install, record the CLI path in the (derived) state dir,
+# so an action whose PATH lacks the CLI skips the search. The install runs in
+# the user's shell, where the CLI is usually on PATH. fnm puts a per-shell link
+# on PATH that is deleted when that shell exits, so the path goes through the
+# link's target (usually the default alias) instead, when it can be read. The
+# search skips the old record, so a stale one is replaced. Prints the outcome;
+# never fails.
+csh_record_cli() {
+  crec_state=$(csh_derived_state_dir)
+  crec_file=$crec_state/cli-path
+  crec_v=$(
+    CSH_SKIP_RECORD=1
+    csh_find_cli
+  ) || crec_v=
+  case $crec_v in
+    */fnm_multishells/*/bin/claudescope)
+      crec_t=$(readlink -- "${crec_v%/bin/claudescope}" 2>/dev/null) || crec_t=
+      case $crec_t in
+        /*) crec_v=$crec_t/bin/claudescope ;;
+      esac
+      ;;
+  esac
+  case $crec_v in
+    *[[:cntrl:]]* | [!/]*) crec_v= ;;
+  esac
+  if [ -z "$crec_v" ] || [ ! -f "$crec_v" ] || [ ! -x "$crec_v" ]; then
+    rm -f "$crec_file"
+    printf 'claudescope CLI not found; actions will search for it (or set CLAUDESCOPE_BIN in %s)\n' "$(csh_env_file)"
+    return 0
+  fi
+  if mkdir -p "$crec_state" && printf '%s\n' "$crec_v" >"$crec_file.tmp" && mv -f "$crec_file.tmp" "$crec_file"; then
+    printf 'claudescope CLI: %s\n' "$crec_v"
+  else
+    rm -f "$crec_file.tmp"
+    printf 'claudescope CLI: could not record %s in %s\n' "$crec_v" "$crec_state"
+  fi
+  return 0
 }
 
 # csh_init: locate the CLI (its directory goes first on PATH so the `node` its
