@@ -644,7 +644,8 @@ describe('pull, stop, forget, and delete', () => {
 
     renameFault.intoDir = null;
     vi.advanceTimersByTime(60_000);
-    await until(() => !existsSync(join(MIRROR_DIR, id)));
+    // The tick renames the dir into the trash, then empties the trash: wait for both.
+    await until(() => !existsSync(join(MIRROR_DIR, id)) && trashEntries().length === 0);
     expect(trashEntries()).toEqual([]);
   });
 
