@@ -54,8 +54,14 @@ run(['-w', '@claudescope/web', 'run', 'build']);
 // Bundle two entrypoints: the server (the long-lived daemon) and the CLI (the
 // package bin that supervises it). `cli` → cli.js, `server` → server.js. The
 // native DuckDB client stays external on both.
+//
+// Code splitting keeps a CLI query from loading what only other commands use:
+// in a single file, esbuild hoists the external DuckDB import to the top, so
+// every CLI call would load the native addon and evaluate the MCP SDK. Chunks
+// land beside the entries (no subfolder) because config.ts, daemon.ts and
+// install-method.ts resolve sibling files from their own import.meta.url.
 console.log('› Bundling server + CLI…');
-await build({
+const bundled = await build({
   entryPoints: {
     server: join(repoRoot, 'packages', 'server', 'src', 'index.ts'),
     cli: join(repoRoot, 'packages', 'server', 'src', 'cli.ts'),
@@ -64,6 +70,7 @@ await build({
   bundle: true,
   platform: 'node',
   format: 'esm',
+  splitting: true,
   target: 'node22',
   external: ['@duckdb/node-api'],
   // Ship a compact, non-source-mapped bundle: smaller, and it doesn't expose
@@ -89,7 +96,36 @@ await build({
     ].join('\n'),
   },
   logLevel: 'info',
+  metafile: true,
 });
+
+// A static import of the connectors or the MCP server from cli.ts would pull
+// DuckDB and the MCP SDK back into every CLI call, so fail the bundle on it.
+const outputs = bundled.metafile.outputs;
+const cliOut = Object.keys(outputs).find((f) => outputs[f].entryPoint?.endsWith('src/cli.ts'));
+const eager = new Set();
+const queue = [cliOut];
+while (queue.length > 0) {
+  const file = queue.pop();
+  if (eager.has(file)) continue;
+  eager.add(file);
+  for (const imp of outputs[file].imports) {
+    if (imp.kind === 'import-statement' && outputs[imp.path]) queue.push(imp.path);
+  }
+}
+if (!Object.keys(outputs[cliOut].inputs).some((i) => i.endsWith('src/cli.ts'))) {
+  console.error('✗ cli.ts moved into a shared chunk, so its entrypoint check never matches; nothing may import cli.ts.');
+  process.exit(1);
+}
+const heavy = [...eager].filter(
+  (f) =>
+    outputs[f].imports.some((i) => i.kind === 'import-statement' && i.path === '@duckdb/node-api') ||
+    Object.keys(outputs[f].inputs).some((i) => i.includes('@modelcontextprotocol')),
+);
+if (heavy.length > 0) {
+  console.error(`✗ cli.js statically loads DuckDB or the MCP SDK via ${heavy.join(', ')}; import it lazily.`);
+  process.exit(1);
+}
 
 console.log('› Copying web assets + pricing default + README…');
 cpSync(join(repoRoot, 'packages', 'web', 'dist'), join(distDir, 'web'), { recursive: true });
@@ -115,7 +151,7 @@ const pkg = {
   license: rootPkg.license ?? 'MIT',
   type: 'module',
   bin: { claudescope: 'cli.js' },
-  files: ['cli.js', 'server.js', 'web', 'pricing.default.json', 'README.md'],
+  files: ['*.js', 'web', 'pricing.default.json', 'README.md'],
   engines: rootPkg.engines,
   dependencies: {
     '@duckdb/node-api': serverPkg.dependencies['@duckdb/node-api'],

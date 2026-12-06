@@ -106,13 +106,19 @@ and `claudescope mcp` — a stdio MCP server that proxies the daemon (agents que
 ## Distribution model
 
 `npm run bundle` (`scripts/bundle.mjs`) produces the published artifact in
-`dist/`: esbuild bundles the server + CLI (shared lib inlined) into two minified,
-source-map-free files; the web build, a default `pricing.json`, and `README.md`
-are copied alongside; a self-contained `package.json` is generated whose only
-runtime dependency is the native `@duckdb/node-api`. The **version is injected at
+`dist/`: esbuild bundles the server + CLI (shared lib inlined) into minified,
+source-map-free entries plus code-split chunks; the web build, a default
+`pricing.json`, and `README.md` are copied alongside; a self-contained
+`package.json` is generated whose only runtime dependency is the native
+`@duckdb/node-api`. The **version is injected at
 bundle time** via esbuild `define` (`__CLAUDESCOPE_VERSION__`) — never hardcode
 it. Publish metadata (keywords, repo, etc.) is sourced from the **root**
-`package.json`; edit it there, not in `bundle.mjs`.
+`package.json`; edit it there, not in `bundle.mjs`. **The CLI must stay
+light:** every herdr/Raycast query is a fresh Node start, so `cli.ts` imports
+the connectors, MCP server, and other heavy modules lazily (`await import`),
+and the bundle fails if `cli.js` statically reaches DuckDB or the MCP SDK.
+Chunks stay beside `cli.js`/`server.js` (no subfolder): modules resolve
+sibling files from their own `import.meta.url`.
 
 **Other channels wrap this npm package** — no separate artifacts. **Homebrew**
 (formula in the separate `vladar107/homebrew-tap` repo) and a **Nix flake**
