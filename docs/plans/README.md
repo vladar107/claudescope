@@ -139,3 +139,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0112 | [Sync: match projects across machines](./0112-sync-project-matching.md) | done |
 | 0113 | [Sync: purge this machine's uploads](./0113-sync-purge-uploads.md) | done |
 | 0114 | [Sync: Settings tabs and the Sync tab](./0114-sync-settings-tab.md) | done |
+| 0115 | [CLI startup time for the herdr plugin and Raycast](./0115-cli-startup-time.md) | done |
