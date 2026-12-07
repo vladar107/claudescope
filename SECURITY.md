@@ -66,6 +66,8 @@ With sync configured, `~/.claudescope/sync/` holds the S3 secret access key
 (`credentials.json`, unless `CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY` supplies it),
 the encryption keys derived per bucket (`keys-<hash>.json`), the opted-in
 projects, and the sync status, all owner-only. The passphrase is never stored.
+Other machines' transcripts are decrypted into `~/.claudescope/mirror/` and
+indexed in plaintext, like local ones.
 The settings and sync APIs report secrets only as set or unset.
 
 ### Network
@@ -81,8 +83,8 @@ The settings and sync APIs report secrets only as set or unset.
   blocks DNS-rebinding attacks, where a malicious site you visit rebinds its own
   hostname to `127.0.0.1` to read your transcripts past the loopback bind. Override
   the allowlist with `CLAUDESCOPE_ALLOWED_HOSTS` for custom local hostnames.
-- Shipped code makes exactly **two kinds of outbound request**, with these
-  default destinations:
+- Shipped code makes exactly **two kinds of outbound request** by default,
+  with these destinations:
   - a version check against `https://registry.npmjs.org` (cached for 24h) to
     tell you when an update is available; the Settings **Check Update** action
     and `claudescope update` explicitly bypass that cache
@@ -104,8 +106,17 @@ The settings and sync APIs report secrets only as set or unset.
   default endpoint, unencrypted because the extension binaries are
   signature-verified rather than transport-protected. Pre-seed that directory (or
   copy it from another machine) to skip the download and run fully offline.
+- **Sync is opt-in** ([`docs/sync.md`](docs/sync.md),
+  `packages/server/src/sync/`). Once you configure a bucket, the daemon talks to
+  that S3-compatible endpoint only: it uploads the transcripts of the projects
+  you opted in on this machine and, with download on, fetches other machines'
+  uploads. Every object is AES-256-GCM encrypted under a key derived from your
+  passphrase, and object names are random. The provider still sees the number
+  of machines and their ids, roughly how many sessions each uploaded, object
+  sizes, and when sessions grow.
 - **No telemetry, analytics, or data exfiltration.** Your transcript content
-  never leaves your machine.
+  never leaves your machine unless you set up sync, and then only to your own
+  bucket.
 - The only other URLs in the repository (`example.com`, `platform.claude.com`)
   live in **maintainer-only dev scripts under `scripts/`**, which are **not
   included in the published package**.

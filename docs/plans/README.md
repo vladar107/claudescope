@@ -126,7 +126,7 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0099 | [Slim README, reference docs, and the website](./0099-slim-readme-and-docs.md) | done |
 | 0100 | [herdr plugin: pane to session, search to resume, cost](./0100-herdr-plugin.md) | done |
 | 0101 | [Claude Code desktop sessions: worktree projects, custom titles, surface](./0101-claude-desktop-sessions.md) | done |
-| 0102 | [Sync sessions across machines](./0102-cross-machine-sync.md) | in-progress |
+| 0102 | [Sync sessions across machines](./0102-cross-machine-sync.md) | done |
 | 0103 | [Sync: multi-root indexing and machine identity](./0103-sync-multi-root-indexing.md) | done |
 | 0104 | [Sync: upload](./0104-sync-upload.md) | done |
 | 0105 | [Sync: download](./0105-sync-download.md) | done |
@@ -141,3 +141,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0114 | [Sync: Settings tabs and the Sync tab](./0114-sync-settings-tab.md) | done |
 | 0115 | [CLI startup time for the herdr plugin and Raycast](./0115-cli-startup-time.md) | done |
 | 0116 | [Compact project header and machine chip colors](./0116-project-header-compact.md) | done |
+| 0117 | [Sync docs for the 0.30.0 release](./0117-sync-docs.md) | done |

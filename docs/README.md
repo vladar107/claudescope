@@ -8,6 +8,7 @@ The product overview lives at [claudescope.ramazaev.dev](https://claudescope.ram
 - [Command line](cli.md): every command, and the read-only query subcommands for scripts.
 - [Agent access](agent-access.md): the MCP server, the Claude Code and Codex plugin, and Raycast.
 - [Supported agents](agents.md): where each agent's transcripts are read from, and what each format records.
+- [Sync across machines](sync.md): one view of every machine's sessions, through an encrypted bucket of your own.
 - [Configuration](configuration.md): environment variables and the Settings page.
 - [Cost methodology](cost.md): how costs are estimated and how to override prices.
 - [Usage notes](usage.md): indexing, live updates, search freshness and live states.

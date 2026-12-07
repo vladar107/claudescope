@@ -20,7 +20,9 @@ search with snippet hits), `list_sessions` / `list_projects` (compact listings),
 payloads truncated), `get_analytics` (token/cost aggregates, or tool/skill call
 counts), and `get_memory` (instruction files + distilled agent memory). Output is
 plain text sized for an agent's context window; pass `redact: true` to mask home
-paths and likely secrets. Everything stays read-only and on localhost.
+paths and likely secrets. With [sync](sync.md), `list_sessions` and
+`get_analytics` take a `machine` (id or name) to keep one machine's sessions.
+Everything stays read-only and on localhost.
 
 ## Claude Code and Codex plugin
 
