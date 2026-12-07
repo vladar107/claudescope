@@ -136,19 +136,13 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Agent filter — shown inside a project that spans multiple agents. */
-.tv-agent-filter {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--tv-space-2);
-  margin-bottom: var(--tv-space-3);
-}
-.tv-agent-filter__caption {
+/* Filter buttons (agent, machine, started from) — see `FilterGroup`. */
+.tv-filter-group__caption {
   align-self: center;
   color: var(--tv-fg-muted);
   font-size: var(--tv-fs-sm);
 }
-.tv-agent-filter__btn {
+.tv-filter-group__btn {
   display: inline-flex;
   align-items: center;
   gap: var(--tv-space-2);
@@ -162,22 +156,140 @@
   cursor: pointer;
   transition: border-color 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
-.tv-agent-filter__btn:hover {
+.tv-filter-group__btn:hover {
   border-color: var(--tv-border-strong);
   color: var(--tv-fg);
 }
-.tv-agent-filter__btn.is-active {
+.tv-filter-group__btn.is-active {
   border-color: var(--tv-btn-primary);
   background: var(--tv-btn-primary);
   color: var(--tv-on-accent);
 }
-.tv-agent-filter__count {
+.tv-filter-group__count {
   color: var(--tv-fg-faint);
   font-variant-numeric: tabular-nums;
 }
-.tv-agent-filter__btn.is-active .tv-agent-filter__count {
+.tv-filter-group__btn.is-active .tv-filter-group__count {
   color: var(--tv-on-accent);
   opacity: 0.8;
+}
+
+/* Project header: title with inline stats, then the cwd with any linked
+   remote sources on the same line. */
+.tv-project-header {
+  margin-bottom: var(--tv-space-3);
+}
+.tv-project-header__top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--tv-space-2) var(--tv-space-4);
+}
+.tv-project-header__title {
+  margin: 0;
+}
+.tv-project-header__stats {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--tv-space-4);
+  color: var(--tv-fg-muted);
+  font-size: var(--tv-fs-sm);
+}
+.tv-project-header__stats strong {
+  color: var(--tv-fg);
+  font-size: var(--tv-fs-lg);
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.tv-project-header__where {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tv-space-2);
+  margin-top: var(--tv-space-1);
+  font-size: var(--tv-fs-sm);
+  color: var(--tv-fg-muted);
+}
+.tv-project-header__where > .tv-mono {
+  overflow-wrap: anywhere;
+}
+
+/* Sessions | Memory tabs with the active tab's toolbar portalled beside them. */
+.tv-project-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tv-space-2) var(--tv-space-3);
+  margin-bottom: var(--tv-space-3);
+}
+.tv-project-toolbar .tv-memory-tabs {
+  margin-bottom: 0;
+}
+.tv-project-toolbar__slot {
+  display: flex;
+  flex: 1 1 auto;
+  min-width: 0;
+}
+.tv-project-toolbar__controls {
+  flex: 1 1 auto;
+  flex-wrap: wrap;
+}
+.tv-project-toolbar__count {
+  margin-left: auto;
+  font-size: var(--tv-fs-sm);
+  white-space: nowrap;
+}
+
+/* Filter groups share one wrapping row; a group wraps as a unit and only
+   wraps inside itself when it is wider than the row. */
+.tv-filter-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tv-space-2) 0;
+  margin-bottom: var(--tv-space-3);
+}
+.tv-filter-group {
+  display: flex;
+  flex: 0 1 auto;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tv-space-2);
+  min-width: 0;
+}
+.tv-filter-group + .tv-filter-group::before {
+  content: '│';
+  margin: 0 var(--tv-space-2);
+  color: var(--tv-border-strong);
+}
+.tv-filter-group__label {
+  max-width: 18ch;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.tv-filter-group__more-wrap {
+  position: relative;
+  display: inline-flex;
+}
+.tv-filter-group__pop {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: var(--tv-space-1);
+  min-width: 180px;
+  padding: var(--tv-space-2);
+  background: var(--tv-bg-elevated);
+  border: 1px solid var(--tv-border-strong);
+  border-radius: var(--tv-radius);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
+}
+.tv-filter-group__pop .tv-filter-group__btn {
+  justify-content: space-between;
 }
 
 /* Session list */
@@ -418,11 +530,16 @@
   color: #7a4a3a;
 }
 
-/* Machine matching line under the project cwd. */
+/* Machine matching, on the cwd line: its rows and any error join that line's flex. */
 .tv-project-sources {
-  margin-top: var(--tv-space-2);
-  font-size: var(--tv-fs-sm);
-  color: var(--tv-fg-muted);
+  display: contents;
+}
+.tv-project-sources > :not(.tv-project-sources__row) {
+  flex-basis: 100%;
+}
+.tv-project-sources__row:not(:empty)::before {
+  content: '│';
+  color: var(--tv-border-strong);
 }
 .tv-project-sources__row {
   display: flex;

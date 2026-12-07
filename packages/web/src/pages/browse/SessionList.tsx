@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
 import { RotateCcw } from 'lucide-react';
 import type { MachineInfo, SessionMeta, SessionSort } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
-import { useMachines } from '../../api/useMachines.js';
 import { AgentBadge, agentLabel, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, machineLabel, ModelChips, SearchField, Spinner, SurfaceBadge, surfaceLabel } from '../../components';
 import { contextLevel, contextLabel, formatBytes, formatDateTime, timeAgo } from './format.js';
 import { useProjectContext } from './ProjectLayout.js';
+import { FilterGroup } from './FilterGroup.js';
 import { useDataVersionRefetch } from '../../status/useDataVersionRefetch.js';
 
 const SORT_OPTIONS: { value: SessionSort; label: string }[] = [
@@ -40,7 +41,7 @@ function isBenignError(err: unknown): boolean {
  * sessions beyond the loaded page. The list pages with "Load more".
  */
 export function SessionListPage() {
-  const { projectId, project } = useProjectContext();
+  const { projectId, project, toolbarSlot, machines } = useProjectContext();
 
   const [rows, setRows] = useState<SessionMeta[]>([]);
   const [total, setTotal] = useState(0);
@@ -169,7 +170,6 @@ export function SessionListPage() {
       });
   });
 
-  const machines = useMachines();
   const showMachines = machines.length > 1;
 
   const agents = project?.agents ?? [];
@@ -189,104 +189,74 @@ export function SessionListPage() {
   }, [project, surface, surfaces]);
   const hasMore = rows.length < total;
 
+  // Portalled once, outside the loading/error/empty branches below, so the
+  // search input keeps focus and text while results reload.
+  const toolbar = (
+    <div className="tv-browse__controls tv-project-toolbar__controls">
+      <SearchField
+        value={filter}
+        onChange={setFilter}
+        placeholder="Filter sessions…"
+        ariaLabel="Filter sessions"
+      />
+      <select
+        className="tv-select"
+        value={sort}
+        onChange={(e) => setSort(e.target.value as SessionSort)}
+        aria-label="Sort sessions"
+      >
+        {SORT_OPTIONS.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      {loading && rows.length > 0 ? <Spinner label="Loading…" /> : null}
+      {!error && rows.length > 0 ? (
+        <span className="tv-muted tv-project-toolbar__count">
+          {hasMore ? `${rows.length} of ${total}` : `${total} session${total === 1 ? '' : 's'}`}
+        </span>
+      ) : null}
+    </div>
+  );
+
+  const groups = [
+    agents.length > 1 ? (
+      <FilterGroup
+        key="agent"
+        ariaLabel="Filter by agent"
+        options={agents.map((a) => ({ value: a.connectorId, label: agentLabel(a.connectorId), count: a.sessionCount }))}
+        selected={agent}
+        onSelect={setAgent}
+      />
+    ) : null,
+    projectMachines.length > 1 ? (
+      <FilterGroup
+        key="machine"
+        caption="Machine"
+        ariaLabel="Filter by machine"
+        options={projectMachines.map((m) => ({ value: m.machineId, label: machineLabel(m.machineId, m.machineName), count: m.sessionCount }))}
+        selected={machine}
+        onSelect={setMachine}
+      />
+    ) : null,
+    surfaces.length > 1 ? (
+      <FilterGroup
+        key="surface"
+        caption="From"
+        ariaLabel="Filter by started from"
+        options={surfaces.map((x) => ({ value: x.surface, label: surfaceLabel(x.surface), count: x.sessionCount }))}
+        selected={surface}
+        onSelect={setSurface}
+      />
+    ) : null,
+  ].filter((g) => g !== null);
+
   return (
     <>
-      <div className="tv-browse__controls" style={{ marginBottom: 'var(--tv-space-3)' }}>
-        <SearchField
-          value={filter}
-          onChange={setFilter}
-          placeholder="Filter sessions…"
-          ariaLabel="Filter sessions"
-        />
-        <select
-          className="tv-select"
-          value={sort}
-          onChange={(e) => setSort(e.target.value as SessionSort)}
-          aria-label="Sort sessions"
-        >
-          {SORT_OPTIONS.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-      </div>
+      {toolbarSlot ? createPortal(toolbar, toolbarSlot) : null}
 
-      {/* Agent filter — only meaningful when the project spans 2+ agents. */}
-      {agents.length > 1 ? (
-        <div className="tv-agent-filter" role="group" aria-label="Filter by agent">
-          <button
-            type="button"
-            className={agent === undefined ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
-            onClick={() => setAgent(undefined)}
-          >
-            All
-          </button>
-          {agents.map((a) => (
-            <button
-              key={a.connectorId}
-              type="button"
-              className={
-                agent === a.connectorId ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'
-              }
-              onClick={() => setAgent(a.connectorId)}
-            >
-              {agentLabel(a.connectorId)}
-              <span className="tv-agent-filter__count">{a.sessionCount}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Machine filter — only meaningful when the project spans 2+ machines. */}
-      {projectMachines.length > 1 ? (
-        <div className="tv-agent-filter" role="group" aria-label="Filter by machine">
-          <span className="tv-agent-filter__caption">Machine</span>
-          <button
-            type="button"
-            className={machine === undefined ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
-            onClick={() => setMachine(undefined)}
-          >
-            All
-          </button>
-          {projectMachines.map((m) => (
-            <button
-              key={m.machineId}
-              type="button"
-              className={machine === m.machineId ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
-              onClick={() => setMachine(m.machineId)}
-            >
-              {machineLabel(m.machineId, m.machineName)}
-              <span className="tv-agent-filter__count">{m.sessionCount}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
-
-      {/* Started-from filter — only meaningful when the project spans 2+ surfaces. */}
-      {surfaces.length > 1 ? (
-        <div className="tv-agent-filter" role="group" aria-label="Filter by started from">
-          <span className="tv-agent-filter__caption">Started from</span>
-          <button
-            type="button"
-            className={surface === undefined ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
-            onClick={() => setSurface(undefined)}
-          >
-            All
-          </button>
-          {surfaces.map((s) => (
-            <button
-              key={s.surface}
-              type="button"
-              className={surface === s.surface ? 'tv-agent-filter__btn is-active' : 'tv-agent-filter__btn'}
-              onClick={() => setSurface(s.surface)}
-            >
-              {surfaceLabel(s.surface)}
-              <span className="tv-agent-filter__count">{s.sessionCount}</span>
-            </button>
-          ))}
-        </div>
-      ) : null}
+      {groups.length > 0 ? <div className="tv-filter-row">{groups}</div> : null}
 
       {loading && rows.length === 0 ? (
         <Spinner size="lg" label="Loading sessions…" />
@@ -298,19 +268,6 @@ export function SessionListPage() {
         </p>
       ) : (
         <>
-          {/* A new sort/filter is in flight: keep the previous rows on screen and
-              surface progress as a small indicator instead of blanking them. */}
-          <div
-            className="tv-muted"
-            style={{ display: 'flex', alignItems: 'center', gap: 'var(--tv-space-2)', marginBottom: 'var(--tv-space-3)' }}
-          >
-            <span>
-              {hasMore
-                ? `Showing ${rows.length} of ${total} sessions`
-                : `${total} session${total === 1 ? '' : 's'}`}
-            </span>
-            {loading ? <Spinner label="Loading…" /> : null}
-          </div>
           <ul className="tv-list">
             {rows.map((s) => (
               <SessionRow key={s.id} session={s} showMachine={showMachines} machines={machines} />

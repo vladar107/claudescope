@@ -2,14 +2,14 @@
 
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
-import type { ProjectLinkKind, ProjectLinkResponse, ProjectMeta, ProjectSource } from '@claudescope/shared';
+import type { MachineInfo, ProjectLinkKind, ProjectLinkResponse, ProjectMeta, ProjectSource } from '@claudescope/shared';
 import { api } from '../../api/client.js';
-import { useMachines } from '../../api/useMachines.js';
 import { ErrorBox, MachineBadge } from '../../components';
 
 interface Props {
   project: ProjectMeta;
   projects: ProjectMeta[];
+  machines: MachineInfo[];
 }
 
 const LINK_LABEL = { 'home-path': 'matched by home path', manual: 'linked by hand' } as const;
@@ -22,11 +22,10 @@ interface Step {
 
 const isLinked = (s: ProjectSource): s is ProjectSource & { link: ProjectLinkKind } => s.link !== undefined;
 
-export function ProjectSources({ project, projects }: Props) {
+export function ProjectSources({ project, projects, machines }: Props) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ title: string; err: unknown } | null>(null);
-  const machines = useMachines();
   const sources = project.sources;
   if (!sources || sources.length === 0) return null;
 
