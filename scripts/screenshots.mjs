@@ -11,7 +11,8 @@
  * touched), then drive Chromium via Playwright to shoot each view at a fixed
  * retina viewport. Output: docs/screenshots/{view}-{light,dark}.png for browse,
  * session, search, analytics, efficiency, memory, live (all three lanes), agents
- * (one session's agent tree), extensions, and files (Files changed tab).
+ * (one session's agent tree), extensions, files (Files changed tab), and
+ * machines (a project with sessions from two synced machines).
  *
  * Requires a production build first (`npm run build`) and the Playwright
  * Chromium browser (`npx playwright install chromium`).
@@ -102,6 +103,16 @@ const VIEWS = [
   // A session that edited several files; the Files changed tab shows the first file's diff.
   { name: 'files', path: '/sessions/sess-files?tab=changes', ready: '.tv-changeset' },
 ];
+
+/**
+ * Shot after {@link seedMirror}: once a second machine is known every list shows
+ * machine badges, so these run last to keep the views above single-machine.
+ */
+const MACHINE_VIEWS = [
+  // acme-web's sessions from this machine and two synced ones, with the machine filter.
+  { name: 'machines', path: () => `/projects/${acmeProjectId}`, ready: '.tv-chip--machine' },
+];
+let acmeProjectId = '';
 
 // The machine's real home path must never reach a captured page or API response.
 const realHome = homedir();
@@ -196,6 +207,122 @@ async function refreshLive() {
   if (!res.ok) throw new Error(`indexer restart failed: ${res.status}`);
 }
 
+/**
+ * Two synced machines, as a pull leaves them: `mirror/<id>/machine.json` plus a
+ * Claude Code root holding a few acme-web sessions from the last day.
+ */
+const MIRROR_MACHINES = [
+  {
+    id: '6f1c2a4e-8b3d-4c7a-9e21-3d5b7a9c0f14',
+    name: 'work-laptop',
+    sessions: [
+      ['remote-checkout', 'Fix the flaky checkout test', 1, 0.6],
+      ['remote-csp', 'Harden the CSP headers', 300, 1.4],
+      ['remote-i18n', 'Extract the settings strings for i18n', 1500, 0.9],
+    ],
+  },
+  {
+    id: 'b42d9e70-1a5f-4e3b-8c6d-7f0a2e9b5c31',
+    name: 'studio',
+    sessions: [
+      ['remote-perf', 'Profile the slow dashboard render', 6, 1.8],
+      ['remote-a11y', 'Fix focus order in the settings dialog', 900, 0.4],
+    ],
+  },
+];
+
+function seedMirror() {
+  const cwd = '/home/dev/acme-web';
+  for (const m of MIRROR_MACHINES) {
+    const machineDir = join(home, 'mirror', m.id);
+    const projectDir = join(machineDir, 'claude-code', 'projects', 'home-dev-acme-web');
+    mkdirSync(projectDir, { recursive: true });
+    writeFileSync(join(machineDir, 'machine.json'), JSON.stringify({ id: m.id, name: m.name, home: '/home/dev' }));
+    for (const [sid, title, minutesAgo, scale] of m.sessions) {
+      const start = Date.now() - minutesAgo * 60_000 - 180_000;
+      const row = (type, i, message) => ({
+        type,
+        sessionId: sid,
+        uuid: `${sid}-${i}`,
+        parentUuid: i === 0 ? null : `${sid}-${i - 1}`,
+        cwd,
+        gitBranch: 'main',
+        timestamp: new Date(start + i * 90_000).toISOString(),
+        isSidechain: false,
+        message,
+      });
+      const n = (v) => Math.round(v * scale);
+      const usage = { input_tokens: n(2400), output_tokens: n(1800), cache_read_input_tokens: n(210_000), cache_creation_input_tokens: n(22_000) };
+      const lines = [
+        { type: 'ai-title', sessionId: sid, aiTitle: title },
+        row('user', 0, { role: 'user', content: `${title}.` }),
+        row('assistant', 1, { id: `msg-${sid}-1`, role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'text', text: 'On it.' }], usage }),
+        row('assistant', 2, { id: `msg-${sid}-2`, role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'text', text: 'Done.' }], usage }),
+      ];
+      writeFileSync(join(projectDir, `${sid}.jsonl`), lines.map((l) => JSON.stringify(l)).join('\n') + '\n');
+    }
+  }
+}
+
+/** Index the seeded mirror, then resolve acme-web's project id for the machine views. */
+async function indexMirror(timeoutMs = 30_000) {
+  seedMirror();
+  const res = await fetch(`${BASE}/api/reindex`, { method: 'POST' });
+  if (!res.ok) throw new Error(`reindex failed: ${res.status}`);
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const machines = await (await fetch(`${BASE}/api/machines`)).json();
+    if (machines.length > MIRROR_MACHINES.length) break;
+    await sleep(300);
+  }
+  const projects = await (await fetch(`${BASE}/api/projects`)).json();
+  const acme = (Array.isArray(projects) ? projects : projects.projects).find((p) => p.cwd === '/home/dev/acme-web');
+  if (!acme) throw new Error('acme-web project not found after the mirror reindex');
+  acmeProjectId = acme.id;
+}
+
+/** Shoot `views` once per theme. */
+async function shootViews(browser, views) {
+  for (const theme of THEMES) {
+    const context = await browser.newContext({
+      viewport: { width: 1440, height: 900 },
+      deviceScaleFactor: 2,
+      colorScheme: theme,
+    });
+    // Pin the explicit theme choice so the app resolves to it regardless of
+    // emulated OS appearance (mirrors THEME_STORAGE_KEY in ThemeProvider).
+    await context.addInitScript((t) => {
+      try {
+        localStorage.setItem('claudescope-theme', t);
+      } catch {
+        /* ignore */
+      }
+    }, theme);
+
+    const page = await context.newPage();
+    page.on('response', async (res) => {
+      if (!res.url().startsWith(`${BASE}/api/`)) return;
+      const body = await res.text().catch(() => '');
+      checkLeak(`${theme} API ${new URL(res.url()).pathname}`, body);
+    });
+    for (const view of views) {
+      if (view.fresh) await refreshLive();
+      const path = typeof view.path === 'function' ? view.path() : view.path;
+      await page.goto(`${BASE}${path}`, { waitUntil: 'networkidle' });
+      await page.waitForSelector(view.ready, { timeout: 15_000 }).catch(() => {
+        console.warn(`  ! ${view.name}: ready selector "${view.ready}" not found; capturing anyway`);
+      });
+      if (view.prepare) await view.prepare(page);
+      await sleep(700); // let Shiki / charts settle
+      checkLeak(`${theme} page ${view.name}`, await page.content());
+      const file = join(outDir, `${view.name}-${theme}.png`);
+      await page.screenshot({ path: file });
+      console.log(`  ✓ ${view.name}-${theme}.png`);
+    }
+    await context.close();
+  }
+}
+
 async function main() {
   mkdirSync(outDir, { recursive: true });
 
@@ -243,6 +370,8 @@ async function main() {
       CLAUDESCOPE_HOME: home,
       DUCKDB_PATH: join(work, 'index.duckdb'),
       OPEN_BROWSER: '0',
+      // The local machine's name shows once the mirror machines are seeded; never the real hostname.
+      CLAUDESCOPE_MACHINE_NAME: 'macbook',
       REINDEX_INTERVAL_MS: '0',
     },
     stdio: 'ignore',
@@ -256,43 +385,10 @@ async function main() {
     // 3. Drive Chromium at a fixed retina viewport, once per theme.
     console.log('· launching chromium');
     browser = await chromium.launch();
-    for (const theme of THEMES) {
-      const context = await browser.newContext({
-        viewport: { width: 1440, height: 900 },
-        deviceScaleFactor: 2,
-        colorScheme: theme,
-      });
-      // Pin the explicit theme choice so the app resolves to it regardless of
-      // emulated OS appearance (mirrors THEME_STORAGE_KEY in ThemeProvider).
-      await context.addInitScript((t) => {
-        try {
-          localStorage.setItem('claudescope-theme', t);
-        } catch {
-          /* ignore */
-        }
-      }, theme);
-
-      const page = await context.newPage();
-      page.on('response', async (res) => {
-        if (!res.url().startsWith(`${BASE}/api/`)) return;
-        const body = await res.text().catch(() => '');
-        checkLeak(`${theme} API ${new URL(res.url()).pathname}`, body);
-      });
-      for (const view of VIEWS) {
-        if (view.fresh) await refreshLive();
-        await page.goto(`${BASE}${view.path}`, { waitUntil: 'networkidle' });
-        await page.waitForSelector(view.ready, { timeout: 15_000 }).catch(() => {
-          console.warn(`  ! ${view.name}: ready selector "${view.ready}" not found; capturing anyway`);
-        });
-        if (view.prepare) await view.prepare(page);
-        await sleep(700); // let Shiki / charts settle
-        checkLeak(`${theme} page ${view.name}`, await page.content());
-        const file = join(outDir, `${view.name}-${theme}.png`);
-        await page.screenshot({ path: file });
-        console.log(`  ✓ ${view.name}-${theme}.png`);
-      }
-      await context.close();
-    }
+    await shootViews(browser, VIEWS);
+    console.log('· seeding two synced machines');
+    await indexMirror();
+    await shootViews(browser, MACHINE_VIEWS);
   } finally {
     if (browser) await browser.close();
     server.kill('SIGTERM');
