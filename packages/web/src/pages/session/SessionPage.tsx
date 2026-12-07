@@ -537,7 +537,7 @@ function SessionView({
         <div className="tv-session__primary">
           <AgentBadge connectorId={meta.connectorId} />
           {machines.length > 1 && meta.machineId ? (
-            <MachineBadge machineId={meta.machineId} machineName={meta.machineName} />
+            <MachineBadge machineId={meta.machineId} machineName={meta.machineName} machines={machines} />
           ) : null}
           <ModelChips models={meta.models} />
           {meta.hasLocalProvider ? <LocalBadge /> : null}
