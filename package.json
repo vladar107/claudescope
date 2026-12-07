@@ -1,6 +1,6 @@
 {
   "name": "claudescope",
-  "version": "0.29.0",
+  "version": "0.30.0",
   "private": true,
   "description": "git log for your coding agents — a local, read-only app to read, search, price and watch Claude Code, Codex, Copilot CLI, Junie, opencode, pi, Antigravity and Grok sessions.",
   "keywords": [
