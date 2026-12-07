@@ -28,6 +28,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
 import { ChevronDown, MessageSquare } from 'lucide-react';
 import type {
+  MachineInfo,
   MemorySearchHit,
   ProjectMeta,
   SearchResult,
@@ -81,6 +82,7 @@ function SearchGroup({
   maxScore,
   showRelevance,
   showMachine,
+  machines,
 }: {
   group: SessionGroup;
   projectName?: string;
@@ -89,6 +91,7 @@ function SearchGroup({
   showRelevance: boolean;
   /** On once more than one machine is known. */
   showMachine: boolean;
+  machines: MachineInfo[];
 }) {
   const [expanded, setExpanded] = useState(false);
   const shown = expanded ? group.matches : group.matches.slice(0, GROUP_COLLAPSE);
@@ -109,7 +112,7 @@ function SearchGroup({
         </Link>
         {projectName ? <span className="tv-chip">{projectName}</span> : null}
         {showMachine && group.machineId ? (
-          <MachineBadge machineId={group.machineId} machineName={group.machineName} />
+          <MachineBadge machineId={group.machineId} machineName={group.machineName} machines={machines} />
         ) : null}
         <span className="tv-search__group-count">
           {group.matches.length} match{group.matches.length === 1 ? '' : 'es'}
@@ -477,6 +480,7 @@ export function SearchPage() {
                     maxScore={maxScore}
                     showRelevance={!exact}
                     showMachine={showMachines}
+                    machines={machines}
                   />
                 ))}
               </div>

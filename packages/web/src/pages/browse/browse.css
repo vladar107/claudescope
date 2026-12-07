@@ -276,25 +276,34 @@
   font-variant-numeric: tabular-nums;
 }
 
-.tv-chip--model {
+/* Two-class selectors: the base `.tv-chip` rule (global.css) lands after this
+   file in the bundle, so a single-class modifier would lose its color to it. */
+.tv-chip.tv-chip--model {
   border-color: var(--tv-assistant);
   color: var(--tv-assistant);
 }
-.tv-chip--sidechain {
+.tv-chip.tv-chip--sidechain {
   border-color: var(--tv-warning);
   color: var(--tv-warning);
 }
 /* Compaction count — informational, not a warning: quiet next to the title. */
-.tv-chip--compaction {
+.tv-chip.tv-chip--compaction {
   align-items: center;
   border-color: var(--tv-border-strong);
   color: var(--tv-fg-muted);
 }
-.tv-chip--pr {
+.tv-chip.tv-chip--pr {
   border-color: var(--tv-accent);
   color: var(--tv-accent);
 }
-.tv-chip--pr:hover {
+/* The "+N" overflow chip of `ModelChips` keeps the model border, muted text. */
+.tv-chip.tv-chip--model.tv-chip--more {
+  color: var(--tv-fg-muted);
+}
+.tv-chip.tv-chip--model.tv-chip--more:hover {
+  color: var(--tv-fg);
+}
+.tv-chip.tv-chip--pr:hover {
   text-decoration: none;
   background: var(--tv-accent-muted);
 }
@@ -377,6 +386,36 @@
 }
 .tv-chip--machine {
   font-family: var(--tv-font-mono);
+}
+/* Machine colors: outline only (agent badges are tinted), in hues no agent,
+   model, sidechain, or PR chip uses. The slot comes from `machineColor()`. */
+.tv-chip--machine.tv-machine--0 {
+  border-color: #39c5cf88;
+  color: #39c5cf;
+}
+.tv-chip--machine.tv-machine--1 {
+  border-color: #f778ba88;
+  color: #f778ba;
+}
+.tv-chip--machine.tv-machine--2 {
+  border-color: #b5d33488;
+  color: #b5d334;
+}
+.tv-chip--machine.tv-machine--3 {
+  border-color: #d2a67988;
+  color: #d2a679;
+}
+:root[data-theme='light'] .tv-chip--machine.tv-machine--0 {
+  color: #1b7c83;
+}
+:root[data-theme='light'] .tv-chip--machine.tv-machine--1 {
+  color: #bf3989;
+}
+:root[data-theme='light'] .tv-chip--machine.tv-machine--2 {
+  color: #5f7a00;
+}
+:root[data-theme='light'] .tv-chip--machine.tv-machine--3 {
+  color: #7a4a3a;
 }
 
 /* Machine matching line under the project cwd. */

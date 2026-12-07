@@ -4,6 +4,7 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { ProjectLinkKind, ProjectLinkResponse, ProjectMeta, ProjectSource } from '@claudescope/shared';
 import { api } from '../../api/client.js';
+import { useMachines } from '../../api/useMachines.js';
 import { ErrorBox, MachineBadge } from '../../components';
 
 interface Props {
@@ -25,6 +26,7 @@ export function ProjectSources({ project, projects }: Props) {
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<{ title: string; err: unknown } | null>(null);
+  const machines = useMachines();
   const sources = project.sources;
   if (!sources || sources.length === 0) return null;
 
@@ -65,7 +67,7 @@ export function ProjectSources({ project, projects }: Props) {
         {linked.map((s) => (
           <div key={`${s.machineId}:${s.cwd}`} className="tv-project-sources__row">
             <span>Also from</span>
-            <MachineBadge machineId={s.machineId} machineName={s.machineName} />
+            <MachineBadge machineId={s.machineId} machineName={s.machineName} machines={machines} />
             <span className="tv-mono">{s.cwd}</span>
             <span>· {LINK_LABEL[s.link]} ·</span>
             {localCwds.has(s.cwd) ? null : (

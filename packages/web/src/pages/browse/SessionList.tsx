@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router';
 import { RotateCcw } from 'lucide-react';
-import type { SessionMeta, SessionSort } from '@claudescope/shared';
+import type { MachineInfo, SessionMeta, SessionSort } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
 import { useMachines } from '../../api/useMachines.js';
 import { AgentBadge, agentLabel, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, machineLabel, ModelChips, SearchField, Spinner, SurfaceBadge, surfaceLabel } from '../../components';
@@ -169,7 +169,8 @@ export function SessionListPage() {
       });
   });
 
-  const showMachines = useMachines().length > 1;
+  const machines = useMachines();
+  const showMachines = machines.length > 1;
 
   const agents = project?.agents ?? [];
   const surfaces = project?.surfaces ?? [];
@@ -312,7 +313,7 @@ export function SessionListPage() {
           </div>
           <ul className="tv-list">
             {rows.map((s) => (
-              <SessionRow key={s.id} session={s} showMachine={showMachines} />
+              <SessionRow key={s.id} session={s} showMachine={showMachines} machines={machines} />
             ))}
           </ul>
           {moreError ? (
@@ -337,7 +338,15 @@ export function SessionListPage() {
   );
 }
 
-function SessionRow({ session, showMachine }: { session: SessionMeta; showMachine: boolean }) {
+function SessionRow({
+  session,
+  showMachine,
+  machines,
+}: {
+  session: SessionMeta;
+  showMachine: boolean;
+  machines: MachineInfo[];
+}) {
   const title = session.title || 'Untitled session';
   return (
     <li className="tv-card tv-session-row">
@@ -388,7 +397,7 @@ function SessionRow({ session, showMachine }: { session: SessionMeta; showMachin
         <div className="tv-session-row__meta-line">
           <AgentBadge connectorId={session.connectorId} />
           {showMachine && session.machineId ? (
-            <MachineBadge machineId={session.machineId} machineName={session.machineName} />
+            <MachineBadge machineId={session.machineId} machineName={session.machineName} machines={machines} />
           ) : null}
           <SurfaceBadge surface={session.surface} />
           <ModelChips models={session.models} />
