@@ -1,6 +1,6 @@
 # 0102 — Sync sessions across machines
 
-- **Status:** in-progress
+- **Status:** done
 - **Date:** 2026-12-05
 - **PR:** <https://github.com/vladar107/claudescope/pull/146>
 

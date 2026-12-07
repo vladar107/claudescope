@@ -123,7 +123,9 @@ Claudescope runs entirely on your machine. It treats every agent's data as
 **read-only**, **binds to `127.0.0.1` only**, and sends **no telemetry**. Its
 only state is `~/.claudescope/`, safe to delete anytime. The only outbound
 requests are a daily version check, a daily refresh of public model prices, and
-DuckDB's own extension download on first run.
+DuckDB's own extension download on first run. [Sync](docs/sync.md) is off by
+default: once you set it up, it talks only to your own bucket, and only the
+projects you opt in leave the machine, encrypted with your passphrase.
 [`SECURITY.md`](./SECURITY.md) has the full breakdown and how to report a vulnerability.
 
 ## Documentation
@@ -132,6 +134,7 @@ DuckDB's own extension download on first run.
 - [Command line](docs/cli.md) — all commands and the query subcommands for scripts
 - [Agent access](docs/agent-access.md) — MCP server, Claude Code and Codex plugin, Raycast
 - [Supported agents](docs/agents.md) — where each agent's transcripts are read from, and what each format records
+- [Sync across machines](docs/sync.md) — one view of every machine's sessions, through an encrypted bucket of your own
 - [Configuration](docs/configuration.md) — environment variables and the Settings page
 - [Cost methodology](docs/cost.md) — how costs are estimated, and how to override prices
 - [Usage notes](docs/usage.md) · [Troubleshooting](docs/troubleshooting.md) · [Architecture](docs/architecture.md)
