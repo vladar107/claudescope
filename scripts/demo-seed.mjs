@@ -31,7 +31,7 @@
  *   JUNIE_SESSIONS_DIR=$base/junie/sessions PI_SESSIONS_DIR=$base/pi/sessions \
  *   OPENCODE_DATA_DIR=$base/opencode COPILOT_SESSIONS_DIR=$base/copilot/session-state \
  *   ANTIGRAVITY_CLI_DIR=$base/gemini/antigravity-cli ANTIGRAVITY_DIR=$base/gemini/antigravity \
- *   GROK_SESSIONS_DIR=$base/grok/sessions \
+ *   GROK_SESSIONS_DIR=$base/grok/sessions FREEHAND_SESSIONS_DIR=$base/freehand-empty \
  *   npm start
  *
  * `acme-web` is deliberately shared by ALL EIGHT agents (same cwd) so its project

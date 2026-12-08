@@ -13,8 +13,9 @@ Claudescope is a **local, read-only** app for the transcripts your coding agents
 leave on disk. Sessions from [Claude Code](https://claude.com/claude-code),
 [OpenAI Codex](https://openai.com/codex), [GitHub Copilot CLI](https://github.com/features/copilot),
 [JetBrains Junie](https://www.jetbrains.com/junie/), [opencode](https://opencode.ai),
-[pi](https://pi.dev), [Google Antigravity](https://antigravity.google) and
-[xAI Grok CLI](https://x.ai) are **merged under one project per directory**, so
+[pi](https://pi.dev), [Google Antigravity](https://antigravity.google),
+[xAI Grok CLI](https://x.ai) and [FreeHand](https://github.com/microsoft/FreeHand)
+are **merged under one project per directory**, so
 you can read them, search them, price them and watch them live.
 
 <picture>

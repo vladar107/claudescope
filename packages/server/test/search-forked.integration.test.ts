@@ -34,6 +34,7 @@ for (const v of [
   'ANTIGRAVITY_CLI_DIR',
   'ANTIGRAVITY_DIR',
   'GROK_SESSIONS_DIR',
+  'FREEHAND_SESSIONS_DIR',
 ]) {
   process.env[v] = join(work, `${v.toLowerCase()}-empty`);
 }

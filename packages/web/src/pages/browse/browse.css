@@ -470,6 +470,11 @@
   background: #9da7b31a;
   color: #c4cdd6;
 }
+.tv-chip--agent.tv-agent--freehand {
+  border-color: #db61a266;
+  background: #db61a21a;
+  color: #f778ba;
+}
 /* Light theme: keep the brand tints but darken the text so it stays legible on
    a light surface. */
 :root[data-theme='light'] .tv-chip--agent.tv-agent--claude-code {
@@ -495,6 +500,9 @@
 }
 :root[data-theme='light'] .tv-chip--agent.tv-agent--grok {
   color: #40484f;
+}
+:root[data-theme='light'] .tv-chip--agent.tv-agent--freehand {
+  color: #bf3989;
 }
 .tv-chip--machine {
   font-family: var(--tv-font-mono);

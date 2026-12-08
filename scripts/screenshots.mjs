@@ -353,6 +353,7 @@ async function main() {
       ANTIGRAVITY_CLI_DIR: antigravityCliDir,
       ANTIGRAVITY_DIR: antigravityDir,
       GROK_SESSIONS_DIR: grokDir,
+      FREEHAND_SESSIONS_DIR: join(work, 'freehand-empty'),
       OPENCODE_CONFIG_DIR: join(work, '.config', 'opencode'),
       // Any home-relative lookup (tilde display, ~/.agents/skills, XDG defaults)
       // resolves inside the temp tree, never the real home.

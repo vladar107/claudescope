@@ -13,6 +13,7 @@ import { opencodeConnector } from './opencode/opencode.js';
 import { copilotConnector } from './copilot/copilot.js';
 import { antigravityConnector } from './antigravity/antigravity.js';
 import { grokConnector } from './grok/grok.js';
+import { freehandConnector } from './freehand/freehand.js';
 
 export const connectors: AgentConnector[] = [
   claudeCodeConnector,
@@ -23,6 +24,7 @@ export const connectors: AgentConnector[] = [
   copilotConnector,
   antigravityConnector,
   grokConnector,
+  freehandConnector,
 ];
 
 /**

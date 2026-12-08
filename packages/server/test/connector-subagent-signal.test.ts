@@ -25,6 +25,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
+import { bashCall, modelCall, writeFreehandSession } from './freehand-fixture.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-subagentsignal-'));
 const codexDir = join(work, 'codex');
@@ -46,6 +47,7 @@ process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.ANTIGRAVITY_CLI_DIR = antigravityDir;
 process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
 process.env.GROK_SESSIONS_DIR = grokDir;
+process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -242,6 +244,25 @@ async function antigravitySession(conv: string, typeNames: string[], flat = fals
 const antigravityRows = (): Promise<CanonicalRow[]> =>
   antigravitySession('77777777-7777-7777-7777-777777777777', [AGENT]);
 
+/** FreeHand: delegation is a plain `freehand -p` shell command — nothing to name. */
+async function freehandRows(): Promise<CanonicalRow[]> {
+  const sessionsDir = join(work, 'freehand-fixture');
+  const id = '20260801-090000-sub001';
+  const command = `freehand -p "Map the caves as the ${AGENT}."`;
+  const file = writeFreehandSession(
+    sessionsDir,
+    id,
+    [
+      { ts: 1785574801, turn: 0, kind: 'user', text: 'map the caves', images: 0 },
+      modelCall(2, 1),
+      ...bashCall(3, 1, command, { sessionsDir, id, file: 't001_c1.txt' }),
+    ],
+    { outputs: { 't001_c1.txt': `$ ${command}\nThe caves are mapped.\n` } },
+  );
+  const { parseFreehandSession, toCanonicalRows } = await import('../src/connectors/freehand/normalize.js');
+  return toCanonicalRows(parseFreehandSession(file)!, file);
+}
+
 /** Every connector whose canonical rows come from a TypeScript normalizer. */
 const NORMALIZER_FIXTURES: Record<string, () => Promise<CanonicalRow[]>> = {
   codex: codexRows,
@@ -251,6 +272,7 @@ const NORMALIZER_FIXTURES: Record<string, () => Promise<CanonicalRow[]>> = {
   junie: junieRows,
   antigravity: antigravityRows,
   grok: grokRows,
+  freehand: freehandRows,
 };
 
 const rowsByConnector = new Map<string, CanonicalRow[]>();

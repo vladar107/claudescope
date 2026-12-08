@@ -15,6 +15,7 @@ Every source is optional: a directory that doesn't exist is skipped. To point a 
 | [GitHub Copilot CLI](https://github.com/features/copilot) | `~/.copilot/session-state/**/events.jsonl` |
 | [Google Antigravity](https://antigravity.google) | `~/.gemini/antigravity-cli/brain/**/transcript_full.jsonl` |
 | [xAI Grok CLI](https://x.ai) | `~/.grok/sessions/**/chat_history.jsonl` |
+| [FreeHand](https://github.com/microsoft/FreeHand) | `~/.freehand/sessions/*/log/journal.jsonl` |
 
 ## What each agent records
 
@@ -62,3 +63,13 @@ Formats differ, so the same view can look different per agent. What an agent doe
   **Files changed** tab, pasted screenshots embed, and subagents run as sibling
   sessions shown nested under the call that spawned them. Grok's experimental
   memory is not surfaced.
+- **FreeHand is read from its journal** (`log/journal.jsonl`), which keeps
+  everything the model later cut from its own context. Tokens are recorded per
+  model call, reasoning summaries render in full, and bash output comes from
+  `log/outputs/`. A command that exited non-zero or timed out counts as a tool
+  error. Compactions count FreeHand's own `compaction` records and the context
+  edits you make between turns; the model's routine trimming of its context
+  does not count. FreeHand has no subagent tool: a `freehand -p` run started
+  from a session lists as its own session. A fork's copied history is priced
+  once, in the session it came from. Turns taken back with a rewind stay
+  visible. Sync between machines does not cover FreeHand yet.

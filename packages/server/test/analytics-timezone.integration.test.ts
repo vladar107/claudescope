@@ -24,6 +24,7 @@ for (const variable of [
   'ANTIGRAVITY_CLI_DIR',
   'ANTIGRAVITY_DIR',
   'GROK_SESSIONS_DIR',
+  'FREEHAND_SESSIONS_DIR',
 ]) {
   process.env[variable] = join(work, `${variable.toLowerCase()}-empty`);
 }

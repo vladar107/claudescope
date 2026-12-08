@@ -68,6 +68,7 @@ export function sandboxEnv(prefix = 'claudescope-mirror-'): Sandbox {
   process.env.PI_SESSIONS_DIR = localRoots.pi;
   process.env.COPILOT_SESSIONS_DIR = localRoots.copilot;
   process.env.GROK_SESSIONS_DIR = localRoots.grok;
+  process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
   process.env.ANTIGRAVITY_CLI_DIR = localRoots.antigravity;
   process.env.ANTIGRAVITY_DIR = join(work, 'local', 'gemini', 'antigravity-desktop-empty');
   process.env.OPENCODE_DATA_DIR = join(work, 'local', 'opencode-empty');

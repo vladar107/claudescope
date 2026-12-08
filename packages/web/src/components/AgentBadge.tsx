@@ -9,6 +9,7 @@ const AGENT_LABELS: Record<string, string> = {
   copilot: 'Copilot',
   antigravity: 'Antigravity',
   grok: 'Grok',
+  freehand: 'FreeHand',
 };
 
 /** Human-friendly short label for a connector id. */

@@ -2,7 +2,7 @@
 
 Claudescope is a **local, read-only** viewer for your AI coding-agent transcripts
 — Claude Code, OpenAI Codex, JetBrains Junie, pi, opencode, GitHub Copilot CLI,
-Google Antigravity, and xAI Grok CLI. It runs on your machine, binds to loopback
+Google Antigravity, xAI Grok CLI, and FreeHand. It runs on your machine, binds to loopback
 only, and is designed to touch as little of your system as possible. This
 document describes exactly what it does so you can audit it, and how to report
 anything that looks wrong.
@@ -42,6 +42,7 @@ None of these are misused; they're listed here so you can verify that.
     Google Antigravity CLI and desktop (overrides: `$ANTIGRAVITY_CLI_DIR` /
     `$ANTIGRAVITY_DIR`)
   - `~/.grok/sessions/**` — xAI Grok CLI (override: `$GROK_SESSIONS_DIR`)
+  - `~/.freehand/sessions/**` — FreeHand (override: `$FREEHAND_SESSIONS_DIR`)
 - **Reads** agent **memory** live (never indexed) from those same read-only home
   dirs — long-lived instruction files and any agent-distilled memory — strictly
   within each agent's own directory, never from your project folders.

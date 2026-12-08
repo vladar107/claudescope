@@ -47,6 +47,7 @@ const ENV_VARS = [
   'PI_SESSIONS_DIR',
   'COPILOT_SESSIONS_DIR',
   'GROK_SESSIONS_DIR',
+  'FREEHAND_SESSIONS_DIR',
   'OPENCODE_CONFIG_DIR',
   'OPENCODE_DATA_DIR',
   'OPENCODE_DB_PATH',
@@ -318,6 +319,13 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
     build: (ctx) => {
       mkdirSync(join(ctx.root, 'gemini', 'antigravity-cli'), { recursive: true });
       mkdirSync(join(ctx.root, 'gemini', 'antigravity'), { recursive: true });
+    },
+  },
+  freehand: {
+    supports: { mcpServers: false, hooks: false, plugins: false },
+    env: (r) => ({ FREEHAND_SESSIONS_DIR: join(r, 'freehand', 'sessions') }),
+    build: (ctx) => {
+      mkdirSync(join(ctx.root, 'freehand', 'sessions'), { recursive: true });
     },
   },
 };

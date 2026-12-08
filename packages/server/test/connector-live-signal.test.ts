@@ -26,6 +26,7 @@ process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
 process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
 process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
+process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const at = (s: number) => `2026-08-01T09:00:${String(s).padStart(2, '0')}.000Z`;

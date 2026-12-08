@@ -1451,7 +1451,7 @@ export interface DigestResponse {
  * How an agent records token usage — decides which comparison metrics are real
  * numbers and which are `null` ("not available", never 0):
  * - `per-response` — usage on each assistant message (claude-code, codex, pi,
- *   opencode, junie, antigravity, grok): every metric is real.
+ *   opencode, junie, antigravity, grok, freehand): every metric is real.
  * - `session-level` — one usage total per session (copilot, attached to the
  *   last response): session sums are real, per-response ratios are null.
  * - `none` — no token data at all (no shipped agent today): all token/cost

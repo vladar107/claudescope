@@ -37,6 +37,7 @@ process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty', 'sessions');
 process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
 process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
 process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty', 'sessions');
+process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty', 'sessions');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.REINDEX_INTERVAL_MS = '0';

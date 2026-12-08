@@ -12,8 +12,10 @@ analyze AI coding-agent transcripts in one place — [Claude Code](https://claud
 (`~/.copilot/session-state/**/events.jsonl`), and
 [Google Antigravity](https://antigravity.google)
 (`~/.gemini/antigravity-cli/**/transcript_full.jsonl`, plus the desktop app dir
-`~/.gemini/antigravity/`), and [xAI Grok CLI](https://x.ai)
-(`~/.grok/sessions/**/chat_history.jsonl`). Sessions are merged by working
+`~/.gemini/antigravity/`), [xAI Grok CLI](https://x.ai)
+(`~/.grok/sessions/**/chat_history.jsonl`), and
+[FreeHand](https://github.com/microsoft/FreeHand)
+(`~/.freehand/sessions/*/log/journal.jsonl`). Sessions are merged by working
 directory into one project per `cwd`, each session tagged with its agent.
 Distributed as a single npm CLI (`@vladar107/claudescope`). This file is the
 source of truth for both humans and agents working in this repo; `AGENTS.md`
@@ -47,7 +49,7 @@ npm-workspaces monorepo (`packages/*`):
 ## Runtime state — critical
 
 - **NEVER write to any agent source** (`~/.claude`, `~/.codex`, `~/.junie`,
-  `~/.pi`, `~/.copilot`, `~/.gemini`, `~/.grok`, opencode's `opencode.db`,
+  `~/.pi`, `~/.copilot`, `~/.gemini`, `~/.grok`, `~/.freehand`, opencode's `opencode.db`,
   `~/.config/opencode`, the shared `~/.agents/skills`). They are read-only
   data sources — and that includes reading agent memory and skills live from
   those home dirs.
@@ -306,6 +308,23 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   (`is_sidechain`) and nest via `spawn_subagent` → canonical `Task` (its
   `subagent_type` comes from meta, matched by the shared `description`).
   Experimental memory (`~/.grok/memory/`) is not surfaced (off by default).
+- **FreeHand connector** (`connectors/freehand/`) — read from
+  `log/journal.jsonl`, never `transcript.json` (the model rewrites that to trim
+  its context). One assistant row per `model_call`: `reasoning` records arrive
+  before it, reply text and tool calls after it, and an `assistant` record
+  after the step already has content is an interrupted partial reply with no
+  call of its own (a new usage-less row). `input_tokens` includes cached and
+  cache-write tokens. A `purpose: "compaction"` call is a usage-only sidechain
+  row, never the context. Tool calls pair by order with the next result of the
+  same tool; refused calls journal no result and get none, and an interrupted
+  call gets a plain (non-error) `[interrupted …]` result.
+  Compactions are `compaction` records plus `transcript_edit`s made
+  `between turns` that shrank the context, never the model's mid-turn edits.
+  A fork copies the parent's journal but not `log/outputs/`: rows carry a
+  `message_id` from the record (`dedup: true` projection) and copies a
+  `forked_from_session_id`, and an output path resolves by its recorded
+  session id under the sessions dir. No subagent linkage (`freehand -p` children
+  record no parent) and no sync yet.
 - **Skills are read live, never indexed, and usage is a declared signal.**
   `connectors/skill-md.ts` reads every `SKILL.md` dir a connector's `skills()`
   hook names, and `connectors/plugin-skills.ts` every skill an installed
