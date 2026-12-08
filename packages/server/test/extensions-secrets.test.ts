@@ -322,10 +322,32 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
     },
   },
   freehand: {
-    supports: { mcpServers: false, hooks: false, plugins: false },
+    supports: { mcpServers: true, hooks: true, plugins: false },
     env: (r) => ({ FREEHAND_SESSIONS_DIR: join(r, 'freehand', 'sessions') }),
     build: (ctx) => {
-      mkdirSync(join(ctx.root, 'freehand', 'sessions'), { recursive: true });
+      const home = join(ctx.root, 'freehand');
+      mkdirSync(join(home, 'sessions'), { recursive: true });
+      ctx.file(join(home, 'config.json'), {
+        mcp_servers: {
+          local: {
+            command: 'npx',
+            args: ['--token', ctx.secret('fhflagtoken'), `--api-key=${ctx.secret('fhflagapikey')}`],
+            env: { API_KEY: ctx.secret('fhenvvalue') },
+          },
+          remote: {
+            url: `https://user:${ctx.secret('fhuserinfo')}@api.test/v1?key=${ctx.secret('fhquery')}`,
+            headers: { Authorization: `Bearer ${ctx.secret('fhheaderbearer')}` },
+          },
+        },
+        hooks: {
+          on_session_start: `curl -H "Authorization: Bearer ${ctx.secret('fhhookstring')}" https://x.test`,
+          pre_bash: { command: `TOKEN=${ctx.secret('fhhookobject')} ./pre.sh`, timeout_s: 5 },
+          post_turn: [
+            `./notify.sh --password ${ctx.secret('fhhooklist')}`,
+            { command: `curl -H "Authorization: Bearer ${ctx.secret('fhhooklistobj')}" https://x.test` },
+          ],
+        },
+      });
     },
   },
 };

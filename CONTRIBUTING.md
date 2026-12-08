@@ -155,10 +155,11 @@ forget and silently render nothing in the UI.
    linkage, skill and subagent invocation, surface, and sync. Most signals
    have a "has" set and a "has not" set, and their fitness tests
    (`connector-*-signal.test.ts`, `connector-sync-files.test.ts`) walk the
-   registry, so an unclassified connector fails the suite; a "has" entry needs
-   a fixture there proving the signal is emitted. Prompt-sized usage,
-   compactions, and interrupts have only a "has" set, so no test catches a
-   connector left out of them: check each against the format by hand.
+   registry, so an unclassified connector fails the suite. A "has" entry needs
+   a fixture proving the signal is emitted: in that test, or for interrupts in
+   the connector's integration test. Prompt-sized usage and
+   compactions have only a "has" set, so no test catches a connector left out
+   of them: check both against the format by hand.
 
 7. **★ Sync between machines.** Implement `sync: SyncFiles` and add the
    connector to `SYNC_SUPPORT`:

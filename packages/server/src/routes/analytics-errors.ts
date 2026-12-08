@@ -16,9 +16,10 @@
  *    NULL — so `toolErrors: null` means "can't know", never 0. Copilot counts
  *    permission-denied calls as errors (see plan 0039's open question).
  *  - User interrupts: the `[Request interrupted by user…]` marker Claude Code
- *    writes as the user-message text. Prefix-anchored match (an ordinary
+ *    writes as the user-message text (FreeHand's normalizer synthesizes the same
+ *    marker from its `interrupt` record). Prefix-anchored match (an ordinary
  *    message *quoting* the marker mid-text must not count), with the same
- *    sidechain/fork exclusions as the activity punchcard. Claude-Code-only.
+ *    sidechain/fork exclusions as the activity punchcard.
  *
  * `errorSignalsByAgent` is exported for the digest route, which rolls the same
  * aggregation up instead of re-deriving it.

@@ -55,6 +55,17 @@ export function writeFreehandSession(
   return path;
 }
 
+/**
+ * A request number unique to session `id`. The billed-call id is
+ * `freehand:<ts>:<request>`, so two fixture sessions written at the same
+ * times would otherwise share one and split a single bill between them.
+ */
+export function requestOf(id: string, n = 1): number {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 1_000_000;
+  return h * 100 + n;
+}
+
 /** A `model_call` record at `s` seconds past the base time. */
 export function modelCall(s: number, request: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {

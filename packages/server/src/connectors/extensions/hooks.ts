@@ -1,11 +1,13 @@
 /**
- * Hook config parsers. Two shapes cover every agent that declares hooks:
+ * Hook config parsers, one per shape an agent declares hooks in:
  *   - Claude-shaped (Claude Code `settings.json`, plugin `hooks/hooks.json`,
  *     Codex `hooks.json` and `[[hooks.<Event>]]`, Junie `config.json`, Grok
  *     `hooks/*.json`): `{ <Event>: [{ matcher?, hooks: [{ type, command|url,
  *     timeout }] }] }`;
  *   - Copilot (`~/.copilot/hooks/*.json`): `{ version, hooks: { <event>:
- *     [{ type, bash|powershell|command, url, timeoutSec, matcher? }] } }`.
+ *     [{ type, bash|powershell|command, url, timeoutSec, matcher? }] } }`;
+ *   - FreeHand (`config.json` `hooks`): `{ <event>: <entry> | [<entry>] }`,
+ *     an entry being a command string or `{ command, timeout_s }`.
  * Only the event, matcher, type, redacted command/URL, and timeout are kept;
  * `env`/`headers` of a handler never leave.
  */
@@ -93,4 +95,26 @@ export function readClaudeStyleHooksFile(path: string, src: Omit<HookSource, 'so
   const parsed = rec(readJsonFile(path));
   const map = 'hooks' in parsed ? parsed.hooks : parsed;
   return claudeStyleHooks(map, { ...src, sourcePath: path });
+}
+
+/**
+ * FreeHand's `{ <event>: <entry> | [<entry>, ...] }`, where an entry is a
+ * command string or `{ command, timeout_s }`. A lone entry counts as a list of
+ * one; a blank command or an event FreeHand never fires is skipped, as
+ * FreeHand skips it.
+ */
+const FREEHAND_HOOK_EVENTS = new Set(['on_session_start', 'pre_bash', 'post_bash', 'post_turn']);
+
+export function freehandHooks(hooksMap: unknown, src: HookSource): HookEntry[] {
+  const out: HookEntry[] = [];
+  for (const [event, value] of Object.entries(rec(hooksMap))) {
+    if (!FREEHAND_HOOK_EVENTS.has(event)) continue;
+    for (const entry of Array.isArray(value) ? value : [value]) {
+      const handler = typeof entry === 'string' ? {} : rec(entry);
+      const command = typeof entry === 'string' ? entry : str(handler.command);
+      if (!command.trim()) continue;
+      out.push(toHook(event, '', handler, command, num(handler.timeout_s), src));
+    }
+  }
+  return out;
 }

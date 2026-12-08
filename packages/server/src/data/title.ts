@@ -15,6 +15,8 @@
  * output keeps it from churning).
  */
 
+import { INTERRUPT_PREFIX } from './agent-capabilities.js';
+
 /**
  * Max length of a fallback title before it's clipped with an ellipsis. Matches
  * the original SQL `left(…, 80)` clip so titles don't get longer than before.
@@ -118,9 +120,10 @@ export function cleanFallbackTitle(raw: string | null | undefined): string {
  * Returns `''` for complete harness-generated turns so the caller can keep
  * scanning later candidates. This eligibility rule is connector-neutral: any
  * provider that normalizes a reserved command/system envelope as user text gets
- * the same behavior.
+ * the same behavior. The interrupt marker is skipped the same way: it is a
+ * harness row, not a prompt.
  */
 export function cleanFallbackTitleCandidate(raw: string | null | undefined): string {
-  if (!raw || isSyntheticTurn(raw)) return '';
+  if (!raw || isSyntheticTurn(raw) || raw.trimStart().startsWith(INTERRUPT_PREFIX)) return '';
   return cleanFallbackTitle(raw);
 }

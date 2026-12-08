@@ -72,4 +72,6 @@ Formats differ, so the same view can look different per agent. What an agent doe
   does not count. FreeHand has no subagent tool: a `freehand -p` run started
   from a session lists as its own session. A fork's copied history is priced
   once, in the session it came from. Turns taken back with a rewind stay
-  visible. Sync between machines does not cover FreeHand yet.
+  visible. A stopped turn counts as an interrupt. The global
+  `~/.freehand/AGENTS.md` shows in the memory viewer, and the MCP servers and
+  hooks from `~/.freehand/config.json` show on the Extensions page.

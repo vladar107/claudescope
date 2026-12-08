@@ -13,6 +13,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { startFakeS3, type FakeRequest, type FakeS3 } from './fake-s3.js';
+import { FREEHAND_T0, bashCall, modelCall, requestOf, writeFreehandSession } from './freehand-fixture.js';
 import {
   SYNCED_AGENTS,
   jsonl,
@@ -370,6 +371,37 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
       writeFileSync(image, Buffer.concat([PNG, Buffer.from(prompt)]));
       writeFileSync(join(convDir, 'uploaded_media_unlisted.png'), PNG);
       files.push(file, image);
+      break;
+    }
+    case 'freehand': {
+      // A headless run (its task in task.md) that a person later sent an image to.
+      const journal = writeFreehandSession(
+        root,
+        id,
+        [
+          modelCall(1, requestOf(id, 1)),
+          ...bashCall(2, 1, 'ls', { sessionsDir: '/home/someone/.freehand/sessions', id, file: 't001_c1.txt' }),
+          { ts: FREEHAND_T0 + 3, turn: 2, kind: 'user', text: 'look', images: 1 },
+          modelCall(4, requestOf(id, 2)),
+          { ts: FREEHAND_T0 + 5, turn: 2, kind: 'assistant', text: 'done' },
+        ],
+        {
+          info: { cwd, project: cwd, interactive: false },
+          task: prompt,
+          outputs: { 't001_c1.txt': `$ ls\nout ${prompt}\n` },
+          images: { '0001.png': Buffer.concat([PNG, Buffer.from(prompt)]) },
+        },
+      );
+      const dir = dirname(dirname(journal));
+      // The model's own trimmed copy of its context: never read, never uploaded.
+      writeFileSync(join(dir, 'transcript.json'), JSON.stringify({ prompt }));
+      files.push(
+        journal,
+        join(dir, 'session.json'),
+        join(dir, 'task.md'),
+        join(dir, 'log', 'outputs', 't001_c1.txt'),
+        join(dir, 'images', '0001.png'),
+      );
       break;
     }
   }

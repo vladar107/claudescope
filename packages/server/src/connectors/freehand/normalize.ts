@@ -235,6 +235,46 @@ function opensWith(path: string, line: string): boolean {
   }
 }
 
+const opensBeforeCreated = (createdMs: number, firstTs: number): boolean =>
+  createdMs > 0 && firstTs > 0 && firstTs * 1000 < Math.floor(createdMs / 1000) * 1000;
+
+/** First journal line of each fork, by journal path; `null` for an original. */
+const forkHeads = new Map<string, string | null>();
+
+/**
+ * How many earlier sibling journals open with this fork's first line (0 for an
+ * original). A synced fork can land before its parent, so this goes into the
+ * fork's change signal and the fork is re-read once the parent appears.
+ */
+export function forkParentsPresent(path: string): number {
+  let head = forkHeads.get(path);
+  if (head === undefined) {
+    const sessionDir = sessionDirOf(path);
+    let created = 0;
+    try {
+      created = Date.parse(str(rec(JSON.parse(readText(join(sessionDir, 'session.json')))).created));
+    } catch {
+      return 0;
+    }
+    const first = readJsonl(path)?.lines[0];
+    if (!first) return 0;
+    head = opensBeforeCreated(created, num(rec(JSON.parse(first)).ts)) ? first : null;
+    forkHeads.set(path, head);
+  }
+  if (head === null) return 0;
+  const line = head;
+  const sessionDir = sessionDirOf(path);
+  const own = basename(sessionDir);
+  const root = dirname(sessionDir);
+  try {
+    return readdirSync(root).filter(
+      (n) => n < own && isPlainName(n) && opensWith(journalPath(join(root, n)), line),
+    ).length;
+  } catch {
+    return 0;
+  }
+}
+
 /**
  * The parent of a fork and how many leading journal lines were copied from it.
  * A fork's journal opens with records older than the session itself, which an
@@ -247,7 +287,7 @@ function forkOrigin(
   createdMs: number,
   firstTs: number,
 ): { parent: string; copied: number } | null {
-  if (!createdMs || !firstTs || firstTs * 1000 >= Math.floor(createdMs / 1000) * 1000) return null;
+  if (!opensBeforeCreated(createdMs, firstTs)) return null;
   const own = basename(sessionDir);
   const root = dirname(sessionDir);
   let siblings: string[];
@@ -499,7 +539,10 @@ export function parseFreehandSession(
             ts,
           );
         }
+        if (thinking.length > 0) openStep(ts, lastModel); // reasoning of a call the interrupt cut off
         closeStep();
+        // The marker Claude Code stores, so the shared interrupt count and live state read it.
+        pushUser([{ type: 'text', text: '[Request interrupted by user]' }], ts);
         break;
       }
       case 'finish':

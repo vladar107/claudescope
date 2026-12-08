@@ -317,14 +317,17 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   cache-write tokens. A `purpose: "compaction"` call is a usage-only sidechain
   row, never the context. Tool calls pair by order with the next result of the
   same tool; refused calls journal no result and get none, and an interrupted
-  call gets a plain (non-error) `[interrupted …]` result.
+  call gets a plain (non-error) `[interrupted …]` result. An `interrupt`
+  record also emits Claude Code's `[Request interrupted by user]` user row,
+  so the shared interrupt count and live state read it.
   Compactions are `compaction` records plus `transcript_edit`s made
   `between turns` that shrank the context, never the model's mid-turn edits.
   A fork copies the parent's journal but not `log/outputs/`: rows carry a
   `message_id` from the record (`dedup: true` projection) and copies a
   `forked_from_session_id`, and an output path resolves by its recorded
-  session id under the sessions dir. No subagent linkage (`freehand -p` children
-  record no parent) and no sync yet.
+  session id under the root the session was discovered in, never the local
+  sessions dir, so a mirror fork reads its mirror parent's outputs. No
+  subagent linkage (`freehand -p` children record no parent).
 - **Skills are read live, never indexed, and usage is a declared signal.**
   `connectors/skill-md.ts` reads every `SKILL.md` dir a connector's `skills()`
   hook names, and `connectors/plugin-skills.ts` every skill an installed
