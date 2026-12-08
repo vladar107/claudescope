@@ -42,7 +42,8 @@ variable, which wins over the saved value: see
 ## What is uploaded
 
 - Full transcripts of the opted-in projects, plus the per-session files each
-  agent keeps beside them (subagent metadata, titles, attachments). Files
+  agent keeps beside them (subagent metadata, titles, attachments, full tool
+  output). Files
   shared by every project, such as Junie's `index.jsonl` and Antigravity's
   `history.jsonl`, upload as copies holding only the opted-in sessions' lines.
 - A manifest per machine: its id and name, its home dir, and the working

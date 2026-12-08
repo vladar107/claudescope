@@ -77,6 +77,7 @@ const SHARED_FILES: Record<SyncedAgent, string[]> = {
   copilot: [],
   grok: [],
   antigravity: ['history.jsonl'],
+  freehand: [],
 };
 
 describe('every synced connector', () => {

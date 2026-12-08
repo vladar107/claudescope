@@ -11,15 +11,18 @@
  * tool-error signal, an interrupted partial reply with no `model_call` of its
  * own, the `<context>` preamble kept out of titles and search, a headless run's
  * `task.md`, and a fork whose copied journal neither double-counts usage nor
- * loses the parent's tool output.
+ * loses the parent's tool output — also on a sync mirror, where the parent's
+ * output must come from the mirror, never from a local session of that id.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { FREEHAND_T0, bashCall, modelCall, writeFreehandSession } from './freehand-fixture.js';
+import { mirrorRoot, writeMirrorMachine } from './mirror-fixture.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-freehand-'));
 const sessionsDir = join(work, 'freehand', 'sessions');
@@ -41,6 +44,8 @@ process.env.REINDEX_INTERVAL_MS = '0';
 const MAIN = '20260801-090000-aaaaaa';
 const HEADLESS = '20260801-091000-bbbbbb';
 const FORK = '20260801-092000-cccccc';
+const INTR = '20260801-094000-eeeeee';
+const INTR_FORK = '20260801-095000-ffffff';
 const CONTEXT = '<context>\n<environment>\ncwd: /tmp/freehandproj\nctx-preamble-marker\n</environment>\n</context>\n\n';
 // 1x1 transparent PNG — stands in for a pasted screenshot.
 const PNG_B64 =
@@ -129,6 +134,24 @@ function writeFork(): void {
   );
 }
 
+/** A session ending on an interrupt, and a fork whose copied journal includes it. */
+function writeInterruptPair(): void {
+  const journal = [
+    { ts: t(2410), turn: 0, kind: 'user', text: 'stop me midway', images: 0 },
+    modelCall(2411, 1, { input_tokens: 100, output_tokens: 10 }),
+    { ts: t(2411.1), turn: 1, kind: 'tool_call', tool: 'bash', args: JSON.stringify({ command: 'sleep 99' }) },
+    { ts: t(2411.15), turn: 1, kind: 'reasoning', text: 'thought cut short' },
+    { ts: t(2411.2), turn: 1, kind: 'interrupt' },
+  ];
+  writeFreehandSession(sessionsDir, INTR, journal, { created: '2026-08-01T09:40:00+0000' });
+  writeFreehandSession(
+    sessionsDir,
+    INTR_FORK,
+    [...journal, { ts: t(3000), turn: 2, kind: 'user', text: 'carry on', images: 0 }],
+    { info: { title: 'Interrupt branch' }, created: '2026-08-01T09:50:00+0000' },
+  );
+}
+
 let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
 
@@ -137,6 +160,7 @@ beforeAll(async () => {
   writeMainSession();
   writeHeadlessSession();
   writeFork();
+  writeInterruptPair();
   // A session dir FreeHand created but never ran: no journal, so not a session.
   mkdirSync(join(sessionsDir, '20260801-093000-dddddd'), { recursive: true });
 
@@ -157,7 +181,14 @@ afterAll(async () => {
 });
 
 const get = (url: string) => app.inject({ method: 'GET', url });
-type Session = { id: string; title: string; totalTokens: number; connectorId: string; models: string[] };
+type Session = {
+  id: string;
+  title: string;
+  totalTokens: number;
+  connectorId: string;
+  models: string[];
+  machineId?: string;
+};
 const sessionById = async (id: string): Promise<Session> =>
   (await get('/api/sessions')).json().find((s: Session) => s.id === id);
 const detailOf = async (id: string) => (await get(`/api/sessions/${id}`)).json();
@@ -167,7 +198,7 @@ const blocksOf = (detail: { thread: { blocks: Record<string, unknown>[] }[] }) =
 describe('freehand session indexing', () => {
   it('lists every session with a journal, titled from session.json or the stripped first prompt', async () => {
     const sessions: Session[] = (await get('/api/sessions')).json();
-    expect(sessions.map((s) => s.id).sort()).toEqual([MAIN, HEADLESS, FORK].sort());
+    expect(sessions.map((s) => s.id).sort()).toEqual([MAIN, HEADLESS, FORK, INTR, INTR_FORK].sort());
     const main = sessions.find((s) => s.id === MAIN)!;
     expect(main.connectorId).toBe('freehand');
     expect(main.models).toContain('gpt-5.4');
@@ -265,5 +296,190 @@ describe('freehand session detail', () => {
     const all = JSON.stringify((await detailOf(FORK)).thread);
     expect(all).toContain('parent-output-marker');
     expect(all).toContain('Reef charted.');
+  });
+});
+
+describe('freehand interrupts', () => {
+  const MARKER = '[Request interrupted by user]';
+
+  it('lands the marker after the interrupted partial reply, without touching the title', async () => {
+    const { parseFreehandSession } = await import('../src/connectors/freehand/normalize.js');
+    const session = parseFreehandSession(join(sessionsDir, MAIN, 'log', 'journal.jsonl'))!;
+    const rows = session.events.filter((e) => e.type === 'user' || e.type === 'assistant');
+    const text = (e: (typeof rows)[number]) => JSON.stringify(e.message.content);
+    const partial = rows.findIndex((e) => text(e).includes('partial freehand reply'));
+    expect(rows[partial]!.type).toBe('assistant');
+    expect(rows[partial + 1]!.type).toBe('user');
+    expect(text(rows[partial + 1]!)).toBe(JSON.stringify([{ type: 'text', text: MARKER }]));
+    expect(rows.filter((e) => text(e).includes(MARKER))).toHaveLength(2);
+    expect((await sessionById(MAIN)).title).toBe('Needle hunt in the freehand haystack');
+    expect((await sessionById(INTR)).title).toBe('stop me midway');
+  });
+
+  it('counts each interrupt once across a session and the fork that copies it', async () => {
+    const { rows } = (await get('/api/analytics/errors')).json() as {
+      rows: { connectorId: string; interrupts: number | null }[];
+    };
+    // MAIN has two; INTR has one, and its fork's copy of it is not counted again.
+    expect(rows.find((r) => r.connectorId === 'freehand')!.interrupts).toBe(3);
+    const agents = (await get('/api/analytics/agents')).json() as {
+      rows: { connectorId: string; interrupts: number | null }[];
+    };
+    expect(agents.rows.find((a) => a.connectorId === 'freehand')!.interrupts).toBe(3);
+  });
+
+  it('reads a session that ends on an interrupt as idle', async () => {
+    const { parseFreehandSession } = await import('../src/connectors/freehand/normalize.js');
+    const { assembleThread, buildSubagentRuns } = await import('../src/data/parser.js');
+    const { deriveLiveState } = await import('../src/data/live-state.js');
+    const session = parseFreehandSession(join(sessionsDir, INTR, 'log', 'journal.jsonl'))!;
+    const thread = assembleThread(session.events as never);
+    const live = deriveLiveState({
+      connectorId: 'freehand',
+      thread,
+      runs: buildSubagentRuns(thread, []),
+      nowMs: Date.parse('2026-08-01T09:41:00.000Z'),
+      windowMs: 15 * 60_000,
+    });
+    expect(live.state).toBe('idle');
+  });
+});
+
+describe('freehand forks on a sync mirror', () => {
+  const MACHINE = randomUUID();
+  const PARENT = '20260801-100000-a1a1a1';
+  const PARENT_FORK = '20260801-101000-a2a2a2';
+  // Forks HEADLESS, whose id the local machine also holds with its own output.
+  const HEADLESS_FORK = '20260801-092500-c2c2c2';
+  let mirror: string;
+
+  beforeAll(async () => {
+    const home = process.env.CLAUDESCOPE_HOME!;
+    writeMirrorMachine(join(home, 'mirror'), MACHINE, { id: MACHINE, name: 'other-box' });
+    mirror = mirrorRoot(join(home, 'mirror'), MACHINE, 'freehand');
+    // The recorded output paths name the other machine's home; only the last two names matter.
+    const out = (id: string, file: string) => ({ sessionsDir: '/home/someone/.freehand/sessions', id, file });
+
+    const parentJournal = [
+      { ts: t(5000), turn: 0, kind: 'user', text: 'survey the mirror shoal', images: 0 },
+      modelCall(5001, 1, { input_tokens: 2000, output_tokens: 100 }),
+      ...bashCall(5002, 1, 'ls shoal', out(PARENT, 't001_c1.txt')),
+      modelCall(5003, 2, { input_tokens: 500, output_tokens: 40 }),
+      { ts: t(5003.1), turn: 2, kind: 'assistant', text: 'Shoal surveyed.' },
+    ];
+    writeFreehandSession(mirror, PARENT, parentJournal, {
+      created: '2026-08-01T10:23:20+0000',
+      outputs: { 't001_c1.txt': '$ ls shoal\nmirror-shoal-output\n' },
+    });
+    writeFreehandSession(
+      mirror,
+      PARENT_FORK,
+      [
+        ...parentJournal,
+        { ts: t(5600), turn: 3, kind: 'user', text: 'and the lagoon', images: 0 },
+        modelCall(5601, 3, { input_tokens: 100, output_tokens: 10 }),
+      ],
+      { created: '2026-08-01T10:33:20+0000' },
+    );
+
+    writeFreehandSession(mirror, HEADLESS, headlessJournal(), {
+      info: { interactive: false },
+      created: '2026-08-01T09:10:00+0000',
+      task: `${CONTEXT}chart the freehand trench\n`,
+      outputs: { 't001_c1.txt': '$ ls trench\nmirror-trench-output\n' },
+    });
+    writeFreehandSession(
+      mirror,
+      HEADLESS_FORK,
+      [
+        ...headlessJournal(),
+        { ts: t(1500), turn: 3, kind: 'user', text: 'and the ridge', images: 0 },
+        modelCall(1501, 3, { input_tokens: 30, output_tokens: 3 }),
+      ],
+      { info: { interactive: false }, created: '2026-08-01T09:25:00+0000' },
+    );
+
+    const { reindex } = await import('../src/data/index.js');
+    await reindex();
+  });
+
+  it("reads a fork's copied output from its parent on the same mirror, and bills the copy once", async () => {
+    const parent = await sessionById(PARENT);
+    expect(parent.machineId).toBe(MACHINE);
+    expect(parent.totalTokens).toBe(2100 + 540);
+    const fork = await sessionById(PARENT_FORK);
+    expect(fork.machineId).toBe(MACHINE);
+    expect(fork.totalTokens).toBe(110);
+    const all = JSON.stringify((await detailOf(PARENT_FORK)).thread);
+    expect(all).toContain('mirror-shoal-output');
+  });
+
+  it("never reads a local session's output for a mirror fork of the same parent id", async () => {
+    expect((await sessionById(HEADLESS_FORK)).totalTokens).toBe(33);
+    const mirrored = JSON.stringify((await detailOf(HEADLESS_FORK)).thread);
+    expect(mirrored).toContain('mirror-trench-output');
+    expect(mirrored).not.toContain('parent-output-marker');
+    // The local fork still reads the local parent.
+    const local = JSON.stringify((await detailOf(FORK)).thread);
+    expect(local).toContain('parent-output-marker');
+    expect(local).not.toContain('mirror-trench-output');
+    // The local HEADLESS keeps the session; its mirror copy is shadowed.
+    expect((await sessionById(HEADLESS)).machineId).not.toBe(MACHINE);
+  });
+});
+
+describe('freehand files that land after the journal reading them', () => {
+  it('re-indexes a failed call once its synced output arrives', async () => {
+    const LATE = '20260801-095500-abcdef';
+    writeFreehandSession(sessionsDir, LATE, [
+      { ts: t(3300), turn: 0, kind: 'user', text: 'run the late check', images: 0 },
+      modelCall(3301, 1, { input_tokens: 10, output_tokens: 1 }),
+      ...bashCall(3302, 1, 'false', { sessionsDir, id: LATE, file: 't001_c1.txt', exitCode: 1 }),
+    ]);
+    const { reindex } = await import('../src/data/index.js');
+    const search = async () =>
+      (await get('/api/search?q=latearrivalfailure&literal=true')).json().sessions.map((s: { sessionId: string }) => s.sessionId);
+    await reindex();
+    expect(await search()).toEqual([]);
+
+    // A download renames the output in later, touching only the outputs dir.
+    const outputs = join(sessionsDir, LATE, 'log', 'outputs');
+    writeFileSync(join(outputs, 't001_c1.txt'), '$ false\nlatearrivalfailure\n');
+    const later = new Date(Date.now() + 60_000);
+    utimesSync(outputs, later, later);
+    await reindex();
+    expect(await search()).toEqual([LATE]);
+  });
+  it('marks a fork whose parent lands after it once the parent appears', async () => {
+    const PARENT = '20260801-110000-b1b1b1';
+    const CHILD = '20260801-111000-b2b2b2';
+    const journal = [
+      { ts: t(7200), turn: 0, kind: 'user', text: 'chart the shelf', images: 0 },
+      modelCall(7201, 1, { input_tokens: 40, output_tokens: 4 }),
+      { ts: t(7201.1), turn: 1, kind: 'assistant', text: 'Shelf charted.' },
+    ];
+    writeFreehandSession(
+      sessionsDir,
+      CHILD,
+      [...journal, { ts: t(7700), turn: 2, kind: 'user', text: 'and the slope', images: 0 }],
+      { created: '2026-08-01T11:10:00+0000' },
+    );
+    const { reindex } = await import('../src/data/index.js');
+    const { getConnection, queryRows } = await import('../src/db/duckdb.js');
+    const copied = async () =>
+      Number(
+        (
+          await queryRows(
+            await getConnection(),
+            `SELECT count(*) AS n FROM events WHERE session_id = '${CHILD}' AND forked_from_session_id IS NOT NULL`,
+          )
+        )[0]!.n,
+      );
+    await reindex();
+    expect(await copied()).toBe(0);
+
+    writeFreehandSession(sessionsDir, PARENT, journal, { created: '2026-08-01T11:00:00+0000' });
+    await reindex();
+    expect(await copied()).toBeGreaterThan(0);
   });
 });

@@ -32,6 +32,7 @@ import {
   writeMirrorMachine,
   type SyncedAgent,
 } from './mirror-fixture.js';
+import { FREEHAND_T0, bashCall, modelCall, requestOf, writeFreehandSession } from './freehand-fixture.js';
 
 const box = sandboxEnv('claudescope-syncfiles-');
 
@@ -179,6 +180,35 @@ function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixtu
       writeFileSync(upload, PNG);
       companions.set(file, [image, upload]);
       return { id, cwd, transcripts: [file], companions };
+    }
+    case 'freehand': {
+      const journal = writeFreehandSession(
+        root,
+        id,
+        [
+          modelCall(1, requestOf(id, 1)),
+          ...bashCall(2, 1, `ls ${which}`, { sessionsDir: '/home/someone/.freehand/sessions', id, file: 't001_c1.txt' }),
+          { ts: FREEHAND_T0 + 3, turn: 2, kind: 'user', text: 'look', images: 1 },
+          modelCall(4, requestOf(id, 2)),
+          { ts: FREEHAND_T0 + 5, turn: 2, kind: 'assistant', text: 'done' },
+        ],
+        {
+          info: { cwd, project: cwd, interactive: false },
+          task: `task ${which}`,
+          outputs: { 't001_c1.txt': `$ ls ${which}\nlisting ${which}\n` },
+          images: { '0001.png': PNG },
+        },
+      );
+      const dir = dirname(dirname(journal));
+      // The model's own trimmed copy of its context: never read, never uploaded.
+      writeFileSync(join(dir, 'transcript.json'), '{}');
+      companions.set(journal, [
+        join(dir, 'session.json'),
+        join(dir, 'task.md'),
+        join(dir, 'log', 'outputs', 't001_c1.txt'),
+        join(dir, 'images', '0001.png'),
+      ]);
+      return { id, cwd, transcripts: [journal], companions };
     }
   }
 }
@@ -351,6 +381,11 @@ describe('a mirror built from the upload', () => {
     const mirror = await connector.loadSession(a.id, mirrored.get(agent)!, { resolveImages: true });
     expect(mirror).toEqual(native);
     expect(JSON.stringify(mirror)).not.toContain(fixtures.get(agent)!.b.id);
+    // FreeHand's bash output and image live only in companions.
+    if (agent === 'freehand') {
+      expect(JSON.stringify(mirror)).toContain('listing a');
+      expect(JSON.stringify(mirror)).toContain(PNG.toString('base64').slice(0, 16));
+    }
   });
 
   it.each(SYNCED_AGENTS)('%s: indexes the session with its cwd, and nothing of the other one', async (agent) => {

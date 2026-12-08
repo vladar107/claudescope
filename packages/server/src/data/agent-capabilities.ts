@@ -117,14 +117,27 @@ export function connectorsWithoutToolErrorSignal(): string[] {
 
 /**
  * Agents whose format records a user interrupt: Claude Code writes the
- * `[Request interrupted by user…]` marker as the user message's text. No other
- * source persists the event at all, so their interrupt count is `null`
- * ("unavailable"), never the 0 a marker search would produce.
+ * `[Request interrupted by user…]` marker as the user message's text; FreeHand
+ * journals an `interrupt` record, which its normalizer turns into the same
+ * marker. No other source persists the event at all, so their interrupt count
+ * is `null` ("unavailable"), never the 0 a marker search would produce.
  */
-const INTERRUPT_SIGNAL = new Set(['claude-code']);
+const INTERRUPT_SIGNAL = new Set(['claude-code', 'freehand']);
+
+/** The other side of {@link INTERRUPT_SIGNAL} — every remaining connector must
+ *  be listed here (enforced by `connector-interrupt-signal.test.ts`). */
+const NO_INTERRUPT_SIGNAL = new Set(['codex', 'junie', 'pi', 'opencode', 'copilot', 'antigravity', 'grok']);
 
 export function hasInterruptSignal(connectorId: string): boolean {
   return INTERRUPT_SIGNAL.has(connectorId);
+}
+
+export function connectorsWithInterruptSignal(): string[] {
+  return [...INTERRUPT_SIGNAL];
+}
+
+export function connectorsWithoutInterruptSignal(): string[] {
+  return [...NO_INTERRUPT_SIGNAL];
 }
 
 /** Prefix of the user-message text Claude Code stores on an interrupt (both
@@ -350,14 +363,12 @@ export function connectorsWithoutSurfaceSignal(): string[] {
  * Agents whose transcripts sync between machines: the indexer reads each of
  * their roots again under `mirror/<machineId>/<agentId>/<rootName>/`. opencode
  * keeps every session in one shared SQLite DB, which has no per-session files
- * to mirror. FreeHand is not synced yet: a fork's copied records read their
- * output from the parent's session dir, which a per-session upload would
- * miss. Every connector must sit in exactly one of the two sets
+ * to mirror. Every connector must sit in exactly one of the two sets
  * (`mirror-roots.integration.test.ts`); an unknown one is not synced, so no
  * mirror dir is ever handed to a connector that was not built for it.
  */
-const SYNC_SUPPORT = new Set(['claude-code', 'codex', 'junie', 'pi', 'copilot', 'antigravity', 'grok']);
-const NO_SYNC_SUPPORT = new Set(['opencode', 'freehand']);
+const SYNC_SUPPORT = new Set(['claude-code', 'codex', 'junie', 'pi', 'copilot', 'antigravity', 'grok', 'freehand']);
+const NO_SYNC_SUPPORT = new Set(['opencode']);
 
 export function supportsSync(connectorId: string): boolean {
   return SYNC_SUPPORT.has(connectorId);

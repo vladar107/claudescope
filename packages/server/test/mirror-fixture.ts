@@ -12,6 +12,7 @@
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { requestOf, writeFreehandSession } from './freehand-fixture.js';
 
 /** Every connector that syncs (`supportsSync` in data/agent-capabilities.ts). */
 export const SYNCED_AGENTS = [
@@ -22,6 +23,7 @@ export const SYNCED_AGENTS = [
   'copilot',
   'grok',
   'antigravity',
+  'freehand',
 ] as const;
 export type SyncedAgent = (typeof SYNCED_AGENTS)[number];
 
@@ -34,6 +36,7 @@ export const DEFAULT_ROOT: Record<SyncedAgent, string> = {
   copilot: 'session-state',
   grok: 'sessions',
   antigravity: 'cli',
+  freehand: 'sessions',
 };
 
 export interface Sandbox {
@@ -61,6 +64,7 @@ export function sandboxEnv(prefix = 'claudescope-mirror-'): Sandbox {
     copilot: join(work, 'local', 'copilot', 'session-state'),
     grok: join(work, 'local', 'grok', 'sessions'),
     antigravity: join(work, 'local', 'gemini', 'antigravity-cli'),
+    freehand: join(work, 'local', 'freehand', 'sessions'),
   };
   process.env.CLAUDE_PROJECTS_DIR = localRoots['claude-code'];
   process.env.CODEX_SESSIONS_DIR = localRoots.codex;
@@ -68,7 +72,7 @@ export function sandboxEnv(prefix = 'claudescope-mirror-'): Sandbox {
   process.env.PI_SESSIONS_DIR = localRoots.pi;
   process.env.COPILOT_SESSIONS_DIR = localRoots.copilot;
   process.env.GROK_SESSIONS_DIR = localRoots.grok;
-  process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
+  process.env.FREEHAND_SESSIONS_DIR = localRoots.freehand;
   process.env.ANTIGRAVITY_CLI_DIR = localRoots.antigravity;
   process.env.ANTIGRAVITY_DIR = join(work, 'local', 'gemini', 'antigravity-desktop-empty');
   process.env.OPENCODE_DATA_DIR = join(work, 'local', 'opencode-empty');
@@ -302,6 +306,19 @@ export function writeAgentSession(agent: SyncedAgent, root: string, spec: Sessio
         jsonl([{ display: prompt, timestamp: Date.parse(iso(0)), workspace: cwd, conversationId: id }]),
       );
       return file;
+    }
+    case 'freehand': {
+      const sec = (s: number): number => Date.parse(iso(s)) / 1000;
+      return writeFreehandSession(
+        root,
+        id,
+        [
+          { ts: sec(1), turn: 0, kind: 'user', text: prompt, images: 0 },
+          { ts: sec(2), turn: 1, kind: 'model_call', request: requestOf(id), model: 'gpt-5.4', input_tokens: 100, output_tokens: 50 },
+          { ts: sec(3), turn: 1, kind: 'assistant', text: 'done' },
+        ],
+        { info: { cwd, project: cwd }, created: iso(0) },
+      );
     }
   }
 }

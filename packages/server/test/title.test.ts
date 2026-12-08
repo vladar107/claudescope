@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanFallbackTitle, TITLE_MAX_LENGTH } from '../src/data/title.js';
+import { cleanFallbackTitle, cleanFallbackTitleCandidate, TITLE_MAX_LENGTH } from '../src/data/title.js';
 
 describe('cleanFallbackTitle', () => {
   it('returns empty for empty/nullish input', () => {
@@ -103,5 +103,12 @@ describe('cleanFallbackTitle', () => {
     expect(cleanFallbackTitle('<INSTRUCTIONS>only a wrapped blob</INSTRUCTIONS>')).toBe(
       'only a wrapped blob',
     );
+  });
+});
+
+describe('cleanFallbackTitleCandidate', () => {
+  it('skips an interrupt marker so an untitled session is not named after it', () => {
+    expect(cleanFallbackTitleCandidate('[Request interrupted by user]')).toBe('');
+    expect(cleanFallbackTitleCandidate('[Request interrupted by user for tool use]')).toBe('');
   });
 });

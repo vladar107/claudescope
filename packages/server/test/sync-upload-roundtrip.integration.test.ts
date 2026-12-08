@@ -57,6 +57,7 @@ describe('a mirror rebuilt from the bucket on another machine', () => {
       copilot: 'COPILOT_SESSIONS_DIR',
       grok: 'GROK_SESSIONS_DIR',
       antigravity: 'ANTIGRAVITY_CLI_DIR',
+      freehand: 'FREEHAND_SESSIONS_DIR',
     };
     for (const agent of SYNCED_AGENTS) process.env[envOf[agent]] = join(box.work, 'second-machine', agent);
 
