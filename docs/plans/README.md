@@ -142,3 +142,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0115 | [CLI startup time for the herdr plugin and Raycast](./0115-cli-startup-time.md) | done |
 | 0116 | [Compact project header and machine chip colors](./0116-project-header-compact.md) | done |
 | 0117 | [Sync docs for the 0.30.0 release](./0117-sync-docs.md) | done |
+| 0118 | [FreeHand connector](./0118-freehand-connector.md) | done |

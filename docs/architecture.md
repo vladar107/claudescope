@@ -26,7 +26,7 @@ the diagram).
 flowchart TB
     dev(["<b>Developer</b><br/><i>person</i><br/>works with AI coding agents"]):::person
     cs["<b>Claudescope</b><br/><i>software system — local and read-only</i><br/>merges every agent's transcripts into one<br/>browsable searchable index per project"]:::sys
-    stores["<b>Agent transcript stores</b><br/><i>external system — read-only sources</i><br/>Claude Code · Codex · Junie · pi · opencode<br/>Copilot CLI · Antigravity · Grok"]:::ext
+    stores["<b>Agent transcript stores</b><br/><i>external system — read-only sources</i><br/>Claude Code · Codex · Junie · pi · opencode<br/>Copilot CLI · Antigravity · Grok · FreeHand"]:::ext
     litellm["<b>LiteLLM pricing data</b><br/><i>external system</i><br/>public model rate table"]:::ext
     agents["<b>MCP clients and coding agents</b><br/><i>external system</i><br/>query their own past sessions"]:::ext
 

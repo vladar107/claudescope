@@ -15,6 +15,7 @@ All optional — set via environment variables.
 | `ANTIGRAVITY_CLI_DIR` | `~/.gemini/antigravity-cli` | Where to read Google Antigravity transcripts from. A leading `~` is expanded. |
 | `ANTIGRAVITY_DIR`     | `~/.gemini/antigravity` | Where to read Google Antigravity desktop-app transcripts from. A leading `~` is expanded. |
 | `GROK_SESSIONS_DIR`   | `~/.grok/sessions`     | Where to read xAI Grok CLI transcripts from. A leading `~` is expanded. |
+| `FREEHAND_SESSIONS_DIR` | `~/.freehand/sessions` | Where to read FreeHand transcripts from. Honors `$FREEHAND_HOME`; a leading `~` is expanded. |
 | `CLAUDESCOPE_HOME`    | `~/.claudescope`       | Where the app keeps its own state (index, pricing copy, logs, PID).    |
 | `CLAUDESCOPE_MACHINE_NAME` | hostname    | The name other machines show on this machine's sessions once sync is on. |
 | `CLAUDESCOPE_SYNC_ENDPOINT` | unset       | S3-compatible endpoint for sync, as an http(s) origin without a path. |

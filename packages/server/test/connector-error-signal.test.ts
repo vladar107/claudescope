@@ -21,6 +21,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
+import { bashCall, modelCall, writeFreehandSession } from './freehand-fixture.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-errsignal-'));
 const codexDir = join(work, 'codex');
@@ -39,6 +40,7 @@ process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.ANTIGRAVITY_CLI_DIR = antigravityDir;
 process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
 process.env.GROK_SESSIONS_DIR = grokDir;
+process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -215,6 +217,24 @@ async function grokRows(): Promise<CanonicalRow[]> {
   return toCanonicalRows(parseGrokSession(file)!, file);
 }
 
+/** FreeHand: a bash `tool_result` with a non-zero exit code. */
+async function freehandRows(): Promise<CanonicalRow[]> {
+  const sessionsDir = join(work, 'freehand-fixture');
+  const id = '20260801-090000-fail01';
+  const file = writeFreehandSession(
+    sessionsDir,
+    id,
+    [
+      { ts: 1785574801, turn: 0, kind: 'user', text: 'build it', images: 0 },
+      modelCall(2, 1),
+      ...bashCall(3, 1, 'npm run build', { sessionsDir, id, file: 't001_c1.txt', exitCode: 127 }),
+    ],
+    { outputs: { 't001_c1.txt': '$ npm run build\nsh: vitest: command not found\n' } },
+  );
+  const { parseFreehandSession, toCanonicalRows } = await import('../src/connectors/freehand/normalize.js');
+  return toCanonicalRows(parseFreehandSession(file)!, file);
+}
+
 /** Every connector whose canonical rows come from a TypeScript normalizer. */
 const NORMALIZER_FIXTURES: Record<string, () => Promise<CanonicalRow[]>> = {
   codex: codexRows,
@@ -224,6 +244,7 @@ const NORMALIZER_FIXTURES: Record<string, () => Promise<CanonicalRow[]>> = {
   junie: junieRows,
   antigravity: antigravityRows,
   grok: grokRows,
+  freehand: freehandRows,
 };
 
 let registryIds: string[];
@@ -269,7 +290,7 @@ describe('tool-error signal declaration', () => {
 });
 
 describe('connectors that declare a tool-error signal', () => {
-  it.each(['codex', 'pi', 'opencode', 'copilot', 'antigravity'])('counts a failed tool call (%s)', (id) => {
+  it.each(['codex', 'pi', 'opencode', 'copilot', 'antigravity', 'freehand'])('counts a failed tool call (%s)', (id) => {
     expect(hasToolErrorSignal(id)).toBe(true);
     const rows = rowsByConnector.get(id)!;
     expect(rows.length).toBeGreaterThan(0);

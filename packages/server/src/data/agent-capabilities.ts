@@ -33,6 +33,7 @@ const USAGE_GRANULARITY: Record<string, AgentUsageGranularity> = {
   copilot: 'session-level',
   antigravity: 'per-response',
   grok: 'per-response',
+  freehand: 'per-response',
 };
 
 export function usageGranularity(connectorId: string): AgentUsageGranularity {
@@ -46,11 +47,12 @@ export function usageGranularity(connectorId: string): AgentUsageGranularity {
  * the turn's single row, and Grok attaches one `turn_completed` total per user
  * turn — real totals, but a "context" read from them would be a fabrication
  * (a long Junie turn exceeds any model's window). Antigravity qualifies: each
- * `PLANNER_RESPONSE` is one model call. Unknown connectors are NOT
- * assumed to qualify: a wrong absence is a missing figure, a wrong presence is
- * a wrong one.
+ * `PLANNER_RESPONSE` is one model call, and so is each FreeHand `model_call`
+ * (its compaction summary requests are usage-only sidechain rows, never read
+ * as a context). Unknown connectors are NOT assumed to qualify: a wrong
+ * absence is a missing figure, a wrong presence is a wrong one.
  */
-const PROMPT_SIZED_USAGE = new Set(['claude-code', 'codex', 'pi', 'opencode', 'antigravity']);
+const PROMPT_SIZED_USAGE = new Set(['claude-code', 'codex', 'pi', 'opencode', 'antigravity', 'freehand']);
 
 export function hasPromptSizedUsage(connectorId: string): boolean {
   return PROMPT_SIZED_USAGE.has(connectorId);
@@ -65,10 +67,12 @@ export function connectorsWithPromptSizedUsage(): string[] {
  * (`system`/`compact_boundary`, or the 2025 `isCompactSummary` user turn),
  * Codex (`compacted` rollout record), pi (`compaction` entry), Copilot
  * (`session.context_changed` with reason `compaction`), Antigravity (a `CHECKPOINT`
- * record whose content starts "# Resuming from a compaction"). For every other agent
+ * record whose content starts "# Resuming from a compaction"), FreeHand (a `compaction`
+ * journal record, or a `transcript_edit` the person made between turns that shrank the
+ * context; the model's own routine mid-turn edits are not counted). For every other agent
  * a compaction count of 0 means "unknown", so the API omits it.
  */
-const COMPACTION_SIGNAL = new Set(['claude-code', 'codex', 'pi', 'copilot', 'antigravity']);
+const COMPACTION_SIGNAL = new Set(['claude-code', 'codex', 'pi', 'copilot', 'antigravity', 'freehand']);
 
 export function hasCompactionSignal(connectorId: string): boolean {
   return COMPACTION_SIGNAL.has(connectorId);
@@ -84,12 +88,15 @@ export function connectorsWithCompactionSignal(): string[] {
  * Codex (`is_error` plus the exec/custom envelope's exit code), pi
  * (`toolResult.isError`), opencode (`state.status === 'error'`), Copilot
  * (`tool.execution_complete.success === false`), Antigravity (a CLI `GENERIC`
- * result with status `ERROR` or an `error` field). Junie's "modified: path"
+ * result with status `ERROR` or an `error` field), FreeHand (a bash `tool_result`
+ * with a non-zero exit code or killed, or a `tool_error`). Junie's "modified: path"
  * result strings and Grok's bare `tool_result` bodies carry no such flag —
  * their normalizers emit NULL so analytics reads "unavailable" rather than a
  * fabricated 0.
  */
-const TOOL_ERROR_SIGNAL = new Set(['claude-code', 'codex', 'pi', 'opencode', 'copilot', 'antigravity']);
+const TOOL_ERROR_SIGNAL = new Set([
+  'claude-code', 'codex', 'pi', 'opencode', 'copilot', 'antigravity', 'freehand',
+]);
 
 /** The other side of {@link TOOL_ERROR_SIGNAL} — every remaining connector must
  *  be listed here, so adding an agent forces a deliberate classification
@@ -131,7 +138,7 @@ export const INTERRUPT_PREFIX = '[Request interrupted by user';
  * `tool`/`working`; its live state is `unknown`.
  */
 const LIVE_STATE_SIGNAL = new Set([
-  'claude-code', 'codex', 'pi', 'opencode', 'copilot', 'antigravity', 'grok',
+  'claude-code', 'codex', 'pi', 'opencode', 'copilot', 'antigravity', 'grok', 'freehand',
 ]);
 
 /** The other side of {@link LIVE_STATE_SIGNAL} (enforced by `connector-live-signal.test.ts`). */
@@ -154,11 +161,12 @@ export function connectorsWithoutLiveStateSignal(): string[] {
  * `mid-run` — spawn, report AND messages sent while a subagent runs (Claude
  * Code's SendMessage / task notifications, Codex's send_message / wait_agent);
  * `spawn-result` — only the spawn call and its result; `none` — no linkage at
- * all (Junie). Enforced by `connector-live-signal.test.ts`.
+ * all (Junie, and FreeHand, whose delegation is a plain `freehand -p` command).
+ * Enforced by `connector-live-signal.test.ts`.
  */
 const MID_RUN_MESSAGE_SIGNAL = new Set(['claude-code', 'codex']);
 const SPAWN_RESULT_MESSAGE_SIGNAL = new Set(['pi', 'opencode', 'copilot', 'antigravity', 'grok']);
-const NO_MESSAGE_SIGNAL = new Set(['junie']);
+const NO_MESSAGE_SIGNAL = new Set(['junie', 'freehand']);
 
 export function agentMessageSignal(connectorId: string): AgentMessageSignal {
   if (MID_RUN_MESSAGE_SIGNAL.has(connectorId)) return 'mid-run';
@@ -179,13 +187,14 @@ export function connectorsWithAgentMessageSignal(signal: AgentMessageSignal): st
 /**
  * Agents whose format writes an explicit end-of-session marker, surfaced as
  * `SessionData.endedAt`. Only Copilot (`session.shutdown`); every other format
- * just stops growing, so "running" can't be told from "finished".
+ * just stops growing, so "running" can't be told from "finished". (FreeHand's
+ * `finish` record ends headless runs only, so it is not a session-end signal.)
  */
 const SESSION_END_SIGNAL = new Set(['copilot']);
 
 /** The other side of {@link SESSION_END_SIGNAL} (enforced by `connector-live-signal.test.ts`). */
 const NO_SESSION_END_SIGNAL = new Set([
-  'claude-code', 'codex', 'pi', 'opencode', 'junie', 'antigravity', 'grok',
+  'claude-code', 'codex', 'pi', 'opencode', 'junie', 'antigravity', 'grok', 'freehand',
 ]);
 
 export function hasSessionEndSignal(connectorId: string): boolean {
@@ -205,9 +214,11 @@ export function connectorsWithoutSessionEndSignal(): string[] {
  * it. Junie delegates by running `junie …` as a plain terminal command, so its
  * children are independent sessions with zero ID linkage (see CLAUDE.md) — a
  * subagent share derived for it would report 0 delegation, not "unknown".
+ * FreeHand is the same: no subagent tool by design, and a `freehand -p` child
+ * records no parent.
  * Unknown connectors are assumed to have linkage: that is the canonical shape.
  */
-const NO_SUBAGENT_LINKAGE = new Set(['junie']);
+const NO_SUBAGENT_LINKAGE = new Set(['junie', 'freehand']);
 
 export function hasSubagentLinkage(connectorId: string): boolean {
   return !NO_SUBAGENT_LINKAGE.has(connectorId);
@@ -232,6 +243,7 @@ const SKILL_INVOCATION_SIGNAL = new Set([
   'copilot',
   'antigravity',
   'grok',
+  'freehand',
 ]);
 const NO_SKILL_INVOCATION_SIGNAL = new Set<string>([]);
 
@@ -261,6 +273,7 @@ const SKILL_USAGE_NOTES: Record<string, string> = {
   pi: `${READ_NOTE('pi', 'read')} Single-file skills (skills/<name>.md) are not counted.`,
   copilot: READ_NOTE('Copilot', 'view'),
   antigravity: READ_NOTE('Antigravity', 'view'),
+  freehand: READ_NOTE('FreeHand', 'read'),
 };
 
 export function skillUsageAvailabilityNote(connectorId: string): string | undefined {
@@ -287,7 +300,7 @@ const SUBAGENT_INVOCATION_SIGNAL = new Set([
   'antigravity',
   'grok',
 ]);
-const NO_SUBAGENT_INVOCATION_SIGNAL = new Set(['junie']);
+const NO_SUBAGENT_INVOCATION_SIGNAL = new Set(['junie', 'freehand']);
 
 export function hasSubagentInvocationSignal(connectorId: string): boolean {
   return SUBAGENT_INVOCATION_SIGNAL.has(connectorId);
@@ -318,6 +331,7 @@ const NO_SURFACE_SIGNAL = new Set([
   'copilot',
   'antigravity',
   'grok',
+  'freehand',
 ]);
 
 export function hasSurfaceSignal(connectorId: string): boolean {
@@ -336,12 +350,14 @@ export function connectorsWithoutSurfaceSignal(): string[] {
  * Agents whose transcripts sync between machines: the indexer reads each of
  * their roots again under `mirror/<machineId>/<agentId>/<rootName>/`. opencode
  * keeps every session in one shared SQLite DB, which has no per-session files
- * to mirror. Every connector must sit in exactly one of the two sets
+ * to mirror. FreeHand is not synced yet: a fork's copied records read their
+ * output from the parent's session dir, which a per-session upload would
+ * miss. Every connector must sit in exactly one of the two sets
  * (`mirror-roots.integration.test.ts`); an unknown one is not synced, so no
  * mirror dir is ever handed to a connector that was not built for it.
  */
 const SYNC_SUPPORT = new Set(['claude-code', 'codex', 'junie', 'pi', 'copilot', 'antigravity', 'grok']);
-const NO_SYNC_SUPPORT = new Set(['opencode']);
+const NO_SYNC_SUPPORT = new Set(['opencode', 'freehand']);
 
 export function supportsSync(connectorId: string): boolean {
   return SYNC_SUPPORT.has(connectorId);
@@ -358,6 +374,7 @@ export function connectorsWithoutSync(): string[] {
 /** Why an agent's subagent usage is unavailable (see {@link hasSubagentInvocationSignal}). */
 const SUBAGENT_USAGE_NOTES: Record<string, string> = {
   junie: "Junie's transcripts don't record which subagent it delegated to, so subagent usage is unavailable.",
+  freehand: 'FreeHand has no subagent tool: it delegates by running `freehand -p` as a shell command, so subagent usage is unavailable.',
 };
 
 export function subagentUsageAvailabilityNote(connectorId: string): string | undefined {
@@ -388,6 +405,8 @@ const ERROR_AVAILABILITY_NOTES: Record<string, string> = {
   antigravity:
     'Antigravity desktop result records (file views, directory listings, code actions) carry no error signal, so only failures reported by a generic tool result are counted.',
   copilot: 'Copilot counts permission-denied calls as errors.',
+  freehand:
+    'FreeHand counts a command that exited non-zero or timed out. Calls it refused before running (invalid arguments, a hook block) and cancelled commands record no result, so they are not counted.',
 };
 
 export function errorAvailabilityNote(connectorId: string): string | undefined {

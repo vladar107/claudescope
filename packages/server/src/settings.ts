@@ -58,6 +58,7 @@ export type SettingKey =
   | 'opencodeConfigDir'
   | 'copilotSessionsDir'
   | 'grokSessionsDir'
+  | 'freehandSessionsDir'
   | 'antigravityCliDir'
   | 'antigravityDir'
   | 'reindexIntervalMs'
@@ -204,6 +205,17 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     connectorId: 'grok',
     live: true,
     defaultValue: () => join(homedir(), '.grok', 'sessions'),
+  },
+  {
+    key: 'freehandSessionsDir',
+    envVar: 'FREEHAND_SESSIONS_DIR',
+    kind: 'path',
+    label: 'FreeHand sessions',
+    group: 'sources',
+    connectorId: 'freehand',
+    live: true,
+    // FreeHand itself honours FREEHAND_HOME, so its default follows it too.
+    defaultValue: () => join(expandHome(process.env.FREEHAND_HOME || join(homedir(), '.freehand')), 'sessions'),
   },
   {
     key: 'antigravityCliDir',
@@ -627,6 +639,10 @@ export function copilotSessionsDir(): string {
 export function grokSessionsDir(): string {
   return pathOf('grokSessionsDir');
 }
+/** READ-ONLY source of FreeHand sessions. */
+export function freehandSessionsDir(): string {
+  return pathOf('freehandSessionsDir');
+}
 /** READ-ONLY Antigravity CLI appDataDir. */
 export function antigravityCliDir(): string {
   return pathOf('antigravityCliDir');
@@ -674,6 +690,10 @@ export function piHome(): string {
 /** `~/.grok` — Grok's home, parent of its sessions dir. */
 export function grokHome(): string {
   return dirname(grokSessionsDir());
+}
+/** `~/.freehand` — FreeHand's home, parent of its sessions dir. */
+export function freehandHome(): string {
+  return dirname(freehandSessionsDir());
 }
 /** `~/.claude/plugins` — Claude Code's plugin manifest and cache. */
 export function claudePluginsDir(): string {

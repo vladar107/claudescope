@@ -122,6 +122,13 @@ export interface CanonicalRow {
   /** Comma-joined `subagent_type` of canonical `Task`/`Agent` spawns ('' when none). */
   subagent_names: string;
   text_content: string;
+  /**
+   * Usage-dedup keys, read only by a projection built with `dedup: true`: the
+   * billed call's id, shared by every copy of the row, and on a copy the
+   * session it was copied from (FreeHand's fork copies the parent's journal).
+   */
+  message_id?: string | null;
+  forked_from_session_id?: string | null;
   /** Session title; read by the aux projection, ignored by the events one. */
   title?: string;
   /**
@@ -183,9 +190,15 @@ export function compactionRow(
  */
 const READ_OPTS = "format='newline_delimited', maximum_object_size=268435456, ignore_errors=true";
 
-/** `columns={...}` map for the given canonical columns. */
-function columnsMap(names: readonly string[]): string {
-  const entries = names.map((n) => `${n}:'${CANONICAL_COLUMNS[n as keyof typeof CANONICAL_COLUMNS]}'`);
+/** Cache columns outside the events contract, read only by a `dedup` projection. */
+const DEDUP_COLUMNS = { message_id: 'VARCHAR', forked_from_session_id: 'VARCHAR' } as const;
+
+type CacheColumn = keyof typeof CANONICAL_COLUMNS | keyof typeof DEDUP_COLUMNS;
+const CACHE_COLUMNS: Record<CacheColumn, string> = { ...CANONICAL_COLUMNS, ...DEDUP_COLUMNS };
+
+/** `columns={...}` map for the given canonical (or dedup) columns. */
+function columnsMap(names: readonly CacheColumn[]): string {
+  const entries = names.map((n) => `${n}:'${CACHE_COLUMNS[n]}'`);
   return `columns={${entries.join(', ')}}`;
 }
 
@@ -193,20 +206,27 @@ function columnsMap(names: readonly string[]): string {
  * The events projection for a cache-backed connector: reads its canonical NDJSON
  * and emits the columns `loadFile` expects.
  *
- * `provider` is the only per-connector variation. When the connector doesn't
- * record one it is left out of the column map and selected as a NULL literal, so
- * the output shape is identical either way. `message_id` and
- * `forked_from_session_id` are always NULL — they exist for Claude Code's
- * usage-dedup election, and these formats accumulate usage once per call in
- * their normalizers instead. `entrypoint` is always NULL too: no cache-backed
- * format records the client a session ran from (`SURFACE_SIGNAL`). `usage_only`
+ * `provider` and the dedup keys are the per-connector variations. A column the
+ * connector doesn't record is left out of the column map and selected as a NULL
+ * literal, so the output shape is identical either way. `message_id` and
+ * `forked_from_session_id` feed the usage-dedup election; most of these formats
+ * accumulate usage once per call in their normalizers and leave them NULL, and
+ * only a format whose sessions copy each other's calls sets `dedup`.
+ * `entrypoint` is always NULL too: no cache-backed format records the client a session ran from (`SURFACE_SIGNAL`). `usage_only`
  * is coalesced to FALSE here so the (rare) connector/row that sets it doesn't
  * leave every other row NULL.
  */
-export function canonicalProjectionSql(cachePath: string, opts: { provider: boolean }): string {
-  const names = Object.keys(CANONICAL_COLUMNS).filter(
-    (n) => n !== 'provider' || opts.provider,
-  );
+export function canonicalProjectionSql(
+  cachePath: string,
+  opts: { provider: boolean; dedup?: boolean },
+): string {
+  const names = [
+    ...(Object.keys(CANONICAL_COLUMNS) as CacheColumn[]).filter((n) => n !== 'provider' || opts.provider),
+    ...(opts.dedup ? (Object.keys(DEDUP_COLUMNS) as CacheColumn[]) : []),
+  ];
+  const dedupSql = opts.dedup
+    ? 'message_id, forked_from_session_id'
+    : 'CAST(NULL AS VARCHAR) AS message_id, CAST(NULL AS VARCHAR) AS forked_from_session_id';
   const selected = Object.keys(CANONICAL_COLUMNS).map((n) => {
     if (n === 'provider' && !opts.provider) return 'CAST(NULL AS VARCHAR) AS provider';
     if (n === 'usage_only') return 'COALESCE(usage_only, FALSE) AS usage_only';
@@ -219,7 +239,7 @@ export function canonicalProjectionSql(cachePath: string, opts: { provider: bool
   return `
     SELECT
       ${selected.join(', ')},
-      CAST(NULL AS VARCHAR) AS message_id, CAST(NULL AS VARCHAR) AS forked_from_session_id,
+      ${dedupSql},
       CAST(NULL AS VARCHAR) AS entrypoint
     FROM read_ndjson(${sqlString(cachePath)}, ${READ_OPTS}, ${columnsMap(names)})
     WHERE type IN ('user', 'assistant')`;

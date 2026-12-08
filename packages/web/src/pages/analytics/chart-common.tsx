@@ -62,6 +62,7 @@ const AGENT_COLORS: Record<string, { dark: string; light: string }> = {
   copilot: { dark: '#58a6ff', light: '#0969da' },
   antigravity: { dark: '#8ab4f8', light: '#1a73e8' },
   grok: { dark: '#c4cdd6', light: '#40484f' },
+  freehand: { dark: '#f778ba', light: '#bf3989' },
 };
 
 export function agentColor(connectorId: string, theme: ResolvedTheme): string {

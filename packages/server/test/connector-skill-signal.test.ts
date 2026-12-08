@@ -28,6 +28,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
+import { bashCall, modelCall, writeFreehandSession } from './freehand-fixture.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-skillsignal-'));
 const codexDir = join(work, 'codex');
@@ -49,6 +50,7 @@ process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.ANTIGRAVITY_CLI_DIR = antigravityDir;
 process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
 process.env.GROK_SESSIONS_DIR = grokDir;
+process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -85,6 +87,25 @@ async function grokRows(): Promise<CanonicalRow[]> {
   );
   const { parseGrokSession, toCanonicalRows } = await import('../src/connectors/grok/normalize.js');
   return toCanonicalRows(parseGrokSession(file)!, file);
+}
+
+/** FreeHand: the model reads the skill's SKILL.md with a bash command. */
+async function freehandRows(): Promise<CanonicalRow[]> {
+  const sessionsDir = join(work, 'freehand-fixture');
+  const id = '20260801-090000-skill1';
+  const command = `cat ~/.freehand/skills/${SKILL}/SKILL.md`;
+  const file = writeFreehandSession(
+    sessionsDir,
+    id,
+    [
+      { ts: 1785574801, turn: 0, kind: 'user', text: 'what time is it', images: 0 },
+      modelCall(2, 1),
+      ...bashCall(3, 1, command, { sessionsDir, id, file: 't001_c1.txt' }),
+    ],
+    { outputs: { 't001_c1.txt': `$ ${command}\n---\nname: ${SKILL}\n---\n` } },
+  );
+  const { parseFreehandSession, toCanonicalRows } = await import('../src/connectors/freehand/normalize.js');
+  return toCanonicalRows(parseFreehandSession(file)!, file);
 }
 
 /** Codex: a skill arrives as a `$mention` in the prompt — no tool call at all. */
@@ -238,6 +259,7 @@ const NORMALIZER_FIXTURES: Record<string, () => Promise<CanonicalRow[]>> = {
   junie: junieRows,
   antigravity: antigravityRows,
   grok: grokRows,
+  freehand: freehandRows,
 };
 
 let registryIds: string[];
@@ -286,7 +308,7 @@ describe('skill-invocation signal declaration', () => {
 /** Agents that record the load as a call of their own. */
 const NATIVE_CALL = ['grok', 'opencode', 'junie'];
 /** Agents that load a skill by reading its SKILL.md. */
-const FILE_READ = ['codex', 'pi', 'copilot', 'antigravity'];
+const FILE_READ = ['codex', 'pi', 'copilot', 'antigravity', 'freehand'];
 
 describe('connectors that declare a skill-invocation signal', () => {
   it('is every TypeScript normalizer, split by how the load is recorded', () => {

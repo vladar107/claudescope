@@ -40,7 +40,7 @@ The family step means version- or date-suffixed ids (e.g. `claude-haiku-4-5-2025
 user-editable fallback and override layer for families and the default rate; the
 fetched snapshot provides exact per-model rates for all known models.
 
-Claude Code, Junie, Copilot CLI, Antigravity, and Grok CLI record no model provider in
+Claude Code, Junie, Copilot CLI, Antigravity, Grok CLI, and FreeHand record no model provider in
 their transcripts, so a local run there can't be auto-detected via step 1 — the
 escape hatch is pinning the exact model id to a zero rate in `pricing.json`'s
 `models` section.
