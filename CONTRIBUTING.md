@@ -82,29 +82,43 @@ never touched — and exercises every API endpoint end-to-end via Fastify
 Supporting another coding agent means adding one **connector** — the index, FTS,
 cost, threading, and UI paths are all shared, so you only implement the seam.
 Use an existing connector as a template (`connectors/opencode/` is the most
-complete: SQLite source, `prepare()` normalization, file-edit and image mapping).
+complete: SQLite source, `prepare()` normalization, file-edit and image mapping;
+`connectors/grok/` shows sync and the extensions inventory).
+
+**A connector ships complete.** Every capability below that the agent's format
+records is part of the connector's first PR, not a follow-up. A capability may
+be declared absent only when the format does not record it, and the declaration
+says why. Before writing code, read the agent's own source or docs for each
+item on this list and note where the format keeps it.
+
 Work through this checklist — the starred items are the ones that are easy to
 forget and silently render nothing in the UI.
 
 1. **Implement the `AgentConnector` port** in
    `packages/server/src/connectors/<agent>/` (interface in
    [`connectors/types.ts`](./packages/server/src/connectors/types.ts)): `id`,
-   `label`, `sourceDir`, `discover()`, `eventsProjectionSql()`, `loadSession()`,
-   and `auxProjections()` (titles / PR links). If the raw format can't be
-   projected per-row by DuckDB (multiple record types, a separate `cwd`/result
-   record, a SQLite DB), add a `prepare()` pass that normalizes a session to
-   **canonical NDJSON** first (the Codex / pi / opencode pattern). The projection
-   must emit the `CANONICAL_EVENT_COLUMNS` contract.
+   `label`, `sourceDir`, `roots()`, `discover()`, `eventsProjectionSql()`,
+   `loadSession()`, and `auxProjections()` (titles, PR links, compactions). If
+   the raw format can't be projected per-row by DuckDB (multiple record types, a
+   separate `cwd`/result record, a SQLite DB), add a `prepare()` pass that
+   normalizes a session to **canonical NDJSON** first (the Codex / pi / opencode
+   pattern). The projection must emit the `CANONICAL_EVENT_COLUMNS` contract.
+   When a session spans several files, add `statFile()` so a change to any of
+   them triggers a re-index.
 
 2. **Register it** in
    [`connectors/registry.ts`](./packages/server/src/connectors/registry.ts) (the
    `connectors` array).
 
-3. **Resolve its source dir from an env var** in
-   [`config.ts`](./packages/server/src/config.ts) (e.g. `FOO_SESSIONS_DIR`,
-   defaulting under `homedir()`, run through `expandHome`), and set the
-   connector's `sourceDir` from it. The startup banner / sidebar
-   (`routes/sources.ts`) then lists it automatically.
+3. **Resolve its source dir from a setting** in
+   [`settings.ts`](./packages/server/src/settings.ts): add an entry to the
+   settings table (`key`, `envVar` such as `FOO_SESSIONS_DIR`, `group:
+   'sources'`, `connectorId`, a default under `homedir()`) and a getter, and
+   read the getter from `sourceDir` and `roots()` on every access, so a
+   Settings-page change applies without a restart. The startup banner and
+   sidebar (`routes/sources.ts`) then list it. Point the new env var at an
+   empty dir in every test and script that already sets `GROK_SESSIONS_DIR`,
+   or the suite reads the developer's real sessions.
 
 4. **★ Map tools to canonical names so the reader and tabs work.** The UI keys
    off canonical tool names, so normalize the agent's tools (see
@@ -119,43 +133,103 @@ forget and silently render nothing in the UI.
      { type: 'url' | 'base64', … } }`, see
      [`shared/src/events.ts`](./packages/shared/src/events.ts)), or images won't
      embed in the transcript.
+   - **★ Subagents** nest under their parent through a canonical `Task` call
+     and `is_sidechain` rows. Use only a link the format records (a parent id,
+     a spawn result naming the child). With no recorded link, children stay
+     top-level sessions and the connector goes in `NO_SUBAGENT_LINKAGE`.
 
-5. **★ Add the agent badge** — without it the agent shows a raw id with no color:
-   - A short label in `AGENT_LABELS` in
-     [`components/AgentBadge.tsx`](./packages/web/src/components/AgentBadge.tsx).
-   - Brand-color CSS in
-     [`pages/browse/browse.css`](./packages/web/src/pages/browse/browse.css)
-     (`.tv-chip--agent.tv-agent--<id>`). **Use the agent's official/corporate
-     brand hue** (matching the existing ones: Anthropic coral, OpenAI teal-green,
-     JetBrains green, …). Follow the established pattern — border at `<hex>66`,
-     background at `<hex>1a`, a legible accent for the text — and add the
-     `:root[data-theme='light']` override that darkens the text for the light
-     theme.
+5. **★ Emit the canonical shape of every signal the format records**, so the
+   shared analytics count it:
+   - **Compactions** as a `system`/`compact_boundary` row plus the
+     `compactions` aux projection.
+   - **Tool errors** as `is_error` on the tool result.
+   - **User interrupts** as a user row whose text starts with
+     `INTERRUPT_PREFIX` (`[Request interrupted by user`).
+   - **Usage** per billed call with a stable `message_id`, so copies of the
+     same call (forks, resumes, split rows) are billed once.
 
-6. **Memory (optional).** If the agent persists long-lived memory, implement
-   `globalMemory()` and/or `projectMemory()`. **Invariant: read only from the
-   agent's own home dir** — never from the user's project directories. Return
-   `[]` when there's none (the empty state is first-class).
+6. **★ Classify the connector in every set of
+   [`data/agent-capabilities.ts`](./packages/server/src/data/agent-capabilities.ts)**:
+   usage granularity, prompt-sized usage, compactions, tool errors,
+   interrupts, live state, inter-agent messages, session end, subagent
+   linkage, skill and subagent invocation, surface, and sync. Most signals
+   have a "has" set and a "has not" set, and their fitness tests
+   (`connector-*-signal.test.ts`, `connector-sync-files.test.ts`) walk the
+   registry, so an unclassified connector fails the suite; a "has" entry needs
+   a fixture there proving the signal is emitted. Prompt-sized usage,
+   compactions, and interrupts have only a "has" set, so no test catches a
+   connector left out of them: check each against the format by hand.
 
-7. **Tests.** Add synthetic fixtures in a temp dir / DB (never touch real agent
-   dirs) and **focus on the weird stuff** — the normalization quirks, malformed /
-   truncated input, cost dedup, threading edges — not happy-path glue.
+7. **★ Sync between machines.** Implement `sync: SyncFiles` and add the
+   connector to `SYNC_SUPPORT`:
+   - `companions()` lists every file besides the transcript that indexing or
+     `loadSession` reads for that session (metadata, tool outputs, images,
+     subagent links), limited to the session's own dir with `isFileWithin`.
+   - `sharedFiles()` and `filterShared()` cover cross-project files (Junie's
+     `index.jsonl`, Antigravity's `history.jsonl`). Use `NO_SHARED_FILES` when
+     there are none.
+   - Add the agent to `SYNCED_AGENTS`, `DEFAULT_ROOT`, and `writeAgentSession` in
+     `test/mirror-fixture.ts`, to `test/sync-upload-fixture.ts`, and to
+     `SHARED_FILES` in `sync-upload-matrix.integration.test.ts`. The fixture
+     must hold every side file the format has; `connector-sync-files.test.ts`
+     then checks that a mirror built from the upload loads the session exactly
+     like the source root.
+   - `NO_SYNC_SUPPORT` is only for a source that can't be split per session,
+     such as opencode's single database holding every project.
 
-8. **★ Update every doc that enumerates the agents — keep them in sync:**
-   - [`README.md`](./README.md): the agent list in the intro and the
-     **What it can do** list.
-   - [`docs/agents.md`](./docs/agents.md): the **Supported agents** table and
-     **What each agent records** (any format quirk worth calling out).
-   - [`docs/configuration.md`](./docs/configuration.md): the env-var table.
-   - The website copy, if the agent list or a headline feature changed: it
-     lives in the `claudescope/` folder of the `vladar107/ramazaev.dev`
-     repository.
-   - [`SECURITY.md`](./SECURITY.md): the **Filesystem → Reads** list of read-only
-     source dirs.
-   - [`CLAUDE.md`](./CLAUDE.md): the architecture/connector notes and the
-     **Gotchas** + read-only-source list.
-   - The **How it works** list of normalized formats above, if `prepare()` is
-     involved.
+8. **★ Extensions inventory** (`/api/extensions`). Implement `mcpServers()`,
+   `hooks()`, and `plugins()` for whatever the agent configures in its home
+   dir. Build every entry through `connectors/extensions/` (`mcpServersFrom`,
+   the hook parsers, `readPluginBundle`), which reduce `env` and header values
+   to key names and redact command lines, args, and URLs. Leave a method out
+   only when the agent has no such concept. Add the agent to
+   `extensions-secrets.test.ts` with a secret planted in every config shape it
+   reads. Never read a credentials file, and never log a parsed config or its
+   parse error.
+
+9. **Memory, skills, and subagent definitions.** Implement `globalMemory()`
+   and `projectMemory()`, `skills()`, and `subagents()` for whatever the agent
+   keeps. **Invariant: read only from the agent's own home dir** — never from
+   the user's project directories. Return `[]` when the user has none (the
+   empty state is first-class); leave the method out when the agent has no
+   such concept.
+
+10. **★ Add the agent badge** — without it the agent shows a raw id with no color:
+    - A short label in `AGENT_LABELS` in
+      [`components/AgentBadge.tsx`](./packages/web/src/components/AgentBadge.tsx).
+    - Brand-color CSS in
+      [`pages/browse/browse.css`](./packages/web/src/pages/browse/browse.css)
+      (`.tv-chip--agent.tv-agent--<id>`). **Use the agent's official/corporate
+      brand hue** (matching the existing ones: Anthropic coral, OpenAI teal-green,
+      JetBrains green, …). Follow the established pattern — border at `<hex>66`,
+      background at `<hex>1a`, a legible accent for the text — and add the
+      `:root[data-theme='light']` override that darkens the text for the light
+      theme.
+    - A series color in `chart-common.tsx`.
+
+11. **Tests.** Add synthetic fixtures in a temp dir / DB (never touch real agent
+    dirs) and **focus on the weird stuff** — the normalization quirks, malformed /
+    truncated input, cost dedup, threading edges — not happy-path glue. Before
+    the PR, parse a few real sessions read-only and compare token and tool-call
+    totals with whatever the agent reports itself.
+
+12. **★ Update every doc that enumerates the agents — keep them in sync:**
+    - [`README.md`](./README.md): the agent list in the intro and the
+      **What it can do** list.
+    - [`docs/agents.md`](./docs/agents.md): the **Supported agents** table and
+      **What each agent records** (any format quirk worth calling out).
+    - [`docs/configuration.md`](./docs/configuration.md): the env-var table.
+    - [`docs/sync.md`](./docs/sync.md): **What is uploaded**, if the agent keeps
+      shared files or cannot sync.
+    - The website copy, if the agent list or a headline feature changed: it
+      lives in the `claudescope/` folder of the `vladar107/ramazaev.dev`
+      repository.
+    - [`SECURITY.md`](./SECURITY.md): the **Filesystem → Reads** list of read-only
+      source dirs.
+    - [`CLAUDE.md`](./CLAUDE.md): the architecture/connector notes and the
+      **Gotchas** + read-only-source list.
+    - The **How it works** list of normalized formats above, if `prepare()` is
+      involved.
 
 ## Commits & history
 
