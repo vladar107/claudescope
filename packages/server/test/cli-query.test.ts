@@ -14,6 +14,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { AnalyticsResponse, SearchResponse, SessionDetailResponse, SessionMeta } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-cliq-'));
@@ -23,7 +24,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 const LONG_TITLE = 'A very long session title that keeps going well past the table cell cap ' + 'x'.repeat(40);
 

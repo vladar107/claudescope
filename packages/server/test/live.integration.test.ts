@@ -11,6 +11,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { LiveCountResponse, LiveResponse, LiveSessionDetail } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
 
 vi.mock('../src/db/duckdb.js', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../src/db/duckdb.js')>();
@@ -26,7 +27,6 @@ process.env.GROK_SESSIONS_DIR = grokDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 const MIN = 60_000;
 
 function sessionLines(id: string, tailText = 'all done'): unknown[] {

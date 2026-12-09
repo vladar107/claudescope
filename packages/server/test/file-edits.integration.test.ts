@@ -26,6 +26,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
+import { jsonl } from './helpers.js';
+import { a2ux, ts } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-fedits-'));
 const projectsDir = join(work, 'projects');
@@ -40,8 +42,6 @@ process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
-const ts = (s: number) => `2026-01-01T10:00:${String(s).padStart(2, '0')}.000Z`;
 const execApplyPatch = (patch: string): string =>
   `const patch = ${JSON.stringify(patch)};\ntext(await tools.apply_patch(patch));`;
 
@@ -165,11 +165,6 @@ function writeFixtures(): void {
   // Junie: stores the FULL before/after file per change — the extraction must
   // record the exact one-line diff, not whole-file counts.
   const JUNIE_ID = 'session-260101-100000-fedits';
-  const a2ux = (agentEvent: unknown, sec: number) => ({
-    kind: 'SessionA2uxEvent',
-    event: { state: 'IN_PROGRESS', agentEvent },
-    timestampMs: Date.UTC(2026, 0, 1, 10, 0, sec),
-  });
   const before = Array.from({ length: 10 }, (_, i) => `line ${i}`).join('\n') + '\n';
   const after = before.replace('line 5', 'line five');
   mkdirSync(join(junieDir, JUNIE_ID), { recursive: true });

@@ -5,7 +5,7 @@
  * chat/responses models to our per-MTok {@link ModelRates} shape, validates the
  * result, and atomically writes a {@link FetchedPricing} snapshot to
  * {@link FETCHED_PRICING_PATH}. The snapshot survives index rebuilds and is
- * layered over the local `pricing.json` by the loader (wired in a later wave).
+ * layered over the local `pricing.json` by the loader.
  *
  * Pure mappers/validators are exported for unit testing. This module has no
  * import-time side effects and never touches DuckDB.

@@ -26,7 +26,7 @@ import { stopSyncScheduler } from './sync/scheduler.js';
  * gives up and reports a hung daemon with a `kill -9` hint, so a drain that
  * outlives it would turn every stop into a scary error message.
  */
-export const DRAIN_MS = 3500;
+const DRAIN_MS = 3500;
 
 /** Everything the shutdown sequence touches, injected so it can be exercised
  *  without signals, a real server, or a real database. */

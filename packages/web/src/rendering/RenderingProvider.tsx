@@ -6,7 +6,7 @@
 
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
-export const RENDERING_STORAGE_KEY = 'claudescope-rendering';
+const RENDERING_STORAGE_KEY = 'claudescope-rendering';
 const STORAGE_VERSION = 1;
 
 interface StoredRenderingPreferences {

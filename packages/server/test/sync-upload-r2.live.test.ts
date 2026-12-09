@@ -15,7 +15,8 @@ import { join, relative, sep } from 'node:path';
 import { parseEnv } from 'node:util';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { FakeObject } from './fake-s3.js';
-import { jsonl, sandboxEnv, writeAgentSession, type Sandbox } from './mirror-fixture.js';
+import { jsonl } from './helpers.js';
+import { sandboxEnv, writeAgentSession, type Sandbox } from './mirror-fixture.js';
 import { fileEntry, reassemble, requireManifest } from './sync-bucket-reader.js';
 
 const ENV_FILE = join(homedir(), '.config', 'claudescope-r2-test.env');

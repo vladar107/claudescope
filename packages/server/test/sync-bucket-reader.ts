@@ -27,7 +27,7 @@ const objectsOf = (bucket: FakeS3 | Objects): Objects => (bucket instanceof Map 
 const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
 /** `machineId`'s manifest, decrypted and parsed; undefined when there is none. Throws when it does not read. */
-export function readManifest(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: string): Manifest | undefined {
+function readManifest(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: string): Manifest | undefined {
   const obj = objectsOf(bucket).get(manifestKey(machineId));
   if (!obj) return undefined;
   const parsed = parseManifest(open(keys.encKey, obj.body, manifestAad(machineId)).toString('utf8'));
@@ -68,7 +68,7 @@ export function reassemble(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: 
   return whole;
 }
 
-export interface DecryptedObject {
+interface DecryptedObject {
   key: string;
   /** Plaintext (`bucket.json` as stored); null when the object opens with none of the AADs tried. */
   plaintext: Buffer | null;
@@ -85,7 +85,7 @@ const MAX_ORPHAN_INDEX = 1024;
  * {@link MAX_ORPHAN_INDEX}. Objects that open with nothing come back with a
  * null plaintext, so a leak scan can still look at their raw bytes.
  */
-export function decryptAll(bucket: FakeS3 | Objects, keys: SyncKeys): DecryptedObject[] {
+function decryptAll(bucket: FakeS3 | Objects, keys: SyncKeys): DecryptedObject[] {
   const objects = objectsOf(bucket);
   const indexOf = new Map<string, number>();
   for (const key of objects.keys()) {

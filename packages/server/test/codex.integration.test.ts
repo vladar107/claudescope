@@ -13,6 +13,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
+import { ts } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-codex-'));
 const codexDir = join(work, 'codex');
@@ -21,8 +23,6 @@ process.env.CODEX_SESSIONS_DIR = codexDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
-const ts = (s: number) => `2026-01-01T10:00:${String(s).padStart(2, '0')}.000Z`;
 const pathlessBootstrap = [
   '# AGENTS.md instructions',
   '<INSTRUCTIONS>',

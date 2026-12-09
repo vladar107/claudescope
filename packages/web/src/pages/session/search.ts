@@ -197,17 +197,6 @@ export function findMatches(
   return out;
 }
 
-/** One-shot corpus build + scan. Prefer caching the corpus via `buildSearchCorpus`. */
-export function buildMatches(
-  thread: ThreadItem[],
-  subagents: SubagentRun[],
-  subagentsByToolUseId: Map<string, SubagentRun[]>,
-  query: string,
-  filter: RoleFilter,
-): FinderMatch[] {
-  return findMatches(buildSearchCorpus(thread, subagents, subagentsByToolUseId), query, filter);
-}
-
 /** The (minimal) reveal sets needed to make a single match visible. */
 export function revealForMatch(match: FinderMatch | undefined): RevealSets {
   const blockIds = new Set<string>();

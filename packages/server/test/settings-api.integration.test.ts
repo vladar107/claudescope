@@ -14,6 +14,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-settings-api-'));
@@ -30,7 +31,6 @@ process.env.CLAUDESCOPE_HOME = home;
 // resolveSetting reads env per call, so an inherited var would shadow the file.
 delete process.env.GROK_SESSIONS_DIR;
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 const BASE_MS = Date.parse('2026-06-20T10:00:00.000Z');
 const iso = (s: number) => new Date(BASE_MS + s * 1000).toISOString();
 

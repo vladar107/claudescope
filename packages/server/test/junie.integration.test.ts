@@ -15,6 +15,8 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
+import { a2ux } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-junie-'));
 const junieDir = join(work, 'junie');
@@ -26,13 +28,7 @@ process.env.JUNIE_SESSIONS_DIR = junieDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 /** SessionA2uxEvent wrapper around a nested agentEvent, with a timestamp. */
-const a2ux = (agentEvent: unknown, sec: number) => ({
-  kind: 'SessionA2uxEvent',
-  event: { state: 'IN_PROGRESS', agentEvent },
-  timestampMs: Date.UTC(2026, 0, 1, 10, 0, sec),
-});
 
 const SESSION_ID = 'session-260101-100000-test';
 // A 1×1 transparent PNG.

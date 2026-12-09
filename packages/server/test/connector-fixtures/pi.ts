@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../../src/connectors/canonical.js';
-import { AGENT, at, jsonl, SKILL, sourceDir, type SignalFixtures } from './shared.js';
+import { at, jsonl } from '../helpers.js';
+import { AGENT, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
 /** One session file of these records under the `project` dir. */
 async function session(project: string, name: string, rows: unknown[]): Promise<CanonicalRow[]> {

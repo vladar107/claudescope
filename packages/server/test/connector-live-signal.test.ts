@@ -13,6 +13,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { at } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-livesignal-'));
 const copilotDir = join(work, 'copilot');
@@ -20,7 +21,6 @@ const copilotDir = join(work, 'copilot');
 process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const at = (s: number) => `2026-08-01T09:00:${String(s).padStart(2, '0')}.000Z`;
 
 /** A Copilot events.jsonl: a turn, a shutdown, then optionally a resumed turn. */
 function writeCopilot(name: string, resumed: boolean): string {

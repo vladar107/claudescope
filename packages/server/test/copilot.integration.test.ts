@@ -27,6 +27,7 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-copilot-'));
 const copilotHome = join(work, 'copilot');
@@ -36,7 +37,6 @@ process.env.COPILOT_SESSIONS_DIR = sessionsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 const ts = (s: number) => `2026-06-16T10:00:${String(s).padStart(2, '0')}.000Z`;
 let evtId = 0;
 /** Wrap a `{type, data}` pair into a Copilot event envelope. */

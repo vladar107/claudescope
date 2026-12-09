@@ -20,6 +20,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { AgentComparisonResponse, AgentComparisonRow } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-agents-'));
 const projectsDir = join(work, 'projects');
@@ -32,7 +33,6 @@ process.env.ANTIGRAVITY_CLI_DIR = antigravityDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
 // --- Claude Code fixtures (per-response usage) ------------------------------
 

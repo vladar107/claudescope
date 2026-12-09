@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../../src/connectors/canonical.js';
-import { AGENT, at, jsonl, SKILL, sourceDir, type SignalFixtures } from './shared.js';
+import { at, jsonl } from '../helpers.js';
+import { AGENT, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
 /** One rollout file of these records, dated 2026-08-01. */
 async function rollout(name: string, rows: unknown[]): Promise<CanonicalRow[]> {

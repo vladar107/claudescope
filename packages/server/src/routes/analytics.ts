@@ -3,9 +3,8 @@
  * day, with overall totals and a cache-hit ratio.
  *
  * cacheHitRatio is the shared formula in `data/analytics-metrics.ts` — computed
- * both per-row and for the totals. (This header used to document
- * `cache_read / (cache_read + input)`, which is NOT what the code computed:
- * `cache_write` belongs in the denominator too.) Optional inclusive date bounds
+ * both per-row and for the totals; `cache_write` belongs in the denominator
+ * alongside `cache_read` and `input`. Optional inclusive date bounds
  * `from` / `to` filter on the event timestamp; an optional `project` id narrows
  * every grouping to that project's sessions.
  *

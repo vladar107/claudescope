@@ -269,7 +269,6 @@ export function parseSession(eventsPath: string): JunieSession | null {
   // before the first timestamped event — still carry a sortable timestamp.
   let lastTs = meta.createdAt;
 
-  // Open assistant-turn buffer.
   let assistantOpen = false;
   let steps = new Map<string, StepAgg>();
   // ResultBlockUpdatedEvent text, keyed by stepId so a later update of the same

@@ -21,10 +21,10 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
+import { jsonl } from './helpers.js';
 import {
   DEFAULT_ROOT,
   SYNCED_AGENTS,
-  jsonl,
   mirrorRoot,
   sandboxEnv,
   writeAgentSession,

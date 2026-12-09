@@ -15,7 +15,8 @@ import type { FastifyInstance } from 'fastify';
 import type { AnalyticsResponse, DigestResponse, SessionMeta, ToolUsageResponse } from '@claudescope/shared';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
-import { jsonl, mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
+import { jsonl } from './helpers.js';
+import { mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
 
 const box = sandboxEnv('claudescope-machine-cli-');
 // The env var outranks settings.json and would shadow the local name below.

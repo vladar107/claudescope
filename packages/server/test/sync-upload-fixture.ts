@@ -14,9 +14,9 @@ import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
 import { startFakeS3, type FakeRequest, type FakeS3 } from './fake-s3.js';
 import { FREEHAND_T0, bashCall, modelCall, requestOf, writeFreehandSession } from './freehand-fixture.js';
+import { jsonl } from './helpers.js';
 import {
   SYNCED_AGENTS,
-  jsonl,
   sandboxEnv,
   writeAgentSession,
   writeCodexSubagentPair,
@@ -72,7 +72,7 @@ export interface Project {
   relPath: string;
 }
 
-export interface UploadHarness {
+interface UploadHarness {
   box: Sandbox;
   keys: SyncKeys;
   /** The local machine id when the harness was made. */
@@ -199,7 +199,7 @@ export const nextTurn = (p: Project, text?: string): string => extraTurn(p, ++tu
  * each of them. `files` is what an upload of it must carry (transcripts and
  * companions; the filtered shared files are on top).
  */
-export interface FullSession {
+interface FullSession {
   agent: SyncedAgent;
   id: string;
   cwd: string;
@@ -409,7 +409,7 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
 }
 
 /** Per synced connector: a session in an opted project and one in a project never opted in. */
-export type Matrix = Map<SyncedAgent, { opted: FullSession; never: FullSession }>;
+type Matrix = Map<SyncedAgent, { opted: FullSession; never: FullSession }>;
 
 /** Write the {@link Matrix} sessions into `box`'s local roots; index them before pushing. */
 export function writeMatrix(box: Sandbox): Matrix {

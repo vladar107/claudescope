@@ -36,7 +36,7 @@ interface CategoryGroup {
  * category collapse into one trailing group (rendered without a subtitle). When
  * nothing is categorised, returns a single uncategorised group.
  */
-export function groupByCategory(sources: MemorySource[]): CategoryGroup[] {
+function groupByCategory(sources: MemorySource[]): CategoryGroup[] {
   const order: string[] = [];
   const byCategory = new Map<string, MemorySource[]>();
   const uncategorised: MemorySource[] = [];

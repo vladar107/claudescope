@@ -44,7 +44,7 @@ const cli = await import('../src/cli.js');
 const daemon = await import('../src/daemon.js');
 const { APP_VERSION } = await import('../src/config.js');
 
-const record = (over: Partial<import('../src/cli.js').DaemonRecord> = {}) => ({
+const record = (over: Partial<import('../src/daemon.js').DaemonRecord> = {}) => ({
   pid: 4242,
   port: 4317,
   url: 'http://localhost:4317',
@@ -72,28 +72,28 @@ describe('classifyExisting', () => {
   const unhealthy = async () => false;
 
   it("returns 'none' when there is no record", async () => {
-    expect(await cli.classifyExisting(null, alive, healthy)).toBe('none');
+    expect(await daemon.classifyExisting(null, alive, healthy)).toBe('none');
   });
 
   it("returns 'stale' when the recorded process is gone", async () => {
-    expect(await cli.classifyExisting(record(), dead, healthy)).toBe('stale');
+    expect(await daemon.classifyExisting(record(), dead, healthy)).toBe('stale');
   });
 
   it("returns 'healthy' when the process is alive and the endpoint responds", async () => {
-    expect(await cli.classifyExisting(record(), alive, healthy)).toBe('healthy');
+    expect(await daemon.classifyExisting(record(), alive, healthy)).toBe('healthy');
   });
 
   it("returns 'wedged' when the process is alive but the endpoint is unresponsive", async () => {
     // The regression guard: this case must be distinguishable from 'stale' so
     // start() replaces the wedged process instead of spawning a conflicting one.
-    expect(await cli.classifyExisting(record(), alive, unhealthy)).toBe('wedged');
+    expect(await daemon.classifyExisting(record(), alive, unhealthy)).toBe('wedged');
   });
 });
 
 describe('isAlive', () => {
   it('probes with signal 0 and is true when kill does not throw', () => {
     const kill = vi.spyOn(process, 'kill').mockReturnValue(true);
-    expect(cli.isAlive(4242)).toBe(true);
+    expect(daemon.isAlive(4242)).toBe(true);
     expect(kill).toHaveBeenCalledWith(4242, 0);
   });
 
@@ -101,42 +101,42 @@ describe('isAlive', () => {
     vi.spyOn(process, 'kill').mockImplementation(() => {
       throw new Error('ESRCH');
     });
-    expect(cli.isAlive(4242)).toBe(false);
+    expect(daemon.isAlive(4242)).toBe(false);
   });
 });
 
 describe('readDaemon', () => {
   it('parses a valid record', () => {
     writeFileSync(DAEMON_FILE, JSON.stringify(record()));
-    expect(cli.readDaemon()).toMatchObject({ pid: 4242, port: 4317 });
+    expect(daemon.readDaemon()).toMatchObject({ pid: 4242, port: 4317 });
   });
 
   it('returns null when the file is absent', () => {
-    expect(cli.readDaemon()).toBeNull();
+    expect(daemon.readDaemon()).toBeNull();
   });
 
   it('returns null on corrupt JSON', () => {
     writeFileSync(DAEMON_FILE, '{ not valid json');
-    expect(cli.readDaemon()).toBeNull();
+    expect(daemon.readDaemon()).toBeNull();
   });
 });
 
 describe('isHealthy', () => {
   it('is true on an ok response', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true })));
-    expect(await cli.isHealthy(4317)).toBe(true);
+    expect(await daemon.isHealthy(4317)).toBe(true);
   });
 
   it('is false on a non-ok response', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
-    expect(await cli.isHealthy(4317)).toBe(false);
+    expect(await daemon.isHealthy(4317)).toBe(false);
   });
 
   it('is false when fetch rejects (server down)', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => {
       throw new Error('ECONNREFUSED');
     }));
-    expect(await cli.isHealthy(4317)).toBe(false);
+    expect(await daemon.isHealthy(4317)).toBe(false);
   });
 });
 
@@ -145,14 +145,14 @@ describe('waitForHealth', () => {
     let calls = 0;
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: ++calls >= 2 })));
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-    expect(await cli.waitForHealth(4317, 5000)).toBe(true);
+    expect(await daemon.waitForHealth(4317, 5000)).toBe(true);
     expect(calls).toBeGreaterThanOrEqual(2);
   });
 
   it('gives up at the deadline', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: false })));
     vi.spyOn(process.stdout, 'write').mockReturnValue(true);
-    expect(await cli.waitForHealth(4317, 300)).toBe(false);
+    expect(await daemon.waitForHealth(4317, 300)).toBe(false);
   });
 });
 
@@ -163,12 +163,12 @@ describe('waitForExit', () => {
       if (++calls >= 2) throw new Error('ESRCH');
       return true;
     });
-    expect(await cli.waitForExit(4242, 5000)).toBe(true);
+    expect(await daemon.waitForExit(4242, 5000)).toBe(true);
   });
 
   it('resolves false if the process never exits within the budget', async () => {
     vi.spyOn(process, 'kill').mockReturnValue(true);
-    expect(await cli.waitForExit(4242, 300)).toBe(false);
+    expect(await daemon.waitForExit(4242, 300)).toBe(false);
   });
 });
 
@@ -387,7 +387,7 @@ describe('terminateDaemon ownership gate', () => {
 describe('daemon.json is written by the process that holds the port', () => {
   it('records the given pid, port and this version', () => {
     daemon.writeDaemonRecord(4317, 999);
-    expect(cli.readDaemon()).toMatchObject({
+    expect(daemon.readDaemon()).toMatchObject({
       pid: 999,
       port: 4317,
       url: 'http://localhost:4317',

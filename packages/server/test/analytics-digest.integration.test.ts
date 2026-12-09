@@ -18,6 +18,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DigestResponse } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
+import { a2ux, ts } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-digest-'));
 const projectsDir = join(work, 'projects');
@@ -28,8 +30,6 @@ process.env.JUNIE_SESSIONS_DIR = junieDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
-const ts = (s: number) => `2026-01-01T10:00:${String(s).padStart(2, '0')}.000Z`;
 const CWD = '/tmp/digestproj';
 
 /** Claude session: one costed response, one Edit (2 adds / 1 del), one interrupt. */
@@ -69,11 +69,6 @@ function writeClaudeFixture(): void {
   );
 }
 
-const a2ux = (agentEvent: unknown, sec: number) => ({
-  kind: 'SessionA2uxEvent',
-  event: { state: 'IN_PROGRESS', agentEvent },
-  timestampMs: Date.UTC(2026, 0, 1, 10, 0, sec),
-});
 
 /** Junie session with real token usage but no error signal. */
 function writeJunieFixture(): void {

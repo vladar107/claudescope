@@ -131,11 +131,6 @@
   font-size: var(--tv-fs-base);
   font-weight: 400;
 }
-.tv-live__grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(340px, 1fr));
-  gap: var(--tv-space-3);
-}
 .tv-live__card {
   display: flex;
   flex-direction: column;

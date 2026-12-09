@@ -42,8 +42,9 @@ export interface InterAgentNotice {
 /**
  * Format-specific recognizers for messages between agents that the canonical
  * `Task` spawn does not cover. Only connectors declared `mid-run` in
- * `AGENT_MESSAGE_SIGNAL` implement it. All hooks are pure and must return
- * null / false for anything they do not positively recognise.
+ * `MID_RUN_MESSAGE_SIGNAL` (read via `agentMessageSignal()`) implement it. All
+ * hooks are pure and must return null / false for anything they do not
+ * positively recognise.
  */
 export interface InterAgentSignals {
   /** Maps a tool call (never a spawn) to a message / wait / stop edge. */
@@ -108,9 +109,7 @@ export interface DiscoveredFile {
 /**
  * The canonical inner-column contract lives in `connectors/canonical.ts` as
  * {@link CANONICAL_COLUMNS} — a name→DuckDB-type map that GENERATES the row type,
- * the `read_ndjson` column map, and the projection's SELECT list. It used to be
- * restated here as a documentation-only array that nothing read, alongside three
- * hand-written copies per connector.
+ * the `read_ndjson` column map, and the projection's SELECT list.
  *
  * Cost is not part of it: it is derived centrally from the token columns.
  */

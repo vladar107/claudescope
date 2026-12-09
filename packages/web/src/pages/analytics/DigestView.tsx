@@ -27,7 +27,7 @@ export interface DigestPreset {
 }
 
 /** "This week" (Monday → today) and "Last week" (previous Monday → Sunday). */
-export function digestPresets(now = new Date()): DigestPreset[] {
+function digestPresets(now = new Date()): DigestPreset[] {
   const monday = mondayOf(now);
   const lastMonday = new Date(monday);
   lastMonday.setDate(monday.getDate() - 7);

@@ -14,6 +14,7 @@ import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-progress-'));
@@ -26,7 +27,6 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 // observable without depending on wall-clock timing.
 process.env.PARTIAL_REBUILD_MS = '0';
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 const READABLE_COUNT = 10;
 

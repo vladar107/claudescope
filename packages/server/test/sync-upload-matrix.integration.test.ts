@@ -16,10 +16,10 @@ import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync,
 import { join } from 'node:path';
 import { inspect } from 'node:util';
 import type { FakeRequest } from './fake-s3.js';
+import { jsonl } from './helpers.js';
 import {
   DEFAULT_ROOT,
   SYNCED_AGENTS,
-  jsonl,
   mirrorRoot,
   rows,
   writeAgentSession,
