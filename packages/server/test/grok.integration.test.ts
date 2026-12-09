@@ -25,21 +25,10 @@ import type { FastifyInstance } from 'fastify';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-grok-'));
 const grokDir = join(work, 'grok');
-const claudeDir = join(work, 'claude-empty');
 
-process.env.CLAUDE_PROJECTS_DIR = claudeDir;
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-empty-desktop');
 process.env.GROK_SESSIONS_DIR = grokDir;
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 const CWD_DIR = join(grokDir, '%2Ftmp%2Fgrokproj');
@@ -265,7 +254,6 @@ let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
 
 beforeAll(async () => {
-  mkdirSync(claudeDir, { recursive: true });
   // A stray non-session file at the sessions root (grok writes one) — must be skipped.
   mkdirSync(grokDir, { recursive: true });
   writeFileSync(join(grokDir, 'session_search.sqlite'), 'not jsonl');

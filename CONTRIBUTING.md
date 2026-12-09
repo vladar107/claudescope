@@ -116,9 +116,10 @@ forget and silently render nothing in the UI.
    'sources'`, `connectorId`, a default under `homedir()`) and a getter, and
    read the getter from `sourceDir` and `roots()` on every access, so a
    Settings-page change applies without a restart. The startup banner and
-   sidebar (`routes/sources.ts`) then list it. Point the new env var at an
-   empty dir in every test and script that already sets `GROK_SESSIONS_DIR`,
-   or the suite reads the developer's real sessions.
+   sidebar (`routes/sources.ts`) then list it. Add the env var to
+   `SANDBOXED_SOURCE_ENV` in `test/sandbox-env.ts`, which points every source
+   into a throwaway home before each test file (`sandbox-env.test.ts` fails
+   until you do), and to the scripts that already set `GROK_SESSIONS_DIR`.
 
 4. **★ Map tools to canonical names so the reader and tabs work.** The UI keys
    off canonical tool names, so normalize the agent's tools (see
@@ -155,9 +156,12 @@ forget and silently render nothing in the UI.
    linkage, skill and subagent invocation, surface, and sync. Most signals
    have a "has" set and a "has not" set, and their fitness tests
    (`connector-*-signal.test.ts`, `connector-sync-files.test.ts`) walk the
-   registry, so an unclassified connector fails the suite. A "has" entry needs
-   a fixture proving the signal is emitted: in that test, or for interrupts in
-   the connector's integration test. Prompt-sized usage and
+   registry, so an unclassified connector fails the suite. The tool-error,
+   skill, and subagent tests run one fixture per connector from
+   `test/connector-fixtures/<id>.ts`: add that module and its entry in
+   `connector-fixtures/index.ts`. Other "has" entries need a fixture proving
+   the signal is emitted: in that signal's test, or for interrupts in the
+   connector's integration test. Prompt-sized usage and
    compactions have only a "has" set, so no test catches a connector left out
    of them: check both against the format by hand.
 

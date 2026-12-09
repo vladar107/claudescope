@@ -27,18 +27,10 @@ const copilotDir = join(work, 'copilot', 'session-state');
 const antigravityDir = join(work, 'gemini', 'antigravity-cli');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
 process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.ANTIGRAVITY_CLI_DIR = antigravityDir;
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 

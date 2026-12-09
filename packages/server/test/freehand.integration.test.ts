@@ -27,19 +27,9 @@ import { mirrorRoot, writeMirrorMachine } from './mirror-fixture.js';
 const work = mkdtempSync(join(tmpdir(), 'claudescope-freehand-'));
 const sessionsDir = join(work, 'freehand', 'sessions');
 
-process.env.CLAUDE_PROJECTS_DIR = join(work, 'claude-empty');
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-empty-desktop');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
 process.env.FREEHAND_SESSIONS_DIR = sessionsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const MAIN = '20260801-090000-aaaaaa';
 const HEADLESS = '20260801-091000-bbbbbb';
@@ -156,7 +146,6 @@ let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
 
 beforeAll(async () => {
-  for (const d of ['claude-empty', 'grok-empty']) mkdirSync(join(work, d), { recursive: true });
   writeMainSession();
   writeHeadlessSession();
   writeFork();

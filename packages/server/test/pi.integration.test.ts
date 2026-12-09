@@ -23,21 +23,10 @@ import type { FastifyInstance } from 'fastify';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-pi-'));
 const piDir = join(work, 'pi');
-const claudeDir = join(work, 'claude-empty');
 
-process.env.CLAUDE_PROJECTS_DIR = claudeDir;
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
 process.env.PI_SESSIONS_DIR = piDir;
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-empty-desktop');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 const ts = (s: number) => `2026-06-15T10:00:${String(s).padStart(2, '0')}.000Z`;
@@ -271,7 +260,6 @@ let getConnection: typeof import('../src/db/duckdb.js').getConnection;
 let queryRows: typeof import('../src/db/duckdb.js').queryRows;
 
 beforeAll(async () => {
-  mkdirSync(claudeDir, { recursive: true });
   writeSession();
   writeSubagentSession();
   writeEmptyParentSession();

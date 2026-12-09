@@ -15,7 +15,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { SkillEntry } from '../src/connectors/types.js';
 import type { SkillDirSpec } from '../src/connectors/skill-md.js';
 import type {
@@ -31,18 +31,6 @@ import type { SkillsResponse } from '@claudescope/shared';
 // below would pass for the wrong reason.
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-skills-')));
 
-// Sandbox every agent source AND every skills dir before the modules load.
-process.env.CLAUDE_PROJECTS_DIR = join(work, 'claude-empty', 'projects');
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty', 'sessions');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty', 'sessions');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty', 'sessions');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.OPENCODE_CONFIG_DIR = join(work, 'opencode-config-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty', 'sessions');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty', 'sessions');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty', 'sessions');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 let claudeCodeSkills: () => SkillEntry[];
@@ -206,7 +194,7 @@ describe('readSkillsDir — frontmatter and entry shapes', () => {
 describe('claudeCodeSkills — plugin manifest edges', () => {
   // `claudeHome()` is the parent of CLAUDE_PROJECTS_DIR, so this is the
   // sandboxed `~/.claude`.
-  const home = join(work, 'claude-empty');
+  const home = dirname(process.env.CLAUDE_PROJECTS_DIR!);
   const manifest = join(home, 'plugins', 'installed_plugins.json');
 
   function withManifest(json: string): SkillEntry[] {
@@ -240,7 +228,7 @@ describe('claudeCodeSkills — plugin manifest edges', () => {
 });
 
 describe('plugin layouts', () => {
-  const home = join(work, 'claude-empty');
+  const home = dirname(process.env.CLAUDE_PROJECTS_DIR!);
   const manifest = join(home, 'plugins', 'installed_plugins.json');
 
   function installClaudePlugin(name: string, root: string): SkillEntry[] {
@@ -285,7 +273,7 @@ describe('plugin layouts', () => {
 
   it('reads the newest cached version of every Codex plugin, namespaced like Claude Code', () => {
     // `codexHome()` is the parent of CODEX_SESSIONS_DIR.
-    const cache = join(work, 'codex-empty', 'plugins', 'cache');
+    const cache = join(dirname(process.env.CODEX_SESSIONS_DIR!), 'plugins', 'cache');
     const oldV = join(cache, 'mkt', 'tool', '1.0.0');
     const newV = join(cache, 'mkt', 'tool', '2.0.0');
     writeSkill(join(oldV, 'skills'), 'stale', '---\nname: stale\n---\n');
@@ -301,7 +289,7 @@ describe('junieSkills — bundled build', () => {
   it('reads the bundled skills of the NEWEST build, compared numerically', () => {
     // `junieHome()` is the parent of JUNIE_SESSIONS_DIR. Lexically '999.1' would
     // outrank '3196.5'; only a numeric compare picks the real newest build.
-    const versions = join(work, 'junie-empty', 'versions');
+    const versions = join(dirname(process.env.JUNIE_SESSIONS_DIR!), 'versions');
     writeSkill(join(versions, '999.1', 'skills'), 'old', '---\nname: old\n---\n');
     writeSkill(join(versions, '3196.5', 'skills'), 'bundled', '---\nname: bundled\n---\n');
     writeSkill(join(versions, 'not-a-build', 'skills'), 'junk', '---\nname: junk\n---\n');

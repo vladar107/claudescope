@@ -51,7 +51,7 @@ export interface Sandbox {
 
 /**
  * Point every agent source, the index, and the state dir at a fresh temp dir.
- * opencode and Antigravity's desktop root point at empty paths.
+ * opencode and Antigravity's desktop root keep the empty paths of the test sandbox.
  */
 export function sandboxEnv(prefix = 'claudescope-mirror-'): Sandbox {
   const work = mkdtempSync(join(tmpdir(), prefix));
@@ -74,12 +74,8 @@ export function sandboxEnv(prefix = 'claudescope-mirror-'): Sandbox {
   process.env.GROK_SESSIONS_DIR = localRoots.grok;
   process.env.FREEHAND_SESSIONS_DIR = localRoots.freehand;
   process.env.ANTIGRAVITY_CLI_DIR = localRoots.antigravity;
-  process.env.ANTIGRAVITY_DIR = join(work, 'local', 'gemini', 'antigravity-desktop-empty');
-  process.env.OPENCODE_DATA_DIR = join(work, 'local', 'opencode-empty');
-  delete process.env.OPENCODE_DB_PATH;
   process.env.DUCKDB_PATH = join(work, 'index.duckdb');
   process.env.CLAUDESCOPE_HOME = home;
-  process.env.REINDEX_INTERVAL_MS = '0';
   mkdirSync(home, { recursive: true });
   return { work, home, mirrorDir: join(home, 'mirror'), localRoots };
 }

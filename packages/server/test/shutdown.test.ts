@@ -26,8 +26,6 @@ import type { FastifyInstance } from 'fastify';
 const work = mkdtempSync(join(tmpdir(), 'claudescope-shutdown-'));
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.DUCKDB_PATH = join(work, 'home', 'index.duckdb');
-process.env.CLAUDE_PROJECTS_DIR = join(work, 'projects-empty');
-process.env.REINDEX_INTERVAL_MS = '0';
 process.env.PRICING_REFRESH_INTERVAL_MS = '0';
 
 const { installShutdownHandlers, shutdown } = await import('../src/shutdown.js');

@@ -22,18 +22,8 @@ vi.mock('node:fs', async (importOriginal) => {
 const work = mkdtempSync(join(tmpdir(), 'claudescope-codex-walk-'));
 const codexDir = join(work, 'codex');
 
-// Isolate every other source dir so this suite touches nothing but its own
-// fixtures, and set CLAUDESCOPE_HOME before any server module is imported.
-process.env.CLAUDE_PROJECTS_DIR = join(work, 'claude-empty');
+// Set before any server module is imported.
 process.env.CODEX_SESSIONS_DIR = codexDir;
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-empty-desktop');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
