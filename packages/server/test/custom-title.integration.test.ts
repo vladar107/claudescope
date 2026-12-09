@@ -10,6 +10,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-custom-title-'));
 const projectsDir = join(work, 'projects');
@@ -18,7 +19,6 @@ process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const CWD = '/tmp/customtitleproj';
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 const user = (sessionId: string) => ({
   type: 'user', uuid: `${sessionId}-u1`, parentUuid: null, sessionId,

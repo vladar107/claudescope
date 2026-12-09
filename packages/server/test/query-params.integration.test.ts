@@ -31,6 +31,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { isoDayParam } from '../src/params.js';
+import { jsonl } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-params-'));
@@ -83,7 +84,6 @@ function writeFixtures(): void {
     message: { role: 'user', content: 'hello' },
   });
 
-  const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 
   writeFileSync(
     join(proj, 'sOld.jsonl'),

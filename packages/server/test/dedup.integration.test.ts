@@ -30,6 +30,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
+import { jsonl } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-dedup-'));
@@ -40,7 +41,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = dbPath;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 // `claude-opus-4-8` has no exact-id row in the default pricing.json, so cost
 // resolves via the "opus" family rate (USD per 1M tokens). Mirrored here so the

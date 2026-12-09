@@ -362,18 +362,6 @@ export type SessionEfficiencySort =
 /** Sort direction. */
 export type SortDir = 'asc' | 'desc';
 
-/** GET /api/analytics/sessions query parameters; bounds filter session start timestamps. */
-export interface SessionEfficiencyQuery extends AnalyticsDateRangeQuery {
-  /** Sort column (default 'cost'). */
-  sort?: SessionEfficiencySort;
-  /** Sort direction (default 'desc'). */
-  dir?: SortDir;
-  /** Max rows returned (default 50). */
-  limit?: number;
-  /** Minimum deduped assistant responses for a session to qualify (default 1, clamped ≥1). */
-  minResponses?: number;
-}
-
 /** One session's efficiency row. Per-response ratios are always defined (D ≥ 1). */
 export interface SessionEfficiencyRow {
   sessionId: string;
@@ -1508,12 +1496,6 @@ export interface PrLinkedStats {
   costUsd: number;
   /** costUsd / sessions; null when no PR-linked sessions are in scope. */
   costPerPrSession: number | null;
-}
-
-/** GET /api/analytics/agents query parameters; bounds filter session start timestamps. */
-export interface AgentComparisonQuery extends AnalyticsDateRangeQuery {
-  /** Project slug id (as returned by /api/projects); omit for the whole corpus. */
-  project?: string;
 }
 
 /** GET /api/analytics/agents */

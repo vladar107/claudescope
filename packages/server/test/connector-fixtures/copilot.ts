@@ -1,7 +1,8 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../../src/connectors/canonical.js';
-import { AGENT, at, jsonl, SKILL, sourceDir, type SignalFixtures } from './shared.js';
+import { at, jsonl } from '../helpers.js';
+import { AGENT, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
 type Ev = (type: string, data: unknown) => Record<string, unknown>;
 

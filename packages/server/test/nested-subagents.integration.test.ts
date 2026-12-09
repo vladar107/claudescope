@@ -23,6 +23,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-nested-'));
 const projectsDir = join(work, 'projects');
@@ -37,7 +38,6 @@ const MODEL = 'claude-sonnet-4-9';
 /** The description of the MAIN thread's call — reused by the trap run. */
 const MAIN_DESC = 'Probe: nested subagent spawn';
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 const base = { sessionId: SESSION, cwd: CWD, gitBranch: 'main', version: '2.1.0' };
 

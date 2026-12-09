@@ -22,6 +22,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-grok-'));
 const grokDir = join(work, 'grok');
@@ -30,7 +31,6 @@ process.env.GROK_SESSIONS_DIR = grokDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 const CWD_DIR = join(grokDir, '%2Ftmp%2Fgrokproj');
 const BASE_MS = Date.parse('2026-06-20T10:00:00.000Z');
 const iso = (s: number) => new Date(BASE_MS + s * 1000).toISOString();

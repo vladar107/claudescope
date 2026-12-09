@@ -9,7 +9,7 @@
  * a column therefore meant editing ~16 lists, and a miss produced silently wrong
  * data rather than a type error.
  *
- * Six of the connectors now generate their projection from `CANONICAL_COLUMNS`,
+ * Every TypeScript-normalizing connector generates its projection from `CANONICAL_COLUMNS`,
  * so they cannot drift. Claude Code's is still hand-written (it reads raw JSONL
  * with a LATERAL block aggregate rather than a normalized cache), which makes it
  * the one that CAN drift — and the main reason this test exists.

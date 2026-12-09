@@ -1,6 +1,6 @@
-# 0120 — Shared test sandbox and per-connector signal fixtures
+# 0120 — Shared test sandbox, per-connector signal fixtures, and cleanup
 
-- **Status:** in-progress
+- **Status:** done
 - **Date:** 2026-12-09
 - **PR:** [#174](https://github.com/vladar107/claudescope/pull/174)
 
@@ -53,6 +53,16 @@ line in every test file. Tests keep only the env their fixtures use.
 4. Update the connector checklist in `CONTRIBUTING.md` and the test convention
    in `CLAUDE.md`.
 
+5. Clean up what a read-only audit (knip, then a grep per symbol) confirmed
+   dead: the unused `CostBadge` and ~20 CSS selectors nothing renders, unused
+   re-exports and shared types, the `packages/server/data` leftover, the
+   test-only daemon re-export in `cli.ts`, `buildMatches`, stale and narrating
+   comments, and `export` on ~50 symbols used only in their own file. Test
+   helpers copied across files (`jsonl` ×43, `ts`, `at`, `a2ux`, `bumpMtime`,
+   the sync wait helpers) move into `test/helpers.ts`. The unwired purge of
+   sync uploads (`sync/purge.ts`) stays: it is a tested feature awaiting a
+   route, not dead code.
+
 ## Files affected
 
 - `vitest.config.ts` — `setupFiles`.
@@ -67,8 +77,9 @@ line in every test file. Tests keep only the env their fixtures use.
 
 ## Testing
 
-`npm test` (132 files, 1601 tests) and `npm run typecheck` pass. The error
-signal test fails when the FreeHand fixture's exit code is changed to 0.
+`npm test` (132 files, 1600 tests), `npm run typecheck`, `npm run bundle` and
+the web build pass. The error signal test fails when the FreeHand fixture's
+exit code is changed to 0.
 
 ## Risks / open questions
 

@@ -14,9 +14,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { hold, sha256, sleep, until } from './helpers.js';
 import type { FakeRequest, FakeS3 } from './fake-s3.js';
 import { writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
 import { floorKdf, isManifestPut, nextTurn, relTo, uploadHarness, type Bucket } from './sync-upload-fixture.js';
@@ -128,7 +129,6 @@ const ENV = {
   pullInterval: 'CLAUDESCOPE_SYNC_PULL_INTERVAL_MS',
 } as const;
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 /** Hold every request matching `match`; each one is released by its index, or all at once. */
 function holdEach(fake: FakeS3, match: (r: FakeRequest) => boolean) {
@@ -149,29 +149,7 @@ const TIMED_OUT = 'timed out' as const;
 const within = <T,>(p: Promise<T>, ms = 3000): Promise<T | typeof TIMED_OUT> =>
   Promise.race([p, sleep(ms).then(() => TIMED_OUT)]) as Promise<T | typeof TIMED_OUT>;
 
-async function until(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 500 && !cond(); i++) await sleep(10);
-  if (!cond()) throw new Error('condition never held');
-}
 
-/** Hold the first request matching `match` until `release()`. */
-function hold(fake: FakeS3, match: (r: FakeRequest) => boolean): { held: () => boolean; release: () => void } {
-  let release!: () => void;
-  const gate = new Promise<void>((r) => (release = r));
-  let held = false;
-  fake.onRequest = (r) => {
-    if (held || !match(r)) return;
-    held = true;
-    return gate;
-  };
-  return {
-    held: () => held,
-    release: () => {
-      fake.onRequest = undefined;
-      release();
-    },
-  };
-}
 
 /** A fresh bucket set up as the sync target, with keys saved the way setup saves them. */
 async function connect(): Promise<{ bucket: Bucket; keys: SyncKeys }> {
@@ -186,7 +164,6 @@ async function connect(): Promise<{ bucket: Bucket; keys: SyncKeys }> {
   return { bucket, keys: init.keys };
 }
 
-const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 /** Another machine's push: one Claude Code session, sealed straight into the fake's store. */
 function seedMachine(fake: FakeS3, keys: SyncKeys): { id: string; sessionId: string } {

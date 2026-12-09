@@ -248,21 +248,6 @@ button {
   color: var(--tv-fg-faint);
   border-top: 1px solid var(--tv-border);
 }
-.tv-nav__footer-label {
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  font-size: 10px;
-  color: var(--tv-fg-faint);
-  margin-bottom: 2px;
-}
-.tv-nav__source {
-  font-size: 11px;
-  color: var(--tv-fg-muted);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-/* Update nudge above the sources — a hint, not an alert, so muted colors. */
 /* Running app version, tucked under the Settings link at the sidebar bottom. */
 .tv-nav__version {
   padding: 2px var(--tv-space-3);
@@ -272,6 +257,7 @@ button {
   color: var(--tv-fg-faint);
 }
 
+/* Update nudge above the sources — a hint, not an alert, so muted colors. */
 .tv-nav__update {
   font-size: 11px;
   color: var(--tv-fg-muted);
@@ -280,47 +266,6 @@ button {
 .tv-nav__update code {
   font-size: 10px;
   color: var(--tv-fg);
-}
-
-/* Theme toggle — segmented System / Light / Dark control in the nav footer. */
-.tv-theme-toggle {
-  display: flex;
-  gap: 2px;
-  padding: var(--tv-space-1);
-  margin: 0 var(--tv-space-2) var(--tv-space-2);
-  background: var(--tv-bg-inset);
-  border: 1px solid var(--tv-border);
-  border-radius: var(--tv-radius);
-}
-.tv-theme-toggle__btn {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: var(--tv-space-1);
-  padding: var(--tv-space-1) var(--tv-space-2);
-  background: transparent;
-  border: 0;
-  border-radius: var(--tv-radius-sm);
-  color: var(--tv-fg-muted);
-  font-size: var(--tv-fs-sm);
-  font-family: inherit;
-  cursor: pointer;
-  transition: background 0.12s ease, color 0.12s ease;
-}
-.tv-theme-toggle__btn:hover {
-  color: var(--tv-fg);
-}
-.tv-theme-toggle__btn.is-active {
-  background: var(--tv-bg-elevated);
-  color: var(--tv-fg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
-}
-/* Never let the icon flex-shrink to zero width — WebKit/Safari will collapse an
-   SVG flex child when the button is narrow (the collapsed 56px rail), even with
-   width/height attributes set. */
-.tv-theme-toggle__btn svg {
-  flex-shrink: 0;
 }
 
 .tv-main {
@@ -373,15 +318,6 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-.tv-chip--input {
-  border-color: #1f6feb55;
-}
-.tv-chip--output {
-  border-color: #bc8cff55;
-}
-.tv-chip--cache {
-  border-color: #3fb95055;
-}
 /* Local-provider badge — muted green, echoing the Junie hue used for
    agent-run-locally cues elsewhere; flags a session with no API cost. */
 .tv-chip--local {
@@ -455,22 +391,6 @@ button {
 }
 .tv-tok__dot--cache {
   background: var(--tv-success);
-}
-
-.tv-cost-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--tv-bg-inset);
-  border: 1px solid var(--tv-border-strong);
-  font-size: var(--tv-fs-sm);
-  font-variant-numeric: tabular-nums;
-  color: var(--tv-fg);
-  white-space: nowrap;
-}
-.tv-cost-badge--zero {
-  color: var(--tv-fg-faint);
 }
 
 /* --------------------------------------------------------------------------
@@ -1226,17 +1146,6 @@ mark {
   }
   .tv-nav__brand-text {
     display: none;
-  }
-  /* Stack the theme toggle vertically and drop the buttons' horizontal padding:
-     at 56px the side padding would consume the full button width, flex-shrinking
-     the icon to zero and leaving an empty pill. */
-  .tv-theme-toggle {
-    flex-direction: column;
-    gap: var(--tv-space-1);
-    margin: 0 0 var(--tv-space-2);
-  }
-  .tv-theme-toggle__btn {
-    padding: var(--tv-space-1) 0;
   }
   /* Drop the source paths to fit the rail. */
   .tv-nav__footer {

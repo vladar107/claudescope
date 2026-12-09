@@ -14,7 +14,8 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FakeRequest } from './fake-s3.js';
-import { jsonl, writeAgentSession, type SyncedAgent } from './mirror-fixture.js';
+import { jsonl } from './helpers.js';
+import { writeAgentSession, type SyncedAgent } from './mirror-fixture.js';
 import { bucketText, fileEntry, reassemble } from './sync-bucket-reader.js';
 import {
   extraTurn,

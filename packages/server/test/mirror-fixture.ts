@@ -13,6 +13,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { requestOf, writeFreehandSession } from './freehand-fixture.js';
+import { jsonl } from './helpers.js';
 
 /** Every connector that syncs (`supportsSync` in data/agent-capabilities.ts). */
 export const SYNCED_AGENTS = [
@@ -137,7 +138,7 @@ export async function withThrowingDiscover(
   }
 }
 
-export interface SessionSpec {
+interface SessionSpec {
   /** The id the indexer keys the session by. */
   sessionId: string;
   cwd?: string;
@@ -145,7 +146,6 @@ export interface SessionSpec {
   prompt?: string;
 }
 
-export const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const iso = (s: number): string => new Date(Date.UTC(2026, 5, 1, 10, 0, s)).toISOString();
 
 /**

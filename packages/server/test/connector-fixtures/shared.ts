@@ -8,9 +8,6 @@
 
 import type { CanonicalRow } from '../../src/connectors/canonical.js';
 
-export const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
-export const at = (s: number) => `2026-08-01T09:00:${String(s).padStart(2, '0')}.000Z`;
-
 /** The skill every `skillLoad` fixture loads, however its agent records it. */
 export const SKILL = 'now';
 /** The subagent every `subagentSpawn` fixture spawns, however its agent records it. */

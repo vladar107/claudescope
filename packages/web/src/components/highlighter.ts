@@ -60,7 +60,7 @@ export function getHighlighter(): Promise<Highlighter | null> {
  * grammar id. Purely an alias map — whether the grammar exists is decided by
  * {@link resolveLang} against Shiki's bundled registry.
  */
-export function normalizeLang(lang: string | undefined): string {
+function normalizeLang(lang: string | undefined): string {
   if (!lang) return 'text';
   const l = lang.toLowerCase();
   const alias: Record<string, string> = {

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { ThreadItem } from '@claudescope/shared';
 
 /** Turns mounted in the first React commit — enough to fill several screens. */
-export const INITIAL_TURNS = 80;
+const INITIAL_TURNS = 80;
 /** Turns added per idle tick / per ensureMounted overshoot. */
 export const CHUNK_TURNS = 50;
 

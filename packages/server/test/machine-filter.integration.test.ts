@@ -42,7 +42,8 @@ import type {
   ToolUsageResponse,
 } from '@claudescope/shared';
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
-import { jsonl, mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
+import { jsonl } from './helpers.js';
+import { mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
 
 const box = sandboxEnv('claudescope-machines-');
 // The env var outranks settings.json and would shadow the rename below.

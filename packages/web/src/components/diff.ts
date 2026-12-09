@@ -4,8 +4,7 @@
  * constants stay here.
  */
 
-export { diffStats, extOf, lineDiff } from '@claudescope/shared';
-export type { DiffLine, DiffLineType } from '@claudescope/shared';
+export { extOf, lineDiff } from '@claudescope/shared';
 
 /** Skip syntax highlighting for payloads larger than this (Shiki gets slow). */
 export const MAX_HIGHLIGHT = 60_000;

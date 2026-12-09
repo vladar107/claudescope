@@ -40,7 +40,6 @@
 }
 
 /* Shared form controls (input + select) */
-.tv-input,
 .tv-select {
   background: var(--tv-bg-elevated);
   border: 1px solid var(--tv-border-strong);
@@ -50,10 +49,6 @@
   font-size: var(--tv-fs-md);
   font-family: inherit;
 }
-.tv-input {
-  min-width: 220px;
-}
-.tv-input:focus,
 .tv-select:focus {
   outline: none;
   border-color: var(--tv-accent);

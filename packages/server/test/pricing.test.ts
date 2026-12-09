@@ -20,13 +20,13 @@ import {
   readFileSync,
   rmSync,
   statSync,
-  utimesSync,
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { PricingConfig } from '@claudescope/shared';
+import { bumpMtime, jsonl } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-pricing-merge-'));
@@ -86,11 +86,6 @@ const writeJson = (path: string, value: unknown): void =>
  * Force a file's mtime forward to a strictly-increasing value so the loader's
  * mtime-keyed cache busts even when two rewrites land in the same millisecond.
  */
-let mtimeTick = Math.floor(Date.now() / 1000);
-const bumpMtime = (path: string): void => {
-  mtimeTick += 2;
-  utimesSync(path, mtimeTick, mtimeTick);
-};
 
 const { loadPricing, contextWindowFor } = await import('../src/data/pricing.js');
 const { reconcilePricingConfig, PRICING_SCHEMA_VERSION } = await import('../src/config.js');
@@ -377,8 +372,6 @@ describe('cost via the pricing join table', () => {
   let queryRows: (conn: unknown, sql: string) => Promise<Record<string, unknown>[]>;
   let getConnection: () => Promise<unknown>;
 
-  const jsonl = (events: unknown[]): string =>
-    events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
   beforeAll(async () => {
     // Base pricing for the cost test: an exact id, a family substring, a default,

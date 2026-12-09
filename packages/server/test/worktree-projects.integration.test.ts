@@ -20,6 +20,7 @@ import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { FastifyInstance } from 'fastify';
 import type { ProjectMeta, SessionDetailResponse } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-worktree-'));
 const projectsDir = join(work, 'projects');
@@ -31,7 +32,6 @@ const REPO = '/tmp/wtrepo';
 const AGENT_WT = `${REPO}/.claude/worktrees/agent-x`;
 const FEAT_WT = `${REPO}/.claude/worktrees/feat`;
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 function row(opts: {
   uuid: string;

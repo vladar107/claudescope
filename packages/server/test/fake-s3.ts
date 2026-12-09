@@ -33,7 +33,7 @@ export interface FakeRequest {
   query: Record<string, string>;
 }
 
-export interface InjectedError {
+interface InjectedError {
   status: number;
   code: string;
   message?: string;

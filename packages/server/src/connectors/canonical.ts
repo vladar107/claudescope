@@ -3,14 +3,10 @@
  *
  * Connectors whose source format can't be projected per-row normalize a session
  * to a canonical NDJSON first (`prepare()`), then hand the indexer a `SELECT`
- * that reads it back. That contract used to be restated three times per
- * connector — a `CanonicalRow` interface, a `read_ndjson` column map, and a
- * SELECT list — across seven connectors, with nothing checking that the 21
- * columns agreed. Adding `tool_error_count` in schema v10 therefore meant
- * touching ~16 hand-maintained lists, where a miss produces silently wrong data
- * rather than a type error.
+ * that reads it back. A column added here reaches every connector with no
+ * hand-maintained list to miss.
  *
- * Now {@link CANONICAL_COLUMNS} is the single source: the row type, the column
+ * {@link CANONICAL_COLUMNS} is the single source: the row type, the column
  * map, and the SELECT list are all derived from it.
  *
  * NOTE: the Claude Code connector deliberately does NOT use this. It projects

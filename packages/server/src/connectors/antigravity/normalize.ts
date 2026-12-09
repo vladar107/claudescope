@@ -395,7 +395,7 @@ function buildSubagentMap(appDataDir: string): Map<string, SubagentLink> {
 /** Follow the parent chain to the top-level (non-subagent) conversation. Ids are
  *  compared as raw on-disk conv-ids throughout (map keys AND parentConvId), so the
  *  walk stays consistent for multi-level nesting. */
-export function rootConvId(convId: string, subagents: Map<string, SubagentLink>): string {
+function rootConvId(convId: string, subagents: Map<string, SubagentLink>): string {
   return ancestorConvIds(convId, subagents).at(-1) ?? convId;
 }
 

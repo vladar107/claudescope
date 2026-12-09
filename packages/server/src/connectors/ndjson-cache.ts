@@ -1,11 +1,10 @@
 /**
  * The per-agent NDJSON cache used by every connector that normalizes in TS.
  *
- * Seven connectors had a byte-identical copy of this: a `CACHE_DIR` under
- * `~/.claudescope/cache/<agent>`, a `cachePath()` that sha1s the source path, and
- * a `prepare()` that mkdir'd and wrote the rows. Factored out so the cache layout
- * — and anything that needs to reason about it, such as pruning entries whose
- * source file is gone — has one owner.
+ * A `CACHE_DIR` lives under `~/.claudescope/cache/<agent>`, `cachePath()` sha1s
+ * the source path, and `prepare()` mkdirs and writes the rows. This module owns
+ * the cache layout, and anything that reasons about it, such as pruning entries
+ * whose source file is gone.
  */
 
 import { createHash } from 'node:crypto';

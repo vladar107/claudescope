@@ -12,19 +12,6 @@
  * identity, NOT the (lossy) encoded directory name.
  */
 
-/** All ten observed `type` discriminator values for raw events. */
-export type RawEventType =
-  | 'user'
-  | 'assistant'
-  | 'system'
-  | 'attachment'
-  | 'file-history-snapshot'
-  | 'permission-mode'
-  | 'ai-title'
-  | 'last-prompt'
-  | 'pr-link'
-  | 'queue-operation';
-
 /** Model identifier. `<synthetic>` denotes locally generated (zero-cost) output. */
 export type ModelId = string;
 

@@ -32,6 +32,7 @@ import type {
   SessionEfficiencyResponse,
   SessionMeta,
 } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-compact-'));
 const projectsDir = join(work, 'projects');
@@ -45,7 +46,6 @@ const CWD = '/tmp/compactproj';
 const OPUS = 'claude-opus-4-8';
 const SONNET = 'claude-sonnet-4-9';
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 const user = (
   uuid: string,

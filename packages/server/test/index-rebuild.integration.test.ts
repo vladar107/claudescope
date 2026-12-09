@@ -16,10 +16,12 @@
  */
 
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
+import { bumpMtime } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-rebuild-'));
@@ -33,7 +35,6 @@ process.env.PRICING_PATH = pricingPath;
 process.env.FETCHED_PRICING_PATH = join(work, 'pricing.fetched.json'); // absent → base only
 process.env.PRICING_REFRESH_INTERVAL_MS = '0';
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 /** Exact-id rates so the expected cost is a closed-form number. */
 const RATES_V1 = {
@@ -55,11 +56,6 @@ const COST_V2 = 0.2;
  * Force a strictly-increasing mtime so loadPricing's mtime-keyed cache busts
  * even when two rewrites land in the same millisecond (pricing.test.ts idiom).
  */
-let mtimeTick = Math.floor(Date.now() / 1000);
-const bumpMtime = (path: string): void => {
-  mtimeTick += 2;
-  utimesSync(path, mtimeTick, mtimeTick);
-};
 const writePricing = (config: unknown): void => {
   writeFileSync(pricingPath, `${JSON.stringify(config, null, 2)}\n`);
   bumpMtime(pricingPath);

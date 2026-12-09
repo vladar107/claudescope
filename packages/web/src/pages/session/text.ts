@@ -8,7 +8,7 @@
  * `[Image: source: /…/1.png]`. The real image renders via its attachment
  * block, so these text references are redundant.
  */
-export const IMAGE_MARKER_RE = /\[Image(?:\s+#\d+|:[^\]]*)\]/g;
+const IMAGE_MARKER_RE = /\[Image(?:\s+#\d+|:[^\]]*)\]/g;
 
 /** Remove image placeholders and trim surrounding whitespace. */
 export function stripImageMarkers(text: string): string {
@@ -102,7 +102,7 @@ export function isInheritedCodexContext(text: string, isSidechain: boolean): boo
 }
 
 /** Leading tags that mark a user turn as harness/system-injected, not a person. */
-export const SYSTEM_TURN_TAGS: { tag: string; label: string }[] = [
+const SYSTEM_TURN_TAGS: { tag: string; label: string }[] = [
   { tag: '<task-notification>', label: 'Task notification' },
   { tag: '<system-reminder>', label: 'System reminder' },
   { tag: '<local-command-stdout>', label: 'Command output' },

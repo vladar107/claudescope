@@ -52,7 +52,6 @@ export function AgentMemoryPage() {
 
   const label = agentLabel(connectorId);
 
-  // This connector's global sources.
   const globalSources: MemorySource[] = useMemo(
     () => data?.global.find((g) => g.connectorId === connectorId)?.sources ?? [],
     [data, connectorId],

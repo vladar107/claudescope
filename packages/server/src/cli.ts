@@ -65,19 +65,6 @@ import { PKG, getLatestVersion, isNewer } from './update-check.js';
 import { detectInstallMethod } from './install-method.js';
 import { openBrowser } from './util/open-browser.js';
 
-// Daemon lifecycle primitives live in daemon.js (shared with the MCP server);
-// re-exported here so existing importers (tests) keep working.
-export {
-  classifyExisting,
-  isAlive,
-  isHealthy,
-  readDaemon,
-  waitForExit,
-  waitForHealth,
-  type DaemonRecord,
-  type ExistingState,
-} from './daemon.js';
-
 /** Start the server in the background, idempotently. */
 async function start(port: number, open: boolean): Promise<void> {
   ensureStateDir();

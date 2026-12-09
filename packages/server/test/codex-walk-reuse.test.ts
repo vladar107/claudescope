@@ -13,6 +13,8 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
+import { jsonl } from './helpers.js';
+import { ts } from './helpers.js';
 
 vi.mock('node:fs', async (importOriginal) => {
   const actual = await importOriginal<typeof import('node:fs')>();
@@ -26,8 +28,6 @@ const codexDir = join(work, 'codex');
 process.env.CODEX_SESSIONS_DIR = codexDir;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
-const ts = (s: number) => `2026-01-01T10:00:${String(s).padStart(2, '0')}.000Z`;
 
 const rootId = 'codex-sess-root';
 const childId = '019f2222-aaaa-7bbb-8ccc-000000000001';

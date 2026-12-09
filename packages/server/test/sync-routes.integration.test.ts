@@ -12,12 +12,13 @@
  */
 
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { createHash, randomBytes, randomUUID } from 'node:crypto';
+import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
 import type { SyncResponse } from '@claudescope/shared';
-import { startFakeS3, type FakeRequest, type FakeS3 } from './fake-s3.js';
+import { hold, sha256, until } from './helpers.js';
+import { startFakeS3, type FakeS3 } from './fake-s3.js';
 import { mirrorRoot, rows, writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
 import { floorKdf, nextTurn, relTo, uploadHarness } from './sync-upload-fixture.js';
 import type { SyncKeys } from '../src/sync/envelope.js';
@@ -100,31 +101,8 @@ async function outcomeOf(res: ReturnType<typeof call>): Promise<[number, unknown
   return [r.statusCode, r.json()];
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-async function until(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 500 && !cond(); i++) await sleep(10);
-  if (!cond()) throw new Error('condition never held');
-}
 
-/** Hold the first request matching `match` until `release()`. */
-function hold(fake: FakeS3, match: (r: FakeRequest) => boolean): { held: () => boolean; release: () => void } {
-  let release!: () => void;
-  const gate = new Promise<void>((r) => (release = r));
-  let held = false;
-  fake.onRequest = (r) => {
-    if (held || !match(r)) return;
-    held = true;
-    return gate;
-  };
-  return {
-    held: () => held,
-    release: () => {
-      fake.onRequest = undefined;
-      release();
-    },
-  };
-}
 
 /** A fresh empty bucket signed with the planted key id and secret, set as the sync target. */
 async function connect(): Promise<FakeS3> {
@@ -144,7 +122,6 @@ async function seedBucket(fake: FakeS3) {
   return init;
 }
 
-const sha256 = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
 /** Another machine's push: one Claude Code session, sealed straight into the fake's store. */
 function seedMachine(fake: FakeS3, keys: SyncKeys): { id: string; sessionId: string } {

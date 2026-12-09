@@ -23,7 +23,7 @@ export function firstExisting(candidates: string[], fallback: string): string {
 }
 
 /** Default TCP port when none is configured. */
-export const DEFAULT_PORT = 4317;
+const DEFAULT_PORT = 4317;
 
 /**
  * TCP port the Fastify server listens on. Override with PORT.
@@ -94,8 +94,8 @@ export const OPEN_BROWSER = process.env.OPEN_BROWSER === '1';
 
 /**
  * Per-user state directory. Owns everything the app writes (the derived index,
- * the user-editable pricing copy, and — once the CLI lands — the daemon PID and
- * logs). Lives outside the package dir so it survives reinstalls and upgrades,
+ * the user-editable pricing copy, settings, the daemon record and logs, and
+ * caches). Lives outside the package dir so it survives reinstalls and upgrades,
  * which is what makes a globally-installed / npx'd build safe to update without
  * losing the index or the user's pricing edits. Override with CLAUDESCOPE_HOME.
  */

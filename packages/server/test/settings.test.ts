@@ -11,9 +11,10 @@
  */
 
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { bumpMtime } from './helpers.js';
 
 // --- temp home (decided before the settings module is imported) -------------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-settings-unit-'));
@@ -40,11 +41,6 @@ const {
  * Force a strictly-increasing mtime so the mtime-keyed cache busts even when
  * two rewrites land in the same millisecond (same idiom as pricing.test.ts).
  */
-let mtimeTick = Math.floor(Date.now() / 1000);
-const bumpMtime = (path: string): void => {
-  mtimeTick += 2;
-  utimesSync(path, mtimeTick, mtimeTick);
-};
 
 /** Write settings.json directly (bypassing saveSettings) with a fresh mtime. */
 const writeSettings = (data: Record<string, unknown>): void => {

@@ -2,7 +2,6 @@ import { describe, expect, it } from 'vitest';
 import type { SubagentRun, ThreadItem } from '@claudescope/shared';
 import {
   blockText,
-  buildMatches,
   buildSearchCorpus,
   findMatches,
   revealForMatch,
@@ -34,7 +33,7 @@ describe('blockText', () => {
   });
 });
 
-describe('buildMatches', () => {
+describe('findMatches over a one-shot corpus', () => {
   const thread: ThreadItem[] = [
     turn('t1', 'assistant', [
       { kind: 'text', type: 'text', text: 'a needle and another needle' }, // 2 occurrences
@@ -55,7 +54,7 @@ describe('buildMatches', () => {
   ];
 
   it('returns one match per occurrence, in order, with per-block occurrence index', () => {
-    const m = buildMatches(thread, [], noMap, 'needle', 'all');
+    const m = findMatches(buildSearchCorpus(thread, [], noMap), 'needle', 'all');
     expect(m).toHaveLength(3);
     expect(m[0]).toMatchObject({ blockId: 't1:0', occurrenceInBlock: 0 });
     expect(m[1]).toMatchObject({ blockId: 't1:0', occurrenceInBlock: 1 });
@@ -63,19 +62,19 @@ describe('buildMatches', () => {
   });
 
   it('includes subagent matches tagged with the subagent id (orphan run)', () => {
-    const m = buildMatches(thread, subagents, noMap, 'needle', 'all');
+    const m = findMatches(buildSearchCorpus(thread, subagents, noMap), 'needle', 'all');
     const sub = m.find((x) => x.subagentId === 's1');
     expect(sub).toMatchObject({ blockId: 'su1:0', subagentId: 's1' });
   });
 
   it('respects the role filter', () => {
-    expect(buildMatches(thread, subagents, noMap, 'needle', 'user')).toHaveLength(0);
-    expect(buildMatches(thread, subagents, noMap, 'needle', 'assistant').length).toBe(4);
+    expect(findMatches(buildSearchCorpus(thread, subagents, noMap), 'needle', 'user')).toHaveLength(0);
+    expect(findMatches(buildSearchCorpus(thread, subagents, noMap), 'needle', 'assistant').length).toBe(4);
   });
 
   it('is empty for a blank query and case-insensitive otherwise', () => {
-    expect(buildMatches(thread, [], noMap, '  ', 'all')).toHaveLength(0);
-    expect(buildMatches(thread, [], noMap, 'NEEDLE', 'all')).toHaveLength(3);
+    expect(findMatches(buildSearchCorpus(thread, [], noMap), '  ', 'all')).toHaveLength(0);
+    expect(findMatches(buildSearchCorpus(thread, [], noMap), 'NEEDLE', 'all')).toHaveLength(3);
   });
 });
 
@@ -128,15 +127,6 @@ describe('buildSearchCorpus / findMatches', () => {
     const m = findMatches(corpus, 'find the needle', 'all');
     expect(m).toHaveLength(1);
     expect(m[0]).toMatchObject({ blockId: 't2:0' });
-  });
-
-  it('matches buildMatches output for the same inputs', () => {
-    const corpus = buildSearchCorpus(thread, [orphanRun], byToolUse);
-    for (const filter of ['all', 'user', 'assistant'] as const) {
-      expect(findMatches(corpus, 'needle', filter)).toEqual(
-        buildMatches(thread, [orphanRun], byToolUse, 'needle', filter),
-      );
-    }
   });
 
   it('applies the role filter at scan time on an unfiltered corpus', () => {

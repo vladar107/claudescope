@@ -3,8 +3,7 @@
  *
  * Every normalizer walks `JSON.parse` output from a transcript it does not
  * control, so a missing or wrong-typed field must degrade rather than throw.
- * These three coercions were copy-pasted into all seven normalizers; `str` and
- * `num` were byte-identical, and `rec` had drifted into two variants (see below).
+ * Shared by every TS normalizer.
  */
 
 /** A string, or `''` — never `undefined`, so callers can use it directly. */

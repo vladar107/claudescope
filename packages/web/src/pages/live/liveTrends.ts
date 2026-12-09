@@ -5,7 +5,7 @@ const RATE_MINUTES = 10;
 const BUSY_MINUTES = 5;
 const MINUTE_MS = 60_000;
 
-export const NOTIFY_KEY = 'claudescope.live.notify';
+const NOTIFY_KEY = 'claudescope.live.notify';
 
 export function readNotify(): boolean {
   try {

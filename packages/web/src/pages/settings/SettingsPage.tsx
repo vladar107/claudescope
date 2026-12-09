@@ -1,5 +1,5 @@
 /**
- * Settings page, laid out after the design mockup: header with Save Changes,
+ * Settings page: header with Save Changes,
  * a Service Lifecycle tile row (controls the INDEXER — the HTTP server stays
  * terminal-only), Global Configuration | Appearance side by side, a full-width
  * Path Configuration card, and Advanced Runtime with the danger zone.
@@ -67,7 +67,7 @@ function formatUptime(startedAt: string): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-/** One big square action tile (mockup's lifecycle buttons). */
+/** One big square action tile for the lifecycle buttons. */
 function ActionTile({
   icon: Icon,
   label,
@@ -315,7 +315,7 @@ export function SettingsPage() {
 
   return (
     <div className="tv-settings">
-      {/* ---- Header: title + Save Changes (mockup top bar) ---------------- */}
+      {/* ---- Header: title + Save Changes ---------------- */}
       <header className="tv-settings__header">
         <h1 className="tv-page-title">Settings</h1>
         <div className="tv-settings__header-actions">

@@ -25,6 +25,7 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { SessionSort } from '@claudescope/shared';
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
 
 // --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-paging-'));
@@ -38,7 +39,6 @@ const CWD = '/tmp/pagingProj';
 const TIED_COUNT = 48;
 const TOTAL = TIED_COUNT + 4;
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 interface Fixture {
   id: string;

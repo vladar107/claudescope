@@ -39,6 +39,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-antigravity-'));
 const geminiHome = join(work, 'gemini');
@@ -118,7 +119,6 @@ const otherHome = (conv: string, name: string): string =>
 const PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
-const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
 const at = (s: number): string => `2026-07-01T12:00:${String(s).padStart(2, '0')}Z`;
 
 /** One transcript_full.jsonl step record. */

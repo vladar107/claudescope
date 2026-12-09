@@ -9,7 +9,7 @@ import { join } from 'node:path';
 /** Epoch seconds of `2026-08-01T09:00:00Z`, the base every fixture times from. */
 export const FREEHAND_T0 = Date.parse('2026-08-01T09:00:00.000Z') / 1000;
 
-export interface FreehandFixture {
+interface FreehandFixture {
   /** Extra `session.json` fields (`title`, `interactive`, …). */
   info?: Record<string, unknown>;
   /** `task.md` — the first message of a headless run. */

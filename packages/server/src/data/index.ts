@@ -1299,7 +1299,6 @@ export async function requestRelink(): Promise<void> {
  * current pricing, since every event is re-stamped at load time.
  */
 export async function rebuildIndex(): Promise<ReindexResponse> {
-  // Already rebuilding → join the in-flight rebuild.
   if (rebuilding && inFlight) return inFlight;
   const prior = inFlight;
   // Set synchronously — before the prior pass drains — so a second rebuild

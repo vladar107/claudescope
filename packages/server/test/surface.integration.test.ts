@@ -19,6 +19,7 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 import type { FastifyInstance } from 'fastify';
 import type { ProjectMeta, ReindexResponse, SessionMeta } from '@claudescope/shared';
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
+import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-surface-'));
 const projectsDir = join(work, 'projects');
@@ -28,7 +29,6 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const CWD = '/tmp/surfproj';
 
-const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
 function row(opts: {
   uuid: string;

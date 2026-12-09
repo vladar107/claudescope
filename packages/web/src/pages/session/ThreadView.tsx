@@ -33,7 +33,7 @@ import { SessionSearchContext } from './SearchContext.js';
 import { blockRevealId } from './search.js';
 
 /** DOM id for a subagent block, used as the jump-menu / deep-link anchor. */
-export function subagentAnchor(agentId: string): string {
+function subagentAnchor(agentId: string): string {
   return `subagent-${agentId}`;
 }
 
