@@ -19,20 +19,9 @@ import type { ExtensionsResponse, MemoryResponse } from '@claudescope/shared';
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-freehand-ext-')));
 const home = join(work, 'freehand');
 
-process.env.CLAUDE_PROJECTS_DIR = join(work, 'claude-empty', 'projects');
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty', 'sessions');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty', 'sessions');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty', 'sessions');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.OPENCODE_CONFIG_DIR = join(work, 'opencode-config-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty', 'sessions');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty', 'sessions');
 process.env.FREEHAND_SESSIONS_DIR = join(home, 'sessions');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 function writeFixtures(): void {
   mkdirSync(join(home, 'sessions'), { recursive: true });

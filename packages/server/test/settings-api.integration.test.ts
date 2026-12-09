@@ -19,22 +19,13 @@ import type { FastifyInstance } from 'fastify';
 const work = mkdtempSync(join(tmpdir(), 'claudescope-settings-api-'));
 const home = join(work, 'home');
 const settingsPath = join(home, 'settings.json');
-const claudeDir = join(work, 'claude-empty');
+const claudeDir = join(work, 'claude');
 const grokDirA = join(work, 'grok-a');
 const grokDirB = join(work, 'grok-b');
 
 process.env.CLAUDE_PROJECTS_DIR = claudeDir; // env-sourced row + shadow-warning test
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-empty-desktop');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = home;
-process.env.REINDEX_INTERVAL_MS = '0';
 // The point of this suite: the grok dir comes from settings.json, NOT env.
 // resolveSetting reads env per call, so an inherited var would shadow the file.
 delete process.env.GROK_SESSIONS_DIR;

@@ -33,23 +33,9 @@ const work = mkdtempSync(join(tmpdir(), 'claudescope-cacheprune-'));
 const home = join(work, 'home');
 const codexDir = join(work, 'codex');
 
-process.env.CLAUDE_PROJECTS_DIR = join(work, 'claude-empty');
 process.env.CODEX_SESSIONS_DIR = codexDir;
-for (const v of [
-  'JUNIE_SESSIONS_DIR',
-  'PI_SESSIONS_DIR',
-  'OPENCODE_DATA_DIR',
-  'COPILOT_SESSIONS_DIR',
-  'ANTIGRAVITY_CLI_DIR',
-  'ANTIGRAVITY_DIR',
-  'GROK_SESSIONS_DIR',
-  'FREEHAND_SESSIONS_DIR',
-]) {
-  process.env[v] = join(work, `${v.toLowerCase()}-empty`);
-}
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = home;
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const SECRET = 'sk-cache-prune-must-not-outlive-the-source-9f2b';
 const ts = (s: number) => new Date(Date.UTC(2026, 2, 1, 10, 0, s)).toISOString();

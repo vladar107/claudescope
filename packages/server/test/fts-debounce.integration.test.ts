@@ -33,22 +33,8 @@ const work = mkdtempSync(join(tmpdir(), 'claudescope-fts-debounce-'));
 const projectsDir = join(work, 'projects');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-for (const v of [
-  'CODEX_SESSIONS_DIR',
-  'JUNIE_SESSIONS_DIR',
-  'PI_SESSIONS_DIR',
-  'OPENCODE_DATA_DIR',
-  'COPILOT_SESSIONS_DIR',
-  'ANTIGRAVITY_CLI_DIR',
-  'ANTIGRAVITY_DIR',
-  'GROK_SESSIONS_DIR',
-  'FREEHAND_SESSIONS_DIR',
-]) {
-  process.env[v] = join(work, `${v.toLowerCase()}-empty`);
-}
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 // A window no test can cross by elapsing, so every rebuild after the first is
 // one the debounce had to be told about. Read at module load, so it must be set
 // before the first dynamic import below (and it overrides the vitest env pin).

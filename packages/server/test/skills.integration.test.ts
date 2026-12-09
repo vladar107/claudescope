@@ -27,20 +27,8 @@ const projectsDir = join(claudeHome, 'projects');
 const pluginCache = join(work, 'plugin-cache', 'myplug');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-// Isolate from every real agent home so this Claude-only suite stays deterministic.
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty', 'sessions');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty', 'sessions');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty', 'sessions');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.OPENCODE_CONFIG_DIR = join(work, 'opencode-config-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty', 'sessions');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty', 'sessions');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty', 'sessions');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 

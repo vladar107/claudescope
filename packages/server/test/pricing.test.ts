@@ -38,18 +38,8 @@ const dbPath = join(work, 'index.duckdb');
 process.env.PRICING_PATH = pricingPath;
 process.env.FETCHED_PRICING_PATH = fetchedPath;
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-empty-desktop');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.DUCKDB_PATH = dbPath;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 process.env.PRICING_REFRESH_INTERVAL_MS = '0';
 
 /** A base pricing config with one exact model, families, and a default. */

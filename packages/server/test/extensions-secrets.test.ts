@@ -29,6 +29,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
 import { collectExtensions } from '../src/data/extensions.js';
+import { DERIVED_SOURCE_ENV, SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
 
 type Kind = 'mcpServers' | 'hooks' | 'plugins';
 
@@ -40,20 +41,7 @@ interface Ctx {
   file: (path: string, content: string | object, opts?: { bundle?: boolean }) => string;
 }
 
-const ENV_VARS = [
-  'CLAUDE_PROJECTS_DIR',
-  'CODEX_SESSIONS_DIR',
-  'JUNIE_SESSIONS_DIR',
-  'PI_SESSIONS_DIR',
-  'COPILOT_SESSIONS_DIR',
-  'GROK_SESSIONS_DIR',
-  'FREEHAND_SESSIONS_DIR',
-  'OPENCODE_CONFIG_DIR',
-  'OPENCODE_DATA_DIR',
-  'OPENCODE_DB_PATH',
-  'ANTIGRAVITY_CLI_DIR',
-  'ANTIGRAVITY_DIR',
-];
+const ENV_VARS = [...Object.keys(SANDBOXED_SOURCE_ENV), ...DERIVED_SOURCE_ENV];
 
 /** A plugin bundle with a secret in its `.mcp.json` env/args and its hook command. */
 function bundle(ctx: Ctx, dir: string, tag: string): void {

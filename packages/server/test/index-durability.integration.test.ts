@@ -36,23 +36,9 @@ const projectsDir = join(work, 'projects');
 const pricingPath = join(work, 'pricing.json');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-for (const v of [
-  'CODEX_SESSIONS_DIR',
-  'JUNIE_SESSIONS_DIR',
-  'PI_SESSIONS_DIR',
-  'OPENCODE_DATA_DIR',
-  'COPILOT_SESSIONS_DIR',
-  'ANTIGRAVITY_CLI_DIR',
-  'ANTIGRAVITY_DIR',
-  'GROK_SESSIONS_DIR',
-  'FREEHAND_SESSIONS_DIR',
-]) {
-  process.env[v] = join(work, `${v.toLowerCase()}-empty`);
-}
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.PRICING_PATH = pricingPath;
-process.env.REINDEX_INTERVAL_MS = '0';
 
 /** chmod(000) only bites for a non-root POSIX user. */
 const canMakeUnreadable =

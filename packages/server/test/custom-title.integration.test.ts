@@ -14,22 +14,8 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 const work = mkdtempSync(join(tmpdir(), 'claudescope-custom-title-'));
 const projectsDir = join(work, 'projects');
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-for (const v of [
-  'CODEX_SESSIONS_DIR',
-  'JUNIE_SESSIONS_DIR',
-  'PI_SESSIONS_DIR',
-  'OPENCODE_DATA_DIR',
-  'COPILOT_SESSIONS_DIR',
-  'ANTIGRAVITY_CLI_DIR',
-  'ANTIGRAVITY_DIR',
-  'GROK_SESSIONS_DIR',
-  'FREEHAND_SESSIONS_DIR',
-]) {
-  process.env[v] = join(work, `${v.toLowerCase()}-empty`);
-}
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const CWD = '/tmp/customtitleproj';
 const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';

@@ -17,6 +17,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['packages/*/test/**/*.test.ts'],
+    setupFiles: ['packages/server/test/sandbox-env.ts'],
     env: {
       // In production the json/fts extensions are downloaded into the state dir
       // (see DUCKDB_EXTENSION_DIR in config.ts), but tests spin up a throwaway

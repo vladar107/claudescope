@@ -23,18 +23,9 @@ const projectsDir = join(work, 'projects');
 const junieDir = join(work, 'junie');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
 process.env.JUNIE_SESSIONS_DIR = junieDir;
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
-process.env.ANTIGRAVITY_CLI_DIR = join(work, 'antigravity-empty');
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-empty-desktop');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 const jsonl = (events: unknown[]): string => events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 const ts = (s: number) => `2026-01-01T10:00:${String(s).padStart(2, '0')}.000Z`;
@@ -147,7 +138,6 @@ let app: FastifyInstance | undefined;
 beforeAll(async () => {
   writeClaudeFixture();
   writeJunieFixture();
-  mkdirSync(join(work, 'codex-empty'), { recursive: true });
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');

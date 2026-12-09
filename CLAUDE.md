@@ -145,6 +145,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
 - **Tests:** run `npm test` and `npm run typecheck` after changes. Add tests only
   when the logic warrants it (the integration suite builds a real DuckDB index
   from synthetic fixtures in a temp dir — never touches any real agent source).
+  `test/sandbox-env.ts` (vitest `setupFiles`) points every agent source and
+  `CLAUDESCOPE_HOME` into a throwaway home before each test file; a test sets
+  only the env its fixtures use, never an empty placeholder per agent.
   **Keep tests focused on the weird stuff** — the hard, bug-prone domain edges,
   not happy-path glue: malformed/truncated JSONL, subagent correlation, cost
   dedup-by-`message.id`, stale-cache / index-corruption recovery, pricing refresh

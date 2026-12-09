@@ -44,19 +44,9 @@ const work = mkdtempSync(join(tmpdir(), 'claudescope-antigravity-'));
 const geminiHome = join(work, 'gemini');
 const cliDir = join(geminiHome, 'antigravity-cli');
 
-process.env.CLAUDE_PROJECTS_DIR = join(work, 'claude-empty');
-process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
-process.env.JUNIE_SESSIONS_DIR = join(work, 'junie-empty');
-process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
-process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
-process.env.COPILOT_SESSIONS_DIR = join(work, 'copilot-empty');
 process.env.ANTIGRAVITY_CLI_DIR = cliDir;
-process.env.ANTIGRAVITY_DIR = join(work, 'antigravity-desktop-empty');
-process.env.GROK_SESSIONS_DIR = join(work, 'grok-empty');
-process.env.FREEHAND_SESSIONS_DIR = join(work, 'freehand-empty');
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0';
 
 // Real UUID-shaped ids: the parent↔child linkage is extracted from the transcript
 // text via a UUID regex (`sender=`, "Conversation ID:"), so ids must look real.
