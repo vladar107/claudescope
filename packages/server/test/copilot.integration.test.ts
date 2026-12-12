@@ -140,6 +140,18 @@ function writeSession2(): void {
       permissionRequest: { kind: 'write', toolCallId: 'call-deny', intention: 'Edit file', fileName: '/tmp/cproj/CLAUDE.md', diff: '@@ -1 +1 @@\n-x\n+y' },
     }),
     ev('permission.completed', { requestId: 'r1', toolCallId: 'call-deny', result: { kind: 'denied-interactively-by-user' } }),
+    // Current runtimes end a denied call with a failed tool.execution_complete,
+    // and `toolCallId` on the completion is optional: the request names the call.
+    ev('assistant.message', { messageId: 'm3', model: 'gpt-5-mini', content: '', toolRequests: [{ toolCallId: 'call-rule', name: 'bash', arguments: { command: 'git push' } }] }),
+    ev('permission.requested', { requestId: 'r2', permissionRequest: { kind: 'shell', toolCallId: 'call-rule', fullCommandText: 'git push' } }),
+    ev('permission.completed', { requestId: 'r2', result: { kind: 'denied-by-rules', rules: [] } }),
+    ev('tool.execution_complete', { toolCallId: 'call-rule', success: false, error: { message: 'Permission denied' } }),
+    // The Assisted Permissions judge saves its "no" as the user's kind.
+    ev('assistant.message', { messageId: 'm4', model: 'gpt-5-mini', content: '', toolRequests: [{ toolCallId: 'call-judge', name: 'bash', arguments: { command: 'rm -rf dist' } }] }),
+    ev('permission.completed', { requestId: 'r3', toolCallId: 'call-judge', decisionSource: 'assisted_approval', result: { kind: 'denied-interactively-by-user' } }),
+    // An ordinary failure whose text only looks like a denial.
+    ev('assistant.message', { messageId: 'm5', model: 'gpt-5-mini', content: '', toolRequests: [{ toolCallId: 'call-ssh', name: 'bash', arguments: { command: 'git fetch' } }] }),
+    ev('tool.execution_complete', { toolCallId: 'call-ssh', success: false, result: { content: 'Permission denied (publickey).' } }),
     ev('abort', { reason: 'user_initiated' }),
   ]);
 }
@@ -334,7 +346,7 @@ describe('copilot session detail', () => {
 });
 
 describe('copilot refusals', () => {
-  it('reads a denied permission as a refusal of the call it answers', async () => {
+  it('reads each denial kind as a refusal of the call it answers', async () => {
     const { getConnection, queryRows } = await import('../src/db/duckdb.js');
     const { connectors } = await import('../src/connectors/registry.js');
     const copilot = connectors.find((c) => c.id === 'copilot')!;
@@ -342,9 +354,15 @@ describe('copilot refusals', () => {
       await getConnection(),
       `SELECT ${copilot.refusalKindSql!('e.tool_error_text')} AS kind, p.tool_names AS tools
        FROM events e LEFT JOIN events p ON p.file_path = e.file_path AND p.uuid = e.parent_uuid
-       WHERE e.session_id = 'copilot-sess-2' AND e.tool_error_count > 0`,
+       WHERE e.session_id = 'copilot-sess-2' AND e.tool_error_count > 0
+       ORDER BY e.ts`,
     );
-    expect(rows).toEqual([{ kind: 'permission', tools: 'edit' }]);
+    expect(rows).toEqual([
+      { kind: 'user', tools: 'edit' },
+      { kind: 'permission rule', tools: 'Bash' },
+      { kind: 'assisted approval', tools: 'Bash' },
+      { kind: null, tools: 'Bash' },
+    ]);
   });
 });
 

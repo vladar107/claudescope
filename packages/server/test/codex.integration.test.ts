@@ -287,6 +287,55 @@ function writeLocalRollout(): string {
   return file;
 }
 
+/**
+ * Refused calls: Codex answers one with its refusal text alone (no exit code,
+ * no `is_error`), and inside the `exec` wrapper the refusal fails the script —
+ * nested in a `CreateProcess` debug string when a nested tool was refused.
+ * The last call is an ordinary script failure, which is no refusal.
+ */
+function writeRefusalRollout(): string {
+  const dir = join(codexDir, '2026', '01', '08');
+  mkdirSync(dir, { recursive: true });
+  const file = join(dir, 'rollout-2026-01-08T09-00-00-019f8888-aaaa-7bbb-8ccc-000000000008.jsonl');
+  const scriptFailed = (error: string) => [
+    { type: 'input_text', text: 'Script failed\nWall time 4.2 seconds\nOutput:\n' },
+    { type: 'input_text', text: `Script error:\n${error}` },
+  ];
+  const nestedGuardian =
+    'exec_command failed for `/bin/zsh -lc \'git push -u origin fix/x\'`: CreateProcess { message: "Rejected(\\"This action was rejected due to unacceptable risk.\\\\nReason: Pushing is an external side effect the user did not ask for.\\\\nThe agent must not attempt to achieve the same outcome via workaround.\\")" }';
+  const reviewFailed =
+    "This action was rejected due to unacceptable risk.\nReason: Automatic approval review failed: You've hit your usage limit.\nThe agent must not attempt to achieve the same outcome via workaround.";
+  const refusedPatch = '*** Begin Patch\n*** Update File: /tmp/codexproj/refused.ts\n@@\n-a\n+b\n*** End Patch';
+  writeFileSync(
+    file,
+    jsonl([
+      { type: 'session_meta', timestamp: ts(0), payload: { id: 'codex-refusals', cwd: '/tmp/codexproj', cli_version: '0.173.0', model_provider: 'openai' } },
+      { type: 'turn_context', timestamp: ts(0), payload: { model: 'gpt-5.4', cwd: '/tmp/codexproj' } },
+      { type: 'response_item', timestamp: ts(1), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'ship the fix' }] } },
+      { type: 'response_item', timestamp: ts(2), payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call_rg1', input: 'text(await tools.exec_command({ cmd: "git push -u origin fix/x" }));' } },
+      { type: 'response_item', timestamp: ts(3), payload: { type: 'custom_tool_call_output', call_id: 'call_rg1', output: scriptFailed(nestedGuardian) } },
+      { type: 'response_item', timestamp: ts(4), payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call_rg2', input: 'text(await tools.exec_command({ cmd: "rm -rf build" }));' } },
+      { type: 'response_item', timestamp: ts(5), payload: { type: 'custom_tool_call_output', call_id: 'call_rg2', output: scriptFailed(reviewFailed) } },
+      { type: 'response_item', timestamp: ts(6), payload: { type: 'function_call', name: 'exec_command', arguments: '{"cmd":"git push --force"}', call_id: 'call_rg3' } },
+      { type: 'response_item', timestamp: ts(7), payload: { type: 'function_call_output', call_id: 'call_rg3', output: 'This action was rejected due to unacceptable risk.\nReason: Force-pushing rewrites shared history.' } },
+      { type: 'response_item', timestamp: ts(8), payload: { type: 'function_call', name: 'exec_command', arguments: '{"cmd":"npm publish"}', call_id: 'call_ru1' } },
+      { type: 'response_item', timestamp: ts(9), payload: { type: 'function_call_output', call_id: 'call_ru1', output: 'exec command rejected by user' } },
+      { type: 'response_item', timestamp: ts(10), payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'call_ru2', input: refusedPatch } },
+      { type: 'response_item', timestamp: ts(11), payload: { type: 'custom_tool_call_output', call_id: 'call_ru2', output: 'patch rejected by user' } },
+      // The user's "no" to a nested call, after output the script printed.
+      { type: 'response_item', timestamp: ts(12), payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call_ru3', input: 'text("checking"); text(await tools.exec_command({ cmd: "npm publish" }));' } },
+      { type: 'response_item', timestamp: ts(13), payload: { type: 'custom_tool_call_output', call_id: 'call_ru3', output: [
+        { type: 'input_text', text: 'Script failed\nWall time 1.0 seconds\nOutput:\nchecking\n' },
+        { type: 'input_text', text: 'Script error:\nexec_command failed for `/bin/zsh -lc \'npm publish\'`: CreateProcess { message: "Rejected(\\"rejected by user\\")" }' },
+      ] } },
+      { type: 'response_item', timestamp: ts(14), payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call_rf1', input: 'text(await tools.nope());' } },
+      { type: 'response_item', timestamp: ts(15), payload: { type: 'custom_tool_call_output', call_id: 'call_rf1', output: scriptFailed('TypeError: tools.nope is not a function') } },
+      { type: 'response_item', timestamp: ts(16), payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'everything I tried was refused' }] } },
+    ]),
+  );
+  return file;
+}
+
 /** A pathless bootstrap-only turn followed by the genuine user prompt. */
 function writeBootstrapOnlyRollout(): string {
   const dir = join(codexDir, '2026', '01', '04');
@@ -485,6 +534,7 @@ beforeAll(async () => {
   writeThinkingOnlyRollout();
   writeGuardianModelSwitchRollouts();
   writeCompactionRollout();
+  writeRefusalRollout();
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
@@ -518,6 +568,7 @@ describe('Codex session indexing', () => {
       'codex-gone',
       'codex-guardian-ghost-parent',
       'codex-local-1',
+      'codex-refusals',
       'codex-sess-1',
       'codex-switch-parent',
       'codex-thinking-only',
@@ -990,6 +1041,32 @@ describe('Codex session detail', () => {
     const allText = JSON.stringify(detail.thread);
     expect(allText).toContain('orphan probe text');
     expect(allText).toContain('orphan done');
+  });
+});
+
+describe('Codex refusals', () => {
+  it('flags refused calls and failed scripts as errors and reads who refused', async () => {
+    const { connectors } = await import('../src/connectors/registry.js');
+    const codex = connectors.find((c) => c.id === 'codex')!;
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT ${codex.refusalKindSql!('e.tool_error_text')} AS kind, p.tool_names AS tools
+       FROM events e LEFT JOIN events p ON p.file_path = e.file_path AND p.uuid = e.parent_uuid
+       WHERE e.session_id = 'codex-refusals' AND e.tool_error_count > 0
+       ORDER BY e.ts`,
+    );
+    expect(rows).toEqual([
+      { kind: 'auto review', tools: 'exec' },
+      { kind: 'auto review failure', tools: 'exec' },
+      { kind: 'auto review', tools: 'Bash' },
+      { kind: 'user', tools: 'Bash' },
+      { kind: 'user', tools: 'apply_patch' },
+      { kind: 'user', tools: 'exec' },
+      { kind: null, tools: 'exec' },
+    ]);
+    // The refused patch changed nothing on disk, so Files changed never lists it.
+    const edits = await queryRows(await getConnection(), `SELECT count(*) AS n FROM file_edits WHERE file_path LIKE '%refused.ts'`);
+    expect(Number(edits[0]!.n)).toBe(0);
   });
 });
 

@@ -238,9 +238,11 @@ function toolPartBlocks(data: Record<string, unknown>): ToolBlocks {
     use = { type: 'tool_use', id: callID, name: tool, input };
   }
   // `read` output is wrapped in <path>/<type>/<content> — unwrap it; others raw.
+  // A refused or failed call has no output: its reason is in `state.error`.
+  const body = tool === 'read' ? unwrapReadOutput(output) : output;
   return {
     uses: [use],
-    results: terminal ? [result(callID, tool === 'read' ? unwrapReadOutput(output) : output)] : [],
+    results: terminal ? [result(callID, body || str(state.error))] : [],
   };
 }
 

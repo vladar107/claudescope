@@ -178,6 +178,22 @@ function writeDb(): void {
   part.run('dp1', 'du1', 'ses_dangling', 4001, 4001, JSON.stringify({ type: 'text', text: 'orphaned child prompt' }));
   msg.run('y1u', 'ses_cyc1', 5000, 5000, JSON.stringify({ role: 'user', time: { created: 5000 } }));
   part.run('y1p', 'y1u', 'ses_cyc1', 5001, 5001, JSON.stringify({ type: 'text', text: 'cycle one prompt' }));
+  // Failed calls carry no output, only `state.error`: the user's reject (the
+  // current text and the `toString()` form early 1.x stored), a deny rule, and
+  // an ordinary failure that is no refusal.
+  const failed: [string, string][] = [
+    ['bash', 'The user rejected permission to use this specific tool call.'],
+    ['edit', 'Error: The user rejected permission to use this specific tool call. You may try again with different parameters.'],
+    ['bash', 'The user has specified a rule which prevents you from using this specific tool call. Here are some of the relevant rules [{"permission":"bash","pattern":"git push*","action":"deny"}]'],
+    ['bash', 'Tool execution failed: The user rejected permission to use this specific tool call.'],
+  ];
+  failed.forEach(([tool, error], i) => {
+    const t = 5010 + i * 10;
+    msg.run(`y1a${i}`, 'ses_cyc1', t, t, JSON.stringify({ role: 'assistant', modelID: 'gpt-5.4-mini-fast', providerID: 'openai', time: { created: t } }));
+    part.run(`y1t${i}`, `y1a${i}`, 'ses_cyc1', t + 1, t + 1, JSON.stringify({
+      type: 'tool', tool, callID: `call_f${i}`, state: { status: 'error', input: {}, error, time: { start: t, end: t + 1 } },
+    }));
+  });
   msg.run('y2u', 'ses_cyc2', 5000, 5000, JSON.stringify({ role: 'user', time: { created: 5000 } }));
   part.run('y2p', 'y2u', 'ses_cyc2', 5001, 5001, JSON.stringify({ type: 'text', text: 'cycle two prompt' }));
   db.close();
@@ -353,6 +369,27 @@ describe('opencode session detail', () => {
     const detail = (await get('/api/sessions/ses_dangling')).json();
     expect(detail.subagents).toEqual([]);
     expect(JSON.stringify(detail.thread)).toContain('orphaned child prompt');
+  });
+});
+
+describe('opencode refusals', () => {
+  it('keeps the error of a failed call and reads who refused it', async () => {
+    const { getConnection, queryRows } = await import('../src/db/duckdb.js');
+    const { connectors } = await import('../src/connectors/registry.js');
+    const opencode = connectors.find((c) => c.id === 'opencode')!;
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT ${opencode.refusalKindSql!('e.tool_error_text')} AS kind, p.tool_names AS tools
+       FROM events e LEFT JOIN events p ON p.file_path = e.file_path AND p.uuid = e.parent_uuid
+       WHERE e.session_id = 'ses_cyc1' AND e.tool_error_count > 0
+       ORDER BY e.ts`,
+    );
+    expect(rows).toEqual([
+      { kind: 'user', tools: 'Bash' },
+      { kind: 'user', tools: 'edit' },
+      { kind: 'permission rule', tools: 'Bash' },
+      { kind: null, tools: 'Bash' },
+    ]);
   });
 });
 

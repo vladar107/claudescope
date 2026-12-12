@@ -148,3 +148,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0121 | [Optimize skill and per-harness insights](./0121-optimize-skill-harness-insights.md) | done |
 | 0122 | [FreeHand: map legacy apply_patch calls to file edits](./0122-freehand-apply-patch.md) | done |
 | 0123 | [Unused-MCP insights for Codex, Copilot and FreeHand](./0123-mcp-attribution-codex-copilot-freehand.md) | done |
+| 0124 | [Refused calls for opencode, Codex and Copilot](./0124-refusal-signals-opencode-codex-copilot.md) | done |

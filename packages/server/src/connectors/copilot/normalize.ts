@@ -70,11 +70,39 @@ import { num, rec, str } from '../json.js';
  * (`CopilotEvent` below is the raw on-disk line, not this.)
  */
 /**
- * The result text a denied permission is projected to. Every `denied-*` kind
- * (the user's "no" and a rule's) gets it, so it names a refusal, not who
- * refused; `copilotRefusalKindSql` matches it.
+ * The result text a denied permission is projected to, one per refusal kind,
+ * so the user's "no", a rule's and an automatic decision read apart; the
+ * connector's `refusalKindSql` maps each back to its key. The Assisted
+ * Permissions judge saves its denials as `denied-interactively-by-user` too:
+ * only `decisionSource` tells them from a person's. A `denied-*` kind not
+ * listed here projects to `Permission denied (<kind>).`
  */
-export const COPILOT_DENIED_TEXT = 'Permission denied by the user.';
+export const COPILOT_DENIED_TEXTS = {
+  user: 'Permission denied by the user.',
+  'assisted approval': 'Permission denied by assisted approval.',
+  'permission rule': 'Permission denied by a permission rule.',
+  'no approval rule': 'Permission denied: no approval rule allows it and the user could not be asked.',
+  'content exclusion policy': 'Permission denied by a content exclusion policy.',
+  'permission hook': 'Permission denied by a permission request hook.',
+} as const;
+
+function deniedText(kind: string, decisionSource: string): string {
+  const t = COPILOT_DENIED_TEXTS;
+  switch (kind) {
+    case 'denied-interactively-by-user':
+      return decisionSource === 'assisted_approval' ? t['assisted approval'] : t.user;
+    case 'denied-by-rules':
+      return t['permission rule'];
+    case 'denied-no-approval-rule-and-could-not-request-from-user':
+      return t['no approval rule'];
+    case 'denied-by-content-exclusion-policy':
+      return t['content exclusion policy'];
+    case 'denied-by-permission-request-hook':
+      return t['permission hook'];
+    default:
+      return `Permission denied (${kind}).`;
+  }
+}
 
 export type CopilotThreadEvent = UserEvent | AssistantEvent | SystemEvent;
 
@@ -332,6 +360,8 @@ export function parseCopilotSession(
   // emitting a tool_use, which precedes both the tool.execution_complete and the
   // subagent.started in the stream — so collect them up front.
   const resultById = new Map<string, { content: string; isError: boolean }>();
+  const deniedById = new Map<string, string>();
+  const toolCallByRequest = new Map<string, string>();
   const agentMetaById = new Map<string, { agentType: string; model: string }>();
   const knownAgentIds = new Set<string>();
   // `task` toolRequest descriptions by toolCallId — the Task block and its
@@ -370,14 +400,14 @@ export function parseCopilotSession(
     } else if (ev.type === 'tool.execution_complete') {
       const r = rec(d.result);
       resultById.set(str(d.toolCallId), { content: str(r.content), isError: d.success === false });
+    } else if (ev.type === 'permission.requested') {
+      const id = str(rec(d.permissionRequest).toolCallId);
+      if (id && str(d.requestId)) toolCallByRequest.set(str(d.requestId), id);
     } else if (ev.type === 'permission.completed') {
-      // A denied permission yields no tool.execution_complete; surface the denial
-      // as the tool's result so the (passthrough) tool_use isn't left dangling.
+      // `toolCallId` is optional here; the request names the call otherwise.
       const r = rec(d.result);
-      const id = str(d.toolCallId);
-      if (str(r.kind).startsWith('denied') && !resultById.has(id)) {
-        resultById.set(id, { content: COPILOT_DENIED_TEXT, isError: true });
-      }
+      const id = str(d.toolCallId) || toolCallByRequest.get(str(d.requestId)) || '';
+      if (id && str(r.kind).startsWith('denied')) deniedById.set(id, deniedText(str(r.kind), str(d.decisionSource)));
     } else if (ev.type === 'subagent.started') {
       const id = str(d.toolCallId) || str(ev.agentId);
       if (id) {
@@ -385,6 +415,11 @@ export function parseCopilotSession(
         agentMetaById.set(id, { agentType: str(d.agentName), model: str(d.model) });
       }
     }
+  }
+  // A denied call either ends with a failed tool.execution_complete or none at
+  // all; the denial is why it failed, so its text is the result either way.
+  for (const [id, text] of deniedById) {
+    if (resultById.get(id)?.isError !== false) resultById.set(id, { content: text, isError: true });
   }
   if (!cwd && ws.cwd) cwd = ws.cwd;
   if (!branch && ws.branch) branch = ws.branch;

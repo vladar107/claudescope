@@ -48,6 +48,7 @@ import { compactionRow, type CanonicalRow } from '../canonical.js';
 import { segmentsUnder } from '../sync-files.js';
 import { num, rec, str } from '../json.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
+import { isCodexRefusalOutput } from './refusals.js';
 
 interface CodexLine {
   type?: string;
@@ -1100,7 +1101,7 @@ export function parseRollout(path: string): CodexSession | null {
       // reported ONLY by the envelope's exit code — without this the connector
       // would report a fabricated zero errors for every session.
       const exitCode = execExitCode(output);
-      const isError = pl.is_error === true || (exitCode !== null && exitCode !== 0);
+      const isError = pl.is_error === true || (exitCode !== null && exitCode !== 0) || isCodexRefusalOutput(output);
       blocks.push({
         type: 'tool_result',
         tool_use_id: callId,
@@ -1149,7 +1150,11 @@ export function parseRollout(path: string): CodexSession | null {
       const fan = patchFanout.get(callId);
       const exit = output.match(CUSTOM_ENVELOPE_RE);
       const script = output.match(SCRIPT_ENVELOPE_RE);
-      const isError = pl.is_error === true || (exit !== null && Number(exit[1]) !== 0);
+      const isError =
+        pl.is_error === true ||
+        (exit !== null && Number(exit[1]) !== 0) ||
+        script?.[1] === 'failed' ||
+        isCodexRefusalOutput(output);
       const execSucceeded = pl.is_error === false || script?.[1] === 'completed';
       const execFailed = pl.is_error === true || script?.[1] === 'failed';
       const shouldDemote = fan?.requiresExecSuccess

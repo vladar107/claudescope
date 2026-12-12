@@ -63,3 +63,16 @@ export function opencodePlugins(): PluginEntry[] {
 export function opencodeMcpToolPrefix(server: McpServerEntry): string {
   return `${server.name.replace(/[^a-zA-Z0-9_-]/g, '_')}_`;
 }
+
+/**
+ * Who refused a call, from opencode's own permission errors: the user's
+ * reject (with or without feedback) and a `deny` rule. Early 1.x releases
+ * stored `error.toString()`, so the text may carry an `Error: ` prefix.
+ */
+export function opencodeRefusalKindSql(textExpr: string): string {
+  const t = `ltrim(${textExpr})`;
+  return `CASE
+    WHEN regexp_matches(${t}, '^(Error: )?The user rejected permission to use this specific tool call') THEN 'user'
+    WHEN regexp_matches(${t}, '^(Error: )?The user has specified a rule which prevents you from using this specific tool call') THEN 'permission rule'
+  END`;
+}

@@ -452,16 +452,16 @@ export function connectorsWithoutMcpInvocationSignal(): string[] {
 /**
  * Agents whose transcripts record a refused tool call (by the user, a
  * permission rule or an automatic check) in a shape the connector's
- * `refusalKindSql` recognises. Claude Code writes fixed texts as the failed
- * result; Copilot's normalizer projects a denied permission to one. opencode
- * and Antigravity have refusal texts their normalizers drop or that no
- * transcript has shown yet; Codex's guardian rejections aren't failed
- * results; pi and FreeHand don't ask before a call, and Grok and Junie
- * record no failure at all. `connector-harness-config.test.ts` keeps the
- * table and the hook in step.
+ * `refusalKindSql` recognises. Claude Code and opencode write fixed texts as
+ * the failed result; Copilot's normalizer projects each denial kind to one;
+ * Codex answers a refused call with its refusal text, which its normalizer
+ * flags as a failure. Antigravity has refusal texts no transcript has shown
+ * yet; pi and FreeHand don't ask before a call, and Grok and Junie record no
+ * failure at all. `connector-harness-config.test.ts` keeps the table and the
+ * hook in step.
  */
-const REFUSAL_SIGNAL = new Set(['claude-code', 'copilot']);
-const NO_REFUSAL_SIGNAL = new Set(['codex', 'pi', 'opencode', 'antigravity', 'grok', 'junie', 'freehand']);
+const REFUSAL_SIGNAL = new Set(['claude-code', 'copilot', 'opencode', 'codex']);
+const NO_REFUSAL_SIGNAL = new Set(['pi', 'antigravity', 'grok', 'junie', 'freehand']);
 
 export function hasRefusalSignal(connectorId: string): boolean {
   return REFUSAL_SIGNAL.has(connectorId);
