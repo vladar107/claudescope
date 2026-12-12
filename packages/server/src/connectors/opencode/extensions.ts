@@ -58,3 +58,8 @@ export function opencodePlugins(): PluginEntry[] {
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }
+
+/** opencode names an MCP tool `<server>_<tool>`, each part with `[^a-zA-Z0-9_-]` replaced by `_`. */
+export function opencodeMcpToolPrefix(server: McpServerEntry): string {
+  return `${server.name.replace(/[^a-zA-Z0-9_-]/g, '_')}_`;
+}

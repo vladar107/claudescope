@@ -20,7 +20,7 @@ import type {
   SessionMeta,
   SessionSort,
 } from '@claudescope/shared';
-import { LIVE_DEFAULT_WINDOW_MINUTES, digestToMarkdown } from '@claudescope/shared';
+import { LIVE_DEFAULT_WINDOW_MINUTES, digestToMarkdown, insightsToMarkdown } from '@claudescope/shared';
 import { isMachineId } from '../machine.js';
 import { ApiError, type ApiClient } from './api-client.js';
 import { matchProject, resolveById, resolveByProject, type ResolveResult } from './resolve.js';
@@ -301,6 +301,31 @@ export async function queryDigest(client: ApiClient, args: DigestArgs): Promise<
   });
   if (args.json) return json(res);
   return digestToMarkdown(res).trimEnd();
+}
+
+export interface InsightsArgs {
+  agent: string;
+  project?: string;
+  from?: string;
+  to?: string;
+  timeZone?: string;
+  /** Machine id or name; resolved through {@link resolveMachine}. */
+  machine?: string;
+  json?: boolean;
+}
+
+/** Per-harness insights; the human output is the shared Markdown renderer. */
+export async function queryInsights(client: ApiClient, args: InsightsArgs): Promise<string> {
+  const res = await client.insights({
+    agent: args.agent,
+    project: args.project,
+    from: args.from,
+    to: args.to,
+    timeZone: args.timeZone,
+    machine: await machineIdFor(client, args.machine),
+  });
+  if (args.json) return json(res);
+  return insightsToMarkdown(res).trimEnd();
 }
 
 export interface LiveArgs {

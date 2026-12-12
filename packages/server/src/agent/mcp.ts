@@ -18,7 +18,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import type { MachinesResponse, MemorySource, SessionMeta } from '@claudescope/shared';
-import { truncateText } from '@claudescope/shared';
+import { insightsToMarkdown, truncateText } from '@claudescope/shared';
 import { APP_VERSION } from '../config.js';
 import { ensureDaemon } from '../daemon.js';
 import { ApiClient } from './api-client.js';
@@ -368,6 +368,49 @@ export function createMcpServer(deps: McpDeps): McpServer {
         );
         lines.push(analyticsTotalsLine(res.totals));
         return lines.join('\n');
+      },
+    ),
+  );
+
+  server.registerTool(
+    'get_insights',
+    {
+      description:
+        'Ranked findings on how ONE coding-agent harness is used, each with evidence (session id + ' +
+        'message uuid), a weekly trend, an estimated saving where computable, and the config file the ' +
+        'change belongs in: repeated tool failures, refused calls, interrupts, context pressure, ' +
+        'expensive models on sessions that changed no files, and unused skills, subagents and MCP ' +
+        'servers. Detectors the harness has no data for are listed as unavailable. Default window: ' +
+        'the last 30 calendar days.',
+      inputSchema: z.object({
+        agent: z
+          .string()
+          .describe('Harness id: claude-code, codex, pi, opencode, copilot, antigravity, grok, junie, freehand'),
+        project: z.string().optional().describe('Project id (from list_projects)'),
+        machine: z.string().optional().describe('Machine id or name: only sessions recorded on that machine'),
+        from: z.string().optional().describe('Inclusive start date or ISO timestamp'),
+        to: z.string().optional().describe('Inclusive end date or ISO timestamp'),
+        timeZone: z
+          .string()
+          .optional()
+          .describe('IANA time zone for date-only bounds and weeks (default machine time zone)'),
+      }),
+    },
+    guarded(
+      async (
+        client,
+        args: { agent: string; project?: string; machine?: string; from?: string; to?: string; timeZone?: string },
+      ) => {
+        const machine = args.machine?.trim() ? toolMachineId(await knownMachines(client), args.machine) : undefined;
+        const res = await client.insights({
+          agent: args.agent,
+          project: args.project,
+          from: args.from,
+          to: args.to,
+          timeZone: args.timeZone ?? detectedTimeZone(),
+          machine,
+        });
+        return insightsToMarkdown(res).trimEnd();
       },
     ),
   );

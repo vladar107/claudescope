@@ -1358,6 +1358,115 @@ export interface ErrorAnalyticsResponse {
   rows: ErrorAnalyticsRow[];
 }
 
+// ---------------------------------------------------------------------------
+// Analytics — per-harness insights (plan 0121)
+// ---------------------------------------------------------------------------
+
+/** Every detector the insights route runs, in report order. */
+export const INSIGHT_DETECTORS = [
+  'repeated-tool-error',
+  'denied-calls',
+  'interrupts',
+  'context-pressure',
+  'model-fit',
+  'unused-skill',
+  'unused-subagent',
+  'unused-mcp',
+] as const;
+
+export type InsightDetectorId = (typeof INSIGHT_DETECTORS)[number];
+
+export type InsightSeverity = 'high' | 'medium' | 'low';
+
+/** What a config target holds; a finding names the kinds its change belongs in. */
+export type HarnessConfigKind = 'instructions' | 'settings' | 'hooks' | 'skills' | 'subagents' | 'mcp';
+
+/**
+ * One file or directory of a harness's own configuration. Global paths are
+ * home-contracted (`~/.claude/CLAUDE.md`); project paths are relative to the
+ * repository root (`CLAUDE.md`, `.github/copilot-instructions.md`).
+ */
+export interface HarnessConfigTarget {
+  kind: HarnessConfigKind;
+  scope: 'global' | 'project';
+  path: string;
+  /** What in the file to change, when the file holds more than one thing. */
+  note?: string;
+}
+
+/** One occurrence a finding rests on, addressable with `claudescope session <id> --around <uuid>`. */
+export interface InsightEvidence {
+  sessionId: string;
+  /** The row the occurrence is on; absent when the finding is session-level. */
+  uuid?: string;
+  ts?: string;
+  /** Session title, for the reader. */
+  title?: string;
+  /** A short, redacted excerpt or measurement for this occurrence. */
+  detail?: string;
+}
+
+/** One local calendar week (keyed by its Monday) of a finding's occurrences. */
+export interface InsightWeek {
+  week: string;
+  count: number;
+}
+
+export interface InsightFinding {
+  detector: InsightDetectorId;
+  severity: InsightSeverity;
+  /** One line naming the problem (`npm test fails with ENOENT in 9 sessions`). */
+  title: string;
+  /** What was measured, in a sentence. */
+  detail: string;
+  /** The change to consider, in words; the optimize skill drafts the exact edit. */
+  suggestion: string;
+  occurrences: number;
+  sessions: number;
+  /** Every week of the window, oldest first, zero weeks included. */
+  weekly: InsightWeek[];
+  /** Estimated saving if the change is made; absent when not computable. */
+  estimatedSavings?: { tokens?: number; costUsd?: number; basis: string };
+  /** Capped sample, most recent first. */
+  evidence: InsightEvidence[];
+  /** The skills, subagents or servers a finding is about, when it is about named things. */
+  subjects?: string[];
+  /** Where the change belongs, from the harness's config targets. */
+  targets: HarnessConfigTarget[];
+}
+
+export interface InsightDetectorStatus {
+  detector: InsightDetectorId;
+  available: boolean;
+  /** Why the detector can't run for this harness. */
+  reason?: string;
+}
+
+/** GET /api/analytics/insights query parameters; `agent` is required. */
+export interface InsightsQuery extends AnalyticsDateRangeQuery {
+  /** Connector id of the harness to analyse. */
+  agent: string;
+  /** Project slug id; omit for every project. */
+  project?: string;
+}
+
+/** GET /api/analytics/insights — findings for ONE harness, never mixed across agents. */
+export interface InsightsResponse {
+  connectorId: string;
+  label: string;
+  /** The resolved window (default: the last 30 local days). */
+  from: string;
+  to: string;
+  /** This harness's sessions that started in the window. */
+  sessions: number;
+  /** Ranked: severity, then occurrences. */
+  findings: InsightFinding[];
+  /** Every detector, so an unavailable one reads as such rather than as "no findings". */
+  detectors: InsightDetectorStatus[];
+  /** The harness's config files a change may go into. */
+  config: HarnessConfigTarget[];
+}
+
 /** Digest totals — session-atomic: a session belongs to the range its start falls in. */
 export interface DigestTotals {
   sessions: number;

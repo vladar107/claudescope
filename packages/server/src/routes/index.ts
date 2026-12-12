@@ -25,6 +25,7 @@ import { registerToolsRoute } from './analytics-tools.js';
 import { registerImpactRoute } from './analytics-impact.js';
 import { registerErrorsRoute } from './analytics-errors.js';
 import { registerDigestRoute } from './analytics-digest.js';
+import { registerInsightsRoute } from './analytics-insights.js';
 import { registerSourcesRoute } from './sources.js';
 import { registerMemoryRoute } from './memory.js';
 import { registerSkillsRoute } from './skills.js';
@@ -102,6 +103,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await registerImpactRoute(app);
   await registerErrorsRoute(app);
   await registerDigestRoute(app);
+  await registerInsightsRoute(app);
   await registerSourcesRoute(app);
   await registerMemoryRoute(app);
   await registerSkillsRoute(app);

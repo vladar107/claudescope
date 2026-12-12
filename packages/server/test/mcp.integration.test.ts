@@ -89,10 +89,11 @@ afterAll(async () => {
 });
 
 describe('claudescope mcp tools', () => {
-  it('registers the six tools', async () => {
+  it('registers the seven tools', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'get_analytics',
+      'get_insights',
       'get_memory',
       'get_session',
       'list_projects',

@@ -15,7 +15,8 @@
  * STRICTLY READ-ONLY with respect to ~/.codex — files are only ever read.
  */
 
-import { codexSessionsDir } from '../../settings.js';
+import { join } from 'node:path';
+import { codexHome, codexSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES } from '../sync-files.js';
@@ -33,6 +34,7 @@ import { codexHooks, codexMcpServers, codexPlugins } from './extensions.js';
 import { codexInterAgentSignals } from './inter-agent.js';
 import { codexSkills } from './skills.js';
 import { codexSubagents } from './subagents.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('codex');
 
@@ -189,6 +191,15 @@ export const codexConnector: AgentConnector = {
   mcpServers: codexMcpServers,
   hooks: codexHooks,
   plugins: codexPlugins,
+  harnessConfig: () => [
+    g('instructions', join(codexHome(), 'AGENTS.md')),
+    p('instructions', 'AGENTS.md'),
+    g('settings', join(codexHome(), 'config.toml'), 'approval_policy, sandbox_mode'),
+    g('hooks', join(codexHome(), 'hooks.json')),
+    g('skills', join(codexHome(), 'skills')),
+    g('subagents', join(codexHome(), 'agents')),
+    g('mcp', join(codexHome(), 'config.toml'), 'mcp_servers'),
+  ],
   resumeSpec: (id) => ({
     resumeArgv: ['codex', 'resume', id],
     forkArgv: ['codex', 'fork', id],

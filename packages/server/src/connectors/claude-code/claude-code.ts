@@ -13,17 +13,25 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { RawEvent } from '@claudescope/shared';
-import { claudeProjectsDir } from '../../settings.js';
+import { claudeHome, claudeProjectsDir } from '../../settings.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
 import { globalMemory, memorySlugForCwd, projectMemory } from './memory.js';
-import { claudeCodeHooks, claudeCodeMcpServers, claudeCodePlugins } from './extensions.js';
+import {
+  claudeCodeHooks,
+  claudeCodeMcpServers,
+  claudeCodeMcpToolPrefix,
+  claudeCodePlugins,
+  claudeCodeRefusalKindSql,
+  claudeJsonPath,
+} from './extensions.js';
 import { claudeInterAgentSignals } from './inter-agent.js';
 import { claudeCodeSkills } from './skills.js';
 import { claudeCodeSubagents } from './subagents.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 /**
  * Shared `read_ndjson` options for the line-delimited Claude transcripts.
@@ -533,8 +541,21 @@ export const claudeCodeConnector: AgentConnector = {
   skills: claudeCodeSkills,
   subagents: claudeCodeSubagents,
   mcpServers: claudeCodeMcpServers,
+  mcpToolPrefix: claudeCodeMcpToolPrefix,
+  refusalKindSql: claudeCodeRefusalKindSql,
   hooks: claudeCodeHooks,
   plugins: claudeCodePlugins,
+  harnessConfig: () => [
+    g('instructions', join(claudeHome(), 'CLAUDE.md')),
+    p('instructions', 'CLAUDE.md'),
+    g('settings', join(claudeHome(), 'settings.json'), 'permissions'),
+    p('settings', '.claude/settings.json', 'permissions'),
+    g('hooks', join(claudeHome(), 'settings.json'), 'hooks'),
+    p('hooks', '.claude/settings.json', 'hooks'),
+    g('skills', join(claudeHome(), 'skills')),
+    g('subagents', join(claudeHome(), 'agents')),
+    g('mcp', claudeJsonPath(), 'mcpServers'),
+  ],
   resumeSpec: (id) => ({
     resumeArgv: ['claude', '--resume', id],
     forkArgv: ['claude', '--resume', id, '--fork-session'],

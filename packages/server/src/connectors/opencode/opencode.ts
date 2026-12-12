@@ -13,8 +13,9 @@
  * STRICTLY READ-ONLY with respect to the opencode DB — it is only ever read.
  */
 
+import { join } from 'node:path';
 import { existsSync } from 'node:fs';
-import { opencodeDataDir, opencodeDbPath } from '../../settings.js';
+import { opencodeConfigDir, opencodeDataDir, opencodeDbPath } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
@@ -23,7 +24,8 @@ import { listSessions, readSession, statSession } from './db.js';
 import { buildEvents, taskSpawns, toCanonicalRows } from './normalize.js';
 import { opencodeSkills } from './skills.js';
 import { opencodeSubagents } from './subagents.js';
-import { opencodeMcpServers, opencodePlugins } from './extensions.js';
+import { opencodeMcpServers, opencodeMcpToolPrefix, opencodePlugins } from './extensions.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('opencode');
 
@@ -131,12 +133,22 @@ export const opencodeConnector: AgentConnector = {
   skills: opencodeSkills,
   subagents: opencodeSubagents,
   mcpServers: opencodeMcpServers,
+  mcpToolPrefix: opencodeMcpToolPrefix,
   plugins: opencodePlugins,
   // Synthetic `<dbPath>#<id>` paths can't be fs.stat'ed — probe the DB instead.
   statFile: (filePath) => {
     const { dbPath, sessionId } = parseKey(filePath);
     return sessionId ? statSession(dbPath, sessionId) : null;
   },
+  harnessConfig: () => [
+    g('instructions', join(opencodeConfigDir(), 'AGENTS.md')),
+    p('instructions', 'AGENTS.md'),
+    g('settings', join(opencodeConfigDir(), 'opencode.json'), 'permission'),
+    p('settings', 'opencode.json', 'permission'),
+    g('skills', join(opencodeConfigDir(), 'skills')),
+    g('subagents', join(opencodeConfigDir(), 'agents')),
+    g('mcp', join(opencodeConfigDir(), 'opencode.json'), 'mcp'),
+  ],
   resumeSpec: (id) => ({
     resumeArgv: ['opencode', '--session', id],
     forkArgv: ['opencode', '--session', id, '--fork'],

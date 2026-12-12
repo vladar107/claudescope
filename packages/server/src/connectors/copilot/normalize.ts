@@ -69,6 +69,13 @@ import { num, rec, str } from '../json.js';
  * `compact_boundary` marker a `session.context_changed` compaction becomes.
  * (`CopilotEvent` below is the raw on-disk line, not this.)
  */
+/**
+ * The result text a denied permission is projected to. Every `denied-*` kind
+ * (the user's "no" and a rule's) gets it, so it names a refusal, not who
+ * refused; `copilotRefusalKindSql` matches it.
+ */
+export const COPILOT_DENIED_TEXT = 'Permission denied by the user.';
+
 export type CopilotThreadEvent = UserEvent | AssistantEvent | SystemEvent;
 
 /** One inline subagent run, segmented out of the parent's event stream. */
@@ -361,7 +368,7 @@ export function parseCopilotSession(
       const r = rec(d.result);
       const id = str(d.toolCallId);
       if (str(r.kind).startsWith('denied') && !resultById.has(id)) {
-        resultById.set(id, { content: 'Permission denied by the user.', isError: true });
+        resultById.set(id, { content: COPILOT_DENIED_TEXT, isError: true });
       }
     } else if (ev.type === 'subagent.started') {
       const id = str(d.toolCallId) || str(ev.agentId);
