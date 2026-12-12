@@ -51,6 +51,7 @@ import { skillNamesCsv } from '../skill-names.js';
 import { subagentNamesCsv } from '../subagent-names.js';
 import { toolErrorCount, toolErrorText } from '../tool-errors.js';
 import { mcpToolName, nestedToolNamesCsv, toolNamesCsv } from '../tool-names.js';
+import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 
 type FreehandEvent = UserEvent | AssistantEvent | SystemEvent;
 
@@ -236,6 +237,34 @@ function freehandMcpCalls(block: ContentBlock): string[] | undefined {
   return [...command.matchAll(MCP_CALL_RE)].map((m) => mcpToolName(m[2]!, m[4]!));
 }
 
+/**
+ * The result of a legacy `apply_patch` call (older FreeHand versions; current
+ * ones edit with bash). A result that does not say `ok: false` or carry an
+ * `error` confirms the patch applied — FreeHand's own export reads it so — and
+ * the raw call is replaced in place by one canonical edit block per file, so
+ * the Files-changed tab lists it. A failed patch keeps the raw call; so do a
+ * `tool_error`, an interrupt, or no result at all, which never reach here.
+ */
+function patchResult(
+  pending: { id: string; block: ContentBlock; step: AssistantEvent },
+  r: Record<string, unknown>,
+): ContentBlock[] {
+  const error = str(r.error);
+  if (r.ok === false || error) {
+    return [{ type: 'tool_result', tool_use_id: pending.id, content: error || '[patch not applied]', is_error: true }];
+  }
+  const files =
+    pending.block.type === 'tool_use' ? parseApplyPatch(str(rec(pending.block.input).patch)) : [];
+  const content = pending.step.message.content as ContentBlock[];
+  const at = content.indexOf(pending.block);
+  if (files.length === 0 || at < 0) {
+    return [{ type: 'tool_result', tool_use_id: pending.id, content: '[patch applied]' }];
+  }
+  const fanned = files.map((f, i) => patchFileToolUse(f, files.length === 1 ? pending.id : `${pending.id}#${i}`));
+  content.splice(at, 1, ...fanned);
+  return fanned.map((b, i) => ({ type: 'tool_result', tool_use_id: b.id, content: patchFileStatus(files[i]!) }));
+}
+
 /** Whether the journal at `path` opens with `line` (reads just that many bytes). */
 function opensWith(path: string, line: string): boolean {
   let fd: number | undefined;
@@ -377,7 +406,7 @@ export function parseFreehandSession(
 
   let thinking: ContentBlock[] = [];
   let step: AssistantEvent | null = null;
-  let pending: { id: string; tool: string; command: string } | null = null;
+  let pending: { id: string; tool: string; command: string; block: ContentBlock; step: AssistantEvent } | null = null;
   let results: ContentBlock[] = [];
   let resultsTs = '';
 
@@ -419,8 +448,8 @@ export function parseFreehandSession(
   let lastModel = '';
   let lastReply = '';
   const currentStep = (ts: string): AssistantEvent => step ?? openStep(ts, lastModel);
-  const resolvePending = (block: ContentBlock, ts: string): void => {
-    results.push(block);
+  const resolvePending = (block: ContentBlock | ContentBlock[], ts: string): void => {
+    results.push(...(Array.isArray(block) ? block : [block]));
     resultsTs = ts;
     resultsCopied = copied;
     pending = null;
@@ -522,13 +551,18 @@ export function parseFreehandSession(
         }
         const id = `${sessionId}-call-${calls++}`;
         const block = toolUseBlock(id, tool, rawArgs);
-        contentOf(currentStep(ts)).push(block);
+        const owner = currentStep(ts);
+        contentOf(owner).push(block);
         const command = block.type === 'tool_use' ? str(rec(block.input).command) : '';
-        pending = { id, tool, command };
+        pending = { id, tool, command, block, step: owner };
         break;
       }
       case 'tool_result': {
         if (!pending || pending.tool !== str(r.tool)) break;
+        if (pending.tool === 'apply_patch') {
+          resolvePending(patchResult(pending, r), ts);
+          break;
+        }
         const killed = r.killed === true;
         const exitCode = num(r.exit_code);
         const output = bashOutput(sessionDir, str(r.output), pending.command);

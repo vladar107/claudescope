@@ -13,6 +13,8 @@
  * `task.md`, and a fork whose copied journal neither double-counts usage nor
  * loses the parent's tool output — also on a sync mirror, where the parent's
  * output must come from the mirror, never from a local session of that id.
+ * Legacy `apply_patch` calls become canonical file edits only when their
+ * result confirms the patch applied.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -36,6 +38,8 @@ const HEADLESS = '20260801-091000-bbbbbb';
 const FORK = '20260801-092000-cccccc';
 const INTR = '20260801-094000-eeeeee';
 const INTR_FORK = '20260801-095000-ffffff';
+const PATCH = '20260801-090000-gggggg';
+const PATCH_CWD = '/tmp/freehandpatch';
 const CONTEXT = '<context>\n<environment>\ncwd: /tmp/freehandproj\nctx-preamble-marker\n</environment>\n</context>\n\n';
 // 1x1 transparent PNG — stands in for a pasted screenshot.
 const PNG_B64 =
@@ -142,6 +146,57 @@ function writeInterruptPair(): void {
   );
 }
 
+/** A legacy `apply_patch` call updating each of `files` (absolute paths). */
+function patchCall(s: number, turn: number, body: string): Record<string, unknown> {
+  return { ts: t(s), turn, kind: 'tool_call', tool: 'apply_patch', args: JSON.stringify({ patch: body }) };
+}
+const update = (file: string) => `*** Update File: ${PATCH_CWD}/${file}\n@@\n-old ${file}\n+new ${file}\n`;
+const patch = (...sections: string[]) => `*** Begin Patch\n${sections.join('')}*** End Patch`;
+
+function writePatchSession(): void {
+  const result = (s: number, extra: Record<string, unknown>) => ({
+    ts: t(s),
+    turn: 1,
+    kind: 'tool_result',
+    tool: 'apply_patch',
+    ...extra,
+  });
+  writeFreehandSession(
+    sessionsDir,
+    PATCH,
+    [
+      { ts: t(1), turn: 0, kind: 'user', text: 'patch the freehand files', images: 0 },
+      modelCall(2, 1),
+      patchCall(
+        3,
+        1,
+        patch(
+          `*** Add File: ${PATCH_CWD}/added.ts\n+export const added = 1;\n`,
+          update('edited.ts'),
+          `*** Delete File: ${PATCH_CWD}/removed.ts\n`,
+        ),
+      ),
+      result(3.5, { ok: true, files: [`${PATCH_CWD}/added.ts`, `${PATCH_CWD}/edited.ts`, `${PATCH_CWD}/removed.ts`] }),
+      // No `ok` key: FreeHand's own export reads such a result as applied.
+      patchCall(4, 1, patch(update('single.ts'))),
+      result(4.5, {}),
+      modelCall(5, 2),
+      patchCall(6, 2, patch(update('rejected.ts'))),
+      result(6.5, { ok: false, error: 'context not found in rejected.ts' }),
+      patchCall(7, 2, patch(update('errored.ts'))),
+      { ts: t(7.5), turn: 2, kind: 'tool_error', tool: 'apply_patch', error: 'invalid patch' },
+      patchCall(8, 2, patch(update('interrupted.ts'))),
+      { ts: t(8.5), turn: 2, kind: 'interrupt' },
+      { ts: t(9), turn: 3, kind: 'user', text: 'try once more', images: 0 },
+      modelCall(10, 3),
+      // Refused or cut off: the conversation moves on without a result.
+      patchCall(11, 3, patch(update('unconfirmed.ts'))),
+      { ts: t(12), turn: 4, kind: 'user', text: 'stop there', images: 0 },
+    ],
+    { info: { title: 'Legacy patches', cwd: PATCH_CWD, project: PATCH_CWD } },
+  );
+}
+
 let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
 
@@ -150,6 +205,7 @@ beforeAll(async () => {
   writeHeadlessSession();
   writeFork();
   writeInterruptPair();
+  writePatchSession();
   // A session dir FreeHand created but never ran: no journal, so not a session.
   mkdirSync(join(sessionsDir, '20260801-093000-dddddd'), { recursive: true });
 
@@ -187,7 +243,7 @@ const blocksOf = (detail: { thread: { blocks: Record<string, unknown>[] }[] }) =
 describe('freehand session indexing', () => {
   it('lists every session with a journal, titled from session.json or the stripped first prompt', async () => {
     const sessions: Session[] = (await get('/api/sessions')).json();
-    expect(sessions.map((s) => s.id).sort()).toEqual([MAIN, HEADLESS, FORK, INTR, INTR_FORK].sort());
+    expect(sessions.map((s) => s.id).sort()).toEqual([MAIN, HEADLESS, FORK, INTR, INTR_FORK, PATCH].sort());
     const main = sessions.find((s) => s.id === MAIN)!;
     expect(main.connectorId).toBe('freehand');
     expect(main.models).toContain('gpt-5.4');
@@ -288,6 +344,45 @@ describe('freehand session detail', () => {
   });
 });
 
+describe('freehand legacy apply_patch', () => {
+  type Tool = { name: string; input: Record<string, unknown>; result?: { isError: boolean; content: unknown } };
+  const pathOf = (b: Tool): string =>
+    String(b.input.file_path ?? '') || (String(b.input.patch ?? '').match(/File: (\S+)/)?.[1] ?? '');
+
+  it('lists only the files of patches whose result confirms they applied', async () => {
+    const { projectIdFromCwd } = await import('../src/data/project-id.js');
+    const byFile = (await get(`/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(PATCH_CWD)}`)).json();
+    expect(byFile.rows.map((r: { key: string }) => r.key).sort()).toEqual(
+      ['added.ts', 'edited.ts', 'removed.ts', 'single.ts'].map((f) => `${PATCH_CWD}/${f}`),
+    );
+  });
+
+  it('fans an applied patch out per file and keeps failed or unconfirmed calls raw', async () => {
+    const tools = blocksOf(await detailOf(PATCH)).filter((b) => b.kind === 'tool') as unknown as Tool[];
+    const byFile = new Map(tools.map((b) => [pathOf(b).replace(`${PATCH_CWD}/`, ''), b]));
+    expect(byFile.get('added.ts')).toMatchObject({
+      name: 'Write',
+      input: { content: 'export const added = 1;' },
+      result: { isError: false },
+    });
+    expect(byFile.get('edited.ts')).toMatchObject({
+      name: 'MultiEdit',
+      input: { edits: [{ old_string: 'old edited.ts', new_string: 'new edited.ts' }] },
+    });
+    expect(byFile.get('removed.ts')!.name).toBe('Edit');
+    expect(byFile.get('single.ts')).toMatchObject({ name: 'MultiEdit', result: { isError: false } });
+
+    for (const file of ['rejected.ts', 'errored.ts', 'interrupted.ts', 'unconfirmed.ts']) {
+      expect(byFile.get(file)!.name, file).toBe('apply_patch');
+    }
+    expect(byFile.get('rejected.ts')!.result).toMatchObject({ isError: true });
+    expect(JSON.stringify(byFile.get('rejected.ts')!.result!.content)).toContain('context not found');
+    expect(byFile.get('errored.ts')!.result).toMatchObject({ isError: true });
+    expect(byFile.get('interrupted.ts')!.result!.isError).toBe(false);
+    expect(byFile.get('unconfirmed.ts')!.result).toBeUndefined();
+  });
+});
+
 describe('freehand interrupts', () => {
   const MARKER = '[Request interrupted by user]';
 
@@ -309,12 +404,12 @@ describe('freehand interrupts', () => {
     const { rows } = (await get('/api/analytics/errors')).json() as {
       rows: { connectorId: string; interrupts: number | null }[];
     };
-    // MAIN has two; INTR has one, and its fork's copy of it is not counted again.
-    expect(rows.find((r) => r.connectorId === 'freehand')!.interrupts).toBe(3);
+    // MAIN has two, PATCH one; INTR has one, and its fork's copy of it is not counted again.
+    expect(rows.find((r) => r.connectorId === 'freehand')!.interrupts).toBe(4);
     const agents = (await get('/api/analytics/agents')).json() as {
       rows: { connectorId: string; interrupts: number | null }[];
     };
-    expect(agents.rows.find((a) => a.connectorId === 'freehand')!.interrupts).toBe(3);
+    expect(agents.rows.find((a) => a.connectorId === 'freehand')!.interrupts).toBe(4);
   });
 
   it('reads a session that ends on an interrupt as idle', async () => {

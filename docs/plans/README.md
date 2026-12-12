@@ -146,4 +146,5 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0119 | [FreeHand connector parity: sync, extensions, memory, interrupts](./0119-freehand-connector-parity.md) | done |
 | 0120 | [Shared test sandbox, per-connector signal fixtures, and cleanup](./0120-shared-test-sandbox.md) | done |
 | 0121 | [Optimize skill and per-harness insights](./0121-optimize-skill-harness-insights.md) | done |
+| 0122 | [FreeHand: map legacy apply_patch calls to file edits](./0122-freehand-apply-patch.md) | done |
 | 0123 | [Unused-MCP insights for Codex, Copilot and FreeHand](./0123-mcp-attribution-codex-copilot-freehand.md) | done |
