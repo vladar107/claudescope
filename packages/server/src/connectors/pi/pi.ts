@@ -20,7 +20,7 @@
 
 import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { piSessionsDir } from '../../settings.js';
+import { piHome, piSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES } from '../sync-files.js';
@@ -30,6 +30,7 @@ import { parentSessionFile, parsePiSession, subagentRuns, toCanonicalRows } from
 import { piSkills } from './skills.js';
 import { piSubagents } from './subagents.js';
 import { piPlugins } from './extensions.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('pi');
 
@@ -153,6 +154,13 @@ export const piConnector: AgentConnector = {
   skills: piSkills,
   subagents: piSubagents,
   plugins: piPlugins,
+  harnessConfig: () => [
+    g('instructions', join(piHome(), 'AGENTS.md')),
+    p('instructions', 'AGENTS.md'),
+    g('hooks', join(piHome(), 'extensions'), 'a tool_call handler in an extension'),
+    g('skills', join(piHome(), 'skills')),
+    g('subagents', join(piHome(), 'agents')),
+  ],
   resumeSpec: (id) => ({
     resumeArgv: ['pi', '--session', id],
     forkArgv: ['pi', '--fork', id],

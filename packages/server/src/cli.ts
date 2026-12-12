@@ -12,7 +12,7 @@
  *   claudescope logs -f    # follow the server log
  *   claudescope update     # upgrade to the latest published version
  *
- * Read-only query subcommands (search/sessions/session/projects/analytics/resolve)
+ * Read-only query subcommands (search/sessions/session/projects/analytics/insights/resolve)
  * proxy the daemon's HTTP API for terminals and scripts (`--json`); see
  * agent/query.ts. `live` is the one query that never starts the daemon.
  */
@@ -53,6 +53,7 @@ import {
   detectedTimeZone,
   queryAnalytics,
   queryDigest,
+  queryInsights,
   queryLive,
   queryProjects,
   queryResolve,
@@ -522,6 +523,9 @@ Query commands (read-only; start the background server on first use):
                    (tool|skill count calls, not tokens/cost)
   digest           Week-in-review Markdown [--machine id|name] [--from date] [--to date]
                    [--timezone IANA] (default: last 7 calendar days in the machine time zone)
+  insights         Ranked findings for one harness: repeated errors, unused skills, context pressure, …
+                   --agent claude-code|codex|pi|… [--project id] [--machine id|name] [--from date] [--to date]
+                   [--timezone IANA] (default: last 30 calendar days)
   resolve          Which session a terminal belongs to [--session id] [--cwd path]
                    (exact id, else the live/newest session of the project at or
                    nearest above --cwd; exits 0 for every match, including none)
@@ -716,6 +720,23 @@ export async function main(): Promise<void> {
           json: values.json,
         };
         return (client) => queryDigest(client, args);
+      });
+      break;
+    case 'insights':
+      await runQuery(() => {
+        if (!values.agent) {
+          throw new UsageError('usage: claudescope insights --agent <id> [--project id] [--machine id|name] [--from date] [--to date] [--timezone IANA] [--json]');
+        }
+        const args = {
+          agent: values.agent,
+          project: values.project,
+          machine: machineFlag(values.machine),
+          from: values.from,
+          to: values.to,
+          timeZone: values.timezone ?? detectedTimeZone(),
+          json: values.json,
+        };
+        return (client) => queryInsights(client, args);
       });
       break;
     case 'analytics':

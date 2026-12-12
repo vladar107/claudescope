@@ -40,6 +40,7 @@ claudescope analytics --group-by model --project <id> --from 2026-06-01  # one p
 claudescope sessions --machine laptop           # sessions recorded on a synced machine
 claudescope resolve --session <id> --cwd "$PWD" --json  # which session is this terminal?
 claudescope digest --from 2026-06-23 --to 2026-06-29 --timezone Europe/Amsterdam
+claudescope insights --agent codex              # what to change in how you use Codex (last 30 days)
 claudescope live --window 5                     # what each agent is doing right now
 ```
 
@@ -73,7 +74,16 @@ and message anchors are URL-encoded before the browser opens. See
 agent, tool, skill) to that project's sessions; take the id from `projects` or
 from `resolve`.
 
-`sessions`, `analytics`, and `digest` take `--machine <id|name>` to keep what
+`insights --agent <id>` ranks findings for one harness: failures that keep
+repeating, refused calls, interrupts, context pressure, its most expensive
+model on sessions that changed no files, and skills, subagents or MCP servers
+that went unused. Each finding carries its evidence (`session <id> --around
+<uuid>`), a weekly trend, an estimated saving where one is computable, and the
+config file the change belongs in. Checks the harness's transcripts can't
+support are listed as unavailable. Take `--project`, `--from`/`--to` (default:
+the last 30 calendar days) and `--machine`.
+
+`sessions`, `analytics`, `insights`, and `digest` take `--machine <id|name>` to keep what
 was recorded on one machine. The value is a machine id or a name, matched in
 this order: an id in any case, an exact name, then a name in any case. A name
 that two machines share needs the id. A value that matches no machine is an

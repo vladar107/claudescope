@@ -22,7 +22,7 @@
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { grokSessionsDir } from '../../settings.js';
+import { grokHome, grokSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
@@ -31,6 +31,7 @@ import { ndjsonCache } from '../ndjson-cache.js';
 import { parentSessionDirOf, parseGrokSession, subagentMetas, toCanonicalRows } from './normalize.js';
 import { grokSkills } from './skills.js';
 import { grokHookEntries, grokMcpServers, grokPlugins } from './extensions.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('grok');
 
@@ -197,6 +198,15 @@ export const grokConnector: AgentConnector = {
   loadSession,
   sync,
   statFile: foldedStat,
+  harnessConfig: () => [
+    g('instructions', join(grokHome(), 'AGENTS.md')),
+    p('instructions', 'AGENTS.md'),
+    g('settings', join(grokHome(), 'config.toml'), '[permission]'),
+    p('settings', '.grok/config.toml', '[permission]'),
+    g('hooks', join(grokHome(), 'hooks')),
+    g('skills', join(grokHome(), 'skills')),
+    g('mcp', join(grokHome(), 'config.toml'), '[mcp_servers]'),
+  ],
   resumeSpec: (id) => ({
     resumeArgv: ['grok', '--resume', id],
     forkArgv: ['grok', '--resume', id, '--fork-session'],

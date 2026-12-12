@@ -31,6 +31,7 @@ import type {
   DigestResponse,
   ErrorAnalyticsResponse,
   ImpactResponse,
+  InsightsResponse,
   LiveResponse,
   MachineInfo,
   ProjectMeta,
@@ -343,6 +344,11 @@ const ANALYTICS: Record<string, RouteCase> = {
     '/api/analytics/errors',
     (b) => b.rows.map((r) => `${r.connectorId} sessions=${r.sessions} calls=${r.toolCalls}`),
     ['claude-code sessions=2 calls=4'],
+  ),
+  '/api/analytics/insights': routeCase<InsightsResponse>(
+    `/api/analytics/insights?agent=claude-code&${RANGE}`,
+    (b) => [`sessions=${b.sessions}`],
+    ['sessions=2'],
   ),
   '/api/analytics/digest': routeCase<DigestResponse>(
     `/api/analytics/digest?${RANGE}`,

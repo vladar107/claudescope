@@ -13,6 +13,8 @@ import type {
   DigestQuery,
   DigestResponse,
   HealthResponse,
+  InsightsQuery,
+  InsightsResponse,
   LiveQuery,
   LiveResponse,
   MachinesResponse,
@@ -97,6 +99,10 @@ export class ApiClient {
 
   toolUsage(q: ToolUsageQuery): Promise<ToolUsageResponse> {
     return this.get('/api/analytics/tools', q as unknown as Params);
+  }
+
+  insights(q: InsightsQuery): Promise<InsightsResponse> {
+    return this.get('/api/analytics/insights', q as unknown as Params);
   }
 
   live(q: LiveQuery = {}): Promise<LiveResponse> {

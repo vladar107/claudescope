@@ -26,7 +26,7 @@ import { readPluginBundle, type PluginBundle } from '../extensions/plugin-bundle
 import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
 import { readInstalledPlugins } from './skills.js';
 
-function claudeJsonPath(): string {
+export function claudeJsonPath(): string {
   const inside = join(claudeHome(), '.claude.json');
   return existsSync(inside) ? inside : join(dirname(claudeHome()), '.claude.json');
 }
@@ -82,4 +82,30 @@ export function claudeCodeHooks(): HookEntry[] {
 
 export function claudeCodePlugins(): PluginEntry[] {
   return bundles().map((b) => b.plugin);
+}
+
+/** Claude Code turns a server name into a tool-name segment this way (`claude.ai Drive` → `claude_ai_Drive`). */
+const mcpSegment = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_');
+
+/** `mcp__<server>__`, or `mcp__plugin_<plugin>_<server>__` for a plugin's server. */
+export function claudeCodeMcpToolPrefix(server: McpServerEntry): string {
+  return server.plugin
+    ? `mcp__plugin_${mcpSegment(server.plugin.name)}_${mcpSegment(server.name)}__`
+    : `mcp__${mcpSegment(server.name)}__`;
+}
+
+/**
+ * Claude Code's fixed texts for a refused call, as a SQL CASE over the failed
+ * result's text: the user's "no", a permission deny rule, the built-in safety
+ * check, and auto mode's classifier (with the reason it gives).
+ */
+export function claudeCodeRefusalKindSql(textExpr: string): string {
+  const t = `ltrim(${textExpr})`;
+  return `CASE
+    WHEN starts_with(${t}, 'The user doesn''t want to') THEN 'user'
+    WHEN starts_with(${t}, 'Permission to use ') AND contains(${t}, ' has been denied') THEN 'permission rule'
+    WHEN starts_with(${t}, 'Permission for this command was denied by a built-in Claude Code safety') THEN 'safety check'
+    WHEN starts_with(${t}, 'Permission for this action was denied by the Claude Code auto mode classifier')
+      THEN 'auto mode classifier' || COALESCE(': ' || NULLIF(regexp_extract(${t}, 'Reason: \\[([^\\]]+)\\]', 1), ''), '')
+  END`;
 }

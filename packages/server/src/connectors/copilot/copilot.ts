@@ -16,17 +16,25 @@
 
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { copilotSessionsDir } from '../../settings.js';
+import { copilotHome, copilotSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
+import { sqlString } from '../../db/duckdb.js';
 import { ndjsonCache } from '../ndjson-cache.js';
-import { attachmentImagePaths, parseCopilotSession, toCanonicalRows, type CopilotSession } from './normalize.js';
+import {
+  attachmentImagePaths,
+  COPILOT_DENIED_TEXT,
+  parseCopilotSession,
+  toCanonicalRows,
+  type CopilotSession,
+} from './normalize.js';
 import { copilotGlobalMemory } from './memory.js';
 import { copilotSkills } from './skills.js';
 import { copilotSubagents } from './subagents.js';
 import { copilotHookEntries, copilotMcpServers, copilotPlugins } from './extensions.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('copilot');
 
@@ -145,8 +153,20 @@ export const copilotConnector: AgentConnector = {
   skills: copilotSkills,
   subagents: copilotSubagents,
   mcpServers: copilotMcpServers,
+  // The projected denial can't tell the user's "no" from a rule's.
+  refusalKindSql: (textExpr) => `CASE WHEN ${textExpr} = ${sqlString(COPILOT_DENIED_TEXT)} THEN 'permission' END`,
   hooks: copilotHookEntries,
   plugins: copilotPlugins,
   // Copilot CLI has no command-line fork (only an in-session `/fork`), so resume only.
+  harnessConfig: () => [
+    g('instructions', join(copilotHome(), 'copilot-instructions.md')),
+    p('instructions', '.github/copilot-instructions.md'),
+    g('settings', join(copilotHome(), 'permissions-config.json'), 'tool_approvals'),
+    g('hooks', join(copilotHome(), 'hooks')),
+    p('hooks', '.github/hooks'),
+    g('skills', join(copilotHome(), 'skills')),
+    g('subagents', join(copilotHome(), 'agents')),
+    g('mcp', join(copilotHome(), 'mcp-config.json')),
+  ],
   resumeSpec: (id) => ({ resumeArgv: ['copilot', '--resume', id] }),
 };

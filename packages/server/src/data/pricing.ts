@@ -97,6 +97,22 @@ export function contextWindowFor(model: string | null | undefined, pricing: Pric
 }
 
 /**
+ * Standard rates for a model id with the cost expression's model precedence
+ * (exact id, then family substring, then default), for estimates made in
+ * TypeScript. Provider overrides and fast mode are left out: an estimate asks
+ * what a model costs, not what one recorded row was billed.
+ */
+export function ratesFor(model: string, pricing: PricingConfig): ModelRates {
+  const exact = pricing.models[model];
+  if (exact) return exact;
+  const id = model.toLowerCase();
+  for (const [family, rates] of Object.entries(pricing.families ?? {})) {
+    if (id.includes(family.toLowerCase())) return rates;
+  }
+  return pricing.default;
+}
+
+/**
  * Drop every entry with an unusable rate from a keyed rate table. Dropping (not
  * repairing) is deliberate: the cost chain is `models` → `families` → `default`,
  * so a dropped entry falls through to the next layer — the same choice

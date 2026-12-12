@@ -121,8 +121,12 @@ export function collectInstalledSkills(): ConnectorSkillEntries[] {
  * follow THE RULE for per-row aggregates (`toolCallRowsSql` — fork copies only,
  * never the usage election), exactly like /api/analytics/tools, so the two
  * cannot disagree. A row with no recorded `connector_id` is the default agent's.
+ * `sessionWhere` narrows to sessions (alias `s`), for a windowed count.
  */
-export async function loadSkillUsage(aliases: SkillNameAliases = new Map()): Promise<SkillUsageIndex> {
+export async function loadSkillUsage(
+  aliases: SkillNameAliases = new Map(),
+  sessionWhere: string[] = [],
+): Promise<SkillUsageIndex> {
   const conn = await getConnection();
   const agent = `COALESCE(s.connector_id, ${sqlString(DEFAULT_CONNECTOR_ID)})`;
   const rows = await queryRows(
@@ -138,7 +142,7 @@ export async function loadSkillUsage(aliases: SkillNameAliases = new Map()): Pro
        WHERE e.type = 'assistant' AND ${toolCallRowsSql()} AND e.skill_names <> ''
      ) t
      JOIN sessions s ON t.session_id = s.id
-     WHERE t.skill <> ''
+     WHERE ${["t.skill <> ''", ...sessionWhere].join(' AND ')}
      GROUP BY 1, 2`,
   );
 

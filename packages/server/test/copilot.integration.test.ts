@@ -333,6 +333,21 @@ describe('copilot session detail', () => {
   });
 });
 
+describe('copilot refusals', () => {
+  it('reads a denied permission as a refusal of the call it answers', async () => {
+    const { getConnection, queryRows } = await import('../src/db/duckdb.js');
+    const { connectors } = await import('../src/connectors/registry.js');
+    const copilot = connectors.find((c) => c.id === 'copilot')!;
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT ${copilot.refusalKindSql!('e.tool_error_text')} AS kind, p.tool_names AS tools
+       FROM events e LEFT JOIN events p ON p.file_path = e.file_path AND p.uuid = e.parent_uuid
+       WHERE e.session_id = 'copilot-sess-2' AND e.tool_error_count > 0`,
+    );
+    expect(rows).toEqual([{ kind: 'permission', tools: 'edit' }]);
+  });
+});
+
 describe('copilot subagent embedding', () => {
   type Block = Record<string, any>;
   type Run = Record<string, any>;

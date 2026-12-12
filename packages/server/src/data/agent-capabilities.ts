@@ -423,3 +423,53 @@ const ERROR_AVAILABILITY_NOTES: Record<string, string> = {
 export function errorAvailabilityNote(connectorId: string): string | undefined {
   return ERROR_AVAILABILITY_NOTES[connectorId];
 }
+
+/**
+ * Agents whose transcripts name the MCP server behind a tool call, in a shape
+ * the connector's `mcpToolPrefix` hook can match to a configured server:
+ * Claude Code (`mcp__<server>__<tool>`) and opencode (`<server>_<tool>`).
+ * Codex, Copilot and FreeHand record the server but their normalizers don't
+ * project it yet; Junie records no server; Antigravity has no server list;
+ * Grok's tool-name shape is unverified. Those report unused MCP servers as
+ * unavailable, never as "all unused" (`connector-mcp-signal.test.ts`).
+ */
+const MCP_INVOCATION_SIGNAL = new Set(['claude-code', 'opencode']);
+const NO_MCP_INVOCATION_SIGNAL = new Set(['codex', 'pi', 'copilot', 'antigravity', 'grok', 'junie', 'freehand']);
+
+export function hasMcpInvocationSignal(connectorId: string): boolean {
+  return MCP_INVOCATION_SIGNAL.has(connectorId);
+}
+
+export function connectorsWithMcpInvocationSignal(): string[] {
+  return [...MCP_INVOCATION_SIGNAL];
+}
+
+export function connectorsWithoutMcpInvocationSignal(): string[] {
+  return [...NO_MCP_INVOCATION_SIGNAL];
+}
+
+/**
+ * Agents whose transcripts record a refused tool call (by the user, a
+ * permission rule or an automatic check) in a shape the connector's
+ * `refusalKindSql` recognises. Claude Code writes fixed texts as the failed
+ * result; Copilot's normalizer projects a denied permission to one. opencode
+ * and Antigravity have refusal texts their normalizers drop or that no
+ * transcript has shown yet; Codex's guardian rejections aren't failed
+ * results; pi and FreeHand don't ask before a call, and Grok and Junie
+ * record no failure at all. `connector-harness-config.test.ts` keeps the
+ * table and the hook in step.
+ */
+const REFUSAL_SIGNAL = new Set(['claude-code', 'copilot']);
+const NO_REFUSAL_SIGNAL = new Set(['codex', 'pi', 'opencode', 'antigravity', 'grok', 'junie', 'freehand']);
+
+export function hasRefusalSignal(connectorId: string): boolean {
+  return REFUSAL_SIGNAL.has(connectorId);
+}
+
+export function connectorsWithRefusalSignal(): string[] {
+  return [...REFUSAL_SIGNAL];
+}
+
+export function connectorsWithoutRefusalSignal(): string[] {
+  return [...NO_REFUSAL_SIGNAL];
+}

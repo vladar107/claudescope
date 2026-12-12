@@ -30,6 +30,7 @@ import { readSkillDirs } from '../skill-md.js';
 import { filesIn } from '../extensions/config-files.js';
 import { freehandHookEntries, freehandMcpServers } from './extensions.js';
 import { forkParentsPresent, journalPath, parseFreehandSession, sessionDirOf, toCanonicalRows } from './normalize.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('freehand');
 
@@ -179,6 +180,13 @@ export const freehandConnector: AgentConnector = {
   hooks: freehandHookEntries,
   statFile: foldedStat,
   sync,
+  harnessConfig: () => [
+    g('instructions', join(freehandHome(), 'AGENTS.md')),
+    p('instructions', 'AGENTS.md'),
+    g('hooks', join(freehandHome(), 'config.json'), 'hooks (pre_bash blocks a command)'),
+    g('skills', join(freehandHome(), 'skills')),
+    g('mcp', join(freehandHome(), 'config.json'), 'mcpServers'),
+  ],
   resumeSpec: (id) => ({
     resumeArgv: ['freehand', '--resume', id],
     forkArgv: ['freehand', '--resume', id, '--fork'],

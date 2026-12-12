@@ -13,6 +13,7 @@
  */
 
 import type {
+  HarnessConfigTarget,
   InstalledHook,
   InstalledMcpServer,
   InstalledPlugin,
@@ -287,6 +288,24 @@ export interface AgentConnector {
   mcpServers?(): McpServerEntry[];
 
   /**
+   * Optional: a SQL expression over a failed result's text (`events.
+   * tool_error_text`) that names why the harness or the user REFUSED the call
+   * (`user`, `permission rule`, `auto mode classifier: <reason>`, …), and is
+   * NULL for any other failure. Present exactly for the connectors
+   * `REFUSAL_SIGNAL` names. Match only the format's own fixed texts,
+   * prefix-anchored, so an ordinary failure that quotes one never counts.
+   */
+  refusalKindSql?(textExpr: string): string;
+
+  /**
+   * Optional: the prefix every `events.tool_names` entry of a call to `server`
+   * starts with, so calls can be counted per configured server. Present
+   * exactly for the connectors `MCP_INVOCATION_SIGNAL` names. Callers match
+   * the longest prefix, since one server's prefix can start another's.
+   */
+  mcpToolPrefix?(server: McpServerEntry): string;
+
+  /**
    * The files a sync upload carries with this agent's transcripts (see
    * {@link SyncFiles}). Present exactly for the connectors `supportsSync`
    * names.
@@ -301,6 +320,15 @@ export interface AgentConnector {
 
   /** Optional: installed plugins; same contract as {@link mcpServers}. */
   plugins?(): PluginEntry[];
+
+  /**
+   * The agent's own configuration files an insight can point at: instructions,
+   * permission settings, hooks, and the skills/subagents/MCP locations. Built
+   * with `connectors/harness-config.ts`; global paths resolve from the agent's
+   * home per call (so overrides apply), project paths are repo-relative. Lists
+   * only documented locations; a kind the agent has no file for is left out.
+   */
+  harnessConfig(): HarnessConfigTarget[];
 
   /**
    * Optional: how to reopen this session in the agent's own CLI. Returns the

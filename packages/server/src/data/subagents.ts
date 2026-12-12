@@ -81,8 +81,9 @@ export function collectInstalledSubagents(): ConnectorSubagentEntries[] {
  * follow THE RULE for per-row aggregates (`toolCallRowsSql` — fork copies only,
  * never the usage election), exactly like skill usage, so the two cannot
  * disagree. A row with no recorded `connector_id` is the default agent's.
+ * `sessionWhere` narrows to sessions (alias `s`), for a windowed count.
  */
-export async function loadSubagentUsage(): Promise<SubagentUsageIndex> {
+export async function loadSubagentUsage(sessionWhere: string[] = []): Promise<SubagentUsageIndex> {
   const conn = await getConnection();
   const rows = await queryRows(
     conn,
@@ -97,7 +98,7 @@ export async function loadSubagentUsage(): Promise<SubagentUsageIndex> {
        WHERE e.type = 'assistant' AND ${toolCallRowsSql()} AND e.subagent_names <> ''
      ) t
      JOIN sessions s ON t.session_id = s.id
-     WHERE t.subagent <> ''
+     WHERE ${["t.subagent <> ''", ...sessionWhere].join(' AND ')}
      GROUP BY 1, 2`,
   );
 

@@ -22,7 +22,7 @@
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource, RawEvent } from '@claudescope/shared';
-import { antigravityCliDir, antigravityDesktopDir, antigravitySourceDir } from '../../settings.js';
+import { antigravityCliDir, antigravityDesktopDir, antigravityHome, antigravitySourceDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { filterJsonlEntries, isFileWithin, segmentsUnder, sharedFileAt } from '../sync-files.js';
@@ -41,6 +41,7 @@ import {
 import { antigravityGlobalMemory } from './memory.js';
 import { antigravitySkills } from './skills.js';
 import { antigravitySubagents } from './subagents.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('antigravity');
 
@@ -197,5 +198,15 @@ export const antigravityConnector: AgentConnector = {
   skills: antigravitySkills,
   subagents: antigravitySubagents,
   // `agy --conversation <id>` resumes a previous conversation by id (no CLI fork).
+  harnessConfig: () => [
+    g('instructions', join(antigravityHome(), 'GEMINI.md')),
+    g('instructions', join(antigravityHome(), 'config', 'rules')),
+    p('instructions', 'AGENTS.md'),
+    g('settings', join(antigravityHome(), 'antigravity-cli', 'settings.json'), 'permissions'),
+    g('hooks', join(antigravityHome(), 'config', 'hooks.json')),
+    p('hooks', '.agents/hooks.json'),
+    g('skills', join(antigravityHome(), 'config', 'skills')),
+    g('subagents', join(antigravityHome(), 'config', 'agents')),
+  ],
   resumeSpec: (id) => ({ resumeArgv: ['agy', '--conversation', id] }),
 };

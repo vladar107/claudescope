@@ -25,6 +25,7 @@ import { parseSession, toCanonicalRows } from './normalize.js';
 import { junieHooks, junieMcpServers, juniePlugins } from './extensions.js';
 import { junieSkills } from './skills.js';
 import { junieSubagents } from './subagents.js';
+import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('junie');
 
@@ -158,5 +159,14 @@ export const junieConnector: AgentConnector = {
   hooks: junieHooks,
   plugins: juniePlugins,
   // Junie CLI resumes by id; it has no command-line fork, so resume only.
+  harnessConfig: () => [
+    g('instructions', join(junieHome(), 'AGENTS.md')),
+    p('instructions', '.junie/AGENTS.md'),
+    g('settings', join(junieHome(), 'allowlist.json'), 'rules'),
+    g('hooks', join(junieHome(), 'config.json'), 'hooks'),
+    g('skills', join(junieHome(), 'skills')),
+    g('subagents', join(junieHome(), 'agents')),
+    g('mcp', join(junieHome(), 'mcp', 'mcp.json')),
+  ],
   resumeSpec: (id) => ({ resumeArgv: ['junie', '--session-id', id] }),
 };
