@@ -12,6 +12,7 @@ import type {
   AnalyticsResponse,
   ExtensionsResponse,
   HealthResponse,
+  InsightsResponse,
   IndexerStatus,
   LiveCountResponse,
   LiveResponse,
@@ -322,6 +323,22 @@ export const api = {
   ): Promise<DigestResponse> {
     return request<DigestResponse>(
       `/analytics/digest${qs({
+        from: params.from,
+        to: params.to,
+        timeZone: params.timeZone,
+      })}`,
+      { signal },
+    );
+  },
+
+  /** GET /api/analytics/insights?agent=&from=&to=&timeZone= */
+  analyticsInsights(
+    params: { agent: string; from?: string; to?: string; timeZone?: string },
+    signal?: AbortSignal,
+  ): Promise<InsightsResponse> {
+    return request<InsightsResponse>(
+      `/analytics/insights${qs({
+        agent: params.agent,
         from: params.from,
         to: params.to,
         timeZone: params.timeZone,

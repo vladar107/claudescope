@@ -33,6 +33,7 @@ import { api } from '../../api/client.js';
 import { ErrorBox, Spinner } from '../../components/index.js';
 import { AgentComparisonTable } from './AgentComparisonTable.js';
 import { DigestView } from './DigestView.js';
+import { InsightsView } from './InsightsView.js';
 import { BreakdownChart } from './BreakdownChart.js';
 import { ToolUsageChart } from './ToolUsageChart.js';
 import { SkillUsageChart } from './SkillUsageChart.js';
@@ -73,7 +74,7 @@ export function AnalyticsPage() {
   const [to, setTo] = useState('');
   // Cache tokens dwarf input/output and clutter the charts — hidden by default.
   const [showCache, setShowCache] = useState(false);
-  const [view, setView] = useState<'overview' | 'efficiency' | 'digest'>('overview');
+  const [view, setView] = useState<'overview' | 'efficiency' | 'digest' | 'insights'>('overview');
   // Efficiency grain: the same analysis at two grouping levels — per-agent
   // scorecard (comparison) or per-session table (outlier hunting).
   const [grain, setGrain] = useState<'agents' | 'sessions'>('agents');
@@ -338,6 +339,14 @@ export function AnalyticsPage() {
             >
               Digest
             </button>
+            <button
+              type="button"
+              className={view === 'insights' ? 'tv-segmented__btn is-active' : 'tv-segmented__btn'}
+              aria-pressed={view === 'insights'}
+              onClick={() => setView('insights')}
+            >
+              Insights
+            </button>
           </div>
         </div>
 
@@ -487,6 +496,8 @@ export function AnalyticsPage() {
             showCache={showCache}
           />
         )
+      ) : view === 'insights' ? (
+        <InsightsView from={range.from} to={range.to} />
       ) : view === 'digest' ? (
         digest.error ? (
           <ErrorBox
