@@ -1,7 +1,7 @@
 {
   "name": "claudescope",
-  "version": "1.2.0",
-  "description": "Search and analyze local AI coding-agent transcript history with ClaudeScope's read-only CLI.",
+  "version": "1.3.0",
+  "description": "Search and analyze local AI coding-agent transcript history, and report how to use a harness better, with ClaudeScope's read-only CLI.",
   "author": {
     "name": "Vladislav Ramazaev",
     "email": "vladar107@gmail.com",
@@ -32,7 +32,8 @@
       "Where did we stop on this branch?",
       "Find whether we solved this error before.",
       "Show my recent Codex sessions.",
-      "Compare token usage by agent last week."
+      "Compare token usage by agent last week.",
+      "How can I use Codex better?"
     ]
   }
 }
