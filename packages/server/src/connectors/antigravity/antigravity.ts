@@ -14,7 +14,7 @@
  * thread assembler nests at the parent's `invoke_subagent` (→ `Task`) call.
  *
  * Usage is per response (CLI `PLANNER_RESPONSE` records), so cost is a pricing
- * estimate like any agent's. Global memory is `~/.gemini/config/agents/AGENTS.md` / `GEMINI.md`.
+ * estimate like any agent's. Global memory is the global rules ({@link antigravityGlobalMemory}).
  *
  * STRICTLY READ-ONLY with respect to ~/.gemini — files are only ever read.
  */
