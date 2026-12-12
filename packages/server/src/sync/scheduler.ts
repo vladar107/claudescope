@@ -16,7 +16,9 @@
  *   start, so a settings edit mid-run never mixes two buckets.
  * - Stop aborts every run through one controller each run's signal chains
  *   to. After stop, a run neither kicks a reindex pass nor writes status, and
- *   an aborted run is never recorded as an error.
+ *   an aborted run is never recorded as an error. A run checks the stop
+ *   signal it captured at its start, never the current one, so a fresh start
+ *   does not revive a run from before the stop.
  */
 
 import { randomBytes } from 'node:crypto';
@@ -128,7 +130,7 @@ export function rearmSyncTimers(): void {
   if (!started || stopped) return;
   pushTimer = armTimer(syncPushIntervalMs(), () => {
     // With download off no pull sweeps, so a failed trash move is retried here.
-    if (!syncDownload()) void sweepIfNeeded();
+    if (!syncDownload()) void sweepIfNeeded(stopController.signal);
     if (!runningPush) void pushNow();
   });
   if (syncDownload()) {
@@ -144,8 +146,9 @@ export function startSyncScheduler(logger: Log): void {
   started = true;
   stopped = false;
   stopController = new AbortController();
+  const stop = stopController.signal;
   void withMirrorLock(sweep)
-    .then((moved) => (moved ? kickPass() : undefined))
+    .then((moved) => (moved ? kickPass(stop) : undefined))
     .catch((err) => log.warn({ err }, 'sync: boot sweep failed'));
   rearmSyncTimers();
 }
@@ -189,12 +192,16 @@ function pulledMachineIds(status: PersistedSyncStatus): string[] {
  * is computed before the synchronous read-change-write, so a push and a pull
  * finishing together never drop each other's fields.
  */
-async function record(target: SyncTarget, change: (s: PersistedSyncStatus) => PersistedSyncStatus): Promise<void> {
+async function record(
+  target: SyncTarget,
+  stop: AbortSignal,
+  change: (s: PersistedSyncStatus) => PersistedSyncStatus,
+): Promise<void> {
   const hash = targetHash(target);
   // A run that outlived a target change must not replace the new target's status.
   const current = (): boolean => {
     const now = syncTarget();
-    return !stopped && now !== null && targetHash(now) === hash;
+    return !stop.aborted && now !== null && targetHash(now) === hash;
   };
   if (!current()) return;
   const bytes = await bucketBytes({
@@ -217,15 +224,16 @@ function without(
 
 /**
  * Start a reindex pass after an in-flight one drains (like `requestPass`),
- * unless stopped or indexing is paused (resume runs a pass). The stop flag is
- * checked again after the drain: shutdown drains that same pass and then
- * closes DuckDB, so a pass started here would run under the close. Never rejects.
+ * unless `stop` (the caller's run's) aborted or indexing is paused (resume
+ * runs a pass). The stop is checked again after the drain: shutdown drains
+ * that same pass and then closes DuckDB, so a pass started here would run
+ * under the close. Never rejects.
  */
-async function kickPass(): Promise<void> {
-  if (stopped || getIndexerStatus().paused) return;
+async function kickPass(stop: AbortSignal): Promise<void> {
+  if (stop.aborted || getIndexerStatus().paused) return;
   try {
     if (isReindexInFlight()) await reindex().catch(() => {});
-    if (stopped || getIndexerStatus().paused) return;
+    if (stop.aborted || getIndexerStatus().paused) return;
     await reindex();
   } catch (err) {
     log.warn({ err }, 'sync: reindex after a mirror change failed');
@@ -271,7 +279,7 @@ async function runPush(): Promise<void> {
   const snap = snapshot(new Date());
   if (snap.kind === 'off') return;
   if (snap.kind === 'blocked') {
-    await record(snap.target, (s) => ({ ...s, lastPushError: snap.error }));
+    await record(snap.target, signal, (s) => ({ ...s, lastPushError: snap.error }));
     return;
   }
   const { client, target, keys, prefs } = snap;
@@ -286,13 +294,13 @@ async function runPush(): Promise<void> {
     });
     if (signal.aborted) return;
     const summary = pushSummary(result, new Date());
-    await record(target, (s) => ({ ...without(s, 'lastPushError'), lastPush: summary }));
+    await record(target, signal, (s) => ({ ...without(s, 'lastPushError'), lastPush: summary }));
   } catch (err) {
     // A purge started while this push waited: the tick is skipped, not failed.
     if (signal.aborted || err instanceof PushCancelledError) return;
     const error = toSyncError(err, new Date());
     logFailure('push', error, err);
-    await record(target, (s) => ({ ...s, lastPushError: error }));
+    await record(target, signal, (s) => ({ ...s, lastPushError: error }));
   }
 }
 
@@ -312,7 +320,8 @@ export function pullNow(): Promise<void> {
   if (stopped || !syncDownload()) return runningPull ?? Promise.resolve();
   const own = new AbortController();
   pullController = own;
-  const run: Promise<void> = withMirrorLock(() => runPull(own))
+  const stop = stopController.signal;
+  const run: Promise<void> = withMirrorLock(() => runPull(stop, own))
     .catch((err) => log.error({ err }, 'sync: pull run failed'))
     .finally(() => {
       if (runningPull === run) runningPull = null;
@@ -322,15 +331,15 @@ export function pullNow(): Promise<void> {
   return run;
 }
 
-/** Runs under the mirror lock. */
-async function runPull(own: AbortController): Promise<void> {
-  const signal = AbortSignal.any([stopController.signal, own.signal]);
+/** Runs under the mirror lock; `stop` is the stop signal when the pull was requested. */
+async function runPull(stop: AbortSignal, own: AbortController): Promise<void> {
+  const signal = AbortSignal.any([stop, own.signal]);
   if (signal.aborted || !syncDownload()) return;
   const swept = await sweep();
   const snap = snapshot(new Date());
   if (snap.kind !== 'ready') {
-    if (swept) void kickPass();
-    if (snap.kind === 'blocked') await record(snap.target, (s) => ({ ...s, lastPullError: snap.error }));
+    if (swept) void kickPass(stop);
+    if (snap.kind === 'blocked') await record(snap.target, stop, (s) => ({ ...s, lastPullError: snap.error }));
     return;
   }
   const { client, target, keys, prefs } = snap;
@@ -342,20 +351,20 @@ async function runPull(own: AbortController): Promise<void> {
     signal,
   });
   if (signal.aborted) {
-    if (swept) void kickPass();
+    if (swept) void kickPass(stop);
     return;
   }
   if (result.status === 'failed') {
-    if (swept) void kickPass();
+    if (swept) void kickPass(stop);
     const error = toSyncError(result.cause ?? result.error, new Date());
     logFailure('pull', error, result.cause ?? result.error);
-    await record(target, (s) => ({ ...s, lastPullError: error }));
+    await record(target, stop, (s) => ({ ...s, lastPullError: error }));
     return;
   }
   const summary = pullSummary(result, new Date());
-  await record(target, (s) => ({ ...without(s, 'lastPullError'), lastPull: summary }));
+  await record(target, stop, (s) => ({ ...without(s, 'lastPullError'), lastPull: summary }));
   const changed = result.machines.some((m) => m.status === 'updated' || m.counts.filesPruned > 0);
-  if (swept || changed) void kickPass();
+  if (swept || changed) void kickPass(stop);
 }
 
 /**
@@ -433,10 +442,10 @@ function sweepNeeded(): boolean {
 }
 
 /** Sweep under the mirror lock when there is something to sweep; kick a pass if a dir moved. Never rejects. */
-async function sweepIfNeeded(): Promise<void> {
-  if (stopped || !sweepNeeded()) return;
+async function sweepIfNeeded(stop: AbortSignal): Promise<void> {
+  if (stop.aborted || !sweepNeeded()) return;
   try {
-    if (await withMirrorLock(sweep)) await kickPass();
+    if (await withMirrorLock(sweep)) await kickPass(stop);
   } catch (err) {
     log.warn({ err }, 'sync: sweep failed');
   }
@@ -455,16 +464,17 @@ export function forgetMachine(id: string): ForgetResult {
   if (dir === null) return { ok: false, error: 'invalid-id' };
   addForgotten(id);
   pullController?.abort();
+  const stop = stopController.signal;
   const done = withMirrorLock(async () => {
     await moveToTrash(dir);
     await emptyTrash();
   })
     .then(async () => {
-      if (!existsSync(dir)) return kickPass();
+      if (!existsSync(dir)) return kickPass(stop);
       // The move failed (Windows EPERM/EBUSY while a pass holds a file open):
       // retry once the in-flight pass is done; later sweeps retry after that.
       if (isReindexInFlight()) await reindex().catch(() => {});
-      await sweepIfNeeded();
+      await sweepIfNeeded(stop);
     })
     .catch((err) => log.warn({ err }, 'sync: forget failed'));
   return { ok: true, done };
@@ -488,14 +498,15 @@ function downloadOnError(): 'download-on' | 'download-forced-by-env' {
 export async function deleteDownloadedData(): Promise<DeleteDownloadedResult> {
   if (syncDownload()) return { ok: false, error: downloadOnError() };
   pullController?.abort();
+  const stop = stopController.signal;
   return withMirrorLock(async (): Promise<DeleteDownloadedResult> => {
     if (syncDownload()) return { ok: false, error: downloadOnError() };
     const moved = await moveToTrash(MIRROR_DIR);
     if (!moved && (await mirrorExists())) return { ok: false, error: 'mirror-busy' };
     await emptyTrash();
     const target = syncTarget();
-    if (target) await record(target, (s) => without(s, 'lastPull'));
-    void kickPass();
+    if (target) await record(target, stop, (s) => without(s, 'lastPull'));
+    void kickPass(stop);
     return { ok: true };
   });
 }

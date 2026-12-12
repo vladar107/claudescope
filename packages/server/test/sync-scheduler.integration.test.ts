@@ -97,7 +97,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 const PASSPHRASE = 'scheduler passphrase';
 const h = await uploadHarness({ prefix: 'claudescope-sync-scheduler-', passphrase: PASSPHRASE });
 
-const { reindex } = await import('../src/data/index.js');
+const { isReindexInFlight, reindex } = await import('../src/data/index.js');
 const { getConnection, queryRows } = await import('../src/db/duckdb.js');
 const { MIRROR_DIR } = await import('../src/config.js');
 const { pauseIndexing, requestPass, resetIndexerLifecycle } = await import('../src/indexer-lifecycle.js');
@@ -223,10 +223,13 @@ beforeEach(() => {
   rmSync(MIRROR_DIR, { recursive: true, force: true });
 });
 
-afterEach(() => {
+afterEach(async () => {
   scheduler.stopSyncScheduler();
   vi.useRealTimers();
   settings.saveSettings({ syncDownload: null });
+  // A pass a test kicked must not outlive it: the next test's `await reindex()` would join it.
+  heldPass.held = null;
+  while (isReindexInFlight()) await reindex().catch(() => {});
 });
 
 describe('push schedule', () => {
@@ -507,6 +510,40 @@ describe('pull, stop, forget, and delete', () => {
     await until(() => heldPass.joined === 1);
 
     scheduler.stopSyncScheduler();
+    heldPass.held = null;
+    release();
+    await forgot.done;
+
+    expect(calls.passes).toBe(0);
+  });
+
+  it('a push from before a stop writes no status after a fresh start', async () => {
+    await connect();
+    const p = h.newClaudeProject('restart-record');
+    config.saveProjects([p.cwd]);
+    await reindex();
+
+    let release!: () => void;
+    heldBytes.held = new Promise<void>((r) => (release = r));
+    const run = scheduler.pushNow();
+    await until(() => heldBytes.reached === 1);
+    scheduler.stopSyncScheduler();
+    scheduler.startSyncScheduler(quiet);
+    release();
+    await run;
+
+    expect(existsSync(STATUS_PATH)).toBe(false);
+  });
+
+  it('a pass drain from before a stop starts no pass after a fresh start', async () => {
+    let release!: () => void;
+    heldPass.held = new Promise<void>((r) => (release = r));
+    const forgot = scheduler.forgetMachine(randomUUID());
+    if (!forgot.ok) throw new Error('forget refused');
+    await until(() => heldPass.joined === 1);
+
+    scheduler.stopSyncScheduler();
+    scheduler.startSyncScheduler(quiet);
     heldPass.held = null;
     release();
     await forgot.done;
