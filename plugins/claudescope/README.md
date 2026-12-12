@@ -1,8 +1,8 @@
 # ClaudeScope plugin for Claude Code and Codex
 
 Search and analyze local coding-agent transcript history from Claude Code or
-Codex. The plugin adds one model-invocable `history` skill, which uses
-ClaudeScope's existing read-only query CLI.
+Codex. The plugin adds two model-invocable skills, `history` and `optimize`,
+which use ClaudeScope's existing read-only query CLI.
 
 ## Requirements
 
@@ -59,6 +59,20 @@ worked on yesterday”. `claudescope search` snippets are unredacted and enter t
 current conversation context, so the skill keeps searches minimal. Follow-up
 windows use `claudescope session --redact` by default, but its path and secret
 masking is best-effort rather than a guarantee.
+
+## Optimize skill
+
+The `optimize` skill reports how to use one harness better, from its own
+history: failures that keep repeating, refused calls, interrupts, context
+pressure, an expensive model on sessions that changed no files, and skills,
+subagents or MCP servers that go unused. It runs `claudescope insights`, checks
+the evidence, and proposes exact changes to the harness's config files. It
+never applies them; you pick which ones to make.
+
+```text
+/claudescope:optimize
+$claudescope:optimize codex
+```
 
 ## Compaction hook
 

@@ -2,8 +2,8 @@
   "$schema": "https://json.schemastore.org/claude-code-plugin-manifest.json",
   "name": "claudescope",
   "displayName": "ClaudeScope",
-  "version": "1.2.0",
-  "description": "Search and analyze local AI coding-agent transcript history with ClaudeScope's read-only CLI.",
+  "version": "1.3.0",
+  "description": "Search and analyze local AI coding-agent transcript history, and report how to use a harness better, with ClaudeScope's read-only CLI.",
   "author": {
     "name": "Vladislav Ramazaev",
     "email": "vladar107@gmail.com",

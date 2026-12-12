@@ -10,7 +10,7 @@
     {
       "name": "claudescope",
       "source": "./plugins/claudescope",
-      "description": "Search and analyze local AI coding-agent transcript history with ClaudeScope's read-only CLI."
+      "description": "Search and analyze local AI coding-agent transcript history, and report how to use a harness better, with ClaudeScope's read-only CLI."
     }
   ]
 }
