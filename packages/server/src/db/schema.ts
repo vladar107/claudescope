@@ -77,7 +77,10 @@
 //      in tool_names, calls made from a wrapper in events.nested_tool_names
 //      (`mcp__<server>__<tool>`), so existing rows must be re-normalized.
 // v35: FreeHand legacy apply_patch calls that applied populate `file_edits`.
-export const SCHEMA_VERSION = 35;
+// v36: refusals reach the failed result's text — opencode keeps `state.error`,
+//      Codex flags bare refusal answers and failed `exec` scripts as `is_error`,
+//      and Copilot projects each denial kind to its own text.
+export const SCHEMA_VERSION = 36;
 
 /** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [

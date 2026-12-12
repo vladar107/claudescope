@@ -24,7 +24,7 @@ import { listSessions, readSession, statSession } from './db.js';
 import { buildEvents, taskSpawns, toCanonicalRows } from './normalize.js';
 import { opencodeSkills } from './skills.js';
 import { opencodeSubagents } from './subagents.js';
-import { opencodeMcpServers, opencodeMcpToolPrefix, opencodePlugins } from './extensions.js';
+import { opencodeMcpServers, opencodeMcpToolPrefix, opencodePlugins, opencodeRefusalKindSql } from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('opencode');
@@ -134,6 +134,7 @@ export const opencodeConnector: AgentConnector = {
   subagents: opencodeSubagents,
   mcpServers: opencodeMcpServers,
   mcpToolPrefix: opencodeMcpToolPrefix,
+  refusalKindSql: opencodeRefusalKindSql,
   plugins: opencodePlugins,
   // Synthetic `<dbPath>#<id>` paths can't be fs.stat'ed — probe the DB instead.
   statFile: (filePath) => {

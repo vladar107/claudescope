@@ -26,7 +26,7 @@ import { ndjsonCache } from '../ndjson-cache.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import {
   attachmentImagePaths,
-  COPILOT_DENIED_TEXT,
+  COPILOT_DENIED_TEXTS,
   parseCopilotSession,
   toCanonicalRows,
   type CopilotSession,
@@ -136,6 +136,18 @@ const sync: SyncFiles = {
   ...NO_SHARED_FILES,
 };
 
+/** Maps each projected denial text (`COPILOT_DENIED_TEXTS`) back to its refusal kind. */
+function copilotRefusalKindSql(textExpr: string): string {
+  const t = `ltrim(${textExpr})`;
+  const known = Object.entries(COPILOT_DENIED_TEXTS)
+    .map(([kind, text]) => `WHEN starts_with(${t}, ${sqlString(text)}) THEN ${sqlString(kind)}`)
+    .join('\n    ');
+  return `CASE
+    ${known}
+    WHEN starts_with(${t}, 'Permission denied (denied-') THEN 'permission'
+  END`;
+}
+
 export const copilotConnector: AgentConnector = {
   id: 'copilot',
   label: 'GitHub Copilot CLI',
@@ -156,7 +168,7 @@ export const copilotConnector: AgentConnector = {
   mcpServers: copilotMcpServers,
   mcpToolPrefix,
   // The projected denial can't tell the user's "no" from a rule's.
-  refusalKindSql: (textExpr) => `CASE WHEN ${textExpr} = ${sqlString(COPILOT_DENIED_TEXT)} THEN 'permission' END`,
+  refusalKindSql: copilotRefusalKindSql,
   hooks: copilotHookEntries,
   plugins: copilotPlugins,
   // Copilot CLI has no command-line fork (only an in-session `/fork`), so resume only.

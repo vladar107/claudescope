@@ -33,6 +33,7 @@ import {
 } from './normalize.js';
 import { codexHooks, codexMcpServers, codexPlugins } from './extensions.js';
 import { codexInterAgentSignals } from './inter-agent.js';
+import { codexRefusalKindSql } from './refusals.js';
 import { codexSkills } from './skills.js';
 import { codexSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
@@ -191,6 +192,7 @@ export const codexConnector: AgentConnector = {
   subagents: codexSubagents,
   mcpServers: codexMcpServers,
   mcpToolPrefix,
+  refusalKindSql: codexRefusalKindSql,
   hooks: codexHooks,
   plugins: codexPlugins,
   harnessConfig: () => [
