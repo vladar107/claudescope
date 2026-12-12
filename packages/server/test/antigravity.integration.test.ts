@@ -31,7 +31,9 @@
  *     are dropped;
  *   - CLI responses carry per-response usage (totals, gemini-family cost, context
  *     from the last main-thread response); a transcript without it indexes at zero;
- *   - global memory read from `~/.gemini/config/agents/AGENTS.md`.
+ *   - global memory read from the global rule files: `config/AGENTS.md`, a
+ *     triggered `config/rules/*.md`, a symlinked duplicate once, and neither an
+ *     untriggered rule nor the old `config/agents/AGENTS.md`.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -632,9 +634,15 @@ function writeFixtures(): void {
     ]),
   );
 
-  // Global memory (Antigravity's self-authored global rules).
+  // Global memory (Antigravity's global rules).
   mkdirSync(join(geminiHome, 'config', 'agents'), { recursive: true });
-  writeFileSync(join(geminiHome, 'config', 'agents', 'AGENTS.md'), '# Global rules\n- Be concise.\n');
+  mkdirSync(join(geminiHome, 'config', 'rules'), { recursive: true });
+  writeFileSync(join(geminiHome, 'config', 'AGENTS.md'), '# Global rules\n- Be concise.\n');
+  writeFileSync(join(geminiHome, 'GEMINI.md'), '# Gemini rules\n');
+  symlinkSync(join(geminiHome, 'GEMINI.md'), join(geminiHome, 'config', 'GEMINI.md'));
+  writeFileSync(join(geminiHome, 'config', 'rules', 'style.md'), '---\ntrigger: always_on\n---\n- Use tabs.\n');
+  writeFileSync(join(geminiHome, 'config', 'rules', 'untriggered.md'), '# No frontmatter\n');
+  writeFileSync(join(geminiHome, 'config', 'agents', 'AGENTS.md'), '# Not a rule file\n');
 }
 
 let app: FastifyInstance;
@@ -720,12 +728,16 @@ describe('antigravity session indexing', () => {
     expect(results.some((r: { sessionId: string }) => r.sessionId === CHILD)).toBe(false);
   });
 
-  it('surfaces the global AGENTS.md memory', async () => {
+  it('surfaces the global rules Antigravity loads, and only those', async () => {
     const { global } = (await get('/api/memory')).json();
     const ag = global.find((g: { connectorId: string }) => g.connectorId === 'antigravity');
     expect(ag).toBeTruthy();
     expect(ag.label).toBe('Antigravity');
-    expect(JSON.stringify(ag.sources)).toContain('AGENTS.md (global)');
+    expect(ag.sources.map((s: { title: string }) => s.title)).toEqual([
+      'GEMINI.md (global)',
+      'config/AGENTS.md (global)',
+      'rules/style.md (global)',
+    ]);
   });
 });
 
