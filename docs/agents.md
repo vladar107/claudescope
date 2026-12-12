@@ -67,7 +67,8 @@ Formats differ, so the same view can look different per agent. What an agent doe
   everything the model later cut from its own context. Tokens are recorded per
   model call, reasoning summaries render in full, and bash output comes from
   `log/outputs/`. A command that exited non-zero or timed out counts as a tool
-  error. Compactions count FreeHand's own `compaction` records and the context
+  error. Older FreeHand versions edited files with an `apply_patch` tool; a
+  patch that applied shows in the **Files changed** tab, a failed one does not. Compactions count FreeHand's own `compaction` records and the context
   edits you make between turns; the model's routine trimming of its context
   does not count. FreeHand has no subagent tool: a `freehand -p` run started
   from a session lists as its own session. A fork's copied history is priced

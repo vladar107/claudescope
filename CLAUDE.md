@@ -330,7 +330,11 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `forked_from_session_id`, and an output path resolves by its recorded
   session id under the root the session was discovered in, never the local
   sessions dir, so a mirror fork reads its mirror parent's outputs. No
-  subagent linkage (`freehand -p` children record no parent).
+  subagent linkage (`freehand -p` children record no parent). A legacy
+  `apply_patch` call (V4A, parsed by the shared `connectors/v4a-patch.ts`)
+  becomes canonical edits only when its `tool_result` neither says
+  `ok: false` nor carries an `error`; a `tool_error`, an interrupt or no
+  result keeps the raw call, so Files changed never lists a failed patch.
 - **Skills are read live, never indexed, and usage is a declared signal.**
   `connectors/skill-md.ts` reads every `SKILL.md` dir a connector's `skills()`
   hook names, and `connectors/plugin-skills.ts` every skill an installed

@@ -76,7 +76,8 @@
 // v33: Codex, Copilot and FreeHand MCP calls name their server — direct calls
 //      in tool_names, calls made from a wrapper in events.nested_tool_names
 //      (`mcp__<server>__<tool>`), so existing rows must be re-normalized.
-export const SCHEMA_VERSION = 33;
+// v35: FreeHand legacy apply_patch calls that applied populate `file_edits`.
+export const SCHEMA_VERSION = 35;
 
 /** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [
