@@ -26,6 +26,7 @@ import type { AgentConnector, AuxProjections, DiscoveredFile, SkillEntry, Source
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { mcpToolPrefix } from '../tool-names.js';
 import { readSkillDirs } from '../skill-md.js';
 import { filesIn } from '../extensions/config-files.js';
 import { freehandHookEntries, freehandMcpServers } from './extensions.js';
@@ -177,6 +178,7 @@ export const freehandConnector: AgentConnector = {
   skills,
   globalMemory,
   mcpServers: freehandMcpServers,
+  mcpToolPrefix,
   hooks: freehandHookEntries,
   statFile: foldedStat,
   sync,
@@ -185,7 +187,7 @@ export const freehandConnector: AgentConnector = {
     p('instructions', 'AGENTS.md'),
     g('hooks', join(freehandHome(), 'config.json'), 'hooks (pre_bash blocks a command)'),
     g('skills', join(freehandHome(), 'skills')),
-    g('mcp', join(freehandHome(), 'config.json'), 'mcpServers'),
+    g('mcp', join(freehandHome(), 'config.json'), 'mcp_servers'),
   ],
   resumeSpec: (id) => ({
     resumeArgv: ['freehand', '--resume', id],

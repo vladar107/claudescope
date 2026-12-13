@@ -25,6 +25,7 @@ import type { FastifyInstance } from 'fastify';
 import type { InsightsResponse } from '@claudescope/shared';
 import { INSIGHT_DETECTORS } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
+import { bashSession } from './connector-fixtures/freehand.js';
 
 const projectsDir = process.env.CLAUDE_PROJECTS_DIR!;
 const CWD = '/tmp/insightsproj';
@@ -143,6 +144,17 @@ beforeAll(async () => {
     }),
   );
 
+  // FreeHand reaches MCP servers from bash: its one call lands in
+  // nested_tool_names, beside the Bash block.
+  const freehandSessions = process.env.FREEHAND_SESSIONS_DIR!;
+  mkdirSync(freehandSessions, { recursive: true });
+  writeFileSync(
+    join(freehandSessions, '..', 'config.json'),
+    JSON.stringify({ mcp_servers: { 'team.docs': { command: 'docs' }, idle: { command: 'idle' } } }),
+  );
+  await bashSession('20260801-090000-mcpuse', 'search', `freehand mcp call team.docs search '{"q":"x"}'`, 'found\n');
+  for (let n = 0; n < 9; n++) await bashSession(`20260801-090000-quiet${n}`, 'list', 'ls', 'a\n');
+
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
   const { reindex } = await import('../src/data/index.js');
@@ -188,6 +200,14 @@ describe('/api/analytics/insights', () => {
     const res = await insights(`agent=claude-code&${RANGE}`);
     const mcp = res.findings.find((f) => f.detector === 'unused-mcp');
     expect(mcp?.subjects).toEqual(['idle-global', `idle-here (${CWD})`]);
+  });
+
+  it('credits an MCP call a wrapper made without counting it as a tool call', async () => {
+    const res = await insights('agent=freehand&from=2026-07-27&to=2026-08-02&timeZone=UTC');
+    expect(res.detectors.find((d) => d.detector === 'unused-mcp')?.available).toBe(true);
+    expect(res.findings.find((f) => f.detector === 'unused-mcp')?.subjects).toEqual(['idle']);
+    const tools = await app!.inject({ method: 'GET', url: '/api/analytics/tools?agent=freehand&from=2026-07-27&to=2026-08-02&timeZone=UTC' });
+    expect(tools.body).not.toContain('mcp__');
   });
 
   it('counts only sessions in the window and reports every week of it', async () => {

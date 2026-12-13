@@ -50,7 +50,7 @@ import { resolveImageWithin } from '../safe-image.js';
 import { skillNamesCsv } from '../skill-names.js';
 import { subagentNamesCsv } from '../subagent-names.js';
 import { toolErrorCount, toolErrorText } from '../tool-errors.js';
-import { toolNamesCsv } from '../tool-names.js';
+import { mcpToolName, nestedToolNamesCsv, toolNamesCsv } from '../tool-names.js';
 
 type FreehandEvent = UserEvent | AssistantEvent | SystemEvent;
 
@@ -217,6 +217,23 @@ function toolUseBlock(id: string, tool: string, rawArgs: string): ContentBlock {
       ...(typeof args.timeout_s === 'number' ? { timeout: args.timeout_s * 1000 } : {}),
     },
   };
+}
+
+/**
+ * `freehand mcp call <server> <tool> ['<json>']`, also run as `<python> -m
+ * freehand` or by path, with `--timeout` before either name. FreeHand's only
+ * tool is bash, so this command is how it calls an MCP server. Groups 2 and 4
+ * are the server and the tool.
+ */
+const MCP_CALL_RE =
+  /(?<![\w.-])freehand\s+mcp\s+call\s+(?:--timeout(?:=|\s+)\S+\s+)?(['"]?)([A-Za-z0-9][\w.-]*)\1\s+(?:--timeout(?:=|\s+)\S+\s+)?(['"]?)([^\s'"`;&|()]+)\3/g;
+
+/** The `mcp__<server>__<tool>` names of the MCP calls a Bash block's command makes. */
+function freehandMcpCalls(block: ContentBlock): string[] | undefined {
+  if (block.type !== 'tool_use' || block.name !== 'Bash') return undefined;
+  const command = str(rec(block.input).command);
+  if (!command.includes('mcp')) return undefined;
+  return [...command.matchAll(MCP_CALL_RE)].map((m) => mcpToolName(m[2]!, m[4]!));
 }
 
 /** Whether the journal at `path` opens with `line` (reads just that many bytes). */
@@ -634,6 +651,7 @@ export function toCanonicalRows(session: FreehandSession, filePath: string): Can
       cache_write_tokens: num(usage?.cache_creation_input_tokens),
       tool_use_count: content.filter((b) => b.type === 'tool_use').length,
       tool_names: toolNamesCsv(content),
+      nested_tool_names: nestedToolNamesCsv(content, freehandMcpCalls),
       tool_error_count: toolErrorCount(content),
       tool_error_text: toolErrorText(content),
       skill_names: skillNamesCsv(content),

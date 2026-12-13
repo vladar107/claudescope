@@ -73,7 +73,10 @@
 //      edits reach `file_edits`, and responses carry their token usage.
 // v31: Antigravity failed GENERIC results set `is_error`, so tool_error_count
 //      becomes a number for existing Antigravity rows.
-export const SCHEMA_VERSION = 31;
+// v33: Codex, Copilot and FreeHand MCP calls name their server — direct calls
+//      in tool_names, calls made from a wrapper in events.nested_tool_names
+//      (`mcp__<server>__<tool>`), so existing rows must be re-normalized.
+export const SCHEMA_VERSION = 33;
 
 /** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [
@@ -153,6 +156,10 @@ export const SCHEMA_DDL: readonly string[] = [
      -- claude-desktop, ...); NULL for agents that record none. Feeds
      -- sessions.surface.
      entrypoint      VARCHAR,
+     -- Comma-joined MCP calls (mcp__<server>__<tool>) a wrapper call on the
+     -- row made: a Codex exec script, a FreeHand "freehand mcp call" command.
+     -- Kept out of tool_names, which counts one entry per tool_use block.
+     nested_tool_names VARCHAR DEFAULT '',
      -- FTS document key: hash(file_path, uuid), unique per row because
      -- (file_path, uuid) is — a fork/resume copy repeats the uuid, but in
      -- ANOTHER file. Keep it LAST: loadFile stages by column order.

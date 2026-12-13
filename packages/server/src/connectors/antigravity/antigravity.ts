@@ -38,6 +38,7 @@ import {
   toCanonicalRows,
   uploadedImagePaths,
 } from './normalize.js';
+import { antigravityMcpConfigPath, antigravityMcpServers } from './extensions.js';
 import { antigravityGlobalMemory } from './memory.js';
 import { antigravitySkills } from './skills.js';
 import { antigravitySubagents } from './subagents.js';
@@ -197,6 +198,7 @@ export const antigravityConnector: AgentConnector = {
   globalMemory,
   skills: antigravitySkills,
   subagents: antigravitySubagents,
+  mcpServers: antigravityMcpServers,
   // `agy --conversation <id>` resumes a previous conversation by id (no CLI fork).
   harnessConfig: () => [
     g('instructions', join(antigravityHome(), 'GEMINI.md')),
@@ -207,6 +209,7 @@ export const antigravityConnector: AgentConnector = {
     p('hooks', '.agents/hooks.json'),
     g('skills', join(antigravityHome(), 'config', 'skills')),
     g('subagents', join(antigravityHome(), 'config', 'agents')),
+    g('mcp', antigravityMcpConfigPath(), 'mcpServers'),
   ],
   resumeSpec: (id) => ({ resumeArgv: ['agy', '--conversation', id] }),
 };

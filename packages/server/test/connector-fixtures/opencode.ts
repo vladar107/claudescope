@@ -1,6 +1,6 @@
 import { join } from 'node:path';
 import type { CanonicalRow } from '../../src/connectors/canonical.js';
-import { AGENT, SKILL, sourceDir, type SignalFixtures } from './shared.js';
+import { AGENT, MCP_SERVER, MCP_TOOL, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
 /** One session whose single assistant message holds one `tool` part. */
 async function session(
@@ -51,4 +51,11 @@ export const opencodeFixtures: SignalFixtures = {
 
   /** Its `task` tool → `Task`, `subagent_type` naming the agent. */
   subagentSpawn: () => opencodeSubagentSession('ses_sub1', { subagent_type: AGENT }),
+
+  /** An MCP tool is named `<server>_<tool>`, the server reduced to `[A-Za-z0-9_-]`. */
+  mcpCall: () =>
+    session('ses_mcp1', '/tmp/mcpproj', 'Call an MCP tool', {
+      tool: `${MCP_SERVER.replace('.', '_')}_${MCP_TOOL}`, callID: 'call_m',
+      state: { status: 'completed', input: { q: 'x' }, output: 'found' },
+    }),
 };

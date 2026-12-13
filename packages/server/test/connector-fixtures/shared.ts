@@ -12,6 +12,10 @@ import type { CanonicalRow } from '../../src/connectors/canonical.js';
 export const SKILL = 'now';
 /** The subagent every `subagentSpawn` fixture spawns, however its agent records it. */
 export const AGENT = 'scout';
+/** The configured MCP server every `mcpCall` fixture calls; the dot must be reduced the same way on both sides. */
+export const MCP_SERVER = 'team.docs';
+/** The tool every `mcpCall` fixture calls on `MCP_SERVER`. */
+export const MCP_TOOL = 'search';
 
 export interface SignalFixtures {
   /** A session with ONE failed tool call (a format without the signal records it its own way). */
@@ -22,6 +26,8 @@ export interface SignalFixtures {
   skillLoadShape: 'native-call' | 'file-read' | 'none';
   /** A session with ONE spawn of `AGENT` (or what the agent does instead of a spawn). */
   subagentSpawn: () => Promise<CanonicalRow[]>;
+  /** A session with ONE call of `MCP_TOOL` on `MCP_SERVER`; present exactly for agents in `MCP_INVOCATION_SIGNAL`. */
+  mcpCall?: () => Promise<CanonicalRow[]>;
 }
 
 /** The connector's source dir, as the sandbox (or the test) set it. */

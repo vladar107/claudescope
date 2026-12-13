@@ -278,7 +278,8 @@ function eventsProjectionSql(filePath: string): string {
       ${TEXT_CONTENT_EXPR} AS text_content,
       json_extract_string(message, '$.id') AS message_id,
       json_extract_string(forkedFrom, '$.sessionId') AS forked_from_session_id,
-      NULLIF(entrypoint, '') AS entrypoint
+      NULLIF(entrypoint, '') AS entrypoint,
+      '' AS nested_tool_names
     FROM ${readFn}
     ${BLOCK_AGG_LATERAL}
     WHERE type IN ('user', 'assistant')`;

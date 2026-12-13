@@ -56,6 +56,13 @@ describe('MCP call attribution', () => {
     expect(out.get(foo)).toBe(2);
     expect(out.get(idle)).toBe(0);
   });
+
+  it('credits every server sharing the matching prefix, so none reads as unused', () => {
+    const user = server('github');
+    const bundled = { ...server('github'), plugin: { name: 'gh' } };
+    const out = callsPerServer([user, bundled], (s) => `mcp__${s.name}__`, new Map([['mcp__github__fetch_pr', 1]]));
+    expect([out.get(user), out.get(bundled)]).toEqual([1, 1]);
+  });
 });
 
 describe('model-fit', () => {
