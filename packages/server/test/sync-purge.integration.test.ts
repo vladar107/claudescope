@@ -1,9 +1,3 @@
-/**
- * Purging this machine's uploads against the in-process fake S3 server, with
- * pushes from a real index built from synthetic fixtures in a sandbox (the
- * setup lives in `sync-upload-fixture.ts`).
- */
-
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -31,7 +25,6 @@ const purge = (b: Bucket) =>
 const ownKeys = (b: Bucket): string[] =>
   [...b.fake.objects.keys()].filter((k) => k.startsWith(machinePrefix(machineId)));
 
-/** A bucket holding this machine's push of two projects, plus objects that are not this machine's. */
 async function pushedBucket(label: string): Promise<{ bucket: Bucket; cwds: string[] }> {
   const cwds = [newClaudeProject(`${label}-a`).cwd, newClaudeProject(`${label}-b`).cwd];
   await reindex();

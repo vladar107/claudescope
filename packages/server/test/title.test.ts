@@ -83,10 +83,8 @@ describe('cleanFallbackTitle', () => {
   });
 
   it('trims a dangling space before the ellipsis on truncation', () => {
-    // Build text whose clip boundary lands right after a space, so a naive
-    // slice would yield "… " — the cleaner must trim it.
     const word = 'word ';
-    const raw = word.repeat(40); // well over the limit, space-separated
+    const raw = word.repeat(40);
     const out = cleanFallbackTitle(raw);
     expect(out.endsWith(' …')).toBe(false);
     expect(out.endsWith('…')).toBe(true);
@@ -98,8 +96,6 @@ describe('cleanFallbackTitle', () => {
   });
 
   it('falls back to the first non-empty line when no line is clean prose', () => {
-    // A single injected line with no prose alternative still yields something
-    // usable (its stripped text) rather than an empty title.
     expect(cleanFallbackTitle('<INSTRUCTIONS>only a wrapped blob</INSTRUCTIONS>')).toBe(
       'only a wrapped blob',
     );

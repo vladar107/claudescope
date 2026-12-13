@@ -1,23 +1,3 @@
-/**
- * Nested subagents (a subagent that spawns a subagent) — Claude Code.
- *
- * Depth-2 runs are SIBLING files in the same `<session>/subagents/` dir; only
- * the metadata says otherwise (`toolUseId` names an `Agent` call inside the
- * depth-1 transcript, `parentAgentId` names the depth-1 run). A synthetic
- * projects tree is indexed into a throwaway DuckDB and read back through the
- * real session route, because the edges here span the connector, the matcher
- * and the windowing:
- *
- *  1. the exact spawning id resolves against a call in ANOTHER run's thread,
- *     even though the child file sorts (and is therefore matched) BEFORE it;
- *  2. the same-description trap: a depth-2 run whose description equals an
- *     unused MAIN-thread call must follow its named parent, not the main call;
- *  3. legacy metadata (no ids) stays main-thread-scoped, so it goes unlinked
- *     rather than stealing a call from another run;
- *  4. a window around the main spawn turn carries the whole descendant chain,
- *     and a window elsewhere carries none of it.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,9 +15,7 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 const SESSION = 'nested';
 const CWD = '/tmp/nestedproj';
 const MODEL = 'claude-sonnet-4-9';
-/** The description of the MAIN thread's call — reused by the trap run. */
 const MAIN_DESC = 'Probe: nested subagent spawn';
-
 
 const base = { sessionId: SESSION, cwd: CWD, gitBranch: 'main', version: '2.1.0' };
 
@@ -67,7 +45,6 @@ const asst = (
   ...extra,
 });
 
-/** An `Agent` tool_use block — the spawn point a run anchors to. */
 const agentCall = (id: string, description: string, prompt: string) => ({
   type: 'tool_use', id, name: 'Agent',
   input: { description, subagent_type: 'general-purpose', prompt },
@@ -76,7 +53,6 @@ const agentCall = (id: string, description: string, prompt: string) => ({
 const proj = join(projectsDir, 'enc-nestedproj');
 const subDir = join(proj, SESSION, 'subagents');
 
-/** One subagent transcript + its `agent-<id>.meta.json` sibling. */
 function writeSubagent(
   agentId: string,
   meta: Record<string, unknown>,
@@ -86,7 +62,6 @@ function writeSubagent(
   writeFileSync(join(subDir, `agent-${agentId}.meta.json`), JSON.stringify(meta));
 }
 
-/** Mark a subagent row: sidechain, carrying its own agent id (never a parent). */
 const inRun = (agentId: string) => ({ isSidechain: true, agentId });
 
 function writeFixtures(): void {
@@ -106,8 +81,6 @@ function writeFixtures(): void {
     ]),
   );
 
-  // Depth 1: spawned by the main thread's `toolu_main`, and itself the spawner
-  // of every depth-2 run below.
   writeSubagent(
     'p1',
     { agentType: 'general-purpose', description: MAIN_DESC, toolUseId: 'toolu_main', spawnDepth: 1, model: 'sonnet' },
@@ -117,7 +90,6 @@ function writeFixtures(): void {
         agentCall('toolu_nested', 'nested probe', 'do the nested work'),
       ]), ...inRun('p1') },
       { ...asst('p1-a2', 'p1-a1', '2026-04-01T10:00:20.000Z', [
-        // Same description as the MAIN thread's call — the trap.
         agentCall('toolu_trap', MAIN_DESC, 'trap probe'),
         agentCall('toolu_legacy', 'nested probe', 'legacy nested work'),
       ]), ...inRun('p1') },
@@ -127,9 +99,6 @@ function writeFixtures(): void {
     ],
   );
 
-  // Depth 2, exact id: `toolu_nested` lives in p1's thread, not the main one.
-  // Sorts before `agent-p1.jsonl`, so it is matched before its parent exists
-  // as a run — the matcher must assemble every run before correlating any.
   writeSubagent(
     'c1',
     { agentType: 'general-purpose', description: 'nested probe', toolUseId: 'toolu_nested', parentAgentId: 'p1', spawnDepth: 2, model: 'sonnet' },
@@ -141,8 +110,6 @@ function writeFixtures(): void {
     ],
   );
 
-  // Depth 2, description only (no `toolUseId`): its description equals the main
-  // thread's still-unmatched call, so only the named parent keeps it honest.
   writeSubagent(
     'c2',
     { agentType: 'general-purpose', description: MAIN_DESC, parentAgentId: 'p1', spawnDepth: 2, model: 'sonnet' },
@@ -154,8 +121,6 @@ function writeFixtures(): void {
     ],
   );
 
-  // Depth 2 written by an older Claude Code: no ids at all. Its spawning call
-  // (`toolu_legacy`) is in p1's thread, which legacy metadata can never reach.
   writeSubagent(
     'legacy',
     { agentType: 'general-purpose', description: 'nested probe' },
@@ -208,11 +173,9 @@ describe('nested Claude Code subagents', () => {
     const runs = await runsOf(`/api/sessions/${SESSION}`);
     expect(runs.map((r) => r.agentId).sort()).toEqual(['c1', 'c2', 'legacy', 'p1']);
 
-    // Depth 1 anchors in the main thread and names no parent.
     expect(byId(runs, 'p1')).toMatchObject({ toolUseId: 'toolu_main', spawnUuid: 'm-a1' });
     expect(byId(runs, 'p1').parentAgentId).toBeUndefined();
 
-    // Depth 2 anchors at the call inside p1's thread.
     expect(byId(runs, 'c1')).toMatchObject({
       toolUseId: 'toolu_nested',
       parentAgentId: 'p1',
@@ -223,8 +186,6 @@ describe('nested Claude Code subagents', () => {
 
   it('keeps a same-description nested run under its named parent', async () => {
     const runs = await runsOf(`/api/sessions/${SESSION}`);
-    // Without parent scoping this would have matched the main thread's
-    // `toolu_main` (still unmatched when c2 is correlated) and displaced p1.
     expect(byId(runs, 'c2')).toMatchObject({
       toolUseId: 'toolu_trap',
       parentAgentId: 'p1',
@@ -248,13 +209,10 @@ describe('nested Claude Code subagents', () => {
   it('carries the whole descendant chain into a window around the spawn turn', async () => {
     const detail = (await get(`/api/sessions/${SESSION}?around=m-a1&radius=0`)).json();
     expect(detail.thread.map((t: { uuid: string }) => t.uuid)).toEqual(['m-a1']);
-    // p1 anchors in the slice; c1/c2 anchor inside p1's thread and ride along.
-    // The unlinked legacy run has no anchor at all and is dropped.
     expect(detail.subagents.map((r: Run) => r.agentId).sort()).toEqual(['c1', 'c2', 'p1']);
   });
 
   it('anchors a window on a depth-2 turn at the main-thread spawn of its chain', async () => {
-    // MCP `get_session` anchors on search hits, which can be sidechain rows.
     const detail = (await get(`/api/sessions/${SESSION}?around=c1-a1&radius=0`)).json();
     expect(detail.window.anchorFound).toBe(true);
     expect(detail.thread.map((t: { uuid: string }) => t.uuid)).toEqual(['m-a1']);

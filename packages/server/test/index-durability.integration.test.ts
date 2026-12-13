@@ -1,28 +1,3 @@
-/**
- * Indexer durability — the failure paths that used to lose data silently.
- *
- * `loadFile` replaces a file's rows by delete-then-insert. Previously the insert
- * came *after* the deletes, so anything that broke while projecting destroyed the
- * file's indexed events — and the pass still returned `{reindexed: 0}`, which is
- * exactly what an idle pass returns, so nothing reported a problem. Two layers
- * now cover that, tested separately here:
- *
- *  - `loadPricing` validation, which stops the most likely trigger: a rate typed
- *    as a string in the USER-EDITABLE `pricing.json` (it is string-interpolated
- *    into the cost expression, so a bad value yields invalid SQL);
- *  - staging in `loadFile`, which makes ANY projection failure non-destructive —
- *    covering triggers validation can't foresee (here: an unreadable source
- *    file) — plus the `failed` counter that stops a failing pass from passing
- *    for an idle one.
- *
- * The concurrency case is a regression guard: an earlier attempt wrapped the
- * load in an explicit transaction, which swept in — and aborted — queries the
- * HTTP routes issue on the shared connection while a pass runs.
- *
- * Uses a throwaway projects dir + DuckDB in a temp dir; never touches any real
- * agent source.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync, chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -30,7 +5,6 @@ import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { PricingConfig, ReindexResponse } from '@claudescope/shared';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-durability-'));
 const projectsDir = join(work, 'projects');
 const pricingPath = join(work, 'pricing.json');
@@ -40,14 +14,12 @@ process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.PRICING_PATH = pricingPath;
 
-/** chmod(000) only bites for a non-root POSIX user. */
 const canMakeUnreadable =
   process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0;
 
 const projDir = join(projectsDir, 'enc-projD');
 const keepFile = join(projDir, 'sessKeep.jsonl');
 
-/** One assistant turn. `model` is unlisted so it prices via `default`. */
 const row = (session: string, uuid: string, cwd = '/tmp/projD'): string =>
   JSON.stringify({
     sessionId: session,
@@ -66,15 +38,8 @@ const row = (session: string, uuid: string, cwd = '/tmp/projD'): string =>
     },
   }) + '\n';
 
-/** Unique term for the FTS assertion below — must not collide with any other
- *  fixture's prose in this file. */
 const UNIQUE_WORD = 'zzyzxquokka';
 
-/**
- * A user turn (carrying {@link UNIQUE_WORD}) followed by an Edit tool call and
- * its result — exercises `sessions`, `file_edits`, and FTS in one fixture, all
- * of which only get (re)built by `doReindex`'s finalize step.
- */
 const editSessionLines = (session: string, cwd = '/tmp/projE'): string => {
   const base = { sessionId: session, cwd, isSidechain: false };
   const lines = [
@@ -119,7 +84,6 @@ const editSessionLines = (session: string, cwd = '/tmp/projE'): string => {
   return lines.map((l) => JSON.stringify(l)).join('\n') + '\n';
 };
 
-/** `default.input` is injectable so a test can make it unusable. */
 const pricingWith = (defaultInput: unknown): string =>
   JSON.stringify(
     {
@@ -146,7 +110,6 @@ const countEvents = async (file?: string): Promise<number> => {
   return Number((await queryRows(conn, `SELECT count(*) AS n FROM events${where}`))[0]?.n ?? 0);
 };
 
-/** Whether the BM25 index over `events.text_content` finds `term` in `sessionId`. */
 const ftsFinds = async (term: string, sessionId: string): Promise<boolean> => {
   const rows = await queryRows(
     conn,
@@ -180,12 +143,9 @@ describe('an unusable rate in the user-editable pricing.json', () => {
     const first = await reindex();
     expect(first.reindexed).toBe(1);
     expect(first.failed).toBe(0);
-    // 1M input tokens at $3/MTok.
     const before = await queryRows(conn, "SELECT sum(cost_usd) AS c FROM events WHERE session_id = 'sessKeep'");
     expect(Number(before[0]?.c ?? 0)).toBeCloseTo(9, 6);
 
-    // The plausible hand-edit: a rate with a unit suffix. Interpolated into the
-    // cost expression, this used to produce invalid SQL and destroy the rows.
     writeFileSync(pricingPath, pricingWith('3.00 USD'));
     appendFileSync(keepFile, row('sessKeep', 'k4'));
 
@@ -193,7 +153,6 @@ describe('an unusable rate in the user-editable pricing.json', () => {
     expect(pass.failed).toBe(0);
     expect(pass.reindexed).toBe(1);
     expect(await countEvents()).toBe(4);
-    // The unusable `default.input` is treated as 0 — visibly wrong, not fatal.
     const after = await queryRows(conn, "SELECT sum(cost_usd) AS c FROM events WHERE session_id = 'sessKeep'");
     expect(Number(after[0]?.c ?? 0)).toBe(0);
 
@@ -212,22 +171,16 @@ describe('a projection failure validation cannot foresee', () => {
       expect(indexed.failed).toBe(0);
       expect(await countEvents(doomed)).toBe(2);
 
-      // Grow the file so it lands in the changed set, then make it unreadable —
-      // the projection now fails with an IO error mid-load.
       appendFileSync(doomed, row('sessDoomed', 'x3'));
       chmodSync(doomed, 0o000);
 
       const failedPass = await reindex();
 
-      // The rows it could not re-read are still there (staging never deleted them).
       expect(await countEvents(doomed)).toBe(2);
-      // Other files are untouched.
       expect(await countEvents(keepFile)).toBe(4);
-      // And the pass is not reported as a clean idle one.
       expect(failedPass.reindexed).toBe(0);
       expect(failedPass.failed).toBe(1);
 
-      // Readable again → the pass recovers and picks up the appended turn.
       chmodSync(doomed, 0o644);
       expireFailedLoadBackoffForTests();
       const recovered = await reindex();
@@ -249,8 +202,6 @@ describe('a projection failure validation cannot foresee', () => {
 
       expect((await reindex()).failed).toBe(1);
 
-      // Readable again but byte-identical: a retry would now succeed, so
-      // reindexed === 0 proves the backed-off file was skipped.
       chmodSync(stuck, 0o644);
       const skipped = await reindex();
       expect(skipped.failed).toBe(0);
@@ -293,7 +244,6 @@ describe('a projection failure validation cannot foresee', () => {
         return r;
       });
 
-      // Exactly what /api/projects does while a pass runs, on the same connection.
       const errors: unknown[] = [];
       while (!done) {
         try {
@@ -323,13 +273,10 @@ describe('a finalize failure after `files` bookkeeping already advanced', () => 
     failNextFinalizeForTests();
     await expect(reindex()).rejects.toThrow('injected finalize failure');
 
-    // `files`/`events` already reflect the new file (staged before finalize
-    // ran), but the derived tables the finalize step owns do not yet.
     expect(await countEvents(editFile)).toBe(3);
     const beforeSessions = await queryRows(conn, "SELECT count(*) AS n FROM sessions WHERE id = 'sessEdit'");
     expect(Number(beforeSessions[0]?.n ?? 0)).toBe(0);
 
-    // No further file changes on disk — this must NOT read as an idle pass.
     const recovered = await reindex();
     expect(recovered.reindexed).toBe(0);
     expect(recovered.failed).toBe(0);
@@ -347,9 +294,6 @@ describe('a finalize failure after `files` bookkeeping already advanced', () => 
 
 describe('modal project cwd', () => {
   it('resolves a perfect cwd tie deterministically', async () => {
-    // Two cwds with an identical event count: without a tie-break column the
-    // window function is free to pick either, and it did flip between
-    // evaluations — moving the session (and its cost) between projects.
     const tied = join(projDir, 'tie.jsonl');
     writeFileSync(
       tied,
@@ -372,7 +316,6 @@ describe('modal project cwd', () => {
     }
     expect([...seen]).toEqual(['/tmp/aaa']);
 
-    // The derived table agrees with the CTE.
     const s = await queryRows(conn, "SELECT project_cwd FROM sessions WHERE id = 'tie'");
     expect(String(s[0]?.project_cwd)).toBe('/tmp/aaa');
   });

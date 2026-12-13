@@ -1,9 +1,3 @@
-/**
- * Sync S3 client: SigV4 against AWS's published examples, and the client's
- * edges against the in-process fake S3 (which re-verifies every signature
- * from the raw request line).
- */
-
 import { inspect } from 'node:util';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -17,8 +11,6 @@ import {
 } from '../src/sync/s3.js';
 import { startFakeS3, type FakeS3 } from './fake-s3.js';
 
-// AWS S3 developer guide, "Examples: Signature Calculations in AWS Signature
-// Version 4" (sig-v4-header-based-auth): the shared example credentials.
 const AWS_EXAMPLE = {
   accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
   secretAccessKey: 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY',
@@ -174,7 +166,6 @@ describe('S3Client against hostile or broken responses', () => {
     for (const body of ['<Contents><Key>'.repeat(70_000), '<Contents>'.repeat(100_000), '<Key>x'.repeat(170_000)]) {
       const started = performance.now();
       parseListResult(xmlPage(body));
-      // The quadratic regex this replaced took ~6 s on such a body.
       expect(performance.now() - started).toBeLessThan(2000);
     }
   });
@@ -208,7 +199,6 @@ describe('S3Client against hostile or broken responses', () => {
       () => new Response(xmlPage('<IsTruncated>true</IsTruncated><NextContinuationToken>t</NextContinuationToken>')),
     );
     await expect(drain(sameToken)).rejects.toMatchObject({ code: 'InvalidResponse' });
-    // A token cycle (a → b → a) is caught too, not only an immediate repeat.
     let call = 0;
     const cycle = clientReturning(() => {
       const next = ['a', 'b'][call++ % 2];
@@ -355,7 +345,6 @@ describe('S3Client against the fake S3', () => {
     const err = (await client.getObject('k', { maxBytes: 64 }).catch((e: unknown) => e)) as S3Error;
     expect(err).toMatchObject({ status: 500, code: 'InternalError' });
     expect(err.message.length).toBeLessThan(500);
-    // A 404 body larger than the caller's object bound is still read as not-found.
     expect(await client.getObject('missing', { maxBytes: 8 })).toEqual({ status: 'not-found' });
   });
 

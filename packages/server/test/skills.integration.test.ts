@@ -1,18 +1,3 @@
-/**
- * End-to-end test for `GET /api/skills`: a sandboxed `~/.claude` holding a user
- * skill and a plugin-shipped one, indexed alongside a Claude Code session that
- * invokes `foo`, `myplug:bar` and a third skill installed nowhere — plus a FORK
- * copy of that whole session, which must contribute no calls.
- *
- * This is the only place the Claude Code `skill_names` projection (derived in
- * SQL, so unreachable from `connector-skill-signal.test.ts`) meets the live
- * home-dir read and the usage join. The edges it pins down: a plugin skill
- * joins usage under its `plugin:skill` name, an invoked-but-uninstalled name
- * lands in `unlocated` rather than being dropped, an installed-but-unused skill
- * counts as never-used, and fork copies are excluded exactly as they are from
- * every other per-row count.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,7 +6,6 @@ import type { FastifyInstance } from 'fastify';
 import type { AgentSkills, SkillsConnectorOverview, SkillsResponse } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-skillsapi-')));
 const claudeHome = join(work, 'claude');
 const projectsDir = join(claudeHome, 'projects');
@@ -31,7 +15,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
 const MODEL = 'claude-opus-4-8';
 const CWD = '/tmp/skillsapi';
 const MAIN = 'skillsMain';
@@ -39,10 +22,8 @@ const FORK = 'skillsFork';
 
 type Fork = { sessionId: string; messageUuid: string };
 
-/** Timestamp of the last Skill call — what `lastUsedAt` must come back as. */
 const LAST_CALL_TS = '2026-01-01T10:00:05.000Z';
 
-/** One assistant line: a single content block, the message-level usage repeated. */
 function asst(opts: {
   uuid: string;
   parentUuid: string | null;
@@ -85,7 +66,6 @@ const skillCall = (id: string, skill: string) => ({
   input: { skill },
 });
 
-/** The session's lines; `forkedFrom` is stamped on EVERY line of a fork copy. */
 function lines(sessionId: string, forkedFrom?: Fork): unknown[] {
   const ff = forkedFrom ? { forkedFrom } : {};
   return [
@@ -101,14 +81,9 @@ function lines(sessionId: string, forkedFrom?: Fork): unknown[] {
       message: { role: 'user', content: 'use the skills' },
       ...ff,
     },
-    // One billed response written the REAL way: a text row plus two tool_use
-    // rows sharing `message.id`. The tool rows lose the usage election, so a
-    // count filtered on it would miss both skills.
     asst({ uuid: 'm-a1', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.000Z', messageId: 'msg_1', content: { type: 'text', text: 'on it' }, ...ff }),
     asst({ uuid: 'm-a2', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.100Z', messageId: 'msg_1', content: skillCall('tu_foo', 'foo'), ...ff }),
     asst({ uuid: 'm-a3', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.200Z', messageId: 'msg_1', content: skillCall('tu_bar', 'myplug:bar'), ...ff }),
-    // The same plugin skill recorded by its bare directory name (a SKILL.md read
-    // outside a recognisable plugin layout) — must fold into `myplug:bar`.
     asst({ uuid: 'm-a5', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.300Z', messageId: 'msg_5', content: skillCall('tu_bar2', 'bar'), ...ff }),
     {
       type: 'user',
@@ -127,7 +102,6 @@ function lines(sessionId: string, forkedFrom?: Fork): unknown[] {
       },
       ...ff,
     },
-    // A skill that is invoked but installed nowhere the home dir reaches.
     asst({ uuid: 'm-a4', parentUuid: 'm-u2', sessionId, timestamp: LAST_CALL_TS, messageId: 'msg_2', content: skillCall('tu_gone', 'gone'), ...ff }),
   ];
 }
@@ -141,12 +115,10 @@ function writeSkill(dir: string, name: string, description: string): void {
 }
 
 function writeFixtures(): void {
-  // ~/.claude/skills — one used, one never used.
   const userSkills = join(claudeHome, 'skills');
   writeSkill(userSkills, 'foo', 'The used user skill');
   writeSkill(userSkills, 'unused', 'Installed but never invoked');
 
-  // A plugin cache plus the manifest that points at it (schema version 2).
   writeSkill(join(pluginCache, 'skills'), 'bar', 'A plugin-shipped skill');
   mkdirSync(join(claudeHome, 'plugins'), { recursive: true });
   writeFileSync(
@@ -162,7 +134,6 @@ function writeFixtures(): void {
   const proj = join(projectsDir, 'enc-skillsapi');
   mkdirSync(proj, { recursive: true });
   writeFileSync(join(proj, `${MAIN}.jsonl`), jsonl(lines(MAIN)));
-  // The same history copied under a new sessionId, every line marked forked.
   writeFileSync(
     join(proj, `${FORK}.jsonl`),
     jsonl(lines(FORK, { sessionId: MAIN, messageUuid: 'm-a4' })),
@@ -201,8 +172,6 @@ afterAll(async () => {
 
 describe('GET /api/skills', () => {
   it('does not detect an agent that merely reads another agent\'s skills dir', () => {
-    // opencode's hook reads `~/.claude/skills` too, but only its OWN store is
-    // evidence it is installed — this sandbox never ran it.
     expect(body.connectors.map((c) => c.connectorId)).not.toContain('opencode');
     expect(body.agents.map((a) => a.connectorId)).not.toContain('opencode');
   });
@@ -221,11 +190,8 @@ describe('GET /api/skills', () => {
   it('joins indexed usage by name, including the plugin:skill form', () => {
     const byName = new Map(claude.skills.map((s) => [s.name, s]));
     expect(byName.get('foo')!.usage).toMatchObject({ calls: 1, sessions: 1 });
-    // Two calls, one native `myplug:bar` and one bare `bar`, folded — and the
-    // session is counted once because the fold happens before the DISTINCT.
     expect(byName.get('myplug:bar')!.usage).toMatchObject({ calls: 2, sessions: 1 });
     expect(claude.unlocated.map((u) => u.name)).not.toContain('bar');
-    // Installed but never invoked: no usage at all, not a zeroed one.
     expect(byName.get('unused')!.usage).toBeUndefined();
 
     const lastUsedAt = byName.get('foo')!.usage!.lastUsedAt!;
@@ -234,7 +200,6 @@ describe('GET /api/skills', () => {
   });
 
   it('excludes the fork copy from the call counts', () => {
-    // Both files carry the same three Skill calls; only the original counts.
     const byName = new Map(claude.skills.map((s) => [s.name, s]));
     expect(byName.get('foo')!.usage!.calls).toBe(1);
     expect(byName.get('foo')!.usage!.sessions).toBe(1);
@@ -260,8 +225,8 @@ describe('GET /api/skills', () => {
     expect(overview.supported).toBe(true);
     expect(overview.usageSignal).toBe(true);
     expect(overview.installed).toBe(3);
-    expect(overview.used).toBe(2); // foo + myplug:bar
-    expect(overview.neverUsed).toBe(1); // unused
-    expect(overview.unlocated).toBe(1); // gone
+    expect(overview.used).toBe(2);
+    expect(overview.neverUsed).toBe(1);
+    expect(overview.unlocated).toBe(1);
   });
 });

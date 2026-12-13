@@ -1,14 +1,3 @@
-/**
- * FreeHand extensions and memory, read live from a sandboxed `~/.freehand`
- * (the parent of FREEHAND_SESSIONS_DIR):
- *   - `config.json` `mcp_servers`: a command server and a url server;
- *   - `config.json` `hooks`: an event's value may be a bare command string, a
- *     `{ command, timeout_s }` object, or a list of either; blank commands are
- *     skipped;
- *   - no plugins concept → `plugins: null`;
- *   - `AGENTS.md` is global memory when present, and nothing when absent.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

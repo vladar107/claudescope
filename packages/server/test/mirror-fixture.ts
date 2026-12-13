@@ -1,21 +1,9 @@
-/**
- * Shared fixtures for sync-mirror tests: a sandboxed environment with one
- * local root per agent, `mirror/<machineId>/machine.json` trees, and a minimal
- * but real session per synced agent, written into a local root or a mirror
- * root alike (a mirror root has the native root's shape).
- *
- * Imports nothing from `src/` at load time (the helpers that need a server
- * module import it when called): call {@link sandboxEnv} BEFORE the first
- * dynamic import of a server module, since state paths are fixed at import.
- */
-
 import { appendFileSync, mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { requestOf, writeFreehandSession } from './freehand-fixture.js';
 import { jsonl } from './helpers.js';
 
-/** Every connector that syncs (`supportsSync` in data/agent-capabilities.ts). */
 export const SYNCED_AGENTS = [
   'claude-code',
   'codex',
@@ -28,7 +16,6 @@ export const SYNCED_AGENTS = [
 ] as const;
 export type SyncedAgent = (typeof SYNCED_AGENTS)[number];
 
-/** The root name each fixture is written under (as each connector's `roots()` names it). */
 export const DEFAULT_ROOT: Record<SyncedAgent, string> = {
   'claude-code': 'projects',
   codex: 'sessions',
@@ -42,18 +29,11 @@ export const DEFAULT_ROOT: Record<SyncedAgent, string> = {
 
 export interface Sandbox {
   work: string;
-  /** CLAUDESCOPE_HOME. */
   home: string;
-  /** `<home>/mirror`. */
   mirrorDir: string;
-  /** The local root each synced agent's fixture goes in (Antigravity: its CLI root). */
   localRoots: Record<SyncedAgent, string>;
 }
 
-/**
- * Point every agent source, the index, and the state dir at a fresh temp dir.
- * opencode and Antigravity's desktop root keep the empty paths of the test sandbox.
- */
 export function sandboxEnv(prefix = 'claudescope-mirror-'): Sandbox {
   const work = mkdtempSync(join(tmpdir(), prefix));
   const home = join(work, 'home');
@@ -81,11 +61,6 @@ export function sandboxEnv(prefix = 'claudescope-mirror-'): Sandbox {
   return { work, home, mirrorDir: join(home, 'mirror'), localRoots };
 }
 
-/**
- * Create `mirror/<dirName>/machine.json`. `content` is written as JSON, or
- * verbatim when a string (for torn or hand-made files); `null` writes no file.
- * Returns the machine dir.
- */
 export function writeMirrorMachine(
   mirrorDir: string,
   dirName: string,
@@ -102,7 +77,6 @@ export function writeMirrorMachine(
   return dir;
 }
 
-/** `mirror/<machineId>/<agent>/<rootName>/` — the mirror counterpart of a local root. */
 export function mirrorRoot(
   mirrorDir: string,
   machineId: string,
@@ -112,13 +86,11 @@ export function mirrorRoot(
   return join(mirrorDir, machineId, agent, rootName);
 }
 
-/** Run a query on the shared index connection. */
 export async function rows(sql: string): Promise<Record<string, unknown>[]> {
   const { getConnection, queryRows } = await import('../src/db/duckdb.js');
   return queryRows(await getConnection(), sql);
 }
 
-/** Run `fn` with `agent`'s discover() throwing for roots matching `which`. */
 export async function withThrowingDiscover(
   agent: string,
   which: (rootPath: string) => boolean,
@@ -139,21 +111,13 @@ export async function withThrowingDiscover(
 }
 
 interface SessionSpec {
-  /** The id the indexer keys the session by. */
   sessionId: string;
   cwd?: string;
-  /** The user prompt; also a handy search needle. */
   prompt?: string;
 }
 
 const iso = (s: number): string => new Date(Date.UTC(2026, 5, 1, 10, 0, s)).toISOString();
 
-/**
- * Write one minimal session of `agent` under `root` (a local root or a
- * {@link mirrorRoot}). Several sessions may share a root: Junie's
- * `index.jsonl` and Antigravity's `history.jsonl` are appended to. Returns
- * the transcript path the indexer records for it.
- */
 export function writeAgentSession(agent: SyncedAgent, root: string, spec: SessionSpec): string {
   const cwd = spec.cwd ?? '/tmp/mirrorproj';
   const prompt = spec.prompt ?? `prompt for ${spec.sessionId}`;
@@ -327,11 +291,6 @@ function writeCodexRollout(root: string, id: string, rows: unknown[]): string {
   return file;
 }
 
-/**
- * A Codex parent that spawns one subagent, and the child's own rollout naming
- * the parent in its `session_meta` — the child re-keys under the parent's id
- * only when both resolve within the same root. Returns both paths.
- */
 export function writeCodexSubagentPair(
   root: string,
   spec: { parentId: string; childId: string; cwd?: string },

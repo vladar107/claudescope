@@ -1,10 +1,3 @@
-/**
- * Redaction of extension config (MCP servers, hooks) before it reaches the
- * Extensions page. Every case plants a credential in a shape real configs use
- * and asserts it does not survive; the few "kept" cases pin that ordinary
- * commands stay readable, so the rules cannot be "fixed" by redacting all.
- */
-
 import { describe, expect, it } from 'vitest';
 import { claudeStyleHooks, copilotHooks } from '../src/connectors/extensions/hooks.js';
 import { mcpServersFrom } from '../src/connectors/extensions/mcp.js';

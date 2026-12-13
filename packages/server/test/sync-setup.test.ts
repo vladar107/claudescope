@@ -1,13 +1,3 @@
-/**
- * Sync setup edges, against the fake S3: open and create, an uninitialised
- * bucket without `create`, a wrong passphrase, a pinned-params mismatch, the
- * single flight, a target edit while scrypt runs, and results that never carry
- * the passphrase or raw error text.
- *
- * CLAUDESCOPE_HOME is pointed at a temp dir before the modules are imported
- * (the state paths are computed at import time).
- */
-
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -142,7 +132,6 @@ describe('setupPassphrase', () => {
 
   it('keys that cannot be saved locally are local-io, not an S3 error, and carry no raw text', async () => {
     await seedBucket();
-    // A file where the sync dir belongs fails on every platform; a chmod'ed dir would be re-chmod'ed by ensureStateDir.
     writeFileSync(config.SYNC_STATE_DIR, '');
     expect(await setupPassphrase({ passphrase: PASS })).toEqual({ error: 'local-io' });
   });

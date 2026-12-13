@@ -1,23 +1,3 @@
-/**
- * Fitness function: the sessions list pages correctly.
- *
- * The rule this file encodes is **paging is stable under ties**. Sort keys on
- * the sessions list are session-level aggregates (timestamps, tokens, cost,
- * message counts, context size), and real fixtures tie on all of them —
- * identical short sessions, replays of the same prompt, a whole afternoon of
- * runs stamped in the same second. Without a total order, `LIMIT`/`OFFSET` is
- * free to return the same row on two pages and never return another, so a
- * "Load more" walk would silently drop sessions. The fixture is built to tie
- * deliberately (48 of 52 sessions are identical on every sort key) so a missing
- * `, id` tie-break shows up as duplicated or skipped ids, not as a flake.
- *
- * It also pins the paging contract itself: the `X-Total-Count` header carries
- * the unpaged match count, an absent `limit` never returns more than the
- * default page, and `q` matches the same haystack the web filter used to apply
- * client-side (title, branch, id, model) — NULL-safely, so a session with no
- * recorded branch can still be found by its title.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +7,6 @@ import type { SessionSort } from '@claudescope/shared';
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-paging-'));
 const projectsDir = join(work, 'projects');
 
@@ -39,16 +18,13 @@ const CWD = '/tmp/pagingProj';
 const TIED_COUNT = 48;
 const TOTAL = TIED_COUNT + 4;
 
-
 interface Fixture {
   id: string;
   title: string;
   branch?: string;
   model: string;
-  /** Start of the session; each turn is +5s. */
   startedAt: string;
   usage: { input_tokens: number; output_tokens: number };
-  /** User/assistant pairs written into the file. */
   turns: number;
 }
 
@@ -91,12 +67,6 @@ function writeSession(f: Fixture): void {
   writeFileSync(join(projectsDir, 'enc-paging', `${f.id}.jsonl`), jsonl(rows));
 }
 
-/**
- * 48 sessions that tie on every sort key (same timestamps, usage, model and
- * message count) plus 4 deliberately distinct ones that carry the `q` probes:
- * a unique branch, a unique id token, a unique model, and — with NO recorded
- * branch — a unique title token.
- */
 function writeFixtures(): void {
   mkdirSync(join(projectsDir, 'enc-paging'), { recursive: true });
 
@@ -140,8 +110,6 @@ function writeFixtures(): void {
     usage: { input_tokens: 300, output_tokens: 150 },
     turns: 4,
   });
-  // No gitBranch at all: a NULL branch must not make the whole `q` OR chain
-  // NULL and hide this row from a title match.
   writeSession({
     id: 'sess-distinct-d',
     title: 'Distinct delta nullbranch',
@@ -190,7 +158,6 @@ describe('sessions paging is stable under ties', () => {
     for (let offset = 0; offset < TOTAL + 4; offset += 2) {
       const res = await get(`/api/sessions?sort=${sort}&limit=2&offset=${offset}`);
       expect(res.statusCode).toBe(200);
-      // Every page reports the same unpaged total.
       expect(total(res)).toBe(TOTAL);
       const page = ids(res.json());
       if (page.length === 0) break;
@@ -199,7 +166,6 @@ describe('sessions paging is stable under ties', () => {
 
     expect(new Set(walked).size).toBe(walked.length);
     expect([...walked].sort()).toEqual([...all].sort());
-    // The order is total, so the walk reproduces the unpaged sequence exactly.
     expect(walked).toEqual(all);
   });
 });

@@ -1,16 +1,3 @@
-/**
- * Sync download: make every other machine's mirror match its latest manifest.
- *
- * A pass lists `v1/machines/` and pulls each machine in turn: a conditional
- * manifest GET, then every file whose mirror copy differs, assembled in
- * staging and renamed into place as it verifies. Nothing is created for a
- * machine before its manifest decrypts and validates, and nothing is pruned
- * unless every file of that manifest landed. The commit point is the state
- * file's `seq` and ETag, written after the prune, so a crash anywhere before
- * leaves the next pass to fetch the manifest again. Machines that vanished
- * from the bucket are reported, never deleted.
- */
-
 import { readdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { MIRROR_DIR } from '../config.js';
@@ -58,27 +45,15 @@ import { sha256Hex, type S3Client } from './s3.js';
 
 const FILE_CONCURRENCY = 4;
 const MAX_SEALED_SEGMENT_BYTES = MAX_SEGMENT_BYTES + ENVELOPE_OVERHEAD;
-/** Free space a pull leaves alone on the mirror's filesystem. */
 const DISK_MARGIN_BYTES = 256 * 1024 * 1024;
 
-/**
- * A call made while a pass is running joins that pass: its own options,
- * `signal` included, are ignored.
- */
 export interface PullOptions {
   client: S3Client;
   keys: SyncKeys;
   localMachineId: string;
-  /** Machine ids this pass neither fetches nor reports, e.g. forgotten machines. */
   exclude?: ReadonlySet<string>;
-  /** Defaults to {@link MIRROR_DIR}. */
   mirrorDir?: string;
-  /**
-   * Checked between calls (before every S3 call and every rename), so a GET
-   * already in flight runs to the client's timeout.
-   */
   signal?: AbortSignal;
-  /** Test seam: free bytes on the filesystem holding a path (default `statfs`). */
   freeBytes?: (path: string) => Promise<number>;
 }
 
@@ -96,41 +71,29 @@ export type SkipReason =
   | 'aborted';
 
 export interface PullCounts {
-  /** Files renamed into the mirror. */
   filesWritten: number;
-  /** Sealed bytes received: manifests and segments. */
   bytesDownloaded: number;
   filesPruned: number;
-  /** Manifest files for an agent or root this reader does not sync (a newer writer). */
   filesIgnored: number;
 }
 
 export interface MachinePullReport {
   machineId: string;
-  /** `absent`: mirrored here, no longer in the bucket. Its mirror is kept. */
   status: 'updated' | 'unchanged' | 'skipped' | 'absent';
   reason?: SkipReason;
   detail?: string;
-  /** With `too-new`. */
   minReaderVersion?: number;
-  /** With `rollback`: the last applied `seq` and the lower one the bucket served. */
   storedSeq?: number;
   manifestSeq?: number;
   counts: PullCounts;
 }
 
 export type PullResult =
-  /** The machine list could not be read; nothing was touched. */
   | { status: 'failed'; error: string; cause?: unknown }
-  /** `invalidPrefixes` counts listed prefixes that are no machine id and were never touched. */
   | { status: 'done'; machines: MachinePullReport[]; invalidPrefixes: number };
 
 let inFlight: Promise<PullResult> | undefined;
 
-/**
- * Pull every other machine's latest manifest into the mirror. A call made
- * while a pass is running returns that pass (see {@link PullOptions}).
- */
 export function pullAll(opts: PullOptions): Promise<PullResult> {
   inFlight ??= runPull(opts).finally(() => {
     inFlight = undefined;
@@ -207,7 +170,6 @@ function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err);
 }
 
-/** Ends a machine's pass with a reason. */
 class Skip extends Error {
   constructor(
     readonly reason: SkipReason,
@@ -220,7 +182,6 @@ class Skip extends Error {
 
 class PullAborted extends Error {}
 
-/** A segment the manifest names is gone (an uploader rewrote the file since). */
 class SegmentMissing extends Error {}
 
 function isPerFileFailure(err: unknown): boolean {
@@ -235,13 +196,11 @@ function toSkip(err: unknown): Skip {
   return new Skip('write', errorText(err));
 }
 
-/** `digest` is the plaintext's sha256: with `seq`, it tells a changed manifest from a refetched one. */
 type FetchedManifest = { manifest: Manifest; etag: string | null; digest: string };
 
 interface WorkItem {
   file: ManifestFile;
   key: string;
-  /** Set for a tail-append: the recorded mirror copy whose bytes come first. */
   prefix?: MirrorFileState;
 }
 
@@ -251,10 +210,6 @@ interface Deferred {
   staged: string;
 }
 
-/**
- * Run `fn` over `items`, at most `limit` at a time, until `fn` returns
- * false: then no lane starts another item. `fn` must not reject.
- */
 async function eachLimit<T>(
   items: readonly T[],
   limit: number,
@@ -274,7 +229,6 @@ function segmentIds(file: ManifestFile): string[] {
   return file.segments.map((s) => s.id);
 }
 
-/** One machine's pass: its counts, its state book, and the staging dir it clears on exit. */
 class MachinePull {
   readonly counts = zeroCounts();
   readonly machineDir: string;
@@ -327,7 +281,7 @@ class MachinePull {
     }
     this.#checkSeq(state, fetched.manifest);
 
-    // Batches flushed before the commit must not carry an ETag: a crash then refetches the manifest.
+    // An early ETag could turn a retry after a crash into a 304.
     state.etag = null;
     const book = (this.#book = new SyncStateBook(this.machineDir, state));
     let refetched = false;
@@ -335,7 +289,6 @@ class MachinePull {
       if (!(await this.#apply(fetched, book))) {
         return this.counts.filesWritten + this.counts.filesPruned > 0 ? 'updated' : 'unchanged';
       }
-      // A segment 404: the uploader may have rewritten the file since this manifest.
       if (refetched) throw new Skip('segment-fetch', 'a segment is missing after refetching the manifest');
       refetched = true;
       const again = await this.#fetchManifest(undefined);
@@ -359,7 +312,6 @@ class MachinePull {
     }
   }
 
-  /** Whether a 304 can be trusted: `machine.json` and every recorded file are as last written. */
   async #intact(state: SyncState): Promise<boolean> {
     if (!readMirrorMachine(this.machineDir, this.machineId)) return false;
     for (const entry of Object.values(state.files)) {
@@ -402,11 +354,6 @@ class MachinePull {
     return { manifest: parsed.manifest, etag: res.etag || null, digest: sha256Hex(plaintext) };
   }
 
-  /**
-   * Apply one manifest. Returns true when a segment was missing (the caller
-   * refetches the manifest); throws a {@link Skip} on any other failure.
-   * Files that verified before a failure stay in place and in the state.
-   */
   async #apply({ manifest, etag }: FetchedManifest, book: SyncStateBook): Promise<boolean> {
     const { known, mirrorDir } = this.ctx;
     const work: WorkItem[] = [];
@@ -427,7 +374,7 @@ class MachinePull {
         stored.root === file.root &&
         stored.relPath === file.relPath &&
         (await statMatches(path, stored));
-      // statMatches follows a symlinked parent, so utimes only through a checked path; anything else is refetched.
+      // A matching stat can follow a symlinked parent outside the mirror.
       const retimable =
         intact &&
         stored.sha256 === file.sha256 &&
@@ -456,8 +403,6 @@ class MachinePull {
     this.counts.filesIgnored = ignored;
 
     if (work.length > 0) {
-      // Each landed file takes its fetched bytes; up to FILE_CONCURRENCY files sit in staging at once,
-      // each whole (a tail-append copies its recorded prefix there too).
       const toFetch = work.reduce((n, w) => n + w.file.size - (w.prefix?.size ?? 0), 0);
       const staged = work
         .map((w) => w.file.size)
@@ -488,7 +433,6 @@ class MachinePull {
         }
         if (err instanceof PullAborted) failure = err;
         else failure ??= err;
-        // A bad file says nothing of the next one; a transport or local write error would repeat for each.
         return isPerFileFailure(err);
       }
     });
@@ -507,7 +451,6 @@ class MachinePull {
     return false;
   }
 
-  /** Assemble one file in staging (whole, or the recorded prefix plus its new segments), then commit it. */
   async #fetchFile(item: WorkItem, staging: string, book: SyncStateBook, deferred: Deferred[]): Promise<void> {
     const { file, prefix } = item;
     let staged = await StagedFile.create(staging);
@@ -559,11 +502,6 @@ class MachinePull {
     await this.#commit(file, item.key, staged.path, book, deferred);
   }
 
-  /**
-   * Rename a verified file into place and record it. A type change (a file
-   * or dir in the way) is deferred until after the prune; without `deferred`
-   * (that later attempt) it is a write failure.
-   */
   async #commit(
     file: ManifestFile,
     key: string,

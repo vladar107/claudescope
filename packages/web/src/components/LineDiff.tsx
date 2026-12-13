@@ -6,16 +6,9 @@ import { highlightLines } from './highlighter.js';
 export interface LineDiffProps {
   oldText: string;
   newText: string;
-  /** Shiki language hint (e.g. file extension) for syntax highlighting. */
   lang?: string;
 }
 
-/**
- * Red/green line diff between two strings, with Shiki syntax highlighting layered
- * on top. Each side is highlighted as a whole (so multi-line constructs tokenize
- * correctly), then lines are placed onto their diff backgrounds. Falls back to
- * plain text until — or unless — highlighting resolves.
- */
 export function LineDiff({ oldText, newText, lang }: LineDiffProps) {
   const lines = lineDiff(oldText, newText);
   const [hl, setHl] = useState<{ old: string[]; neu: string[] } | null>(null);
@@ -35,7 +28,6 @@ export function LineDiff({ oldText, newText, lang }: LineDiffProps) {
         if (!cancelled && o && n) setHl({ old: o, neu: n });
       })
       .catch(() => {
-        /* keep plain fallback */
       });
     return () => {
       cancelled = true;

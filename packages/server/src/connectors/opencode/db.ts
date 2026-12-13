@@ -1,40 +1,19 @@
-/**
- * Read-only opencode SQLite access via Node's built-in `node:sqlite` (Node 24 —
- * no new dependency). opencode keeps all transcripts in one DB
- * (`session`/`message`/`part`), so the connector reads it here and the normalizer
- * turns a session into canonical rows / events.
- *
- * STRICTLY READ-ONLY: every open is `{readOnly:true}` and the handle is closed
- * immediately; the app NEVER writes the DB or touches `-wal`/`-shm`.
- */
-
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
 
-/** One session's change signal, for incremental discovery. */
 export interface OpencodeSessionMeta {
   id: string;
-  /** max(session, message, part).time_updated — `session.time_updated` lags the last turn. */
   mtimeMs: number;
-  /** Monotonic-on-change size proxy: message + part counts. */
   size: number;
 }
 
-/** One session's raw rows (JSON `data` left as strings for the normalizer to parse). */
 export interface OpencodeRawSession {
   id: string;
   directory: string;
   title: string;
-  /** `session.parent_id` — set when this is a task-spawned child session. */
   parentId: string | null;
-  /**
-   * Root ancestor id (own id for a top-level session) — the indexing key, so a
-   * task-spawned child folds into its parent session (the antigravity pattern).
-   */
   rootId: string;
-  /** message rows in creation order. */
   messages: { id: string; data: string }[];
-  /** part `data` strings grouped by message id, each list in creation order. */
   partsByMessage: Map<string, string[]>;
 }
 
@@ -42,14 +21,6 @@ function open(dbPath: string): InstanceType<typeof DatabaseSync> {
   return new DatabaseSync(dbPath, { readOnly: true });
 }
 
-/**
- * Enumerate every session with its change signal.
- *
- * Returns `[]` when the DB FILE is absent (opencode not installed). When the file
- * EXISTS but can't be opened/queried, it THROWS — the indexer's prune loop is not
- * connector-scoped, so a silent `[]` on a transient SQLite error would make it
- * treat every opencode session as deleted and wipe them all (see plan 0020).
- */
 export function listSessions(dbPath: string): OpencodeSessionMeta[] {
   if (!existsSync(dbPath)) return [];
   const db = open(dbPath);
@@ -79,13 +50,6 @@ export function listSessions(dbPath: string): OpencodeSessionMeta[] {
   }
 }
 
-/**
- * One session's change signal — the {@link listSessions} expression targeted at
- * a single id, for the fingerprint route's live probe. Returns `null` when the
- * DB file is absent or the session row is gone; an open/query failure on a
- * present DB propagates (the fingerprint caller skips a throwing file — unlike
- * the indexer's prune loop, a skipped probe can't wipe anything).
- */
 export function statSession(dbPath: string, sessionId: string): { mtimeMs: number; size: number } | null {
   if (!existsSync(dbPath)) return null;
   const db = open(dbPath);
@@ -111,11 +75,6 @@ export function statSession(dbPath: string, sessionId: string): { mtimeMs: numbe
   }
 }
 
-/**
- * Follow `parent_id` up to the top-level ancestor. Stops at a dangling link (the
- * parent row is gone — the walked-to session is then the root) and degrades to
- * the session's own id on a cycle (corrupt data must not re-key anything).
- */
 function resolveRootId(
   db: InstanceType<typeof DatabaseSync>,
   id: string,
@@ -126,9 +85,9 @@ function resolveRootId(
   const guard = new Set<string>([id]);
   const parentOf = db.prepare('SELECT parent_id FROM session WHERE id = ?');
   while (parentId) {
-    if (guard.has(parentId)) return id; // cycle — treat as standalone
+    if (guard.has(parentId)) return id;
     const row = parentOf.get(parentId) as { parent_id: string | null } | undefined;
-    if (!row) break; // dangling link — current rootId is the top
+    if (!row) break;
     guard.add(parentId);
     rootId = parentId;
     parentId = row.parent_id == null ? null : String(row.parent_id);
@@ -136,7 +95,6 @@ function resolveRootId(
   return rootId;
 }
 
-/** Read one session's metadata + messages + parts; `null` if the session is gone. */
 export function readSession(dbPath: string, sessionId: string): OpencodeRawSession | null {
   if (!existsSync(dbPath)) return null;
   const db = open(dbPath);

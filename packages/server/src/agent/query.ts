@@ -1,13 +1,3 @@
-/**
- * CLI query subcommands (`claudescope search|sessions|session|projects|analytics|resolve`)
- * — read-only lookups against the daemon's HTTP API for terminals and scripts.
- *
- * Each command returns the string to print: an aligned table / compact Markdown
- * for humans, or the raw API response as JSON with `--json` (machine-readable;
- * ignores `--redact` and does no shaping). Daemon startup progress goes to
- * stderr (ensureDaemon), so stdout stays clean for piping.
- */
-
 import { realpathSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { basename, dirname, isAbsolute, join, resolve } from 'node:path';
@@ -41,7 +31,6 @@ import {
 
 const json = (v: unknown): string => JSON.stringify(v, null, 2);
 
-/** Machine-local IANA time zone for user-facing analytics, with a stable fallback. */
 export function detectedTimeZone(): string {
   try {
     return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC';
@@ -50,10 +39,8 @@ export function detectedTimeZone(): string {
   }
 }
 
-/** Cap for free-text columns (titles, cwds) so one long value can't blow up the table. */
 const MAX_CELL = 60;
 
-/** How long {@link knownMachines} waits for a just-started daemon to know its machines, and how often it asks. */
 const MACHINES_WAIT_MS = 5000;
 const MACHINES_POLL_MS = 250;
 
@@ -62,7 +49,6 @@ const clip = (s: string): string => (s.length > MAX_CELL ? `${s.slice(0, MAX_CEL
 export const machineList = (machines: MachinesResponse): string =>
   machines.map((m) => `${JSON.stringify(m.name)} (${m.id})`).join(', ');
 
-/** A machine value that names no single machine; `candidates` are the machines to pick from. */
 export class MachineResolveError extends Error {
   constructor(
     readonly reason: string,
@@ -72,14 +58,6 @@ export class MachineResolveError extends Error {
   }
 }
 
-/**
- * The machine id a `--machine` / MCP `machine` value names: a known id (any
- * case), else the one machine with that exact name, else the one with that
- * name in any case. Names come from other machines through sync, so the error
- * quotes them. An unknown UUID passes through only while no machine is known
- * (the daemon's machine map is still empty): there a correct id must not
- * fail, and anywhere else it is a typo that would silently match nothing.
- */
 export function resolveMachine(machines: MachinesResponse, value: string): string {
   const v = value.trim();
   const lower = v.toLowerCase();
@@ -98,11 +76,6 @@ export function resolveMachine(machines: MachinesResponse, value: string): strin
   throw new MachineResolveError(`Unknown machine ${JSON.stringify(v)}; known machines`, machines);
 }
 
-/**
- * The daemon's machine list. A daemon the CLI just started answers health
- * before its machine map is seeded, so an empty list is polled briefly before
- * it counts.
- */
 export async function knownMachines(client: ApiClient, waitMs = MACHINES_WAIT_MS): Promise<MachinesResponse> {
   const deadline = Date.now() + waitMs;
   let machines = await client.machines();
@@ -113,7 +86,6 @@ export async function knownMachines(client: ApiClient, waitMs = MACHINES_WAIT_MS
   return machines;
 }
 
-/** {@link resolveMachine} against {@link knownMachines}; no request without a value. */
 export async function machineIdFor(client: ApiClient, value: string | undefined): Promise<string | undefined> {
   return value === undefined ? undefined : resolveMachine(await knownMachines(client), value);
 }
@@ -143,12 +115,10 @@ export async function querySearch(client: ApiClient, args: SearchArgs): Promise<
 
 export interface SessionsArgs {
   project?: string;
-  /** Working directory to scope to; resolved locally to a project id. */
   cwd?: string;
   agent?: string;
   branch?: string;
   surface?: string;
-  /** Machine id or name; resolved through {@link resolveMachine}. */
   machine?: string;
   sort?: SessionSort;
   q?: string;
@@ -233,7 +203,6 @@ export interface AnalyticsArgs {
   from?: string;
   to?: string;
   timeZone?: string;
-  /** Machine id or name; resolved through {@link resolveMachine}. */
   machine?: string;
   json?: boolean;
 }
@@ -285,13 +254,10 @@ export interface DigestArgs {
   from?: string;
   to?: string;
   timeZone?: string;
-  /** Machine id or name; resolved through {@link resolveMachine}. */
   machine?: string;
   json?: boolean;
 }
 
-/** Week-in-review digest — the human output IS the shared Markdown renderer,
- *  so the CLI prints exactly what the web "Copy as Markdown" button copies. */
 export async function queryDigest(client: ApiClient, args: DigestArgs): Promise<string> {
   const res = await client.digest({
     from: args.from,
@@ -309,12 +275,10 @@ export interface InsightsArgs {
   from?: string;
   to?: string;
   timeZone?: string;
-  /** Machine id or name; resolved through {@link resolveMachine}. */
   machine?: string;
   json?: boolean;
 }
 
-/** Per-harness insights; the human output is the shared Markdown renderer. */
 export async function queryInsights(client: ApiClient, args: InsightsArgs): Promise<string> {
   const res = await client.insights({
     agent: args.agent,
@@ -334,7 +298,6 @@ export interface LiveArgs {
   json?: boolean;
 }
 
-// Same wording as the web Live tab (web/src/pages/live/liveFormat.ts).
 function liveStateLabel(s: LiveSession): string {
   switch (s.state) {
     case 'idle':
@@ -360,7 +323,6 @@ function elapsed(ms: number, now: number): string {
   return `${Math.floor(min / 60)} h ${min % 60} m`;
 }
 
-/** Sessions written to within the live window, with the state read off each transcript tail. */
 export async function queryLive(client: ApiClient, args: LiveArgs): Promise<string> {
   const windowMin = args.windowMin ?? LIVE_DEFAULT_WINDOW_MINUTES;
   const res = await client.live({ windowMin, detail: args.full && args.json ? 'full' : undefined });
@@ -383,18 +345,11 @@ export async function queryLive(client: ApiClient, args: LiveArgs): Promise<stri
 }
 
 export interface ResolveArgs {
-  /** Agent session id (e.g. a terminal multiplexer's record of the pane's agent). */
   session?: string;
-  /** Working directory; matched to the project at or nearest above it. */
   cwd?: string;
   json?: boolean;
 }
 
-/**
- * realpath that never throws: a path that does not exist (yet, or any more) is
- * canonicalized through its deepest existing ancestor, so `/tmp/x/new` and a
- * recorded `/private/tmp/x` still compare equal on macOS.
- */
 function canonicalPath(p: string): string {
   let rest = '';
   let cur = p;
@@ -410,10 +365,8 @@ function canonicalPath(p: string): string {
   }
 }
 
-/** The session behind an id, or undefined when the index has no such session. */
 async function sessionById(client: ApiClient, id: string): Promise<SessionMeta | undefined> {
   try {
-    // The smallest window: only `meta` is needed, not the thread.
     return (await client.session(id, { limit: 0 })).meta;
   } catch (err) {
     if (err instanceof ApiError && err.status === 404) return undefined;
@@ -421,13 +374,6 @@ async function sessionById(client: ApiClient, id: string): Promise<SessionMeta |
   }
 }
 
-/**
- * Which session a terminal belongs to: the exact `--session` id when the index
- * knows it, else the project at (or nearest above) `--cwd` and its live
- * session(s), else that project's newest session. Composes existing routes —
- * the matching itself is the pure `agent/resolve.ts`. Every outcome, `none`
- * included, is normal output; only daemon/HTTP failures throw.
- */
 export async function resolveSession(client: ApiClient, args: ResolveArgs): Promise<ResolveResult> {
   const exact = args.session ? await sessionById(client, args.session) : undefined;
   if (!exact && !args.cwd) return { match: 'none', project: null, sessions: [] };
@@ -462,7 +408,5 @@ export async function queryResolve(client: ApiClient, args: ResolveArgs): Promis
       clip(c.meta.title),
     ]),
   ).split('\n');
-  // One line per candidate, prefixed by the match kind — no header row, so a
-  // shell caller can `cut`/`awk` the output without skipping a line.
   return lines.slice(1).join('\n');
 }

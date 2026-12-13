@@ -1,26 +1,3 @@
-/**
- * Compactions + context-size indexing — the edges the derivation can get wrong.
- *
- * A synthetic ~/.claude/projects tree is indexed into a throwaway DuckDB and the
- * `compactions` / `sessions` tables are read directly, because these are index
- * facts (the API layer only maps them).
- *
- *  1. The boundary-or-summary rule: current Claude Code writes a
- *     `compact_boundary` system row, the 2025 format flagged the summary user
- *     turn with `isCompactSummary`, and a transition-period file carries BOTH
- *     for ONE compaction — which must not count twice, while a file with only
- *     the flag must still count.
- *  2. Subagent compactions are recorded (their own thread shows them) but stay
- *     out of the session's main-thread count.
- *  3. Context = the prompt size of the LAST main-thread turn, not the peak: a
- *     sawtooth session's earlier turn is larger, the final billed call is split
- *     over two rows sharing one usage object, and a later sidechain turn is
- *     irrelevant. No usage at all → NULL, not 0.
- *  4. Compaction rows are keyed by FILE, not by session: reloading the parent
- *     transcript must not drop the subagent file's row (they share a session
- *     id), and removing a file must drop exactly its rows.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -39,13 +16,11 @@ const projectsDir = join(work, 'projects');
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-// A base pricing whose `sonnet` family (and nothing else) knows its window.
 process.env.PRICING_PATH = join(work, 'pricing.json');
 
 const CWD = '/tmp/compactproj';
 const OPUS = 'claude-opus-4-8';
 const SONNET = 'claude-sonnet-4-9';
-
 
 const user = (
   uuid: string,
@@ -58,7 +33,6 @@ const user = (
   isSidechain: false, message: { role: 'user', content: text }, ...extra,
 });
 
-/** One assistant turn. `prompt` is split across input/cache-read (their sum is the context). */
 function asst(opts: {
   uuid: string;
   sessionId: string;
@@ -91,7 +65,6 @@ function asst(opts: {
   };
 }
 
-/** A current-format `compact_boundary` system record. */
 const boundary = (opts: {
   uuid: string;
   sessionId: string;
@@ -119,7 +92,6 @@ const boundary = (opts: {
   },
 });
 
-/** The 2025 format's marker: the summary turn itself, flagged. */
 const summaryTurn = (uuid: string, sessionId: string, ts: string, sidechain = false) =>
   user(uuid, sessionId, ts, 'This session is being continued from a previous conversation…', {
     isCompactSummary: true,
@@ -144,7 +116,6 @@ function writeFixtures(): void {
     }),
   );
 
-  // Two boundaries, both with metadata.
   writeFileSync(boundaryOnlyFile, jsonl([
     user('b-u1', 'boundaryOnly', '2026-03-01T10:00:00.000Z', 'hi'),
     asst({ uuid: 'b-a1', sessionId: 'boundaryOnly', ts: '2026-03-01T10:00:01.000Z', messageId: 'b1', prompt: 200000 }),
@@ -153,7 +124,6 @@ function writeFixtures(): void {
     boundary({ uuid: 'b-c2', sessionId: 'boundaryOnly', ts: '2026-03-01T10:00:04.000Z', trigger: 'auto', pre: 300000, post: 15000 }),
   ]));
 
-  // Transition-period file: ONE compaction written as both markers.
   writeFileSync(join(proj, 'bothMarkers.jsonl'), jsonl([
     user('m-u1', 'bothMarkers', '2026-03-02T10:00:00.000Z', 'hi'),
     asst({ uuid: 'm-a1', sessionId: 'bothMarkers', ts: '2026-03-02T10:00:01.000Z', messageId: 'm1', prompt: 150000 }),
@@ -161,14 +131,12 @@ function writeFixtures(): void {
     boundary({ uuid: 'm-c1', sessionId: 'bothMarkers', ts: '2026-03-02T10:00:03.000Z', trigger: 'manual', pre: 150000, post: 9000 }),
   ]));
 
-  // 2025 format: the flag is the only marker there is.
   writeFileSync(summaryOnlyFile, jsonl([
     user('s-u1', 'summaryOnly', '2026-03-03T10:00:00.000Z', 'hi'),
     asst({ uuid: 's-a1', sessionId: 'summaryOnly', ts: '2026-03-03T10:00:01.000Z', messageId: 's1', prompt: 120000 }),
     summaryTurn('s-s1', 'summaryOnly', '2026-03-03T10:00:02.000Z'),
   ]));
 
-  // Main transcript + a subagent transcript that compacted too (same session id).
   writeFileSync(withSubFile, jsonl([
     user('w-u1', 'withSub', '2026-03-04T10:00:00.000Z', 'hi'),
     asst({ uuid: 'w-a1', sessionId: 'withSub', ts: '2026-03-04T10:00:01.000Z', messageId: 'w1', prompt: 90000 }),
@@ -180,8 +148,6 @@ function writeFixtures(): void {
     boundary({ uuid: 'w-sc1', sessionId: 'withSub', ts: '2026-03-04T10:00:05.000Z', trigger: 'auto', pre: 250000, post: 12000, sidechain: true }),
   ]));
 
-  // Sawtooth: the peak (200k) is NOT the answer; the last billed call is written
-  // as two block rows sharing one usage; a later sidechain turn is ignored.
   writeFileSync(join(proj, 'sawtooth.jsonl'), jsonl([
     user('t-u1', 'sawtooth', '2026-03-05T10:00:00.000Z', 'hi'),
     asst({ uuid: 't-a1', sessionId: 'sawtooth', ts: '2026-03-05T10:00:01.000Z', messageId: 't1', prompt: 5000 }),
@@ -191,7 +157,6 @@ function writeFixtures(): void {
     asst({ uuid: 't-s1', sessionId: 'sawtooth', ts: '2026-03-05T10:00:09.000Z', messageId: 't4', prompt: 999999, sidechain: true }),
   ]));
 
-  // Output-only usage: no prompt was billed, so there is no known context.
   writeFileSync(join(proj, 'noUsage.jsonl'), jsonl([
     user('n-u1', 'noUsage', '2026-03-06T10:00:00.000Z', 'hi'),
     asst({ uuid: 'n-a1', sessionId: 'noUsage', ts: '2026-03-06T10:00:01.000Z', messageId: 'n1', prompt: 0 }),
@@ -251,14 +216,13 @@ describe('compaction markers', () => {
 
   it('counts a boundary and its flagged summary as ONE compaction', async () => {
     const rows = await compactionsOf(join(proj, 'bothMarkers.jsonl'));
-    expect(rows.map((r) => r.uuid)).toEqual(['m-c1']); // the boundary wins
+    expect(rows.map((r) => r.uuid)).toEqual(['m-c1']);
     expect((await sessionRow('bothMarkers'))?.compaction_count).toBe(1);
   });
 
   it('falls back to the flagged summary in a file with no boundary', async () => {
     const rows = await compactionsOf(summaryOnlyFile);
     expect(rows.map((r) => r.uuid)).toEqual(['s-s1']);
-    // The 2025 format carries no metadata — unknown, not zero.
     expect(rows[0]?.trigger).toBeNull();
     expect(rows[0]?.pre_tokens).toBeNull();
     expect((await sessionRow('summaryOnly'))?.compaction_count).toBe(1);
@@ -269,14 +233,14 @@ describe('compaction markers', () => {
     expect(sub.map((r) => r.uuid)).toEqual(['w-sc1']);
     expect(sub[0]?.is_sidechain).toBe(true);
     expect(sub[0]?.session_id).toBe('withSub');
-    expect((await sessionRow('withSub'))?.compaction_count).toBe(1); // main thread only
+    expect((await sessionRow('withSub'))?.compaction_count).toBe(1);
   });
 });
 
 describe('context at the last turn', () => {
   it('takes the last main-thread prompt size, not the peak or a sidechain', async () => {
     const s = await sessionRow('sawtooth');
-    expect(s?.context_tokens).toBe(30000); // not 200000 (peak) and not 999999 (sidechain)
+    expect(s?.context_tokens).toBe(30000);
     expect(s?.context_model).toBe(SONNET);
   });
 
@@ -299,9 +263,7 @@ describe('incremental reload', () => {
     await reindex();
 
     expect((await compactionsOf(withSubFile)).map((r) => r.uuid)).toEqual(['w-c1', 'w-c2']);
-    // Same session id, different file — must not be swept by the parent's reload.
     expect((await compactionsOf(subagentFile)).map((r) => r.uuid)).toEqual(['w-sc1']);
-    // Untouched files keep exactly their own rows.
     expect((await compactionsOf(boundaryOnlyFile)).length).toBe(2);
     expect((await sessionRow('withSub'))?.compaction_count).toBe(2);
   });
@@ -314,8 +276,6 @@ describe('incremental reload', () => {
   });
 });
 
-// Runs last: it sees the state the reload tests left behind (withSub has two
-// compactions and 70k of context; summaryOnly is gone).
 describe('API surface', () => {
   const sessions = async (query = ''): Promise<SessionMeta[]> =>
     (await app.inject({ method: 'GET', url: `/api/sessions${query}` })).json();
@@ -326,13 +286,12 @@ describe('API surface', () => {
     const byId = new Map((await sessions()).map((s) => [s.id, s]));
     const sawtooth = byId.get('sawtooth')!;
     expect(sawtooth.contextTokens).toBe(30000);
-    expect(sawtooth.contextWindow).toBe(200000); // sonnet family knows its window
-    expect(sawtooth.compactionCount).toBe(0); // Claude Code records compactions: a real 0
+    expect(sawtooth.contextWindow).toBe(200000);
+    expect(sawtooth.compactionCount).toBe(0);
     const boundaryOnly = byId.get('boundaryOnly')!;
     expect(boundaryOnly.contextTokens).toBe(40000);
-    expect('contextWindow' in boundaryOnly).toBe(false); // opus family has none
+    expect('contextWindow' in boundaryOnly).toBe(false);
     expect(boundaryOnly.compactionCount).toBe(2);
-    // No billed prompt → the key is absent, never 0.
     expect('contextTokens' in byId.get('noUsage')!).toBe(false);
   });
 
@@ -348,10 +307,8 @@ describe('API surface', () => {
     expect(rows.get('sawtooth')).toMatchObject({ contextTokens: 30000, contextWindow: 200000, compactionCount: 0 });
     expect(rows.get('boundaryOnly')).toMatchObject({ contextTokens: 40000, contextWindow: null, compactionCount: 2 });
     expect(rows.get('noUsage')).toMatchObject({ contextTokens: null, contextWindow: null, compactionCount: 0 });
-    // Median over the four sessions WITH a context (150k, 70k, 40k, 30k) — the
-    // unknown one is skipped, not counted as 0.
     expect(res.summary.columns.contextTokens.median).toBe(55000);
-    expect(res.summary.columns.compactionCount.median).toBe(1); // [0, 0, 1, 2, 2]
+    expect(res.summary.columns.compactionCount.median).toBe(1);
 
     const byCompactions = await efficiency('?sort=compactionCount');
     expect(byCompactions.rows.slice(0, 2).map((r) => r.sessionId).sort()).toEqual(['boundaryOnly', 'withSub']);

@@ -12,7 +12,7 @@ describe('toolCategory', () => {
     expect(toolCategory('Grep')).toBe('Search');
     expect(toolCategory('Glob')).toBe('Search');
     expect(toolCategory('Bash')).toBe('Shell');
-    expect(toolCategory('shell')).toBe('Shell'); // codex raw name
+    expect(toolCategory('shell')).toBe('Shell');
     expect(toolCategory('WebFetch')).toBe('Web');
     expect(toolCategory('Task')).toBe('Subagent');
   });

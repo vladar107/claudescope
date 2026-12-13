@@ -1,8 +1,3 @@
-/**
- * Sync bucket format: one-time initialisation, the passphrase check, KDF
- * downgrade refusal, and strict manifest validation.
- */
-
 import { randomBytes } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
@@ -278,7 +273,6 @@ describe('manifest', () => {
     const keys = await deriveKeys(PASS, kdf());
     const machineId = valid().machine.id;
     const newer = { ...valid(), formatVersion: MIN_READER_VERSION + 1, minReaderVersion: MIN_READER_VERSION + 1 };
-    // The AAD must not carry the format version, or a newer writer's manifest would fail to open here.
     expect(Object.keys(manifestAad(machineId)).sort()).toEqual(['machineId', 'objectKey', 'segmentIndex']);
     const sealed = seal(keys.encKey, Buffer.from(JSON.stringify(newer)), manifestAad(machineId));
     expect(parseManifest(open(keys.encKey, sealed, manifestAad(machineId)).toString('utf8'))).toEqual({
@@ -295,10 +289,10 @@ describe('manifest', () => {
     const segA = seal(keys.encKey, Buffer.from('first'), segmentAad(machineId, a, 0));
     expect(open(keys.encKey, segA, segmentAad(machineId, a, 0)).toString()).toBe('first');
     for (const aad of [
-      segmentAad(machineId, b, 0), // served under another segment's name
-      segmentAad(machineId, a, 1), // reordered
-      segmentAad(otherMachine, a, 0), // moved to another machine's prefix
-      manifestAad(machineId), // passed off as the manifest
+      segmentAad(machineId, b, 0),
+      segmentAad(machineId, a, 1),
+      segmentAad(otherMachine, a, 0),
+      manifestAad(machineId),
     ]) {
       expect(() => open(keys.encKey, segA, aad)).toThrow(EnvelopeAuthError);
     }

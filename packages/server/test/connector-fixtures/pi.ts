@@ -4,7 +4,6 @@ import type { CanonicalRow } from '../../src/connectors/canonical.js';
 import { at, jsonl } from '../helpers.js';
 import { AGENT, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
-/** One session file of these records under the `project` dir. */
 async function session(project: string, name: string, rows: unknown[]): Promise<CanonicalRow[]> {
   const dir = join(sourceDir('PI_SESSIONS_DIR'), project);
   mkdirSync(dir, { recursive: true });
@@ -14,7 +13,6 @@ async function session(project: string, name: string, rows: unknown[]): Promise<
   return toCanonicalRows(parsePiSession(file)!, file);
 }
 
-/** One pi session whose single assistant turn makes `subagent` call(s) with these arguments. */
 export const piSubagentSession = (name: string, calls: Record<string, unknown>[]): Promise<CanonicalRow[]> =>
   session('--tmp-subproj--', name, [
     { type: 'session', version: 3, id: name, timestamp: at(0), cwd: '/tmp/subproj' },
@@ -26,7 +24,6 @@ export const piSubagentSession = (name: string, calls: Record<string, unknown>[]
   ]);
 
 export const piFixtures: SignalFixtures = {
-  /** A `toolResult` record flagged `isError`. */
   toolError: () =>
     session('--tmp-errproj--', '019f8888-aaaa-7bbb-8ccc-000000000002', [
       { type: 'session', version: 3, id: 'pi-fail-1', timestamp: at(0), cwd: '/tmp/errproj' },
@@ -38,7 +35,6 @@ export const piFixtures: SignalFixtures = {
       { type: 'message', id: 'tr1', parentId: 'a1', timestamp: at(3), message: { role: 'toolResult', toolCallId: 'call_X|fc_x', toolName: 'bash', isError: true, content: [{ type: 'text', text: 'sh: vitest: command not found' }] } },
     ]),
 
-  /** Loads a skill by reading its SKILL.md — an ordinary `read` call names it. */
   skillLoad: () =>
     session('--tmp-skillproj--', '019f9999-aaaa-7bbb-8ccc-000000000002', [
       { type: 'session', version: 3, id: 'pi-skill-1', timestamp: at(0), cwd: '/tmp/skillproj' },
@@ -51,6 +47,5 @@ export const piFixtures: SignalFixtures = {
     ]),
   skillLoadShape: 'file-read',
 
-  /** The single `{agent, task}` form of its `subagent` tool → `Task`. */
   subagentSpawn: () => piSubagentSession('pi-sub-1', [{ agent: AGENT, task: 'Map the caves.' }]),
 };

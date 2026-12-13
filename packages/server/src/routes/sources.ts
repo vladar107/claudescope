@@ -1,11 +1,3 @@
-/**
- * GET /api/sources — the read-only source directories backing each connector.
- *
- * Used by the sidebar footer to show what's being read. Only connectors whose
- * source directory exists on disk are returned, with the home dir contracted
- * to `~` for display.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { SourcesResponse } from '@claudescope/shared';
 import { detectedConnectors } from '../connectors/registry.js';

@@ -1,17 +1,3 @@
-/**
- * The pure pieces of the insights detectors where a quiet mistake produces a
- * wrong recommendation rather than a crash:
- *
- *  - error signatures: the same failure with different paths/ids/numbers must
- *    fold into one group, different failures must not, and a result body's
- *    header line (a Python traceback's first line) is never the signature;
- *  - MCP attribution: a tool is credited to the server with the LONGEST
- *    matching prefix, so `foo` never steals `foo_bar`'s calls (opencode's
- *    `<server>_<tool>` names make that overlap real);
- *  - model-fit: the alternative must be cheaper AND actually used, and a
- *    zero-rated local model is never the "most expensive".
- */
-
 import { describe, expect, it } from 'vitest';
 import type { InstalledMcpServer, PricingConfig } from '@claudescope/shared';
 import { errorLine, errorSignature } from '../src/data/insights/error-signature.js';
@@ -108,7 +94,6 @@ describe('model-fit', () => {
     expect(finding?.title).toContain('on big in 3 sessions');
     expect(finding?.suggestion).toContain('small');
     expect(finding?.suggestion).not.toContain('rare');
-    // 3 sessions × (0.1M in × $1 + 0.1M out × $5) = $1.80 at small's rates.
     expect(finding?.estimatedSavings?.costUsd).toBeCloseTo(27 - 1.8, 2);
   });
 

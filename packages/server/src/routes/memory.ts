@@ -1,27 +1,8 @@
-/**
- * Memory routes — surface each connector's live (NOT indexed) memory.
- *
- *   - GET /api/memory                       → global memory per connector, a
- *                                             per-project summary of which agents
- *                                             have any project memory, and a
- *                                             per-connector overview (counts +
- *                                             content preview) for the landing
- *                                             cards — including detected agents
- *                                             that keep no memory store
- *                                             (`supported: false`).
- *   - GET /api/projects/:projectId/memory   → per-agent memory for one project.
- *
- * Attribution (origin-session → project, dir slug fallback) lives in
- * `data/memory.ts` and is shared with search. Every store is usually
- * absent/empty, so "no memory" is a normal state.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { GlobalMemory, MemoryResponse, MemorySource, ProjectMemoryResponse } from '@claudescope/shared';
 import { detectedConnectors } from '../connectors/registry.js';
 import { buildConnectorOverviews, collectMemory, type AttributedMemory } from '../data/memory.js';
 
-/** Group attributed memory by `projectId` then `connectorId`. */
 function projectBuckets(items: AttributedMemory[]) {
   const buckets = new Map<string, Map<string, { label: string; sources: MemorySource[] }>>();
   const displayNames = new Map<string, string>();
@@ -47,7 +28,6 @@ export async function registerMemoryRoute(app: FastifyInstance): Promise<void> {
   app.get('/api/memory', async (): Promise<MemoryResponse> => {
     const items = await collectMemory();
 
-    // Global memory grouped per connector (first occurrence sets the label).
     const globalByConnector = new Map<string, GlobalMemory>();
     for (const it of items) {
       if (it.scope !== 'global') continue;

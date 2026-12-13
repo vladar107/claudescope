@@ -68,8 +68,9 @@ never touched — and exercises every API endpoint end-to-end via Fastify
 
 ## Making changes
 
-- **Match the existing code** — TypeScript, ESM, surrounding naming and comment
-  density. Don't refactor or "improve" code unrelated to your change.
+- **Match the existing code** — TypeScript, ESM, surrounding naming
+  conventions. Don't refactor or "improve" code unrelated to your change.
+- Keep comments short and use them only to explain why a non-obvious constraint matters.
 - **Run `npm test` and `npm run typecheck`** before opening a PR. Add tests when
   the logic warrants it; don't add tests for trivial changes. **Keep tests
   focused on the weird stuff** — malformed/truncated JSONL, subagent correlation,

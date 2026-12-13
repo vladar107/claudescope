@@ -9,26 +9,15 @@ import { MAX_MARKDOWN_CHARS } from './limits.js';
 import { MermaidBlock } from './MermaidBlock.js';
 
 export interface MarkdownProps {
-  /** Markdown source to render. */
   children: string;
-  /** Exact text shown in source mode when rendering uses a cleaned derivative. */
   source?: string;
-  /**
-   * When false, render the text verbatim in a <pre> (no markdown parsing).
-   * Useful for tool outputs / logs that aren't markdown. Default true.
-   */
   markdown?: boolean;
-  /** Extra className appended to the wrapper. */
   className?: string;
-  /** Fully expand clamped text (e.g. an in-session search match is in the tail). */
   forceExpand?: boolean;
-  /** Let the reader override the global rendered/source preference in place. */
   toggleable?: boolean;
-  /** Temporarily reveal exact source (used by the in-session finder). */
   forceSource?: boolean;
 }
 
-/** Diagram-aware fenced-code renderer; ordinary languages stay on Shiki. */
 function FencedCodeBlock({ code, lang }: { code: string; lang?: string }) {
   const { mermaidEnabled } = useRenderingPreferences();
   if (lang?.toLowerCase() === 'mermaid' && mermaidEnabled) {
@@ -37,12 +26,6 @@ function FencedCodeBlock({ code, lang }: { code: string; lang?: string }) {
   return <CodeBlock code={code} lang={lang} />;
 }
 
-/**
- * Map markdown nodes to themed renderers. Mermaid fences use the local diagram
- * renderer; other fenced blocks go through Shiki via {@link CodeBlock}, while
- * inline code stays as <code>. react-markdown does not pass `inline` in v9+, so
- * we detect block vs inline by a `language-*` className and newlines.
- */
 const components: Components = {
   code({ className, children, ...rest }) {
     const text = String(children ?? '');
@@ -58,7 +41,6 @@ const components: Components = {
     const lang = match?.[1];
     return <FencedCodeBlock code={text.replace(/\n$/, '')} lang={lang} />;
   },
-  // `pre` is handled by CodeBlock; unwrap so we don't double-nest <pre>.
   pre({ children }) {
     return <>{children as ReactNode}</>;
   },
@@ -71,29 +53,16 @@ const components: Components = {
   },
 };
 
-/**
- * Restrict image sources to same-origin/relative or `data:` URLs. Transcript
- * markdown is untrusted content; a remote `![](http://attacker/x.png)` would
- * otherwise make the browser fetch it (tracking pixel / intranet probe). The CSP
- * already blocks this at the network layer — this closes it at the source so no
- * request is even attempted. Non-image URLs (e.g. link hrefs) keep react-markdown's
- * default sanitization, which still strips `javascript:` and friends.
- */
+// Remote images would let a transcript trigger requests from the reader's browser.
 function urlTransform(url: string, _key: string, node: { tagName?: string }): string {
   if (node.tagName === 'img') {
-    if (/^data:image\//i.test(url)) return url; // inlined image — safe
-    if (/^\/\//.test(url) || /^[a-z][a-z0-9+.-]*:/i.test(url)) return ''; // protocol-relative or schemed → remote
-    return url; // relative / same-origin path
+    if (/^data:image\//i.test(url)) return url;
+    if (/^\/\//.test(url) || /^[a-z][a-z0-9+.-]*:/i.test(url)) return '';
+    return url;
   }
   return defaultUrlTransform(url);
 }
 
-/**
- * Safe markdown renderer: react-markdown + remark-gfm (tables, strikethrough,
- * task lists, autolinks), Shiki-highlighted code fences, and strict Mermaid
- * diagrams. Raw HTML is NOT enabled, so content is sanitized by default. Falls
- * back to a <pre> block when `markdown` is false.
- */
 function MarkdownImpl({
   children,
   source = children,
@@ -104,9 +73,7 @@ function MarkdownImpl({
   forceSource = false,
 }: MarkdownProps) {
   const { markdownEnabled } = useRenderingPreferences();
-  // Huge sources never hit the markdown parser unless the reader opts in.
   const [parseAnyway, setParseAnyway] = useState(false);
-  // null follows the browser preference; a click pins this block until unmount.
   const [localRendered, setLocalRendered] = useState<boolean | null>(null);
   const cls = className ? `tv-md ${className}` : 'tv-md';
 
@@ -120,8 +87,6 @@ function MarkdownImpl({
     );
   }
 
-  // Browser preferences govern transcript blocks that opted into switching;
-  // semantic document renderers (for example Memory) keep their existing mode.
   const preferredRendered = toggleable ? (localRendered ?? markdownEnabled) : true;
   const rendered = preferredRendered && !forceSource;
   const body = !rendered ? (

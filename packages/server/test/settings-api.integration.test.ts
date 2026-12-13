@@ -1,14 +1,3 @@
-/**
- * Settings API integration test — GET/PUT /api/settings against a real index,
- * using the Grok connector as the guinea pig for the FILE layer: no
- * GROK_SESSIONS_DIR env var is set; instead a pre-written settings.json in the
- * temp CLAUDESCOPE_HOME points grokSessionsDir at a fixture dir. This exercises
- * the whole runtime-settings chain: file-sourced resolution surfaces on GET,
- * a PUT re-points the connector live (the next pass indexes the new dir and
- * prunes the old), env-shadowed saves warn without changing the effective
- * value, and invalid patches are rejected atomically (file untouched).
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,7 +5,6 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-settings-api-'));
 const home = join(work, 'home');
 const settingsPath = join(home, 'settings.json');
@@ -24,17 +12,14 @@ const claudeDir = join(work, 'claude');
 const grokDirA = join(work, 'grok-a');
 const grokDirB = join(work, 'grok-b');
 
-process.env.CLAUDE_PROJECTS_DIR = claudeDir; // env-sourced row + shadow-warning test
+process.env.CLAUDE_PROJECTS_DIR = claudeDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = home;
-// The point of this suite: the grok dir comes from settings.json, NOT env.
-// resolveSetting reads env per call, so an inherited var would shadow the file.
 delete process.env.GROK_SESSIONS_DIR;
 
 const BASE_MS = Date.parse('2026-06-20T10:00:00.000Z');
 const iso = (s: number) => new Date(BASE_MS + s * 1000).toISOString();
 
-/** Minimal Grok session dir: chat_history.jsonl + summary.json (no updates). */
 function writeGrokSession(sessionsDir: string, id: string, prompt: string): void {
   const dir = join(sessionsDir, '%2Ftmp%2Fsettingsproj', id);
   mkdirSync(dir, { recursive: true });
@@ -64,7 +49,6 @@ beforeAll(async () => {
   mkdirSync(claudeDir, { recursive: true });
   writeGrokSession(grokDirA, 'grok-sess-a', 'session living in dir A');
   writeGrokSession(grokDirB, 'grok-sess-b', 'session living in dir B');
-  // Pre-write the settings file the server will read at the first resolve.
   mkdirSync(home, { recursive: true });
   writeFileSync(settingsPath, `${JSON.stringify({ schemaVersion: 1, grokSessionsDir: grokDirA }, null, 2)}\n`);
 
@@ -105,7 +89,6 @@ describe('GET /api/settings', () => {
     const body = res.json() as SettingsBody;
     expect(body.schemaVersion).toBe(1);
 
-    // File layer: value comes from settings.json (no env var set).
     expect(row(body, 'grokSessionsDir')).toMatchObject({
       source: 'file',
       effective: grokDirA,
@@ -117,12 +100,10 @@ describe('GET /api/settings', () => {
       live: true,
     });
 
-    // Env layer: the harness sets CLAUDE_PROJECTS_DIR, so env wins.
     const claude = row(body, 'claudeProjectsDir');
     expect(claude).toMatchObject({ source: 'env', effective: claudeDir, exists: true });
     expect(claude.fileValue).toBeUndefined();
 
-    // Read-only infra rows ride along for transparency.
     const homeRow = body.readOnly.find((r) => r.key === 'claudescopeHome');
     expect(homeRow).toMatchObject({ source: 'env' });
     expect(body.readOnly.some((r) => r.key === 'port')).toBe(true);
@@ -152,13 +133,10 @@ describe('PUT /api/settings', () => {
       exists: true,
     });
 
-    // The PUT kicks requestPass fire-and-forget; a POST /api/reindex serializes
-    // behind it (reindex coalesces on the in-flight pass), so after this await
-    // the post-save discovery has definitely completed.
     const re = await app.inject({ method: 'POST', url: '/api/reindex' });
     expect(re.statusCode).toBe(200);
 
-    expect(await sessionIds()).toEqual(['grok-sess-b']); // A's session pruned
+    expect(await sessionIds()).toEqual(['grok-sess-b']);
   });
 
   it('saves an env-shadowed key with a warning; the effective value stays env', async () => {
@@ -173,7 +151,6 @@ describe('PUT /api/settings', () => {
       message: expect.stringContaining('$CLAUDE_PROJECTS_DIR'),
     });
 
-    // Saved to the file, but env keeps winning until the var is unset.
     expect(row(body.settings, 'claudeProjectsDir')).toMatchObject({
       source: 'env',
       effective: claudeDir,

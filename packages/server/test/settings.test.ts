@@ -1,22 +1,9 @@
-/**
- * Unit tests for the settings.json layer (settings.ts): per-call env > file >
- * default precedence, the mtime-cached file read, corruption handling (defaults
- * + warn-once + .bak on save), null-clears / unknown-key preservation in
- * saveSettings, the derived opencodeDbPath default, and validateSettingsPatch.
- *
- * CLAUDESCOPE_HOME is pointed at a temp dir BEFORE the module import (SETTINGS_PATH
- * is computed at import time), and every setting's env var is deleted per test —
- * the getters read env PER CALL, so an inherited var would silently win over the
- * file layer under test.
- */
-
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { bumpMtime } from './helpers.js';
 
-// --- temp home (decided before the settings module is imported) -------------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-settings-unit-'));
 const home = join(work, 'home');
 process.env.CLAUDESCOPE_HOME = home;
@@ -37,12 +24,6 @@ const {
   validateSettingsPatch,
 } = await import('../src/settings.js');
 
-/**
- * Force a strictly-increasing mtime so the mtime-keyed cache busts even when
- * two rewrites land in the same millisecond (same idiom as pricing.test.ts).
- */
-
-/** Write settings.json directly (bypassing saveSettings) with a fresh mtime. */
 const writeSettings = (data: Record<string, unknown>): void => {
   writeFileSync(SETTINGS_PATH, `${JSON.stringify(data, null, 2)}\n`);
   bumpMtime(SETTINGS_PATH);
@@ -51,8 +32,6 @@ const writeSettings = (data: Record<string, unknown>): void => {
 const readSettingsRaw = (): string => readFileSync(SETTINGS_PATH, 'utf8');
 
 beforeEach(() => {
-  // The resolvers read env per call: strip every setting's env var so nothing
-  // inherited from the parent shell/vitest can shadow the layer under test.
   for (const def of SETTING_DEFS) {
     if (def.envVar) delete process.env[def.envVar];
   }
@@ -75,16 +54,13 @@ describe('resolveSetting precedence (env > file > default, per call)', () => {
     });
     expect(grokSessionsDir()).toBe(join(homedir(), 'env-grok'));
 
-    // Same process, same call site: dropping the env var flips to the file layer.
     delete process.env.GROK_SESSIONS_DIR;
     expect(resolveSetting('grokSessionsDir')).toEqual({
       value: join(homedir(), 'file-grok'),
       source: 'file',
     });
-    // fileValueOf returns the RAW saved value (unexpanded, for display).
     expect(fileValueOf('grokSessionsDir')).toBe('~/file-grok');
 
-    // Clearing the file value reverts to the default.
     saveSettings({ grokSessionsDir: null });
     expect(resolveSetting('grokSessionsDir')).toEqual({
       value: join(homedir(), '.grok', 'sessions'),
@@ -129,8 +105,6 @@ describe('resolveSetting precedence (env > file > default, per call)', () => {
   });
 
   it('openBrowser has NO env layer: OPEN_BROWSER never overrides file/default', () => {
-    // OPEN_BROWSER is the internal launcher contract, always pinned by the
-    // daemon spawner — reading it would misreport user intent.
     process.env.OPEN_BROWSER = '1';
     writeSettings({ openBrowser: false });
     expect(openBrowserOnStart()).toBe(false);
@@ -138,7 +112,7 @@ describe('resolveSetting precedence (env > file > default, per call)', () => {
 
     saveSettings({ openBrowser: null });
     process.env.OPEN_BROWSER = '0';
-    expect(openBrowserOnStart()).toBe(true); // default, not the env var
+    expect(openBrowserOnStart()).toBe(true);
     expect(resolveSetting('openBrowser').source).toBe('default');
   });
 });
@@ -158,7 +132,6 @@ describe('corrupt settings.json', () => {
     expect(warn).toHaveBeenCalledTimes(1);
     warn.mockRestore();
 
-    // The read path never rewrites the user's file.
     expect(readSettingsRaw()).toBe(before);
   });
 
@@ -170,7 +143,6 @@ describe('corrupt settings.json', () => {
     saveSettings({ grokSessionsDir: '/abs/grok' });
     warn.mockRestore();
 
-    // The corrupt bytes survive in the backup; the new file is valid JSON.
     expect(readFileSync(`${SETTINGS_PATH}.bak`, 'utf8')).toBe('{ this is not json');
     expect(JSON.parse(readSettingsRaw())).toEqual({
       grokSessionsDir: '/abs/grok',
@@ -187,7 +159,7 @@ describe('saveSettings', () => {
     saveSettings({ grokSessionsDir: '/abs/b' });
     let onDisk = JSON.parse(readSettingsRaw()) as Record<string, unknown>;
     expect(onDisk.grokSessionsDir).toBe('/abs/b');
-    expect(onDisk.futureKnob).toBe('kept'); // forward compatibility
+    expect(onDisk.futureKnob).toBe('kept');
     expect(onDisk.schemaVersion).toBe(SETTINGS_SCHEMA_VERSION);
 
     saveSettings({ grokSessionsDir: null });
@@ -201,8 +173,6 @@ describe('saveSettings', () => {
     const dataDir = join(work, 'oc-data');
     saveSettings({ opencodeDataDir: dataDir });
     expect(opencodeDataDir()).toBe(dataDir);
-    // Still source 'default' — the DB path itself was never saved, its default
-    // just tracks the EFFECTIVE data dir.
     expect(resolveSetting('opencodeDbPath')).toEqual({
       value: join(dataDir, 'opencode.db'),
       source: 'default',
@@ -213,11 +183,10 @@ describe('saveSettings', () => {
 describe('mtime-cached file read', () => {
   it('picks up a hand-rewritten file on the next call once its mtime changes', () => {
     writeSettings({ grokSessionsDir: '/abs/first' });
-    expect(grokSessionsDir()).toBe('/abs/first'); // warm the cache
+    expect(grokSessionsDir()).toBe('/abs/first');
 
-    // Rewrite behind the module's back — no saveSettings, no resetSettingsCache.
     writeFileSync(SETTINGS_PATH, JSON.stringify({ grokSessionsDir: '/abs/second' }));
-    bumpMtime(SETTINGS_PATH); // guarantee a distinct mtime without sleeping
+    bumpMtime(SETTINGS_PATH);
     expect(grokSessionsDir()).toBe('/abs/second');
   });
 });
@@ -278,7 +247,7 @@ describe('validateSettingsPatch', () => {
 
   it('warns when an env var currently shadows the saved key', () => {
     process.env.CODEX_SESSIONS_DIR = '/somewhere-else';
-    const v = validateSettingsPatch({ codexSessionsDir: work }); // exists, is a dir
+    const v = validateSettingsPatch({ codexSessionsDir: work });
     expect(v.errors).toEqual({});
     expect(v.warnings).toContainEqual({
       key: 'codexSessionsDir',

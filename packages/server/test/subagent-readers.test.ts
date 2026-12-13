@@ -1,13 +1,3 @@
-/**
- * The subagent definition readers against sandboxed agent homes — only the
- * edges where a format's naming or filtering rules bite: a missing or broken
- * frontmatter falling back to the file stem, a plugin manifest `agents` list
- * replacing the default dir, nested plugin namespacing, opencode's
- * primary/disabled filtering across file and config, Copilot's `.agent.md`
- * vs `.md` collision, a malformed Codex TOML, a symlinked agents dir, and
- * Antigravity's `<name>/agent.md` layout with `subagent: false`.
- */
-
 import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

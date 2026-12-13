@@ -18,12 +18,9 @@ export function readNotify(): boolean {
 export function writeNotify(on: boolean): void {
   try {
     window.localStorage.setItem(NOTIFY_KEY, on ? '1' : '0');
-  } catch {
-    /* storage unavailable: the choice simply does not persist */
-  }
+  } catch {}
 }
 
-/** One count per minute for the last 30 minutes, oldest first; missing minutes are 0. */
 export function sparkPoints(live: LiveSession, now: number): number[] {
   const cur = Math.floor(now / MINUTE_MS);
   const byMinute = new Map((live.activity ?? []).map((a) => [a.minute, a.count]));
@@ -43,7 +40,6 @@ function sumRecent(costMinutes: LiveMinuteCost[], now: number): number {
   return costMinutes.reduce((sum, c) => (c.minute > cur - RATE_MINUTES ? sum + c.costUsd : sum), 0);
 }
 
-/** Spend rate in USD/hour from the last 10 minutes; undefined when the session records no per-minute cost. */
 export function burnRate(live: LiveSession, now: number): number | undefined {
   return live.costMinutes ? sumRecent(live.costMinutes, now) * 6 : undefined;
 }

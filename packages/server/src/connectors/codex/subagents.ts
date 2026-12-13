@@ -1,13 +1,3 @@
-/**
- * Codex subagent definitions — read live (never indexed) from
- * `~/.codex/agents/*.toml`, one agent per file: `name` (else the file stem),
- * `description`, `model`, and `developer_instructions` (not surfaced). A spawn
- * names the agent through `spawn_agent`'s `agent_type`. A malformed file is
- * skipped on its own.
- *
- * STRICTLY READ-ONLY with respect to ~/.codex — files are only ever read.
- */
-
 import { basename, join } from 'node:path';
 import { codexHome } from '../../settings.js';
 import { filesIn, readTomlFile } from '../extensions/config-files.js';
@@ -35,7 +25,7 @@ function entryFor(file: string): SubagentEntry | null {
       updatedAt: isoMtime(file),
     };
   } catch {
-    return null; // vanished between read and stat
+    return null;
   }
 }
 

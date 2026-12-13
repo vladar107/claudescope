@@ -1,11 +1,3 @@
-/**
- * Per-harness insights (plan 0121): every detector run for ONE harness over a
- * window, ranked, with the detectors that can't run for it listed as such.
- *
- * A detector that throws is reported unavailable with a generic reason and
- * logged, so one broken query can't take the whole report down.
- */
-
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type {
   InsightDetectorStatus,
@@ -43,7 +35,6 @@ export const DETECTORS: Detector[] = [
 const SEVERITY_RANK: Record<InsightSeverity, number> = { high: 0, medium: 1, low: 2 };
 
 export interface InsightsScope {
-  /** Date or ISO instant; both bounds are resolved before this is called. */
   from: string;
   to: string;
   timeZone: string;
@@ -51,7 +42,6 @@ export interface InsightsScope {
   machine?: string;
 }
 
-/** The window's start instant and the Monday of each local week it covers. */
 async function windowFacts(
   conn: DuckDBConnection,
   scope: InsightsScope,
@@ -76,7 +66,6 @@ async function windowFacts(
   const first = readRow(rows[0] ?? {}, 'insights-window');
   return {
     fromInstant: new Date(first.num('from_ms')).toISOString(),
-    // A window that ends before it starts has no weeks (and no sessions).
     weeks: rows.flatMap((r) => {
       const week = readRow(r, 'insights-window').opt('week');
       return week == null ? [] : [String(week)];

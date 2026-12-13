@@ -1,13 +1,3 @@
-/**
- * Fitness function: one sessions-dir walk per indexer pass.
- *
- * `discover()` walks the Codex sessions dir once at the start of a pass;
- * `getCodexContext()` (used to resolve a subagent's root thread while
- * preparing it) must reuse that same walk instead of re-`readdirSync`-ing for
- * every subagent rollout it prepares. See `listRollouts`/`getCodexContext` in
- * `connectors/codex/normalize.ts`.
- */
-
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -24,10 +14,8 @@ vi.mock('node:fs', async (importOriginal) => {
 const work = mkdtempSync(join(tmpdir(), 'claudescope-codex-walk-'));
 const codexDir = join(work, 'codex');
 
-// Set before any server module is imported.
 process.env.CODEX_SESSIONS_DIR = codexDir;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-
 
 const rootId = 'codex-sess-root';
 const childId = '019f2222-aaaa-7bbb-8ccc-000000000001';
@@ -36,7 +24,6 @@ const lateChildId = '019f2222-aaaa-7bbb-8ccc-000000000003';
 
 const rolloutsDir = join(codexDir, '2026', '01', '01');
 
-/** A root rollout: no `thread_source`, so it stays a top-level session. */
 function writeRootRollout(): string {
   mkdirSync(rolloutsDir, { recursive: true });
   const file = join(rolloutsDir, `rollout-2026-01-01T10-00-00-${rootId}.jsonl`);
@@ -52,7 +39,6 @@ function writeRootRollout(): string {
   return file;
 }
 
-/** A depth-1 subagent rollout, parented directly under the root. */
 function writeChildRollout(): string {
   mkdirSync(rolloutsDir, { recursive: true });
   const file = join(rolloutsDir, `rollout-2026-01-01T10-01-00-${childId}.jsonl`);
@@ -68,7 +54,6 @@ function writeChildRollout(): string {
   return file;
 }
 
-/** A depth-2 subagent rollout: `parent_thread_id` names the depth-1 child. */
 function writeGrandchildRollout(): string {
   mkdirSync(rolloutsDir, { recursive: true });
   const file = join(rolloutsDir, `rollout-2026-01-01T10-02-00-${grandchildId}.jsonl`);
@@ -84,7 +69,6 @@ function writeGrandchildRollout(): string {
   return file;
 }
 
-/** A depth-1 rollout written AFTER the initial walk, to probe staleness. */
 function writeLateChildRollout(): string {
   mkdirSync(rolloutsDir, { recursive: true });
   const file = join(rolloutsDir, `rollout-2026-01-01T10-03-00-${lateChildId}.jsonl`);
@@ -151,9 +135,6 @@ describe('codex walk reuse', () => {
   it('resolves a rollout added after the last discover(), and picks it up on the next one', async () => {
     const latePath = writeLateChildRollout();
 
-    // No discover() call in between: getCodexContext() must still be usable —
-    // a direct child of an already-known root resolves without needing the
-    // memo to include the new file at all.
     await codexConnector.prepare(latePath);
     const cache = ndjsonCache('codex');
     const raw = readFileSync(cache.path(latePath), 'utf8');
@@ -164,13 +145,11 @@ describe('codex walk reuse', () => {
     expect(rows.length).toBeGreaterThan(0);
     for (const row of rows) expect(row.session_id).toBe(rootId);
 
-    // The next discover() re-walks and refreshes the memo with the new file.
     codexConnector.discover(codexConnector.roots()[0]!);
     expect(getCodexContext(latePath).parents.get(lateChildId)).toBe(rootId);
   });
 });
 
-/** A rollout under `<root>/2026/01/02/`, a subagent of `parentId` when given. */
 function writeRolloutIn(root: string, id: string, parentId?: string): string {
   const dir = join(root, '2026', '01', '02');
   mkdirSync(dir, { recursive: true });
@@ -195,8 +174,6 @@ function sessionIdsOf(path: string): string[] {
 }
 
 describe('codex context per root', () => {
-  // A depth-2 subagent resolves its root thread through the parent map, so it
-  // only lands on the right session when the map comes from its OWN root.
   const mirrorRoot = join(work, 'mirror', 'codex', 'sessions');
   const mirrorIds = ['codex-mirror-root', '019f3333-aaaa-7bbb-8ccc-000000000001', '019f3333-aaaa-7bbb-8ccc-000000000002'];
 
@@ -240,7 +217,6 @@ describe('codex root changes', () => {
     writeRolloutIn(inner, ids[0]!);
     codexConnector.discover({ name: 'sessions', path: inner });
 
-    // The sessions dir setting moves up a level; new rollouts land after the old walk.
     writeRolloutIn(inner, ids[1]!, ids[0]);
     const grandchild = writeRolloutIn(inner, ids[2]!, ids[1]);
     codexConnector.discover({ name: 'sessions', path: outer });

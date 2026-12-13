@@ -175,7 +175,6 @@ describe('buildAgentMessages', () => {
     expect(msgs.filter((m) => m.kind === 'message').map((m) => m.to)).toEqual(['thread-1', 'thread-1']);
     expect(msgs.find((m) => m.kind === 'wait')).not.toHaveProperty('to');
     expect(msgs.find((m) => m.kind === 'stop')).toBeUndefined();
-    // The spawn output only acknowledges the launch, so the result is the run's own last text.
     expect(msgs.find((m) => m.kind === 'result')).toMatchObject({ text: 'report', anchorAgentId: 'thread-1' });
   });
 

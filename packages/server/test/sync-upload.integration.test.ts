@@ -1,14 +1,3 @@
-/**
- * Sync push against the in-process fake S3 server and a real index built from
- * synthetic fixtures in a sandbox (never a real agent source or state dir).
- *
- * Each test gets its own bucket (`newBucket`), so its push state file — keyed
- * by endpoint and bucket — starts empty, and its own project
- * (`newClaudeProject`), so tests never see each other's sessions. Push with
- * `bucket.push([cwd, ...])`; read what landed with the helpers in
- * `sync-bucket-reader.ts`. The setup lives in `sync-upload-fixture.ts`.
- */
-
 import { describe, expect, it } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -124,7 +113,6 @@ describe('push', () => {
     const original = readFileSync(p.path);
     if (change === 'append') appendFileSync(p.path, extraTurn(p, 2));
     else writeFileSync(p.path, extraTurn(p, 3));
-    // A segment PUT is tried twice before the push gives up on it.
     for (let i = 0; i < (failing === 'segment' ? 2 : 1); i++) {
       bucket.fake.failNext(
         { status: 500, code: 'InternalError' },
@@ -178,7 +166,6 @@ describe('push', () => {
     await bucket.push([p.cwd]);
     const original = readFileSync(p.path);
     appendFileSync(p.path, extraTurn(p, 2));
-    // The file shrinks back while its tail is being uploaded.
     bucket.fake.onRequest = (r) => {
       if (isSegmentPut(r)) writeFileSync(p.path, original);
     };
@@ -200,7 +187,6 @@ describe('push', () => {
     const bucket = await newBucket();
     await bucket.push([opted.cwd]);
     const uploaded = readFileSync(opted.path);
-    // A resumed session of another project continues in the opted session's file.
     appendFileSync(
       opted.path,
       jsonl([
@@ -225,8 +211,6 @@ describe('push', () => {
     expect(bucketText(bucket.fake, keys)).not.toContain(`mixed-${other.prompt}`);
   });
 
-  // DuckDB on Windows fails fatally on a pre-1970 file mtime and invalidates the
-  // shared index, so the next test's reindex must not meet a backdated transcript.
   const undatePreEpoch = (path: string): void => {
     const now = new Date();
     utimesSync(path, now, now);
@@ -242,7 +226,6 @@ describe('push', () => {
       ctx.skip();
     }
     ctx.onTestFinished(() => undatePreEpoch(p.path));
-    // Node on Windows reports a pre-1970 mtime wrapped past 2038, never negative.
     if (process.platform !== 'win32' && statSync(p.path).mtimeMs >= 0) ctx.skip();
     const bucket = await newBucket();
 
@@ -280,7 +263,6 @@ describe('push', () => {
 });
 
 describe('push refuses before writing anything', () => {
-  /** Put a sealed manifest JSON (any shape) under this machine's key, with a fresh ETag. */
   function plantManifest(bucket: Bucket, manifest: unknown, key: Uint8Array = keys.encKey): void {
     bucket.fake.objects.set(manifestKey(machineId), {
       body: seal(key, Buffer.from(JSON.stringify(manifest), 'utf8'), manifestAad(machineId)),
@@ -299,7 +281,6 @@ describe('push refuses before writing anything', () => {
     ...patch,
   });
 
-  /** Expect `push` to reject with `error` and leave the bucket exactly as it was. */
   async function expectRefusal(bucket: Bucket, projects: string[], check: (err: unknown) => void): Promise<void> {
     const snapshot = new Map([...bucket.fake.objects].map(([k, v]) => [k, v.etag]));
     bucket.mark();
@@ -327,7 +308,6 @@ describe('push refuses before writing anything', () => {
     await reindex();
     const bucket = await newBucket();
     await bucket.push([p.cwd]);
-    // Install B: the same machine.json and the same push state, copied.
     const copied = readFileSync(bucket.statePath);
     appendFileSync(p.path, extraTurn(p, 2));
     await bucket.push([p.cwd]);
@@ -380,7 +360,6 @@ describe('commit recovery', () => {
     };
     await bucket.push([p.cwd]);
     bucket.fake.onRequest = undefined;
-    // The process died after the manifest PUT, before the state recorded it.
     expect(JSON.parse(atCommit!.toString('utf8'))).toMatchObject({ pendingSeq: 2, interrupted: true });
     writeFileSync(bucket.statePath, atCommit!);
     appendFileSync(p.path, extraTurn(p, 3));
@@ -397,7 +376,6 @@ describe('commit recovery', () => {
 describe('shared files', () => {
   const SHARED: Partial<Record<SyncedAgent, string>> = { antigravity: 'history.jsonl', junie: 'index.jsonl' };
 
-  /** A shared-file line for `sessionId`, carrying `text` where the format keeps prompt text. */
   function sharedLine(agent: SyncedAgent, sessionId: string, cwd: string, text: string): string {
     return agent === 'junie'
       ? jsonl([
@@ -414,7 +392,6 @@ describe('shared files', () => {
         ]);
   }
 
-  /** One session of `agent` in a fresh project, indexed and pushed opted-in. */
   async function pushedSession(agent: SyncedAgent, label: string) {
     const sessionId = randomUUID();
     const cwd = `/tmp/upload-${label}-${nextProjectNumber()}`;
@@ -496,7 +473,6 @@ describe('failure and cancellation', () => {
     await bucket.push([a.cwd, b.cwd]);
     const original = new Map([a, b].map((p) => [p.relPath, readFileSync(p.path)]));
     for (const p of [a, b]) appendFileSync(p.path, extraTurn(p, 2));
-    // Whichever file's segment PUT arrives first lands; the other's fails both attempts.
     let landed: string | undefined;
     const theOther = (r: FakeRequest): boolean => {
       if (!isSegmentPut(r)) return false;
@@ -607,7 +583,6 @@ describe('failure and cancellation', () => {
     await reindex();
     const bucket = await newBucket();
     let lost = false;
-    // The first segment PUT reaches the bucket, but its response never comes back.
     const lossy = new Proxy(bucket.client, {
       get(target, prop) {
         if (prop === 'putObject') {

@@ -1,9 +1,3 @@
-/**
- * Browser-local transcript rendering preferences. These choices affect only
- * presentation, so they intentionally live beside the theme preference rather
- * than in the daemon's settings.json contract.
- */
-
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 const RENDERING_STORAGE_KEY = 'claudescope-rendering';
@@ -30,7 +24,6 @@ const DEFAULTS: StoredRenderingPreferences = {
 
 const RenderingContext = createContext<RenderingPreferences | null>(null);
 
-/** Read and validate the persisted value; corrupt/old data safely resets. */
 function readStored(): StoredRenderingPreferences {
   try {
     const raw = localStorage.getItem(RENDERING_STORAGE_KEY);
@@ -45,18 +38,14 @@ function readStored(): StoredRenderingPreferences {
     ) {
       return parsed as StoredRenderingPreferences;
     }
-  } catch {
-    /* localStorage may be unavailable or contain invalid JSON */
-  }
+  } catch {}
   return DEFAULTS;
 }
 
 function persist(preferences: StoredRenderingPreferences): void {
   try {
     localStorage.setItem(RENDERING_STORAGE_KEY, JSON.stringify(preferences));
-  } catch {
-    /* persistence failure must not make the transcript unreadable */
-  }
+  } catch {}
 }
 
 export function RenderingProvider({ children }: { children: ReactNode }) {

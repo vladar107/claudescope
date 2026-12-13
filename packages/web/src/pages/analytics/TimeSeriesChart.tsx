@@ -1,9 +1,3 @@
-/**
- * Per-day time series: stacked token bars (input/output/cache) with cost drawn
- * as a line on a secondary axis. Expects rows grouped by day (`key` = YYYY-MM-DD),
- * which it sorts chronologically before charting.
- */
-
 import { useMemo, useState } from 'react';
 import type { AnalyticsRow } from '@claudescope/shared';
 import {
@@ -52,8 +46,6 @@ export function TimeSeriesChart({ rows, showCache }: { rows: AnalyticsRow[]; sho
     [rows],
   );
 
-  // Click a legend item to hide/show that series. Cache reads dwarf input/output,
-  // so hiding "Cache" lets the axis rescale and reveals the smaller bars.
   const [hidden, setHidden] = useState<Set<string>>(new Set());
   const toggle = (key: string) =>
     setHidden((prev) => {
@@ -117,7 +109,6 @@ export function TimeSeriesChart({ rows, showCache }: { rows: AnalyticsRow[]; sho
   );
 }
 
-/** Recharts hands the tooltip a loosely-typed payload; narrow it here. */
 function SeriesTooltip(props: {
   active?: boolean;
   label?: string | number;

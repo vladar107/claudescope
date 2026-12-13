@@ -1,10 +1,3 @@
-/**
- * On-demand pricing refresh — the Settings page's "Sync prices now" button.
- * Same code path as the daily timer and `claudescope pricing update`. New
- * rates apply prospectively (next reindex); rebuilding the index re-prices
- * history.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { PricingRefreshResponse } from '@claudescope/shared';
 import { refreshPricing } from '../data/pricing-refresh.js';

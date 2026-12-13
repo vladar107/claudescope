@@ -1,20 +1,3 @@
-/**
- * Multi-root indexing: transcripts under `mirror/<machineId>/<agent>/<root>/`
- * index as sessions of that machine, next to the local ones.
- *
- * The edges that matter:
- *   - every synced connector reads a mirror root in its native shape, and
- *     Codex resolves subagent linkage inside the mirror root;
- *   - discovery failures are isolated per (connector, machine): one side
- *     throwing preserves its own sessions without freezing the other side's
- *     deletions;
- *   - a present machine dir with a torn `machine.json` is a failure, not a
- *     deletion (sessions AND normalize cache survive); only an absent dir is;
- *   - untrusted `machine.json` content (id ≠ dir, or the local id) is skipped;
- *   - the local identity is owner-only and stable;
- *   - a single-machine index looks exactly as before plus one `machines` row.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
@@ -334,7 +317,6 @@ describe('a torn machine.json', () => {
     rmSync(codexFile);
     rmSync(localExtra);
     await reindex();
-    // The sweep goes on for every file that is not preserved.
     expect((await sessionMachines()).has('local-codex-swept')).toBe(false);
     expect(existsSync(cacheFileOf('codex', localExtra))).toBe(false);
     const sessions = await sessionMachines();
@@ -343,7 +325,6 @@ describe('a torn machine.json', () => {
     expect(existsSync(cacheFileOf('junie', junieFile))).toBe(true);
     expect(existsSync(cacheFileOf('codex', codexFile))).toBe(true);
     expect(await rows(`SELECT name FROM machines WHERE id = '${M2}'`)).toEqual([{ name: 'desktop' }]);
-    // Other machines prune as usual meanwhile.
     expect(sessions.get(m1SessionId('junie'))).toBe(M1);
   });
 

@@ -1,23 +1,4 @@
 #!/usr/bin/env node
-/**
- * Seed the sessions that must look "live": their transcripts and file mtimes
- * are written relative to NOW, because the Live tab infers state from the
- * transcript tail and the file mtime (not from any process). All fabricated,
- * all in the shared `acme-web` project:
- *
- *   live-agents   Claude Code  idle      a finished run with nested subagents and
- *                                        messages between agents (agent tree view)
- *   live-working  Claude Code  working   open Bash call + a running subagent
- *   codex-working Codex        working   open shell call, writing right now
- *   codex-stuck   Codex        stuck     open call, silent past the 3 min threshold
- *   codex-idle    Codex        idle      last turn ended in text
- *
- *   node scripts/demo-seed-live.mjs [baseDir]   # re-run any time to refresh "now"
- *
- * `demo-seed.mjs` calls {@link seedLive} once; `screenshots.mjs` calls it again
- * right before the Live captures so the states hold however long the run took.
- * Rewrites only its own files, never wipes anything.
- */
 
 import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -45,7 +26,6 @@ export function seedLive(baseDir, nowMs = Date.now()) {
   const codexSessions = join(baseDir, 'codex', 'sessions');
   let n = 0;
   const uid = (p) => `${p}-${String(++n).padStart(4, '0')}`;
-  /** Seconds before now → ISO timestamp. */
   const ts = (secAgo) => new Date(nowMs - secAgo * 1000).toISOString();
 
   const jsonl = (rows) => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -58,7 +38,6 @@ export function seedLive(baseDir, nowMs = Date.now()) {
     for (const f of files) utimesSync(f, t, t);
   };
 
-  // ── Claude helpers ────────────────────────────────────────────────────────
   const row = (type, sid, secAgo, message, extra = {}) => ({
     type,
     sessionId: sid,
@@ -92,7 +71,6 @@ export function seedLive(baseDir, nowMs = Date.now()) {
     return files;
   }
 
-  // ── live-agents: idle, nested subagents + inter-agent messages ───────────
   {
     const sid = LIVE_SESSION_IDS.agents;
     const br = 'feat/dark-mode';
@@ -159,7 +137,6 @@ export function seedLive(baseDir, nowMs = Date.now()) {
     touch(files, 110);
   }
 
-  // ── live-working: open Bash call + a running subagent ────────────────────
   {
     const sid = LIVE_SESSION_IDS.working;
     const br = 'feat/form-components';
@@ -197,7 +174,6 @@ export function seedLive(baseDir, nowMs = Date.now()) {
     touch(files, 11);
   }
 
-  // ── Codex helpers ─────────────────────────────────────────────────────────
   const cx = (type, payload, secAgo) => ({ type, payload, timestamp: ts(secAgo) });
   const cxUser = (t, s) => cx('response_item', { type: 'message', role: 'user', content: [{ type: 'input_text', text: t }] }, s);
   const cxAsst = (t, s) => cx('response_item', { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: t }] }, s);
@@ -210,7 +186,6 @@ export function seedLive(baseDir, nowMs = Date.now()) {
       rate_limits: {},
     }, s);
   function codexSession(id, startSecAgo, title, rows, lastWriteSecAgo) {
-    // A fixed path per session: re-seeding must overwrite, never add a second file.
     const file = join(codexSessions, '2026', '06', '18', `rollout-2026-06-18T12-00-00-019ec000-0000-7000-a000-0000${id}.jsonl`);
     put(file, [
       cx('session_meta', { id: `codex-${id}`, cwd: CWD, cli_version: '0.122.0', model_provider: 'openai', git: { branch: 'main' } }, startSecAgo),

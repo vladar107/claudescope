@@ -2,10 +2,8 @@ import { useEffect, useState } from 'react';
 import { api } from '../../api/client.js';
 import { LIVE_WINDOW_EVENT, readLiveWindow } from './prefs.js';
 
-/** Poll cadence for the nav badge while the tab is visible. */
 const COUNT_POLL_MS = 15_000;
 
-/** Live session count for the nav badge; polls only while the tab is visible. */
 export function useLiveCount(): number {
   const [count, setCount] = useState(0);
 
@@ -21,7 +19,6 @@ export function useLiveCount(): number {
         .liveCount(windowMin, controller.signal)
         .then((res) => setCount(res.count))
         .catch(() => {
-          /* the badge is best-effort; the next poll retries */
         });
     };
 

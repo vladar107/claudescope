@@ -1,19 +1,9 @@
-/**
- * DuckDB on Windows fails to stat a file whose mtime is before 1970
- * (`FromTimeT failed: null pointer returned`), and that InternalException
- * invalidates the database: every later query on the shared connection fails
- * until a restart. macOS and Linux read the same file fine. `sqlPath`
- * (db/duckdb.ts) refuses such a file on Windows before DuckDB sees it, so the
- * load fails like any unreadable transcript and the index keeps working.
- */
-
 import { afterAll, describe, expect, it } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-pre-epoch-'));
 const projectsDir = join(work, 'projects');
 
@@ -21,7 +11,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.PRICING_REFRESH_INTERVAL_MS = '0';
-
 
 const turn = (sessionId: string, n: number): Record<string, unknown> => ({
   sessionId,
@@ -69,9 +58,7 @@ describe('a transcript dated before 1970', () => {
     } catch {
       ctx.skip();
     }
-    // Node on Windows reports a pre-1970 mtime wrapped past 2038, never negative.
     if (process.platform !== 'win32' && statSync(preEpoch).mtimeMs >= 0) ctx.skip();
-    // Mirrored transcripts land at mtime 0: the upload clamps pre-1970 to it.
     utimesSync(epoch, new Date(0), new Date(0));
     writeSession('after');
 
@@ -85,7 +72,6 @@ describe('a transcript dated before 1970', () => {
     expect(counts).toEqual([
       { session_id: 'after', n: 1 },
       { session_id: 'epoch', n: 2 },
-      // Windows skips the backdated file and keeps what was indexed before.
       { session_id: 'pre-epoch', n: process.platform === 'win32' ? 1 : 2 },
     ]);
   });

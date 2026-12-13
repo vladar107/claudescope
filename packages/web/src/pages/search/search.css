@@ -1,5 +1,3 @@
-/* Search page layout & controls. Scoped to .tv-search; relies on global CSS vars. */
-
 .tv-search__controls {
   display: flex;
   flex-wrap: wrap;
@@ -105,7 +103,6 @@
   border-color: #bc8cff55;
 }
 
-/* Grouped session results — one card per session, matches nested under it. */
 .tv-search__group {
   padding: 0;
   overflow: hidden;
@@ -182,7 +179,6 @@
   background: var(--tv-bg-hover);
 }
 
-/* Relevance bar — a quiet stand-in for the raw BM25 score. */
 .tv-relbar {
   flex: 0 0 auto;
   width: 56px;

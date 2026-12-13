@@ -1,10 +1,3 @@
-/**
- * Windowing over an assembled session thread, for token-frugal consumers
- * (MCP tools, the CLI). Pure functions over the parsed thread — the route
- * applies them only when windowing params are present, so the web UI's
- * full-session path is untouched.
- */
-
 import type {
   ContentBlock,
   SessionWindow,
@@ -22,22 +15,8 @@ export interface WindowParams {
   tail?: number;
 }
 
-/** Default items on each side of an `around` anchor. */
 export const DEFAULT_RADIUS = 10;
 
-/**
- * Resolve the requested window to a [start, end) slice of `thread`.
- *
- * Precedence is `around` > `tail` > `offset`/`limit`.
- *
- * `around` centers the window on the item with that uuid. A uuid living inside
- * a subagent thread resolves to the main-thread turn that spawned the run
- * (`spawnUuid`); a uuid that can't be located at all falls back to the start of
- * the thread with `anchorFound: false` so the caller can tell the anchor missed.
- *
- * `tail` returns the last N items, clamped to the thread.
- */
-/** Bound on parent-chain walks; real chains are a few hops deep. */
 const MAX_PARENT_HOPS = 32;
 
 export function resolveWindow(
@@ -52,10 +31,6 @@ export function resolveWindow(
     let idx = thread.findIndex((t) => t.uuid === params.around);
     let anchorFound = idx >= 0;
     if (!anchorFound) {
-      // The uuid may belong to a subagent turn — anchor on its spawn point. A
-      // nested run's spawn turn is inside its PARENT's thread, so walk the
-      // parent chain until a spawn turn lands in the main thread (chains are
-      // acyclic, see parser.ts:breakParentCycles; the cap is belt and braces).
       let run = subagents.find((r) => r.thread.some((t) => t.uuid === params.around));
       for (let hop = 0; run?.spawnUuid !== undefined && hop < MAX_PARENT_HOPS; hop++) {
         const spawnUuid = run.spawnUuid;
@@ -83,21 +58,12 @@ export function resolveWindow(
   return { offset: start, limit: end - start, total };
 }
 
-/**
- * Subagent runs visible from a thread slice: those whose spawn turn
- * (`spawnUuid`) is inside it, plus — transitively — the runs they spawned, whose
- * spawn turn sits in a run's thread rather than in the slice. Runs that never
- * correlated to a spawn point have no anchor to window against and are
- * dropped from windowed responses.
- */
 export function subagentsInWindow(slice: ThreadItem[], subagents: SubagentRun[]): SubagentRun[] {
   const uuids = new Set(slice.map((t) => t.uuid));
   const included = new Set<string>();
   for (const r of subagents) {
     if (r.spawnUuid !== undefined && uuids.has(r.spawnUuid)) included.add(r.agentId);
   }
-  // Parent chains are acyclic (see parser.ts:breakParentCycles), so this
-  // terminates within `subagents.length` passes.
   let grew = true;
   while (grew) {
     grew = false;
@@ -135,7 +101,6 @@ function truncateBlock(block: ThreadBlock, max: number): ThreadBlock {
   return { ...block, input, result };
 }
 
-/** Cap tool input/result strings at `max` chars (copies; never mutates the parse). */
 export function truncateToolChars(items: ThreadItem[], max: number): ThreadItem[] {
   if (max <= 0) return items;
   return items.map((item) => ({

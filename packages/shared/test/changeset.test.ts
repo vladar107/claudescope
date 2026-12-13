@@ -20,20 +20,17 @@ describe('buildChangeset', () => {
       ]),
     ];
     const changes = buildChangeset(thread, []);
-    // a.ts touched twice (Edit + MultiEdit), b.ts once; first-seen order.
     expect(changes.map((c) => c.path)).toEqual(['src/a.ts', 'src/b.ts']);
     expect(changes[0]!.edits).toHaveLength(2);
     expect(changes[0]!.lang).toBe('ts');
   });
 
   it('computes per-file add/del stats lazily via fileStats', () => {
-    // Edit: +TWO +three -two => 2 add, 1 del ; MultiEdit: +K -k => 1 add, 1 del
     const a = fileStats([
       { oldText: 'one\ntwo', newText: 'one\nTWO\nthree' },
       { oldText: 'k', newText: 'K' },
     ]);
     expect(a).toEqual({ additions: 3, deletions: 2 });
-    // Brand-new file: pure additions, no phantom deletion.
     expect(fileStats([{ oldText: '', newText: 'x\ny' }])).toEqual({ additions: 2, deletions: 0 });
   });
 
@@ -82,7 +79,6 @@ describe('collectEditCalls', () => {
       path: 'src/a.ts', toolName: 'MultiEdit', uuid: 'u1', toolUseId: 'call_1',
       isSidechain: false,
     });
-    // One call, two inner edits — not two calls.
     expect(calls[0]!.edits).toHaveLength(2);
     expect(calls[1]).toMatchObject({ path: 'sub/c.py', toolName: 'Write', isSidechain: true });
   });

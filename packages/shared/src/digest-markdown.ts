@@ -1,9 +1,3 @@
-/**
- * Render a digest (GET /api/analytics/digest) to Markdown — shared by the web
- * "Copy as Markdown" button and the `claudescope digest` CLI so both emit the
- * same document. Pure; sections with nothing to say are omitted.
- */
-
 import type { DigestResponse } from './api.js';
 
 const cost = (usd: number): string => `$${usd.toFixed(2)}`;

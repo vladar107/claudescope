@@ -1,14 +1,3 @@
-/**
- * Session-efficiency table: per-session cost and efficiency ratios, ranked, with
- * a pinned median reference row and uniform IQR outlier flags.
- *
- * Sorting is server-driven (Top-N is computed server-side): a header click reports
- * the column via onSortChange, and the page toggles asc/desc and re-queries. Every
- * column is sortable. Outlier flags are derived from the per-column quartiles in
- * `summary` (computed over the full filtered set), so the same value is flagged
- * consistently regardless of page. Rows deep-link to the session. The Cache column
- * appears only when "Show cache" is on.
- */
 import { Link } from 'react-router';
 import type {
   SessionEfficiencyResponse,
@@ -20,16 +9,13 @@ import type {
 import { AgentBadge } from '../../components/index.js';
 import { formatCost, formatCount, formatPct, formatPerCost } from './format.js';
 
-/** Numeric columns share a key across the row and the summary's per-column stats. */
 type ColKey = keyof SessionEfficiencyResponse['summary']['columns'];
 
 interface Col {
   key: ColKey;
   label: string;
   sortKey: SessionEfficiencySort;
-  /** Apply IQR outlier flagging (the ratio columns only). */
   flag?: boolean;
-  /** Only rendered when "Show cache" is on. */
   cacheOnly?: boolean;
   fmt: (n: number) => string;
 }
@@ -47,7 +33,6 @@ const COLS: Col[] = [
   { key: 'cacheHitRatio', label: 'Cache', sortKey: 'cacheHitRatio', flag: true, cacheOnly: true, fmt: formatPct },
 ];
 
-/** IQR / Tukey fence: 'hi' above q3 + 1.5·IQR, 'lo' below q1 − 1.5·IQR, else none. */
 function outlierDir(value: number, stat: SessionEfficiencyStat): 'hi' | 'lo' | null {
   const iqr = stat.q3 - stat.q1;
   if (!(iqr > 0)) return null;
@@ -100,7 +85,6 @@ function NumCell({
   stat: SessionEfficiencyStat;
 }) {
   const value = row[col.key];
-  // null = the agent never records this metric (not 0) — see SessionEfficiencyRow.
   if (value === null) return <td className="tv-eff__num tv-muted">—</td>;
   const text = col.fmt(value);
   const dir = col.flag ? outlierDir(value, stat) : null;

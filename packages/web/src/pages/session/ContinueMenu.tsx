@@ -3,7 +3,6 @@ import { Copy, GitBranch, Play, RotateCcw } from 'lucide-react';
 import type { ResumeInfo } from '@claudescope/shared';
 import { AgentBadge } from '../../components';
 
-/** A copy-paste command line with its own Copy button. The command wraps in full. */
 function CommandRow({ command }: { command: string }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
@@ -11,9 +10,7 @@ function CommandRow({ command }: { command: string }) {
       await navigator.clipboard.writeText(command);
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard unavailable; ignore */
-    }
+    } catch {}
   };
   return (
     <div className="tv-continue__cmd">
@@ -31,12 +28,6 @@ function CommandRow({ command }: { command: string }) {
   );
 }
 
-/**
- * "Continue" dropdown: the command to reopen this session in the agent's own CLI,
- * for the user to copy and run in their terminal. Resume (append) is offered for
- * every agent; Fork (a fresh, untouched copy) only when the CLI supports it.
- * Claudescope only ever copies a string — it never executes anything.
- */
 export function ContinueMenu({
   resume,
   connectorId,

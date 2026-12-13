@@ -1,15 +1,3 @@
-/**
- * Redaction for output that may leave the machine — the Markdown export's
- * "redact" toggle and the MCP/CLI `--redact` flag.
- *
- * The Windows cases are the reason this file exists: `HOME_RE` required a forward
- * slash after the drive-letter branch (`[A-Z]:\\Users` followed by `\/`), so
- * `C:\Users\alice\src` never matched and the username survived into exported
- * transcripts. Deliberately conservative overall — false positives matter more
- * than exhaustive coverage — so the secret cases pin the prefixes that ARE
- * claimed, not every token format in existence.
- */
-
 import { describe, expect, it } from 'vitest';
 import { redactText } from '../src/redact.js';
 
@@ -42,11 +30,6 @@ describe('home directory paths', () => {
   });
 
   it('also masks a home-looking segment mid-path', () => {
-    // Not anchored to the start, so `<prefix>/Users/<name>` collapses too. That
-    // is right for the case it exists for — a mounted or backed-up home, e.g.
-    // /mnt/backup/Users/alice — and it means an unrelated directory that happens
-    // to be called `Users` is over-redacted. Documented rather than tightened:
-    // for a redaction helper, over-masking is the safe direction to err in.
     expect(redactText('/mnt/backup/Users/alice/src')).toBe('/mnt/backup~/src');
     expect(redactText('/var/Users/notahome')).toBe('/var~');
   });

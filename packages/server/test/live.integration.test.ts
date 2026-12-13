@@ -1,10 +1,3 @@
-/**
- * Live-tab integration tests — GET /api/live and /api/live/count: window
- * selection by live file mtime, newest-first ordering, the cap, the stat-only
- * count, and the derived-state cache (reused while files are unchanged,
- * re-derived on append with NO reindex).
- */
-
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

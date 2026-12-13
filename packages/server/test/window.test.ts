@@ -26,15 +26,12 @@ const thread = ['m0', 'm1', 'm2', 'm3', 'm4', 'm5'].map((u) => item(u));
 
 describe('resolveWindow', () => {
   it('clamps an around-window at the thread boundaries', () => {
-    // Anchor at the very start: the left half of the radius has nowhere to go.
     expect(resolveWindow(thread, [], { around: 'm0', radius: 2 })).toEqual({
       offset: 0, limit: 3, total: 6, anchorFound: true,
     });
-    // Anchor at the end: right half clamps.
     expect(resolveWindow(thread, [], { around: 'm5', radius: 2 })).toEqual({
       offset: 3, limit: 3, total: 6, anchorFound: true,
     });
-    // Radius larger than the whole thread: the window is the whole thread.
     expect(resolveWindow(thread, [], { around: 'm2', radius: 100 })).toEqual({
       offset: 0, limit: 6, total: 6, anchorFound: true,
     });
@@ -55,9 +52,7 @@ describe('resolveWindow', () => {
 
   it('tail clamps past the start and around still wins over it', () => {
     expect(resolveWindow(thread, [], { tail: 2 })).toEqual({ offset: 4, limit: 2, total: 6 });
-    // More turns requested than exist: the whole thread, never a negative offset.
     expect(resolveWindow(thread, [], { tail: 99 })).toEqual({ offset: 0, limit: 6, total: 6 });
-    // Degenerate but well-defined: an empty window pinned at the end.
     expect(resolveWindow(thread, [], { tail: 0 })).toEqual({ offset: 6, limit: 0, total: 6 });
     expect(resolveWindow(thread, [], { around: 'm1', radius: 0, tail: 3 })).toEqual({
       offset: 1, limit: 1, total: 6, anchorFound: true,
@@ -73,7 +68,6 @@ describe('resolveWindow', () => {
     expect(resolveWindow(thread, subs, { around: 'z', radius: 0 })).toEqual({
       offset: 2, limit: 1, total: 6, anchorFound: true,
     });
-    // A chain that never reaches the main thread (unlinked ancestor) is not an anchor.
     const loose = [{ ...run('child', 'x', ['y']), parentAgentId: 'ghost' }];
     expect(resolveWindow(thread, loose, { around: 'y', radius: 0 }).anchorFound).toBe(false);
   });
@@ -91,13 +85,11 @@ describe('resolveWindow', () => {
 describe('subagentsInWindow', () => {
   it('keeps only runs spawned inside the slice; uncorrelated runs are dropped', () => {
     const subs = [run('in', 'm2', ['x']), run('out', 'm5', ['y']), run('orphan', undefined, ['z'])];
-    const slice = thread.slice(1, 4); // m1..m3
+    const slice = thread.slice(1, 4);
     expect(subagentsInWindow(slice, subs).map((r) => r.agentId)).toEqual(['in']);
   });
 
   it('carries nested runs with their ancestor, however deep, and drops them with it', () => {
-    // grandchild → child → in (spawned at m2); their spawn turns are run
-    // turns, never in the main slice.
     const subs = [
       run('in', 'm2', ['x']),
       { ...run('child', 'x', ['y']), parentAgentId: 'in' },

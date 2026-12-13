@@ -1,9 +1,3 @@
-/**
- * Mirror-side file operations of the sync download, without S3: target
- * resolution against symlinks and type changes, the prune's scope, staged
- * files, and the state file's tolerance of damage.
- */
-
 import { createHash, randomUUID } from 'node:crypto';
 import {
   chmodSync,
@@ -123,7 +117,6 @@ describe('mirror fs', () => {
 
     const keep = new Map([
       [mirrorKey('claude-code', 'projects', 'p/keep.jsonl'), join(root, 'p', 'keep.jsonl')],
-      // Named in another case: on a case-insensitive FS it is the same file and must stay.
       [mirrorKey('claude-code', 'projects', 'q/kept.jsonl'), join(root, 'q', 'kept.jsonl')],
     ]);
     const sameFileOnThisFs = existsSync(join(root, 'q', 'kept.jsonl'));
@@ -264,13 +257,11 @@ describe('mirror fs', () => {
     book.record(key(2), entry(2));
     now = 5_000;
     book.record(key(3), entry(3));
-    // Recorded while the batch write is in flight: written by the flush, not lost.
     book.record(key(4), entry(4));
     await vi.waitFor(() => expect(existsSync(statePath)).toBe(true));
     await book.flush();
     expect(written()).toBe(4);
 
-    // Windows ignores a directory's write bit, so the failing write can't be staged there.
     if (process.platform !== 'win32') {
       chmodSync(machineDir, 0o500);
       book.record(key(5), entry(5));
@@ -310,7 +301,6 @@ describe('mirror fs', () => {
     }
     expect(homeOf(`/${'a'.repeat(1023)}`)).toHaveLength(1024);
     expect(homeOf(`/${'a'.repeat(1024)}`)).toBeUndefined();
-    // The longest home the reader keeps, fully escaped, still fits the reader's size cap.
     const longest = `/${'\ud800'.repeat(1023)}`;
     expect(await writeMachineFile(machineDir, { id, name: '\u0001'.repeat(64), home: longest })).toBe(true);
     expect(readMirrorMachine(machineDir, id)?.home).toBe(longest);

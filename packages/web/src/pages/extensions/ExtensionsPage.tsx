@@ -1,20 +1,3 @@
-/**
- * Extensions landing (`/extensions`) — a card grid, one card per locally
- * detected agent (connector): its skills (with usage), subagents (with usage),
- * MCP servers, hooks, and plugins. Skills keep a preview of the most recently
- * updated one so the screen is never just bare counts. Agents with none of the
- * five are shown explicitly
- * as such rather than hidden (so "no store" reads as a fact, not a bug).
- *
- * Everything is read LIVE from the agent home dirs on the server (never
- * indexed), so this page just fetches and renders. For MCP servers, hooks, and
- * plugins a `null` list means the agent has no such concept (the kind is left
- * off its card) while `[]` means supported but nothing configured. "Nothing
- * installed" is a normal, first-class state, never an error. Invocation counts
- * (skills and subagents) come from the index and are ABSENT — not 0 — for
- * agents whose format records no such invocation.
- */
-
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type {
@@ -42,7 +25,6 @@ interface CardData {
   ext?: AgentExtensions;
 }
 
-/** Skills-response order first, then agents only the subagents or extensions responses know. */
 function buildCards(
   skills: SkillsResponse,
   subagents: SubagentsResponse,
@@ -212,8 +194,6 @@ function AgentExtensionsCard({ card }: { card: CardData }) {
     </>
   );
 
-  // Agents with something to show drill into their inventory; the rest have
-  // nothing to open, so they render as a plain (non-clickable) card.
   return anySupported ? (
     <Link
       to={`/extensions/${encodeURIComponent(connectorId)}`}

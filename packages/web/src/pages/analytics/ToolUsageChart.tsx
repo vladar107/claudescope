@@ -9,7 +9,6 @@ import { agentLabel } from '../../components/index.js';
 interface Bucket {
   key: ToolCategory;
   count: number;
-  /** Raw tools (name + agent + count) that fell into this category, for the tooltip. */
   tools: { tool: string; agent: string; count: number }[];
 }
 

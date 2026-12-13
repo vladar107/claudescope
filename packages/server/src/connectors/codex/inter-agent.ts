@@ -1,9 +1,3 @@
-/**
- * How Codex records messages between agents. Its tool calls pass through under
- * their raw names (only `spawn_agent` becomes a canonical `Task`); targets are
- * the child's task path (`/root/x`), a one-level name, or a bare name.
- */
-
 import type { InterAgentCall, InterAgentSignals } from '../types.js';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);
@@ -25,7 +19,6 @@ function fromToolCall(name: string, input: unknown): InterAgentCall | null {
   }
 }
 
-/** `spawn_agent` answers at once with the child's path or id; the report comes later. */
 function isAsyncLaunch(_input: unknown, resultText: string): boolean {
   try {
     const out = JSON.parse(resultText) as Record<string, unknown> | null;

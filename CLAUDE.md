@@ -140,7 +140,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
 ## Conventions
 
 - **Code style:** match the surrounding code — TypeScript, ESM, existing naming
-  and comment density. Moderate doc comments on functions/complex logic.
+  conventions.
+- **Comments:** keep them short and use them only to explain why a non-obvious
+  constraint matters.
 - **Don't touch unrelated code.** No drive-by refactors or "improvements."
 - **Tests:** run `npm test` and `npm run typecheck` after changes. Add tests only
   when the logic warrants it (the integration suite builds a real DuckDB index

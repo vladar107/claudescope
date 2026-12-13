@@ -1,13 +1,3 @@
-/**
- * The Memory tab of a project (`/projects/:projectId/memory`) — every agent's
- * memory for one project. The breadcrumb, name, and the Sessions | Memory tab
- * bar live in {@link ProjectLayout}; this renders just the tab body.
- *
- * Memory is read LIVE from the agent home dirs on the server (never indexed), so
- * this page just fetches and renders. "No memory" is a normal, first-class state
- * here, never an error.
- */
-
 import { useEffect, useState } from 'react';
 import { useParams } from 'react-router';
 import type { ProjectMemoryResponse } from '@claudescope/shared';

@@ -1,10 +1,3 @@
-/**
- * Mirrored (other-machine) sessions stay out of Live and resume, and a mirror
- * dir never feeds memory, skills, subagent definitions, or extensions: those
- * are read live from the local home dirs only. The second half is a rule test
- * — anything planted under `mirror/` must stay invisible to those routes.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,7 +20,6 @@ const skill = (name: string): string => `---\nname: ${name}\ndescription: ${name
 const agentDef = (name: string): string => `---\nname: ${name}\ndescription: ${name} agent\n---\nprompt\n`;
 const mcpConfig = (name: string): string => JSON.stringify({ mcpServers: { [name]: { command: 'node', args: ['x.js'] } } });
 
-/** Plant the four home-dir artifacts under `base` (a local claude home or a mirror tree). */
 function plantHome(base: string, tag: string): void {
   put(join(base, 'skills', `${tag}skill`, 'SKILL.md'), skill(`${tag}skill`));
   put(join(base, 'agents', `${tag}agent.md`), agentDef(`${tag}agent`));
@@ -54,8 +46,6 @@ beforeAll(async () => {
   });
 
   plantHome(claudeHome, 'local');
-  // Every shape a careless wiring could pick up: the mirror root's own parent,
-  // the machine dir, and the mirror dir itself.
   plantHome(join(box.mirrorDir, M1, 'claude-code'), 'mirrorA');
   plantHome(join(box.mirrorDir, M1), 'mirrorB');
   plantHome(box.mirrorDir, 'mirrorC');
@@ -81,7 +71,6 @@ const getJson = async <T>(url: string): Promise<T> => (await app.inject({ method
 
 describe('Live and resume are local-only', () => {
   it('never lists a mirror session in Live, even with a fresh mtime', async () => {
-    // Both files were just written, so both are inside the window by mtime.
     expect(localSessionPath).not.toBe(mirrorSessionPath);
     const live = await getJson<LiveResponse>('/api/live');
     const ids = live.sessions.map((s) => s.meta.id);

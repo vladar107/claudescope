@@ -3,7 +3,6 @@ import { Copy, Download } from 'lucide-react';
 import type { SessionDetailResponse } from '@claudescope/shared';
 import { sessionToMarkdown } from '@claudescope/shared';
 
-/** An "Export" dropdown: download the session as Markdown, or copy it. */
 export function ExportMenu({ data }: { data: SessionDetailResponse }) {
   const [open, setOpen] = useState(false);
   const [redact, setRedact] = useState(false);
@@ -42,9 +41,7 @@ export function ExportMenu({ data }: { data: SessionDetailResponse }) {
       await navigator.clipboard.writeText(sessionToMarkdown(data, { redact }));
       setCopied(true);
       setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* clipboard unavailable; ignore */
-    }
+    } catch {}
   };
 
   return (

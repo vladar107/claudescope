@@ -1,11 +1,3 @@
-/**
- * Sync download against the fake S3 server: what a pull fetches, what it
- * writes and prunes, and what it refuses. A test-side writer seals manifests
- * and segments the way the uploader does (seq + 1 per push; appended segments
- * continue the AAD numbering) and drops them straight into the fake's store,
- * so `fake.requests` holds only what the pull asked for.
- */
-
 import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import {
   existsSync,
@@ -48,7 +40,6 @@ interface FileOpts {
   root?: string;
 }
 
-/** Writes one machine's bucket objects the way the uploader does. */
 class Writer {
   seq = 0;
   readonly files: ManifestFile[] = [];
@@ -75,7 +66,6 @@ class Writer {
     return { id, size: data.length, sha256: sha256(data) };
   }
 
-  /** Add or rewrite a file: fresh segments, numbered from 0. */
   set(relPath: string, chunks: string[], opts: FileOpts = {}): ManifestFile {
     this.remove(relPath, opts);
     const buffers = chunks.map((c) => Buffer.from(c));
@@ -93,7 +83,6 @@ class Writer {
     return file;
   }
 
-  /** Append one segment; its AAD index continues the file's numbering. */
   append(relPath: string, chunk: string, opts: FileOpts = {}): void {
     const file = this.#find(relPath, opts)!;
     file.segments.push(this.#segment(Buffer.from(chunk), file.segments.length));
@@ -125,7 +114,6 @@ class Writer {
     };
   }
 
-  /** Seal and store the manifest (seq + 1); `raw` replaces the JSON entirely. */
   push(patch: Partial<Manifest> = {}, raw?: unknown): Buffer {
     this.seq++;
     const json = JSON.stringify(raw ?? this.manifest(patch));
@@ -135,7 +123,6 @@ class Writer {
   }
 }
 
-/** Every file and dir under `dir`, relative, with file contents. */
 function snapshot(dir: string): Record<string, string> {
   const out: Record<string, string> = {};
   if (!existsSync(dir)) return out;
@@ -373,8 +360,6 @@ describe('sync download', () => {
     fresh.push();
     w.append('p/a.jsonl', 'b'.repeat(10));
     w.push();
-    // fresh: 2100 bytes to fetch, plus its four largest files (1800) in staging at once;
-    // w: 10 new bytes, plus the whole appended file (1010) staged.
     free = margin + 2100 + 1800 - 1;
     const res = await pull({ freeBytes });
     expect(machineReport(res, fresh.id)).toMatchObject({ status: 'skipped', reason: 'disk-space' });
@@ -439,7 +424,6 @@ describe('sync download', () => {
     w.set('p/new.jsonl', ['new v2']);
     w.push();
 
-    // The crashed pass renamed chg1 and pruned gone1, but its state still says v1.
     writeFileSync(file(w, 'p/chg1.jsonl'), 'chg1 v2');
     unlinkSync(file(w, 'p/gone1.jsonl'));
     mkdirSync(join(machineDir, '.staging', 'nested'), { recursive: true });

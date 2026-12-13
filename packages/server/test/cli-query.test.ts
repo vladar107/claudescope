@@ -1,13 +1,3 @@
-/**
- * CLI query subcommand tests.
- *
- * Boots the real Fastify app on an ephemeral port against a synthetic fixture
- * (the mcp.integration.test.ts pattern) and exercises the query functions with
- * a real ApiClient — covering the CLI-specific edges: table shaping with long
- * and non-ASCII titles, --json passthrough (raw response, no redaction), and
- * the --redact flag masking home paths in the human Markdown output only.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,14 +6,12 @@ import type { FastifyInstance } from 'fastify';
 import type { AnalyticsResponse, SearchResponse, SessionDetailResponse, SessionMeta } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-cliq-'));
 const projectsDir = join(work, 'projects');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-
 
 const LONG_TITLE = 'A very long session title that keeps going well past the table cell cap ' + 'x'.repeat(40);
 
@@ -32,7 +20,6 @@ function writeFixtures(): void {
   mkdirSync(projA, { recursive: true });
   const usage = { input_tokens: 10, output_tokens: 5 };
 
-  // Session 1: long title; a text block with a home path (redaction target).
   const base1 = { sessionId: 'sessQ1', cwd: '/tmp/projQ', gitBranch: 'main', version: '2.1.0' };
   writeFileSync(
     join(projA, 'sessQ1.jsonl'),
@@ -43,7 +30,6 @@ function writeFixtures(): void {
     ]),
   );
 
-  // Session 2: emoji/non-ASCII title (table must not crash or drop the row).
   const base2 = { sessionId: 'sessQ2', cwd: '/tmp/projQ', gitBranch: 'main', version: '2.1.0' };
   writeFileSync(
     join(projA, 'sessQ2.jsonl'),
@@ -54,10 +40,6 @@ function writeFixtures(): void {
     ]),
   );
 
-  // Session 3: a subagent spawning a subagent — `session --redact`/plain
-  // Markdown must nest the grandchild under its parent, not the main thread.
-  // Kept in its own project so it doesn't shift the `/tmp/projQ`-scoped
-  // assertions above.
   const projN = join(projectsDir, 'enc-projN');
   const subN = join(projN, 'sessN', 'subagents');
   mkdirSync(subN, { recursive: true });
@@ -92,8 +74,6 @@ function writeFixtures(): void {
     JSON.stringify({ agentType: 'general-purpose', description: 'Inner probe', toolUseId: 'tu_inner', parentAgentId: 'outer' }),
   );
 
-  // Back-date every transcript so none is in the live window (which reads file
-  // mtimes): `resolve` must then answer from the newest session, not timing.
   const past = new Date('2026-01-05T00:00:00.000Z');
   for (const f of readdirSync(projectsDir, { recursive: true, withFileTypes: true })) {
     if (f.isFile()) utimesSync(join(f.parentPath, f.name), past, past);
@@ -102,7 +82,6 @@ function writeFixtures(): void {
 
 let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
-// Typed as the module to keep imports lazy (env vars must be set first).
 let query: typeof import('../src/agent/query.js');
 let client: import('../src/agent/api-client.js').ApiClient;
 
@@ -135,13 +114,10 @@ describe('cli query subcommands', () => {
     const out = await query.querySessions(client, {});
     const lines = out.split('\n');
     expect(lines[0]).toMatch(/^ID\s+AGENT\s+BRANCH\s+TITLE\s+DATE\s+MSGS\s+TOKENS\s+COST$/u);
-    // Every row's AGENT column starts where the header's does (pad-aligned).
     const agentCol = lines[0]!.indexOf('AGENT');
     for (const row of lines.slice(1)) expect(row.slice(agentCol)).toMatch(/^claude-code\s+main\s/u);
-    // The long title is clipped with an ellipsis, never dumped whole.
     expect(out).toContain('…');
     expect(out).not.toContain(LONG_TITLE);
-    // The emoji title survives as a row.
     expect(out).toContain('🚀 déjà-vu');
   });
 
@@ -183,7 +159,6 @@ describe('cli query subcommands', () => {
     expect(redacted).not.toContain('/Users/testuser');
     expect(redacted).toContain('~/secret/needle.txt');
 
-    // --json is the raw API response: window metadata present, redact ignored.
     const raw = JSON.parse(await query.querySession(client, 'sessQ1', { redact: true, json: true })) as SessionDetailResponse;
     expect(raw.window).toMatchObject({ offset: 0 });
     expect(JSON.stringify(raw)).toContain('/Users/testuser/secret/needle.txt');
@@ -253,8 +228,6 @@ describe('cli query subcommands', () => {
     expect(byId.project).toMatchObject({ cwd: '/tmp/projQ', match: 'exact' });
     expect(byId.sessions.map((s) => [s.meta.id, s.live])).toEqual([['sessQ1', false]]);
 
-    // An id the index does not know falls through to the folder, and a
-    // subdirectory (that does not even exist) resolves to its project.
     const byFolder = await resolve({ session: 'not-a-session', cwd: '/tmp/projQ/packages/web/' });
     expect(byFolder.match).toBe('recent');
     expect(byFolder.project).toMatchObject({ cwd: '/tmp/projQ', match: 'ancestor' });
@@ -267,7 +240,6 @@ describe('cli query subcommands', () => {
       sessions: [],
     });
 
-    // Human output: one line per candidate, led by the match kind.
     expect(await query.queryResolve(client, { session: 'sessQ1' })).toMatch(/^id\s+sessQ1\s+claude-code\s/u);
     expect(await query.queryResolve(client, { cwd: '/claudescope-test-nowhere' })).toMatch(/^none\b/u);
   });

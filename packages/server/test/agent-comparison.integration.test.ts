@@ -1,19 +1,3 @@
-/**
- * Cross-agent comparison endpoint integration tests.
- *
- * Builds one index from three agents' synthetic sources (Claude Code and
- * Antigravity per response, Copilot session-level) and exercises
- * /api/analytics/agents. No shipped connector is `none` any more, so that
- * class has no fixture. Focus on the bug-prone edges:
- *   - null-vs-0 semantics: Copilot (session-level usage) must report real
- *     session totals but null per-response ratios, and Antigravity's error and
- *     interrupt columns stay null while its usage is real;
- *   - a crashed Copilot session (no shutdown) still counts as a session while
- *     adding zero usage;
- *   - usage_canonical dedup: a multi-block split counts as ONE response;
- *   - the PR-linked ride-along (count + cost per PR session) and its scoping;
- *   - the project filter (slug id → project_cwd resolution).
- */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,9 +16,6 @@ process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.ANTIGRAVITY_CLI_DIR = antigravityDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-
-
-// --- Claude Code fixtures (per-response usage) ------------------------------
 
 const CLAUDE_CWD = '/tmp/agents-xproj';
 const MODEL = 'claude-opus-4-8';
@@ -87,8 +68,6 @@ function writeClaudeFixtures(): void {
   const proj = join(projectsDir, 'agents-xproj');
   mkdirSync(proj, { recursive: true });
 
-  // withPr: a PR link, a multi-block split (m1 twice → ONE response), a normal
-  // call, and a sidechain response — 3 deduped responses, has_sidechain TRUE.
   writeFileSync(join(proj, 'withPr.jsonl'), jsonl([
     { type: 'ai-title', sessionId: 'withPr', aiTitle: 'With PR' },
     { type: 'pr-link', sessionId: 'withPr', prNumber: 7, prRepository: 'me/repo', prUrl: 'https://example/pr/7' },
@@ -99,15 +78,12 @@ function writeClaudeFixtures(): void {
     asst({ uuid: 'w-s1', sessionId: 'withPr', timestamp: '2026-06-10T10:00:03.000Z', messageId: 'm3', sidechain: true }),
   ]));
 
-  // plain: one response, no PR, no sidechain.
   writeFileSync(join(proj, 'plain.jsonl'), jsonl([
     { type: 'ai-title', sessionId: 'plain', aiTitle: 'Plain' },
     user('p-u1', 'plain', '2026-06-11T10:00:00.000Z'),
     asst({ uuid: 'p-a1', sessionId: 'plain', timestamp: '2026-06-11T10:00:01.000Z', messageId: 'p1' }),
   ]));
 }
-
-// --- Copilot fixtures (session-level usage) ---------------------------------
 
 let evtId = 0;
 const cts = (s: number) => `2026-06-16T10:00:${String(s).padStart(2, '0')}.000Z`;
@@ -139,8 +115,6 @@ function writeCopilotSession(uuid: string, sessionId: string, withShutdown: bool
   );
 }
 
-// --- Antigravity fixtures (per-response usage) -------------------------------
-
 const AG = '44444444-4444-4444-4444-444444444444';
 const agAt = (s: number): string => `2026-07-01T12:00:${String(s).padStart(2, '0')}Z`;
 const agStep = (stepIndex: number, source: string, type: string, extra: Record<string, unknown> = {}) => ({
@@ -152,7 +126,6 @@ const agStep = (stepIndex: number, source: string, type: string, extra: Record<s
   ...extra,
 });
 
-/** Each Antigravity response's tokens. */
 const AG_USAGE = [
   { input: 1000, output: 200, cacheRead: 5000, cacheWrite: 0 },
   { input: 2000, output: 300, cacheRead: 6000, cacheWrite: 0 },
@@ -223,7 +196,6 @@ describe('GET /api/analytics/agents', () => {
     expect(m.get('claude-code')!.sessions).toBe(2);
     expect(m.get('copilot')!.sessions).toBe(2);
     expect(m.get('antigravity')!.sessions).toBe(1);
-    // Counts are real numbers for every granularity class.
     expect(m.get('antigravity')!.responses).toBe(2);
     expect(m.get('antigravity')!.toolCalls).toBe(1);
   });
@@ -236,14 +208,12 @@ describe('GET /api/analytics/agents', () => {
     expect(ag.outputTokens).toBe(sum('output'));
     expect(ag.cacheReadTokens).toBe(sum('cacheRead'));
     expect(ag.totalTokens).toBe(sum('input') + sum('output') + sum('cacheRead'));
-    // Exact pricing is the connector suite's job; here the figures are real, not null.
     expect(ag.costUsd).toBeGreaterThan(0);
     expect(ag.costPerSession).toBeGreaterThan(0);
     expect(ag.costPerResponse).toBeGreaterThan(0);
     expect(ag.tokensPerResponse).not.toBeNull();
     expect(ag.cacheHitRatio).not.toBeNull();
     expect(ag.availabilityNote).toMatch(/CLI only/);
-    // Failed CLI results are counted (none here); interrupts are never recorded.
     expect(ag.toolErrors).toBe(0);
     expect(ag.interrupts).toBeNull();
   });
@@ -251,8 +221,6 @@ describe('GET /api/analytics/agents', () => {
   it('reports real session totals but null per-response ratios for Copilot', async () => {
     const cp = byAgent(await fetchAgents()).get('copilot')!;
     expect(cp.usageGranularity).toBe('session-level');
-    // The clean-shutdown session carries 100 in + 20 cache-read + 50 out; the
-    // crashed one adds nothing but still counts as a session.
     expect(cp.totalTokens).toBe(170);
     expect(cp.costUsd).toBeGreaterThan(0);
     expect(cp.costPerSession).toBeCloseTo(cp.costUsd! / 2, 12);
@@ -264,18 +232,13 @@ describe('GET /api/analytics/agents', () => {
   it('dedups a multi-block split to ONE response and computes real ratios for Claude Code', async () => {
     const cc = byAgent(await fetchAgents()).get('claude-code')!;
     expect(cc.usageGranularity).toBe('per-response');
-    // withPr: m1 (split over 2 rows) + m2 + sidechain m3 = 3; plain: 1.
     expect(cc.responses).toBe(4);
     expect(cc.costUsd).toBeCloseTo(costOf(USAGE) * 4, 12);
     expect(cc.costPerResponse).toBeCloseTo(costOf(USAGE), 12);
     expect(cc.tokensPerResponse).toBeCloseTo(350, 6);
     expect(cc.toolCallsPerResponse).toBeCloseTo(2 / 4, 6);
-    // Only withPr spawned a sidechain → 1 of 2 sessions.
     expect(cc.subagentSessions).toBe(1);
     expect(cc.subagentShare).toBeCloseTo(0.5, 6);
-    // Folded error/interrupt signals: Claude Code reports real numbers (the
-    // fixtures carry no is_error results or interrupt markers → real zeros,
-    // not n/a), while interrupts stay null for every other agent.
     expect(cc.toolErrors).toBe(0);
     expect(cc.interrupts).toBe(0);
     const cp = byAgent(await fetchAgents()).get('copilot')!;
@@ -285,7 +248,6 @@ describe('GET /api/analytics/agents', () => {
   it('computes the PR-linked ride-along over the scope', async () => {
     const { prLinked } = await fetchAgents();
     expect(prLinked.sessions).toBe(1);
-    // withPr's deduped cost: 3 canonical responses.
     expect(prLinked.costUsd).toBeCloseTo(costOf(USAGE) * 3, 12);
     expect(prLinked.costPerPrSession).toBeCloseTo(prLinked.costUsd, 12);
   });
@@ -297,7 +259,6 @@ describe('GET /api/analytics/agents', () => {
 
     const copilotOnly = await fetchAgents(`?project=${encodeURIComponent(copilotProjectId)}`);
     expect(copilotOnly.rows.map((r) => r.connectorId)).toEqual(['copilot']);
-    // No PR-linked sessions in this project → 0 count, null ratio (not 0).
     expect(copilotOnly.prLinked.sessions).toBe(0);
     expect(copilotOnly.prLinked.costPerPrSession).toBeNull();
 
@@ -306,7 +267,6 @@ describe('GET /api/analytics/agents', () => {
   });
 
   it('filters by session start date', async () => {
-    // Only Antigravity's session starts on/after 2026-07-01.
     const m = byAgent(await fetchAgents('?from=2026-07-01T00:00:00.000Z'));
     expect([...m.keys()]).toEqual(['antigravity']);
     const empty = await fetchAgents('?from=2027-01-01T00:00:00.000Z');

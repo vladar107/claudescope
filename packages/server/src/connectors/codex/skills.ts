@@ -1,21 +1,3 @@
-/**
- * Codex skills — read live (never indexed) from `~/.codex` and the shared dir.
- *
- * Four stores:
- *   - user: `~/.codex/skills/*\/SKILL.md`.
- *   - system: `~/.codex/skills/.system/` — the skills bundled with Codex (named
- *     explicitly: the shared walker skips dot-entries).
- *   - shared: the cross-agent `~/.agents/skills`, located beside `~/.codex`.
- *   - plugin: `~/.codex/plugins/cache/<marketplace>/<plugin>/<version>/` — the
- *     newest version dir of every cached plugin, read with the shared plugin
- *     reader (Codex plugins carry the same manifest layout as Claude Code's),
- *     named `plugin:skill` like Claude Code's so one skill lines up across
- *     agents. Codex keeps no readable install registry (`config.toml` lists
- *     only some plugins), so the cache itself is the inventory.
- *
- * STRICTLY READ-ONLY — files are only ever read.
- */
-
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
@@ -35,7 +17,6 @@ export function subdirs(dir: string): string[] {
   }
 }
 
-/** The version dir touched most recently — what an update leaves in use. */
 export function newestVersionDir(pluginDir: string): string | undefined {
   let best: { name: string; mtime: number } | undefined;
   for (const name of subdirs(pluginDir)) {

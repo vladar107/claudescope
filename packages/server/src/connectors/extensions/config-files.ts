@@ -1,19 +1,7 @@
-/**
- * Best-effort, STRICTLY READ-ONLY loaders for agent config files. A missing,
- * unreadable, or malformed file yields `undefined` — an absent config is a
- * normal state, never an error. Parse errors are swallowed whole: their
- * messages can quote file content, and some of these files (`~/.claude.json`)
- * hold credentials.
- */
-
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 
-/**
- * JSON with `//` and `/* *\/` comments and trailing commas removed (JSONC, as
- * opencode writes it). String-aware, so `"https://…"` survives.
- */
 export function stripJsonc(text: string): string {
   let out = '';
   let i = 0;
@@ -37,7 +25,6 @@ export function stripJsonc(text: string): string {
   return dropTrailingCommas(out);
 }
 
-/** Removes a `,` that is followed only by whitespace and `}`/`]` — outside strings. */
 function dropTrailingCommas(text: string): string {
   let out = '';
   for (let i = 0; i < text.length; i++) {
@@ -58,7 +45,6 @@ function dropTrailingCommas(text: string): string {
   return out;
 }
 
-/** A JSON (or JSONC) file's parsed value, or `undefined`. */
 export function readJsonFile(path: string): unknown {
   try {
     const raw = readFileSync(path, 'utf8');
@@ -72,7 +58,6 @@ export function readJsonFile(path: string): unknown {
   }
 }
 
-/** A TOML file's parsed value, or `undefined`. */
 export function readTomlFile(path: string): unknown {
   try {
     return parseToml(readFileSync(path, 'utf8'));
@@ -81,7 +66,6 @@ export function readTomlFile(path: string): unknown {
   }
 }
 
-/** Absolute paths of the files in `dir` whose names end with `ext`, sorted; `[]` when absent. */
 export function filesIn(dir: string, ext: string): string[] {
   try {
     return readdirSync(dir, { withFileTypes: true })
@@ -93,7 +77,6 @@ export function filesIn(dir: string, ext: string): string[] {
   }
 }
 
-/** Names of the visible subdirectories of `dir`, sorted; `[]` when absent. */
 export function subdirsOf(dir: string): string[] {
   try {
     return readdirSync(dir, { withFileTypes: true })

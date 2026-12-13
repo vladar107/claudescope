@@ -1,21 +1,3 @@
-/**
- * opencode subagent definitions — read live from opencode's config dir, never
- * indexed. Two sources, both named the way opencode names them:
- *   - markdown: `<config>/agent/**\/*.md` (and `agents/`), named by the file
- *     stem — a frontmatter `name` is kept only as an alias;
- *   - config: the `agent` object of `opencode.json` / `opencode.jsonc`, named
- *     by its key. A key that matches a markdown agent configures that agent
- *     (filling its description/model); a key alone is listed with the config
- *     file as its path, but only when it carries a `description` or `prompt` —
- *     a bare key only tweaks a built-in agent (`build: { model }`).
- * Primary agents (`mode: primary`, and the `mode/`/`modes/` dirs) and disabled
- * ones (`disable: true`) cannot be spawned and are left out, whichever source
- * says so. Format: https://opencode.ai/docs/agents/.
- *
- * STRICTLY READ-ONLY with respect to opencode's config dir — files are only
- * ever read.
- */
-
 import { join } from 'node:path';
 import { opencodeConfigDir } from '../../settings.js';
 import { readAgentDirs, type AgentFrontmatter } from '../agent-md.js';

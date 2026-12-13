@@ -1,26 +1,3 @@
-/**
- * Compare pooled perf samples (base vs candidate) and gate on a statistically
- * significant regression of the HEADLINE metrics.
- *
- * Accepts multiple result files per side — one per interleaved CI round, so
- * temporal runner drift hits both arms alike and cancels in the pooled test:
- *
- *   npm run bench:compare -- --base b1.json --base b2.json \
- *     --candidate c1.json --candidate c2.json [--threshold 10]
- *
- * A headline metric FAILS only when ALL hold:
- *   1. the pooled candidate median regresses more than the threshold,
- *   2. a one-sided Mann-Whitney U test confirms the shift (p < 0.01),
- *   3. the metric is above the significance floor.
- * A noisy baseline (CV > 12%) demotes FAIL to "inconclusive" — visible in the
- * summary, but it does not fail the build on a pathological runner day.
- *
- * Bootstrap: with no base files (e.g. `main` predates the suite) there is
- * nothing to compare — print a notice and exit 0. Base files without raw
- * samples (schema v1) can't back a statistical gate, so the comparison is
- * rendered advisory-only and also exits 0.
- */
-
 import { appendFileSync, readFileSync } from 'node:fs';
 import { parseArgs } from 'node:util';
 import type { BenchResult, Metric } from './types.js';
@@ -36,14 +13,8 @@ const { values } = parseArgs({
 });
 
 const threshold = Math.max(0, Number(values.threshold));
-// Significance floor: a latency metric is too small to gate on a relative %
-// once it's down in the noise (GC/JIT/IO jitter dwarfs the signal). Below this
-// it's reported but never fails — a regression that actually matters pushes the
-// value above the floor anyway. Batched sampling keeps headline metrics above it.
 const minMs = Math.max(0, Number(values['min-ms']));
-// One-sided Mann-Whitney significance level for the gate.
 const ALPHA = 0.01;
-// Pooled-baseline CV above which a regression verdict is only "inconclusive".
 const MAX_BASE_CV = 0.12;
 
 function load(paths: string[] | undefined): BenchResult[] {
@@ -52,9 +23,7 @@ function load(paths: string[] | undefined): BenchResult[] {
     try {
       const parsed = JSON.parse(readFileSync(path, 'utf8')) as BenchResult;
       if (parsed.metrics?.length) out.push(parsed);
-    } catch {
-      /* unreadable file — treat as absent */
-    }
+    } catch {}
   }
   return out;
 }
@@ -62,7 +31,6 @@ function load(paths: string[] | undefined): BenchResult[] {
 const baseFiles = load(values.base);
 const candFiles = load(values.candidate);
 
-/** Append markdown to the GitHub Actions job summary, if running in CI. */
 function writeJobSummary(md: string): void {
   const path = process.env.GITHUB_STEP_SUMMARY;
   if (path) appendFileSync(path, md + '\n');
@@ -79,11 +47,8 @@ if (baseFiles.length === 0) {
   process.exit(0);
 }
 
-// Schema-v1 base files carry a single aggregated value and no raw samples —
-// a statistical gate is impossible, so render the table advisory-only.
 const advisory = baseFiles.some((f) => f.meta.schemaVersion === undefined);
 
-/** Pool each side's raw samples per metric id (v1 metrics fall back to [value]). */
 function pool(files: BenchResult[]): Map<string, { metric: Metric; samples: number[] }> {
   const out = new Map<string, { metric: Metric; samples: number[] }>();
   for (const file of files) {
@@ -105,9 +70,7 @@ interface Row {
   baseIqr: number;
   candMed: number;
   candIqr: number;
-  /** Signed regression %: positive = candidate is worse than base. */
   reg: number;
-  /** One-sided M-W p-value that the candidate is worse. */
   p: number;
   baseCv: number;
   belowFloor: boolean;
@@ -124,7 +87,6 @@ for (const [id, cand] of candPool) {
   const candMed = median(cand.samples);
   const deltaPct = baseMed === 0 ? 0 : ((candMed - baseMed) / baseMed) * 100;
   const reg = m.betterIsLower ? deltaPct : -deltaPct;
-  // Direction of "worse": larger for latency, smaller for throughput.
   const p = m.betterIsLower
     ? mannWhitneyGreater(base.samples, cand.samples)
     : mannWhitneyGreater(cand.samples, base.samples);
@@ -150,7 +112,6 @@ for (const [id, cand] of candPool) {
   });
 }
 
-// --- console (CI logs) ------------------------------------------------------
 console.log(
   `Perf comparison (gate: headline Δ > ${threshold}% AND p < ${ALPHA}; * = headline; ` +
     `${baseFiles.length} base / ${candFiles.length} candidate file(s))${advisory ? ' — ADVISORY (v1 base)' : ''}:\n`,
@@ -166,7 +127,6 @@ for (const r of rows) {
   );
 }
 
-// --- GitHub Actions job summary --------------------------------------------
 function fmtValue(unit: string, value: number): string {
   if (unit === 'events/s') return Math.round(value).toLocaleString('en-US');
   return value.toFixed(2);

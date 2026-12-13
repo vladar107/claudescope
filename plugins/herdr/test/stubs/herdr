@@ -1,6 +1,4 @@
 #!/bin/sh
-# Stub herdr: logs its argv (one <element> per argument); `pane get` answers
-# from pane-$STUB_PANE.json, `pane split` with a new pane w1:p9.
 {
   printf 'herdr'
   for a; do printf ' <%s>' "$a"; done

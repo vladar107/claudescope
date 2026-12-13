@@ -1,18 +1,9 @@
-/**
- * Minimal confirmation modal for destructive actions (the app's first — no
- * dialog library). Renders a fixed overlay + a `tv-card` panel; Escape or an
- * overlay click cancels; focus lands on Cancel so Enter never confirms by
- * accident.
- */
-
 import { useEffect, useRef } from 'react';
 
 interface ConfirmDialogProps {
   title: string;
-  /** Body copy — spell out exactly what will happen. */
   children: React.ReactNode;
   confirmLabel: string;
-  /** Style the confirm button as destructive (danger) or primary. */
   danger?: boolean;
   busy?: boolean;
   onConfirm: () => void;

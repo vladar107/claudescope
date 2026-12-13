@@ -1,20 +1,8 @@
-/**
- * Theme state: a tri-state choice (`system` | `light` | `dark`) that resolves to
- * a concrete `light`/`dark` applied to `document.documentElement[data-theme]`.
- *
- * The actual paint-time application happens in a tiny inline script in
- * index.html (so there's no flash of the wrong theme before React mounts); this
- * provider keeps the React tree in sync, persists the explicit choice to
- * localStorage, and tracks OS changes while in `system` mode. `resolvedTheme`
- * is consumed by non-CSS theming (Shiki, Recharts).
- */
-
 import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
 
 export type ThemeChoice = 'system' | 'light' | 'dark';
 export type ResolvedTheme = 'light' | 'dark';
 
-/** localStorage key — kept in sync with the pre-paint script in index.html. */
 export const THEME_STORAGE_KEY = 'claudescope-theme';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
@@ -30,9 +18,7 @@ function readStored(): ThemeChoice {
   try {
     const v = localStorage.getItem(THEME_STORAGE_KEY);
     if (v === 'light' || v === 'dark' || v === 'system') return v;
-  } catch {
-    /* localStorage may be unavailable (private mode) — fall through */
-  }
+  } catch {}
   return 'system';
 }
 
@@ -48,8 +34,6 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const [theme, setThemeState] = useState<ThemeChoice>(readStored);
   const [resolvedTheme, setResolvedTheme] = useState<ResolvedTheme>(() => resolve(theme));
 
-  // Apply the resolved theme to <html>, and (only while in `system`) keep it in
-  // sync with OS appearance changes.
   useEffect(() => {
     const apply = () => {
       const r = resolve(theme);
@@ -66,12 +50,9 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
   const setTheme = (t: ThemeChoice) => {
     setThemeState(t);
     try {
-      // Absence of the key means "follow system"; an explicit value pins it.
       if (t === 'system') localStorage.removeItem(THEME_STORAGE_KEY);
       else localStorage.setItem(THEME_STORAGE_KEY, t);
-    } catch {
-      /* ignore persistence failures */
-    }
+    } catch {}
   };
 
   return (

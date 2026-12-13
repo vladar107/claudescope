@@ -1,5 +1,3 @@
-/** A normalized tool category for cross-agent comparison. Mapping is maintained
- *  here (not in the index), so the taxonomy can evolve without re-indexing. */
 export type ToolCategory =
   | 'Edit'
   | 'Read'
@@ -16,7 +14,6 @@ const SHELL = new Set(['bash', 'shell', 'exec_command', 'run_terminal_cmd', 'ter
 const WEB = new Set(['webfetch', 'websearch', 'web_search', 'fetch', 'browser']);
 const SUBAGENT = new Set(['task', 'agent', 'subagent', 'dispatch_agent', 'sendmessage', 'workflow', 'wait_agent', 'close_agent']);
 
-/** Map a raw (already connector-canonicalized) tool name to a category. */
 export function toolCategory(name: string): ToolCategory {
   const n = name.trim().toLowerCase();
   if (n === '') return 'Other';

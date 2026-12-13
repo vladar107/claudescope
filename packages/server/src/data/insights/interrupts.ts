@@ -1,16 +1,3 @@
-/**
- * `interrupts`: what the user keeps stopping. An interrupt during a tool call
- * is grouped by the tool that was running (the last tool the session called
- * before the marker); one while the agent was writing is its own group. A
- * repeated interrupt of the same tool usually means a rule is missing: the
- * agent runs something the user doesn't want, or runs it the wrong way.
- *
- * Main-thread rows only, fork copies excluded, prefix-anchored marker match:
- * the same rules as /api/analytics/errors. A marker that follows a refused
- * call (Claude Code writes one after the user says no) is the refusal's, so
- * it counts under denied-calls instead.
- */
-
 import type { InsightEvidence, InsightFinding } from '@claudescope/shared';
 import { queryRows, sqlString } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
@@ -43,7 +30,6 @@ interface Interrupt {
   ts: string | null;
   week: string | null;
   title: string | null;
-  /** The interrupted tool, or {@link WHILE_RESPONDING}. */
   tool: string;
 }
 

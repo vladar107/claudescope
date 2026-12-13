@@ -1,17 +1,3 @@
-/**
- * End-to-end test for `GET /api/subagents`: a sandboxed `~/.claude/agents`
- * holding one user agent, indexed alongside a Claude Code session that spawns
- * it and the built-in `Explore` — plus a FORK copy of that whole session,
- * which must contribute no calls.
- *
- * This is the only place the Claude Code `subagent_names` projection (derived
- * in SQL, so unreachable from `connector-subagent-signal.test.ts`) meets the
- * live home-dir read and the usage join. The edges it pins down: a spawn of a
- * defined agent joins its definition, a built-in lands in `unlocated` rather
- * than being dropped, and fork copies are excluded exactly as they are from
- * every other per-row count.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -20,7 +6,6 @@ import type { FastifyInstance } from 'fastify';
 import type { AgentSubagents, SubagentsConnectorOverview, SubagentsResponse } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-subagentsapi-')));
 const claudeHome = join(work, 'claude');
 const projectsDir = join(claudeHome, 'projects');
@@ -29,7 +14,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
 const MODEL = 'claude-opus-4-8';
 const CWD = '/tmp/subagentsapi';
 const MAIN = 'subagentsMain';
@@ -37,10 +21,8 @@ const FORK = 'subagentsFork';
 
 type Fork = { sessionId: string; messageUuid: string };
 
-/** Timestamp of the last spawn of the defined agent — what `lastUsedAt` must come back as. */
 const LAST_SPAWN_TS = '2026-01-01T10:00:05.000Z';
 
-/** One assistant line: a single content block, the message-level usage repeated. */
 function asst(opts: {
   uuid: string;
   parentUuid: string;
@@ -77,7 +59,6 @@ const spawn = (id: string, subagentType: string) => ({
   input: { description: `run ${subagentType}`, prompt: 'go', subagent_type: subagentType },
 });
 
-/** The session's lines; `forkedFrom` is stamped on EVERY line of a fork copy. */
 function lines(sessionId: string, forkedFrom?: Fork): unknown[] {
   const ff = forkedFrom ? { forkedFrom } : {};
   return [
@@ -93,8 +74,6 @@ function lines(sessionId: string, forkedFrom?: Fork): unknown[] {
       message: { role: 'user', content: 'delegate' },
       ...ff,
     },
-    // A text row plus a spawn row sharing `message.id`: the spawn row loses
-    // the usage election, so a count filtered on it would miss the spawn.
     asst({ uuid: 'm-a1', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.000Z', messageId: 'msg_1', content: { type: 'text', text: 'on it' }, ...ff }),
     asst({ uuid: 'm-a2', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.100Z', messageId: 'msg_1', content: spawn('tu_x1', 'Explore'), ...ff }),
     asst({ uuid: 'm-a3', parentUuid: 'm-a2', sessionId, timestamp: '2026-01-01T10:00:02.000Z', messageId: 'msg_2', content: spawn('tu_x2', 'code-reviewer'), ...ff }),

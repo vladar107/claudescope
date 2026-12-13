@@ -1,9 +1,3 @@
-/**
- * Per-process system info for the Settings page's Status and Update cards:
- * version vs latest, the install-method-specific upgrade command (shown,
- * never executed server-side), process start time for uptime.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { SystemInfoResponse } from '@claudescope/shared';
 import { APP_VERSION } from '../config.js';
@@ -11,10 +5,8 @@ import { getDataVersion } from '../data/index.js';
 import { detectInstallMethod, updateCommandFor } from '../install-method.js';
 import { getCachedLatest, refreshLatestVersion, updateAvailable } from '../update-check.js';
 
-/** Stamped at module load ≈ process start; good enough for an uptime display. */
 const startedAt = new Date().toISOString();
 
-/** Snapshot the current process/update state for both the read and refresh routes. */
 function systemInfo(): SystemInfoResponse {
   const installMethod = detectInstallMethod();
   return {

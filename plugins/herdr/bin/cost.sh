@@ -1,8 +1,4 @@
 #!/bin/sh
-# Popup `cost`: the estimated cost today / last 7 days / last 30 days (local
-# dates), this pane's session, and the costliest sessions of the last 7 days,
-# for the pane's project or for all projects (Tab switches). `o` opens
-# claudescope in the browser, `q` closes.
 CSH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$CSH_BIN/lib.sh"
@@ -31,17 +27,12 @@ if [ -z "$d0" ] || [ -z "$d6" ] || [ -z "$d29" ]; then
   exit 0
 fi
 
-# fetch_call <scope> <name> <empty-result> <claudescope args…>: one call into
-# <scope>-<name>.json; a failed call leaves the empty result.
 fetch_call() {
   fc_out=$CSH_TMP/$1-$2.json fc_empty=$3
   shift 3
   "$CSH_CLI" "$@" >"$fc_out" 2>/dev/null || printf '%s\n' "$fc_empty" >"$fc_out"
 }
 
-# fetch <scope>: the three analytics ranges and the session list of a scope,
-# run concurrently and all waited for. Done once per scope, so toggling back
-# is instant.
 fetch() {
   [ -e "$CSH_TMP/fetched-$1" ] && return 0
   fetch_pf=
@@ -58,7 +49,6 @@ fetch() {
   : >"$CSH_TMP/fetched-$1"
 }
 
-# render <scope>
 render() {
   jq -nr --slurpfile r "$CSH_TMP/resolve.json" --slurpfile s "$CSH_TMP/$1-sessions.json" \
     --slurpfile t0 "$CSH_TMP/$1-d0.json" --slurpfile t6 "$CSH_TMP/$1-d6.json" \
@@ -103,10 +93,8 @@ render() {
 }
 
 drawn=
-# show: fetch the scope if needed, then draw it.
 show() {
   if [ ! -e "$CSH_TMP/fetched-$scope" ]; then
-    # The first fetch is already covered by the popup's opening line.
     [ -n "$drawn" ] && csh_loading
     fetch "$scope"
     csh_loaded

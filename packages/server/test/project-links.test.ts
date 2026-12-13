@@ -1,9 +1,3 @@
-/**
- * Project links without an index: the home-path resolver's edges (lookalike
- * prefixes, roots, trailing and foreign separators, rule precedence) and the
- * rule store's refusal to overwrite a file it cannot read.
- */
-
 import { randomUUID } from 'node:crypto';
 import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

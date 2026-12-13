@@ -18,7 +18,6 @@ const PROJECT_SORTS: { value: ProjectSort; label: string }[] = [
   { value: 'name', label: 'Name (A–Z)' },
 ];
 
-/** Sort projects client-side (the projects endpoint returns the full list). */
 function sortProjects(projects: ProjectMeta[], sort: ProjectSort): ProjectMeta[] {
   const copy = [...projects];
   switch (sort) {
@@ -35,11 +34,6 @@ function sortProjects(projects: ProjectMeta[], sort: ProjectSort): ProjectMeta[]
   }
 }
 
-/**
- * Browse view. Lists all projects; each card links to `/projects/:id` (the
- * routed session list), so drill-down is URL-driven and deep-linkable.
- */
-/** Min interval between silent project refetches while the index builds. */
 const REFETCH_THROTTLE_MS = 2000;
 
 export function BrowsePage() {
@@ -71,9 +65,6 @@ export function BrowsePage() {
     return () => controller.abort();
   }, [reloadKey]);
 
-  // While the index builds, silently refetch projects so cards appear as
-  // sessions get indexed (no setLoading — no spinner flash), plus one final
-  // refetch when building flips off to catch the last finalization.
   const wasBuilding = useRef(false);
   const lastRefetch = useRef(0);
   useEffect(() => {
@@ -90,24 +81,18 @@ export function BrowsePage() {
         setLoading(false);
       })
       .catch(() => {
-        /* transient — the next tick retries */
       });
     return () => controller.abort();
   }, [building, indexingTick]);
 
-  // Steady-state freshness: silently refetch when a reindex pass lands new
-  // data, so project cards update without a manual reload.
   useDataVersionRefetch((signal) => {
     api
       .listProjects(signal)
       .then(setProjects)
       .catch(() => {
-        /* transient — the next change retries */
       });
   });
 
-  // The genuinely-empty state (ready, idle, zero projects) explains itself with
-  // the watched source directories; fetch them lazily only when it shows.
   const genuinelyEmpty =
     !building && ready === true && !loading && !error && projects.length === 0;
   useEffect(() => {
@@ -117,7 +102,6 @@ export function BrowsePage() {
       .sources(controller.signal)
       .then(setSources)
       .catch(() => {
-        /* best-effort — the fallback copy still renders */
       });
     return () => controller.abort();
   }, [genuinelyEmpty, sources]);
@@ -132,8 +116,6 @@ export function BrowsePage() {
     return sortProjects(base, sort);
   }, [projects, filter, sort]);
 
-  // Portfolio totals — computed over ALL projects (not the filtered view) so the
-  // summary stays a stable anchor regardless of the filter box.
   const portfolio = useMemo(() => {
     const agents = new Set<string>();
     let sessions = 0;
@@ -199,8 +181,6 @@ export function BrowsePage() {
         projects.length > 0 ? (
           <p className="tv-muted">No projects match the filter.</p>
         ) : building ? (
-          // First build (or a post-update rebuild) in progress and nothing
-          // indexed yet — show live progress instead of a misleading empty state.
           <Spinner size="lg" label={indexingLabel} />
         ) : ready === true ? (
           <EmptyIndexNotice sources={sources} />
@@ -225,7 +205,6 @@ export function BrowsePage() {
   );
 }
 
-/** Ready + idle + zero projects: explain whether any source dirs exist at all. */
 function EmptyIndexNotice({ sources }: { sources: SourceInfo[] | null }) {
   if (sources === null) return <p className="tv-muted">No projects indexed yet.</p>;
   if (sources.length === 0) {
@@ -253,8 +232,6 @@ function ProjectCard({ project }: { project: ProjectMeta }) {
         <span className="tv-project-card__time tv-muted">{timeAgo(project.lastActive)}</span>
       </div>
       <div className="tv-project-card__cwd tv-muted tv-mono">{project.cwd}</div>
-      {/* Agents (badges) read at a glance; the numbers live in their own muted
-          meta line below so the two stop competing. */}
       <div className="tv-project-card__agents">
         {project.connectorIds.map((id) => (
           <AgentBadge key={id} connectorId={id} />

@@ -1,10 +1,3 @@
-/**
- * Timezone-aware analytics integration edges. The fixture straddles both 2026
- * Europe/Amsterdam DST transitions so a fixed offset cannot satisfy these
- * assertions: the spring day is 23 hours, and the fall overlap contains two
- * distinct UTC instants with the same local wall-clock hour.
- */
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';

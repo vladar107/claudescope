@@ -1,17 +1,3 @@
-/**
- * GET /api/live — sessions written to within the live window, each with a state
- * inferred from its transcript tail (`detail=full` raises the text caps for the
- * CLI and other non-browser pollers). GET /api/live/count — the same selection,
- * stat-only, for the nav badge: it never loads or parses a transcript.
- *
- * Selection is two-step. The `files` table narrows candidates cheaply (its
- * mtimes lag the disk by up to one reindex interval, hence the slack), then a
- * live stat through the owning connector confirms them. A newly active session
- * is therefore picked up within one reindex interval (longer while the indexer
- * is paused); once a candidate, its live stats track the transcript with no
- * further reindex.
- */
-
 import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type {
@@ -46,12 +32,7 @@ import { rowToSessionMeta } from './sessions.js';
 const LIVE_CAP = 20;
 const FINISHED_CAP = 10;
 const FINISHED_MAX_AGE_MS = 60 * 60_000;
-// An actively written transcript changes its fingerprint on every poll from
-// every open tab; within this floor the cached result is served regardless.
 const REDERIVE_FLOOR_MS = 1000;
-// Only subagent-run liveness reads the clock and window, so a result for a
-// session with runs ages out well inside the client's 30 s poll; one without
-// runs is valid for as long as its fingerprint matches.
 const RUNS_CACHE_MAX_AGE_MS = 10_000;
 const DETAIL_MESSAGES_MAX = 500;
 
@@ -70,8 +51,6 @@ interface CacheEntry {
   derivedAtMs: number;
 }
 
-// Derived results only — never threads or transcript text. One map per
-// `detail` variant: their text caps differ, so an entry must never serve the other.
 const caches = { default: new Map<string, CacheEntry>(), full: new Map<string, CacheEntry>() };
 
 function windowMsFrom(raw: string | undefined): { windowMinutes: number; windowMs: number } {
@@ -82,7 +61,6 @@ function windowMsFrom(raw: string | undefined): { windowMinutes: number; windowM
   return { windowMinutes, windowMs: windowMinutes * 60_000 };
 }
 
-/** Live sessions, newest write first, selected from the index snapshot plus a live stat. */
 function findLiveSessions(snap: LiveSnapshot, nowMs: number, windowMs: number): LiveCandidate[] {
   const floor = Math.floor(nowMs - windowMs - reindexIntervalMs());
   const live: LiveCandidate[] = [];
@@ -97,7 +75,6 @@ function findLiveSessions(snap: LiveSnapshot, nowMs: number, windowMs: number): 
   return live;
 }
 
-/** Sessions last written within the hour but already past the live window, newest first. */
 function findFinishedSessions(
   snap: LiveSnapshot,
   nowMs: number,
@@ -168,7 +145,6 @@ interface DetailEntry {
   derivedAtMs: number;
 }
 
-// Derived outputs only, never threads; bounded because any indexed session can be asked for.
 const DETAIL_CACHE_MAX = 20;
 const detailCache = new Map<string, DetailEntry>();
 
@@ -182,8 +158,6 @@ async function detailFor(
   if (hit) {
     const age = nowMs - hit.derivedAtMs;
     if (age >= 0 && age < REDERIVE_FLOOR_MS && hit.windowMs === windowMs) return hit;
-    // Only a running subagent's liveness reads the clock; a session with none
-    // changes only when its fingerprint does.
     if (
       age >= 0 &&
       hit.fingerprint === candidate.fingerprint &&
@@ -215,11 +189,9 @@ async function detailFor(
   return entry;
 }
 
-// A session outside the snapshot is looked up in the index; the answer only changes with a reindex.
 const FALLBACK_CACHE_MAX = 20;
 const fallbackCache = new Map<string, { version: number; files: SnapshotFile[]; row: Record<string, unknown> }>();
 
-/** The session's files and row from the snapshot, else straight from the index. */
 async function findCandidate(
   snap: LiveSnapshot,
   id: string,
@@ -233,7 +205,6 @@ async function findCandidate(
       const conn = await getConnection();
       const fileRows = await queryRows(
         conn,
-        // A mirrored session ran on another machine, so it is never live here.
         `SELECT path, connector_id, mtime_ms FROM files
          WHERE session_id = ${sqlString(id)} AND machine_id = ${sqlString(localMachine().id)}`,
       );
@@ -298,7 +269,6 @@ async function deriveFor(
   return result;
 }
 
-/** Sends the body with a weak ETag, or 304 when the client already holds it. */
 function sendWithEtag(req: FastifyRequest, reply: FastifyReply, body: unknown) {
   const payload = JSON.stringify(body);
   const etag = `W/"${createHash('sha1').update(payload).digest('hex')}"`;
@@ -326,8 +296,6 @@ export async function registerLiveRoutes(app: FastifyInstance): Promise<void> {
       const snap = await getLiveSnapshot();
       const live = findLiveSessions(snap, nowMs, windowMs);
 
-      // Pruned against the widest window, not this request's: a narrow-window
-      // poller would otherwise evict what a wider-window client just derived.
       const widestMs = Math.max(...LIVE_WINDOW_MINUTES) * 60_000;
       const liveIds = new Set(
         (windowMs === widestMs ? live : findLiveSessions(snap, nowMs, widestMs)).map((c) => c.id),

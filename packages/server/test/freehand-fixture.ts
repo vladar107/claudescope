@@ -1,28 +1,16 @@
-/**
- * Synthetic FreeHand session dirs for tests: `session.json`, `log/journal.jsonl`
- * and, per bash call, its `log/outputs/` file, laid out as FreeHand writes them.
- */
-
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-/** Epoch seconds of `2026-08-01T09:00:00Z`, the base every fixture times from. */
 export const FREEHAND_T0 = Date.parse('2026-08-01T09:00:00.000Z') / 1000;
 
 interface FreehandFixture {
-  /** Extra `session.json` fields (`title`, `interactive`, …). */
   info?: Record<string, unknown>;
-  /** `task.md` — the first message of a headless run. */
   task?: string;
-  /** Output files under `log/outputs/`, by file name. */
   outputs?: Record<string, string>;
-  /** Files under `images/`, by file name. */
   images?: Record<string, Buffer>;
-  /** `session.json.created`; defaults to the base time. */
   created?: string;
 }
 
-/** Write one session dir under `sessionsDir`; returns its journal path. */
 export function writeFreehandSession(
   sessionsDir: string,
   id: string,
@@ -55,18 +43,12 @@ export function writeFreehandSession(
   return path;
 }
 
-/**
- * A request number unique to session `id`. The billed-call id is
- * `freehand:<ts>:<request>`, so two fixture sessions written at the same
- * times would otherwise share one and split a single bill between them.
- */
 export function requestOf(id: string, n = 1): number {
   let h = 0;
   for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 1_000_000;
   return h * 100 + n;
 }
 
-/** A `model_call` record at `s` seconds past the base time. */
 export function modelCall(s: number, request: number, extra: Record<string, unknown> = {}): Record<string, unknown> {
   return {
     ts: FREEHAND_T0 + s,
@@ -85,7 +67,6 @@ export function modelCall(s: number, request: number, extra: Record<string, unkn
   };
 }
 
-/** A bash `tool_call` + `tool_result` pair whose output lives in `<sessionsDir>/<id>/log/outputs/<file>`. */
 export function bashCall(
   s: number,
   turn: number,

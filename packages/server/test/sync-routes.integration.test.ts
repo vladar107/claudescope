@@ -1,18 +1,3 @@
-/**
- * Sync API edges, against the fake S3 in a sandboxed state dir: no response
- * body, log line, or `status.json` carries the planted S3 secret, the
- * passphrase, or the key bytes; each passphrase-setup outcome maps to its
- * status code; Delete downloaded data refuses while download is on and
- * removes the mirror and its rows with it off; Forget answers 202 and an
- * unforgotten machine is pulled again; push and pull answer 409 with what is
- * missing until sync is set up; Purge my uploads switches every project off,
- * empties this machine's prefix only, leaves no manifest behind for a push
- * made during it, and finishes on a second run after one cut short.
- *
- * The app is a bare Fastify around `registerRoutes`, logging to a buffer with
- * request logging off as in production; the scheduler logs to the same logger.
- */
-
 import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -83,7 +68,6 @@ const seen: Seen[] = [];
 const fakes: FakeS3[] = [];
 let bucketCount = 0;
 
-/** Send a request and keep its response for the leak checks. A string payload is sent raw as JSON. */
 async function call(method: Method, url: string, payload?: unknown) {
   const res = await app.inject({
     method,
@@ -103,10 +87,6 @@ async function outcomeOf(res: ReturnType<typeof call>): Promise<[number, unknown
   return [r.statusCode, r.json()];
 }
 
-
-
-
-/** A fresh empty bucket signed with the planted key id and secret, set as the sync target. */
 async function connect(): Promise<FakeS3> {
   const fake = await startFakeS3({ bucket: `routes-${++bucketCount}`, accessKeyId: ACCESS_KEY_ID, secretAccessKey: SECRET });
   fakes.push(fake);
@@ -117,15 +97,12 @@ async function connect(): Promise<FakeS3> {
   return fake;
 }
 
-/** Initialise `fake` with the passphrase at the scrypt floor; returns what setup would save. */
 async function seedBucket(fake: FakeS3) {
   const init = await format.initBucket(h.clientFor(fake), PASSPHRASE, { kdf: floorKdf() });
   if (init.status !== 'created') throw new Error('bucket already initialised');
   return init;
 }
 
-
-/** Another machine's push: one Claude Code session, sealed straight into the fake's store. */
 function seedMachine(fake: FakeS3, keys: SyncKeys): { id: string; sessionId: string } {
   const id = randomUUID();
   const sessionId = randomUUID();
@@ -281,7 +258,6 @@ describe('POST /api/sync/passphrase', () => {
     expect(denied.body).not.toContain(RAW_S3_TEXT);
     expect(denied.body).not.toContain(fake.endpoint);
 
-    // A file where the sync dir belongs fails the key write on every platform.
     rmSync(config.SYNC_STATE_DIR, { recursive: true, force: true });
     writeFileSync(config.SYNC_STATE_DIR, '');
     try {
@@ -373,7 +349,6 @@ describe('push and pull before setup', () => {
 });
 
 describe('POST /api/sync/uploads/purge', () => {
-  /** A ready target: an initialised bucket, its keys saved, and the secret in the env. */
   async function readyBucket(): Promise<{ fake: FakeS3; keys: SyncKeys }> {
     const fake = await connect();
     process.env[config.SYNC_SECRET_ENV_VAR] = SECRET;
@@ -385,9 +360,7 @@ describe('POST /api/sync/uploads/purge', () => {
   const ownKeys = (fake: FakeS3): string[] =>
     [...fake.objects.keys()].filter((k) => k.startsWith(format.machinePrefix(h.machineId)));
 
-  /** Opt a fresh project in and push it. */
   async function pushProject(label: string): Promise<Pick<SyncResponse['status'], 'lastPush' | 'lastPushError'>> {
-    // The boot sweep may have kicked a pass that started before this session was written: joining it would miss it.
     while (isReindexInFlight()) await reindex().catch(() => {});
     const p = h.newClaudeProject(label);
     await reindex();
@@ -457,7 +430,6 @@ describe('POST /api/sync/uploads/purge', () => {
     expect(ownKeys(fake).length).toBeGreaterThan(0);
     expect(((await call('GET', '/api/sync')).json() as SyncResponse).projects).toEqual([]);
 
-    // The manifest is gone but the push state still records it: pushes refuse until a purge completes.
     await pushProject('purge-partial-again');
     expect(scheduler.getSyncStatus().lastPushError?.code).toBe('manifest-missing');
 

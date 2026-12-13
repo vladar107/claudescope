@@ -1,11 +1,4 @@
 #!/bin/sh
-# Headless tests for the herdr plugin: every script runs against stub
-# `claudescope`, `herdr`, and `fzf` executables in a sandbox (fresh HOME,
-# CLAUDESCOPE_HOME, herdr config/state dirs, and a PATH holding only the basic
-# tools), so neither the real herdr nor the real claudescope is ever called.
-# The stubs log argv one <element> per argument; the assertions read that log.
-#
-# Usage: sh plugins/herdr/test/run.sh   (TEST_SHELLS="sh dash" to choose shells)
 set -u
 
 HERE=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd)
@@ -37,13 +30,11 @@ fail() {
   [ -s "$T/out" ] && { printf '    output:\n'; sed 's/^/      /' "$T/out"; }
 }
 
-# expect / reject <fixed string>: is it in the stub log?
 expect() { if grep -qF -- "$1" "$STUB_LOG"; then pass; else fail "expected in log: $1"; fi; }
 reject() { if grep -qF -- "$1" "$STUB_LOG"; then fail "unexpected in log: $1"; else pass; fi; }
 expect_out() { if grep -qF -- "$1" "$T/out"; then pass; else fail "expected in output: $1"; fi; }
 reject_out() { if grep -qF -- "$1" "$T/out"; then fail "unexpected in output: $1"; else pass; fi; }
 
-# sandbox <shell>: a fresh temp tree, tools dir, and stub dirs.
 sandbox() {
   T=$(mktemp -d "${TMPDIR:-/tmp}/csh-herdr-test.XXXXXX")
   mkdir -p "$T/tools" "$T/cs" "$T/herdr" "$T/fzf" "$T/home" "$T/cshome" "$T/config" "$T/state" "$T/tmp" "$T/app/src"
@@ -61,7 +52,6 @@ sandbox() {
   STUB_D0=$(date_ago 0) STUB_D3=$(date_ago 3) STUB_D6=$(date_ago 6) STUB_D20=$(date_ago 20) STUB_D29=$(date_ago 29)
 }
 
-# new_case <name>: reset the log, the output, and every per-case knob.
 new_case() {
   CASE=$1
   : >"$STUB_LOG"
@@ -80,17 +70,13 @@ new_case() {
   printf '# plugin config\nexport CLAUDESCOPE_BIN="%s"\n' "$T/cs/claudescope" >"$T/config/.env"
 }
 
-# barrier_met <dir>: no command of the STUB_BARRIER rendezvous timed out.
 barrier_met() { if [ -e "$1.failed" ]; then fail "calls were not concurrent"; else pass; fi; }
 
-# count_log <fixed string>: how many log lines contain it.
 count_log() { grep -cF -- "$1" "$STUB_LOG"; }
 
-# cfg_has / cfg_lacks <fixed string>: is it in the herdr config under test?
 cfg_has() { if grep -qF -- "$1" "$CFG"; then pass; else fail "expected in config: $1"; fi; }
 cfg_lacks() { if grep -qF -- "$1" "$CFG"; then fail "unexpected in config: $1"; else pass; fi; }
 
-# run_env <command…>: the command in the scrubbed plugin environment.
 run_env() {
   env -i ${RUN_TZ:+"TZ=$RUN_TZ"} \
     STUB_FZF_VERSION="$STUB_FZF_VERSION" STUB_SESSIONS="$STUB_SESSIONS" STUB_K7="$STUB_K7" \
@@ -107,7 +93,6 @@ run_env() {
     "$@"
 }
 
-# run <script> [args…] < stdin: one plugin script in a scrubbed environment.
 run() {
   rm -f "$T/tools/jq" "$T/tools/fzf"
   [ "$WITH_JQ" = 1 ] && ln -s "$JQ" "$T/tools/jq"
@@ -117,9 +102,6 @@ run() {
   run_env "$T/tools/sh" "$ROOT/bin/$rs_script" "$@" >"$T/out" 2>&1
 }
 
-# run_build: build.sh the way herdr runs a [[build]] command: no HERDR_*
-# variables at all (HERDR_CONFIG_PATH aside, the test hook), the stub herdr
-# only reachable as `herdr` on PATH (BUILD_PATH, the tools dir by default).
 run_build() {
   rm -f "$T/tools/jq" "$T/tools/fzf"
   ln -s "$JQ" "$T/tools/jq"
@@ -135,8 +117,6 @@ run_build() {
 
 answers() { printf '%s\n' "$@" >"$T/answers"; }
 
-# stub_npm <prefix>: an `npm` on PATH that logs its argv and answers
-# `config get prefix` with <prefix>.
 stub_npm() {
   {
     printf '#!/bin/sh\n'
@@ -153,7 +133,6 @@ suite() {
   printf '%s\n' "== shell: $1"
   sandbox "$1"
 
-  # --- open-session -----------------------------------------------------------
   new_case open-id
   run open-session.sh </dev/null
   expect "claudescope <live> <--json>"
@@ -174,7 +153,6 @@ suite() {
   STUB_MATCH=recent
   run open-session.sh </dev/null
   expect "claudescope <open> <--session=$B>"
-  # the ESC/BEL of the fixture title are gone from the toast
   expect "<--body> <Matched by folder (no live session here): Add retry to uploader ]0;pwned  — $URL/$B>"
 
   new_case open-none
@@ -274,9 +252,6 @@ suite() {
   expect "<--body> <claudescope CLI not found. Set CLAUDESCOPE_BIN=/path/to/claudescope in $T/config/.env>"
   printf '# plugin config\nexport CLAUDESCOPE_BIN="%s"\n' "$T/cs/claudescope" >"$T/config/.env"
 
-  # --- the CLI path recorded at install -------------------------------------------
-  # A search that falls through must stop at the npm stub's prefix, never reach
-  # a real install in /opt/homebrew or /usr/local.
   mkdir -p "$T/npmprefix/bin"
   cp "$T/cs/claudescope" "$T/npmprefix/bin/claudescope"
   new_case cli-recorded
@@ -304,7 +279,6 @@ suite() {
   expect "claudescope <resolve> <--json> <--session=$A>"
   reject "npm <"
 
-  # Run from the state dir, where the relative record would resolve.
   new_case cli-recorded-relative
   printf '# plugin config\n' >"$T/config/.env"
   ln -s "$T/cs" "$T/state/cs"
@@ -334,12 +308,10 @@ suite() {
   rm -rf "$T/npmprefix"
   printf '# plugin config\nexport CLAUDESCOPE_BIN="%s"\n' "$T/cs/claudescope" >"$T/config/.env"
 
-  # --- action → popup ------------------------------------------------------------
   new_case open-pane
   run open-pane.sh search </dev/null
   expect "herdr <plugin> <pane> <open> <--plugin> <claudescope> <--entrypoint> <search> <--env> <CSH_SRC_PANE=w1:p1>"
 
-  # --- search popup with fzf ---------------------------------------------------
   new_case search-resume
   CSH_SRC_PANE=w1:p1 HERDR_PANE_ID=''
   answers "|$B"
@@ -347,7 +319,6 @@ suite() {
   expect "claudescope <sessions> <--project=-home-user-src-app> <--limit> <100> <--json>"
   expect "claudescope <session> <--tail> <1> <--json> <--> <$B>"
   expect "herdr <pane> <split> <w1:p1> <--direction> <right> <--cwd=$T/app> <--focus>"
-  # resumeCommand reaches herdr as ONE argv element
   expect "herdr <pane> <run> <w1:p9> <cd $T/app && codex resume $B>"
   expect "<--bind=change:reload(sh \"\$CSH_BIN/fzf-helper.sh\" rows {q})>"
   expect "<--bind=tab:execute-silent(sh \"\$CSH_BIN/fzf-helper.sh\" toggle)+reload(sh \"\$CSH_BIN/fzf-helper.sh\" rows {q})+transform-prompt(sh \"\$CSH_BIN/fzf-helper.sh\" prompt)>"
@@ -419,7 +390,6 @@ suite() {
   expect_out "n resume · f<n> fork"
   reject "fzf <--delimiter"
 
-  # --- fzf callbacks -------------------------------------------------------------
   new_case helper-rows
   mkdir -p "$T/tmp/h"
   printf '["%s"]\n' "$A" >"$T/tmp/h/live.json"
@@ -449,7 +419,6 @@ suite() {
   if grep -q "$(printf '\033')" "$T/out" || grep -q "$(printf '\007')" "$T/out"; then fail "preview control chars stripped"; else pass; fi
   expect_out "$(printf 'hello [31mred[0m\ttabbed')"
 
-  # --- search popup without fzf -------------------------------------------------
   new_case search-numbered
   WITH_FZF=0 CSH_SRC_PANE=w1:p1
   printf 'f2\no9\n/retry\n1\n' | run search.sh
@@ -477,7 +446,6 @@ suite() {
   title=$(env -i PATH="$T/tools:$(dirname "$JQ")" "$T/tools/sh" -c '. "$1/bin/lib.sh"; csh_row_title "$2"' x "$ROOT" "$row")
   if [ "$title" = "${a79}é" ]; then pass; else fail "title cut at 80 characters, not bytes: $title"; fi
 
-  # --- cost popup ---------------------------------------------------------------
   new_case cost
   printf 'q\n' | run cost.sh
   expect "claudescope <analytics> <--group-by> <project> <--project=-home-user-src-app> <--from=$STUB_D0> <--json>"
@@ -564,7 +532,6 @@ sys.exit(1)
   expect_out "Today           \$99.50   150k tokens · 777 responses"
   expect "claudescope <analytics> <--group-by> <project> <--from=$STUB_D0> <--json>"
   reject "--project"
-  # Tab has nothing to switch to, and the footer does not offer it
   reject_out "Tab project/all"
   expect_out "o open Claudescope · q close"
   if [ "$(count_log "<analytics>")" -eq 3 ]; then pass; else fail "no refetch on Tab without a project"; fi
@@ -579,10 +546,8 @@ sys.exit(1)
   expect "claudescope <analytics> <--group-by> <project> <--from=$STUB_D29> <--json>"
   expect "claudescope <sessions> <--sort> <recent> <--limit> <200> <--json>"
   expect_out "Last 7 days     \$99.50   2.1M tokens · 777 responses"
-  # all-projects top sessions: the same 7-day window, the project's name shown
   expect_out "other-proj     Other project migration"
   reject_out "Other project last month"
-  # the pane's own session section stays in both scopes
   if [ "$(grep -c 'This pane    Fix login redirect' "$T/out")" -eq 2 ]; then pass; else fail "this pane section in both scopes"; fi
 
   new_case cost-tab-cached
@@ -649,7 +614,6 @@ sys.exit(1)
   expect "<--body> <This claudescope is too old for the herdr plugin. Upgrade it: claudescope update>"
   reject "<sessions>"
 
-  # --- install-keys -------------------------------------------------------------
   BEGIN='# >>> claudescope herdr plugin keys >>>'
   BSTATE=$T/home/.local/state/herdr/plugins/claudescope
   new_case keys-fresh
@@ -805,7 +769,6 @@ EOF2
   expect "<--body> <claudescope key bindings: CLAUDESCOPE_KEY_COST is not a valid key; nothing written>"
   reject "<reload-config>"
 
-  # --- install-keys --build (the [[build]] hook: no herdr env at all) -----------
   new_case build-fresh
   run_build
   rc=$?
@@ -883,7 +846,6 @@ EOF2
   run install-keys.sh </dev/null
   cfg_has 'key = "prefix+y"'
 
-  # --- build.sh records the CLI path ------------------------------------------------
   new_case build-records-cli
   BUILD_PATH=$T/cs:$T/tools
   run_build

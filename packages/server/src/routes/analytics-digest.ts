@@ -1,19 +1,3 @@
-/**
- * GET /api/analytics/digest — a composed "week in review" over the sessions in
- * range (default: the last 7 days ending now). No schema of its own: it rolls
- * up the sessions/events/file_edits tables plus the shared error aggregation
- * (`errorSignalsByAgent`) and the streak helper (`computeStreaks`).
- *
- * Semantics, consistent with the rest of analytics:
- *  - Session-atomic range: a session belongs to the range its START falls in;
- *    all of its events/edits count with it.
- *  - Token/cost sums are session-level (already usage-deduped at derivation) —
- *    they naturally cover only agents that report usage.
- *  - Code impact reads canonical `file_edits` rows (fork-deduped at index time).
- *  - The streak is all-time (local days) as of the range end — momentum, not a
- *    range-bound stat.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type {
   DigestCountRow,
@@ -40,7 +24,6 @@ import { timestampParam } from '../params.js';
 
 const TOP_LIMIT = 5;
 
-/** Default range: the last 7 local calendar days ending now. */
 async function defaultRange(
   conn: DuckDBConnection,
   timeZone: string,
@@ -70,14 +53,11 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
     const from = timestampParam(req.query.from, 'from') ?? range.from;
     const to = timestampParam(req.query.to, 'to') ?? range.to;
 
-    // Shared (validated) bounds on the session start — a session belongs to the
-    // range its START falls in. Both bounds are always present (defaultRange).
     const machine = req.query.machine;
     const filters = await scopeFilters(conn, { from, to, timeZone, machine });
     const whereSql = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
     const scopedCte = `WITH scoped AS (SELECT * FROM sessions ${whereSql})`;
 
-    // Totals — session-level sums, plus canonical assistant responses.
     const totalsRaw = await queryRows(
       conn,
       `${scopedCte}
@@ -98,7 +78,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
        WHERE e.type = 'assistant' AND e.usage_canonical`,
     );
 
-    // Top projects by cost.
     const projectsRaw = await queryRows(
       conn,
       `${scopedCte}
@@ -127,7 +106,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
         return { key: rd.str('key', 'unknown'), count: rd.num('count') };
       });
 
-    // Model mix (canonical assistant responses per model).
     const models = await countRows(
       `${scopedCte}
        SELECT COALESCE(e.model, 'unknown') AS key, count(*) AS count
@@ -137,7 +115,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
       'digest-models',
     );
 
-    // Tool mix (unnest the CSV, same semantics as /api/analytics/tools).
     const topTools = await countRows(
       `${scopedCte}
        SELECT tool AS key, count(*) AS count
@@ -151,7 +128,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
       'digest-tools',
     );
 
-    // Sessions per agent.
     const agents = await countRows(
       `${scopedCte}
        SELECT COALESCE(connector_id, 'unknown') AS key, count(*) AS count
@@ -159,7 +135,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
       'digest-agents',
     );
 
-    // Biggest session by cost (tokens as tiebreak, e.g. a zero-cost corpus).
     const biggestRaw = await queryRows(
       conn,
       `${scopedCte}
@@ -179,7 +154,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
         })()
       : null;
 
-    // All-time prompt streak (local days) as of the range end, on the machine asked for.
     const streakMachine = machineFilter(machine, { sessionId: 'e.session_id' });
     const dayRows = await queryRows(
       conn,
@@ -200,7 +174,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
       readRow(todayRows[0] ?? {}, 'digest-today').str('day'),
     );
 
-    // Code impact over canonical file_edits (session-atomic, like everything else).
     const impactTotalsRaw = await queryRows(
       conn,
       `${scopedCte}
@@ -231,8 +204,6 @@ export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
       }),
     };
 
-    // Reliability — roll up the shared per-agent aggregation. Agents whose
-    // formats carry no error signal are listed, not zero-counted.
     const signals = await errorSignalsByAgent(conn, { from, to, timeZone, machine });
     const known = signals.filter((s) => s.toolErrors !== null);
     const errors: DigestErrors | null = known.length

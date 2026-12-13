@@ -12,13 +12,11 @@ process.env.CODEX_SESSIONS_DIR = codexDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
 let getConnection: typeof import('../src/db/duckdb.js').getConnection;
 let queryRows: typeof import('../src/db/duckdb.js').queryRows;
 let closeConnection: typeof import('../src/db/duckdb.js').closeConnection;
 
 beforeAll(async () => {
-  // Claude Code: one assistant message with two tool_use blocks (Edit, Bash).
   const projA = join(projectsDir, 'enc-projA');
   mkdirSync(projA, { recursive: true });
   const base = { sessionId: 'sessA', cwd: '/tmp/projA', gitBranch: 'main', version: '2.1.0' };
@@ -27,8 +25,6 @@ beforeAll(async () => {
     jsonl([
       { ...base, type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-01-01T10:00:00.000Z', isSidechain: false, message: { role: 'user', content: 'go' } },
       { ...base, type: 'assistant', uuid: 'a1', parentUuid: 'u1', timestamp: '2026-01-01T10:00:05.000Z', isSidechain: false, message: { role: 'assistant', model: 'claude-opus-4-8', id: 'm1', content: [{ type: 'tool_use', id: 't1', name: 'Edit', input: {} }, { type: 'tool_use', id: 't2', name: 'Bash', input: {} }], usage: { input_tokens: 10, output_tokens: 5 } } },
-      // Two typed spawns (Agent + legacy Task name) and one untyped one — the
-      // implicit general-purpose agent, which records nothing.
       { ...base, type: 'assistant', uuid: 'a2', parentUuid: 'a1', timestamp: '2026-01-01T10:00:06.000Z', isSidechain: false, message: { role: 'assistant', model: 'claude-opus-4-8', id: 'm2', content: [
         { type: 'tool_use', id: 't3', name: 'Agent', input: { description: 'Review', prompt: 'Review the diff', subagent_type: 'code-reviewer' } },
         { type: 'tool_use', id: 't4', name: 'Task', input: { description: 'Untyped', prompt: 'Look around' } },
@@ -37,7 +33,6 @@ beforeAll(async () => {
     ]),
   );
 
-  // Codex: a function_call that canonicalizes to Bash (shell), to prove cross-connector flow.
   mkdirSync(codexDir, { recursive: true });
   writeFileSync(
     join(codexDir, 'rollout-2026-01-01T10-00-00-019db3da-f840-7142-a548-5bd30f5fe572.jsonl'),
@@ -70,7 +65,6 @@ describe('tool_names indexing', () => {
 
   it('captures canonicalized tool names from the Codex connector', async () => {
     const conn = await getConnection();
-    // Codex `shell` function_call canonicalizes to Bash.
     const rows = await queryRows(
       conn,
       "SELECT tool_names FROM events WHERE type='assistant' AND tool_names <> '' AND session_id LIKE 'codex-%'",

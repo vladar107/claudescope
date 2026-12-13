@@ -1,18 +1,3 @@
-/**
- * Sync scheduler edges, against the fake S3 in a sandboxed state dir: one
- * push per interval however often the index changes, a tick during a run is
- * skipped and Push now joins it, status survives a module reload, errors land
- * as codes, stop silences a late run, Forget and Delete downloaded data
- * remove a mirror through the trash, and a target change asks for the
- * passphrase.
- *
- * Only setInterval/clearInterval are faked, so real HTTP to the fake S3
- * keeps working. A request held through `fake.onRequest` keeps a run in
- * flight. `reindex` and `pushOnce` are wrapped to count calls (a pass can
- * also be held in flight), `bucketBytes` can be held, and
- * `rename` can be made to fail for moves into the trash.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
@@ -25,7 +10,6 @@ import type { SyncKeys } from '../src/sync/envelope.js';
 import type { Manifest } from '../src/sync/format.js';
 
 const calls = vi.hoisted(() => ({ passes: 0, pushOnce: 0, cancelNextPush: false, failNextPush: null as Error | null }));
-/** While `held` is set, a pass reads as in flight and `reindex()` joins `held` instead of starting one. */
 const heldPass = vi.hoisted(() => ({ held: null as Promise<unknown> | null, joined: 0 }));
 const heldBytes = vi.hoisted(() => ({ held: null as Promise<void> | null, reached: 0 }));
 const renameFault = vi.hoisted(() => ({ intoDir: null as string | null, times: Infinity }));
@@ -129,8 +113,6 @@ const ENV = {
   pullInterval: 'CLAUDESCOPE_SYNC_PULL_INTERVAL_MS',
 } as const;
 
-
-/** Hold every request matching `match`; each one is released by its index, or all at once. */
 function holdEach(fake: FakeS3, match: (r: FakeRequest) => boolean) {
   const gates: (() => void)[] = [];
   fake.onRequest = (r) => (match(r) ? new Promise<void>((res) => gates.push(res)) : undefined);
@@ -149,9 +131,6 @@ const TIMED_OUT = 'timed out' as const;
 const within = <T,>(p: Promise<T>, ms = 3000): Promise<T | typeof TIMED_OUT> =>
   Promise.race([p, sleep(ms).then(() => TIMED_OUT)]) as Promise<T | typeof TIMED_OUT>;
 
-
-
-/** A fresh bucket set up as the sync target, with keys saved the way setup saves them. */
 async function connect(): Promise<{ bucket: Bucket; keys: SyncKeys }> {
   const bucket = await h.newBucket();
   process.env[ENV.endpoint] = bucket.fake.endpoint;
@@ -164,8 +143,6 @@ async function connect(): Promise<{ bucket: Bucket; keys: SyncKeys }> {
   return { bucket, keys: init.keys };
 }
 
-
-/** Another machine's push: one Claude Code session, sealed straight into the fake's store. */
 function seedMachine(fake: FakeS3, keys: SyncKeys): { id: string; sessionId: string } {
   const id = randomUUID();
   const sessionId = randomUUID();
@@ -227,7 +204,6 @@ afterEach(async () => {
   scheduler.stopSyncScheduler();
   vi.useRealTimers();
   settings.saveSettings({ syncDownload: null });
-  // A pass a test kicked must not outlive it: the next test's `await reindex()` would join it.
   heldPass.held = null;
   while (isReindexInFlight()) await reindex().catch(() => {});
 });
@@ -658,7 +634,6 @@ describe('pull, stop, forget, and delete', () => {
 
     renameFault.intoDir = null;
     vi.advanceTimersByTime(60_000);
-    // The tick renames the dir into the trash, then empties the trash: wait for both.
     await until(() => !existsSync(join(MIRROR_DIR, id)) && trashEntries().length === 0);
     expect(trashEntries()).toEqual([]);
   });
@@ -687,7 +662,6 @@ describe('pull, stop, forget, and delete', () => {
   });
 });
 
-// Last: after vi.resetModules, a dynamic import of a server module would open a second index connection.
 describe('a restart', () => {
   it('keeps the status across a module reload, and a reloaded process runs nothing', async () => {
     const { bucket } = await connect();

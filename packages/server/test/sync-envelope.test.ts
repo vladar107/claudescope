@@ -1,8 +1,3 @@
-/**
- * Sync encryption envelope: authentication must fail on every kind of
- * tampering the storage provider could attempt.
- */
-
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { beforeAll, describe, expect, it } from 'vitest';
 import {
@@ -17,14 +12,12 @@ import {
   type SyncKeys,
 } from '../src/sync/envelope.js';
 
-/** The legal floor, to keep the suite fast. */
 const FAST_KDF: KdfParams = { kdf: 'scrypt', N: 2 ** 15, r: 8, p: 1, salt: randomBytes(16).toString('base64') };
 const AAD: EnvelopeAad = {
   objectKey: 'v1/machines/00000000-0000-4000-8000-000000000000/seg/aa',
   machineId: '00000000-0000-4000-8000-000000000000',
   segmentIndex: 0,
 };
-/** `seal('golden')` under key 0x01…, nonce 0x02…, AAD of `v1/machines/m/manifest` (see the golden test). */
 const GOLDEN_HEX = '4353594e0102020202020202020202020260b9a52d2f3991fda09106f77dc5cd58a8d08254498e';
 const PLAINTEXT = Buffer.from('{"type":"user","message":"hello"}\n');
 
@@ -86,7 +79,6 @@ describe('envelope', () => {
     for (const weak of [{ N: 2 ** 14 }, { r: 7 }]) {
       await expect(deriveKeys('pw', { ...FAST_KDF, ...weak })).rejects.toBeInstanceOf(WeakKdfParamsError);
     }
-    // N=2^19 with r=8 needs 512 MiB, past the 256 MiB ceiling; p=5 is past the p ceiling.
     const badParams = [{ p: 0 }, { p: 5 }, { N: 2 ** 15 + 1 }, { N: 2 ** 19 }, { salt: 'c2hvcnQ=' }, { kdf: 'argon2' }];
     for (const bad of badParams) {
       await expect(deriveKeys('pw', { ...FAST_KDF, ...bad } as KdfParams)).rejects.toBeInstanceOf(
@@ -96,8 +88,6 @@ describe('envelope', () => {
   });
 
   it('matches the golden envelope layout and AAD encoding byte for byte', () => {
-    // The format spelled out independently of the module: magic "CSYN", version 1, 12-byte nonce,
-    // AES-256-GCM ciphertext, 16-byte tag; AAD = header || JSON ["claudescope-sync", 1, key, machine, index].
     const key = Buffer.alloc(32, 0x01);
     const nonce = Buffer.alloc(12, 0x02);
     const aad: EnvelopeAad = { objectKey: 'v1/machines/m/manifest', machineId: 'm', segmentIndex: -1 };

@@ -1,9 +1,3 @@
-/**
- * "Continue session" command construction. The bug-prone edge is shell-quoting
- * an arbitrary cwd (injection safety); the rest verifies the per-connector
- * resume/fork verbs and the assembled ResumeInfo.
- */
-
 import { describe, expect, it } from 'vitest';
 import { buildResumeInfo, displayCommand, shQuote } from '../src/connectors/resume.js';
 import { connectorById, connectors } from '../src/connectors/registry.js';
@@ -24,7 +18,6 @@ describe('shQuote', () => {
 
   it('neutralizes an embedded single quote (injection safety)', () => {
     expect(shQuote("O'Brien")).toBe("'O'\\''Brien'");
-    // A cwd crafted to break out and run a command stays inert inside the quotes.
     expect(shQuote("/tmp/a'; rm -rf ~ #")).toBe("'/tmp/a'\\''; rm -rf ~ #'");
   });
 });
@@ -39,7 +32,6 @@ describe('displayCommand', () => {
   it('quotes a hostile cwd so nothing executes', () => {
     const cmd = displayCommand("/tmp/a'; rm -rf ~ #", ['claude', '--resume', 'id']);
     expect(cmd).toBe("cd '/tmp/a'\\''; rm -rf ~ #' && claude --resume id");
-    // The injected `rm` is inside the quoted cd argument, not a second command.
     expect(cmd).not.toContain('&& rm');
   });
 });
@@ -68,7 +60,6 @@ describe('connector resumeSpec', () => {
     expect(specOf('codex')?.forkArgv).toEqual(['codex', 'fork', 'SID']);
     expect(specOf('opencode')?.forkArgv).toEqual(['opencode', '--session', 'SID', '--fork']);
     expect(specOf('pi')?.forkArgv).toEqual(['pi', '--fork', 'SID']);
-    // Copilot's only fork is a broken in-session slash command; Junie has none.
     expect(specOf('copilot')?.forkArgv).toBeUndefined();
     expect(specOf('junie')?.forkArgv).toBeUndefined();
   });

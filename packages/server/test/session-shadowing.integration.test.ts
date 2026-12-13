@@ -1,18 +1,3 @@
-/**
- * One copy per session wins: when the same session id is indexed from files
- * of two machines, only the higher-priority machine's copy counts (local
- * first, then remote by machine id ascending).
- *
- * The edges that matter:
- *   - both load orders end at exactly the local-only index (transcript,
- *     counts, cost, size), and a losing load never overwrites the title;
- *   - a session spread over several files (Claude Code subagent files, a
- *     Codex child rollout re-keyed under its root thread) loses as a unit;
- *   - removing the winning copy brings the shadowed one back, even when the
- *     shadowed copy's root fails discovery on the removal pass;
- *   - between two remote copies the lower machine id wins.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -62,11 +47,6 @@ const ts = (s: number): string => new Date(Date.UTC(2026, 5, 3, 9, 0, s)).toISOS
 const claudeRoot = (machine: string | null): string =>
   machine === null ? box.localRoots['claude-code'] : mirrorRoot(box.mirrorDir, machine, 'claude-code');
 
-/**
- * A Claude Code session: main transcript with a title, a tool call, and an
- * `Agent` spawn, plus (optionally) its subagent file. `extra` adds a turn so
- * two copies differ in every count. Returns every path written.
- */
 function writeClaudeSession(
   root: string,
   id: string,
@@ -127,7 +107,6 @@ function writeClaudeSession(
   return paths;
 }
 
-/** Everything a reader sees of one session: its derived row and its transcript. */
 async function view(id: string): Promise<{ row: Record<string, unknown>; detail: unknown }> {
   const found = await rows(`
     SELECT id, title, message_count, tool_call_count, total_tokens, total_cost_usd,

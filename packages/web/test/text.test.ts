@@ -100,7 +100,6 @@ describe('stripAnsi', () => {
 
 describe('parseCommandTurn', () => {
   it('parses a slash command with empty args', () => {
-    // The redundant <command-message> and the 12-space indentation are dropped.
     const raw =
       '<command-name>/clear</command-name>\n            <command-message>clear</command-message>\n            <command-args></command-args>';
     expect(parseCommandTurn(raw)).toEqual({ kind: 'slash', name: '/clear', args: '' });
@@ -152,7 +151,6 @@ describe('parseCommandTurn', () => {
   });
 
   it('returns null for non-command text and plain-text slash (other agents)', () => {
-    // pi stores `/exit` as plain text, not a tag — must not be mistaken for a command turn.
     expect(parseCommandTurn('/exit')).toBeNull();
     expect(parseCommandTurn('please fix the bug')).toBeNull();
     expect(parseCommandTurn('<system-reminder>noise</system-reminder>')).toBeNull();

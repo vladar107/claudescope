@@ -1,25 +1,3 @@
-/**
- * `file_edits` extraction + code-impact analytics integration tests — the
- * bug-prone domain edges, per the repo test doctrine:
- *
- *  1. Fork dedup — forking a Claude session copies the whole history (uuids and
- *     tool_use ids preserved, `forkedFrom` marker set). Both sessions' edits
- *     land in `file_edits`, but only the ORIGINAL's rows are `edit_canonical`,
- *     so /api/analytics/impact counts each edit once.
- *  2. Codex apply_patch fan-out — one `custom_tool_call` touching N files fans
- *     out to canonical Write/MultiEdit blocks per file; each must land as its
- *     own row with exact LCS add/del counts.
- *  3. `tool_error_count` — Claude Code counts `is_error` tool_results in SQL
- *     (0 when none); Codex counts in TS at normalize time.
- *  4. Incremental correctness — editing a source file re-extracts its session's
- *     rows (clean replace, no duplicates); deleting the original re-elects the
- *     surviving fork copy.
- *
- * (Junie's full-file-diff counts and NULL tool_error_count, and Copilot's
- * denied-edit exclusion, are asserted in their own connector suites, which
- * already carry those fixtures.)
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -47,7 +25,6 @@ const execApplyPatch = (patch: string): string =>
 
 const CWD = '/tmp/feditsproj';
 
-/** An assistant line carrying tool_use blocks (Claude transcript shape). */
 function asst(opts: {
   uuid: string;
   parentUuid: string | null;
@@ -70,7 +47,6 @@ function asst(opts: {
   return line;
 }
 
-/** A user line whose content is tool_result blocks (or plain text). */
 function user(opts: {
   uuid: string;
   parentUuid: string | null;
@@ -93,11 +69,6 @@ function user(opts: {
   return line;
 }
 
-/**
- * The original Claude session: one Edit (2 adds / 1 del), a failing Bash
- * (is_error tool_result), and one Write (3 adds). The fork copy repeats the
- * same lines under a new session id with `forkedFrom` markers.
- */
 function claudeLines(sessionId: string, forkedFrom?: string): unknown[] {
   const fork = forkedFrom
     ? (uuid: string) => ({ forkedFrom: { sessionId: forkedFrom, messageUuid: uuid } })
@@ -141,8 +112,6 @@ function writeFixtures(): void {
   writeFileSync(join(proj, 'sessOrig.jsonl'), jsonl(claudeLines('sessOrig')));
   writeFileSync(join(proj, 'sessFork.jsonl'), jsonl(claudeLines('sessFork', 'sessOrig')));
 
-  // Codex rollout: one current exec-wrapped apply_patch fanning out to TWO files
-  // (Add + Update) and one legacy direct patch — per-file rows with exact counts.
   const dir = join(codexDir, '2026', '01', '01');
   mkdirSync(dir, { recursive: true });
   writeFileSync(
@@ -162,8 +131,6 @@ function writeFixtures(): void {
     ]),
   );
 
-  // Junie: stores the FULL before/after file per change — the extraction must
-  // record the exact one-line diff, not whole-file counts.
   const JUNIE_ID = 'session-260101-100000-fedits';
   const before = Array.from({ length: 10 }, (_, i) => `line ${i}`).join('\n') + '\n';
   const after = before.replace('line 5', 'line five');
@@ -191,8 +158,6 @@ function writeFixtures(): void {
     ]),
   );
 
-  // Copilot: a successful edit lands; a DENIED edit stays under its raw name
-  // (only-successful-edits normalization rule) and must NOT produce a row.
   let evtId = 0;
   const cev = (type: string, data: unknown) => ({ type, data, id: `e${evtId++}`, timestamp: ts(evtId), parentId: null });
   mkdirSync(join(copilotDir, 'cfe'), { recursive: true });
@@ -272,9 +237,7 @@ describe('file_edits extraction', () => {
       `SELECT session_id, file_path, edit_canonical FROM file_edits
        WHERE session_id IN ('sessOrig', 'sessFork') ORDER BY session_id, file_path`,
     );
-    // Both sessions carry both edits (2 each)…
     expect(rows).toHaveLength(4);
-    // …but only the original's are canonical.
     for (const r of rows) {
       expect(Boolean(r.edit_canonical)).toBe(r.session_id === 'sessOrig');
     }
@@ -287,7 +250,7 @@ describe('file_edits extraction', () => {
        WHERE session_id = 'session-260101-100000-fedits'`,
     );
     expect(rows.map((r) => [r.file_path, Number(r.additions), Number(r.deletions)])).toEqual([
-      ['src/big.ts', 1, 1], // one changed line in a 10-line file
+      ['src/big.ts', 1, 1],
     ]);
   });
 
@@ -316,7 +279,7 @@ describe('file_edits extraction', () => {
               count(*) FILTER (WHERE tool_error_count IS NULL) AS nulls
        FROM events WHERE session_id = 'sessOrig'`,
     );
-    expect(Number(claude[0]!.errs)).toBe(1); // the failing Bash
+    expect(Number(claude[0]!.errs)).toBe(1);
     expect(Number(claude[0]!.nulls)).toBe(0);
 
     const codex = await queryRows(
@@ -334,11 +297,9 @@ describe('GET /api/analytics/impact', () => {
     if (res.statusCode !== 200) console.error('impact route error:', res.body);
     const body = res.json();
     const claude = body.rows.find((r: { key: string }) => r.key === 'claude-code');
-    // Only sessOrig's rows count: Edit (+2/−1) + Write (+3/−0).
     expect(claude).toMatchObject({ additions: 5, deletions: 1, edits: 2, filesTouched: 2, sessions: 1 });
     const codex = body.rows.find((r: { key: string }) => r.key === 'codex');
     expect(codex).toMatchObject({ additions: 4, deletions: 2, edits: 3, filesTouched: 3, sessions: 1 });
-    // claude 5/1 + codex 4/2 + junie 1/1 + copilot 1/1, forked copies excluded.
     expect(body.totals).toMatchObject({ additions: 11, deletions: 5, edits: 7, filesTouched: 7 });
   });
 
@@ -360,8 +321,6 @@ describe('GET /api/analytics/impact', () => {
 
 describe('incremental re-extraction', () => {
   it('replaces a changed session cleanly and re-elects after the original is deleted', async () => {
-    // Append another Write to the FORK file: its session re-extracts (no dupes),
-    // and the new (un-forked) edit is canonical because only the fork has it.
     const proj = join(projectsDir, 'enc-fedits');
     const extra = asst({
       uuid: 'a9', parentUuid: 'a5', sessionId: 'sessFork', timestamp: ts(9),
@@ -381,13 +340,11 @@ describe('incremental re-extraction', () => {
       conn,
       `SELECT file_path, edit_canonical FROM file_edits WHERE session_id = 'sessFork' ORDER BY file_path`,
     );
-    expect(fork).toHaveLength(3); // clean replace: 2 copied + 1 new, no dupes
+    expect(fork).toHaveLength(3);
     expect(fork.filter((r) => Boolean(r.edit_canonical)).map((r) => r.file_path)).toEqual([
       `${CWD}/fresh.ts`,
     ]);
 
-    // Delete the original file: the fork's copies must be re-elected canonical
-    // (the impact numbers re-attach to the surviving session).
     rmSync(join(proj, 'sessOrig.jsonl'));
     await reindex();
     const after = await queryRows(

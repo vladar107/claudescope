@@ -1,14 +1,3 @@
-/**
- * Settings → Sync tab: backend, secret, passphrase, machine name, download,
- * intervals, the per-project upload list, status, and the sync actions.
- *
- * Registry settings (group `sync`) stay in the page's draft and are saved by
- * Save Changes. Everything else (secret, passphrase, projects, runs, purge,
- * forget, mirror delete) is an immediate call to `/api/sync/*`. Calls that
- * reach the bucket are disabled while a sync row is unsaved, so they never
- * run against a target the user is still editing.
- */
-
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Download, Upload } from 'lucide-react';
 import type {
@@ -27,7 +16,6 @@ import { ConfirmDialog, ErrorBox, SearchField, Spinner } from '../../components'
 import { formatBytes, timeAgo } from '../browse/format.js';
 import { SettingRow } from './SettingRow.js';
 
-/** Fixed text per API error code: a response body is never rendered as-is. */
 const API_ERROR_TEXT: Record<SyncApiErrorCode, string> = {
   'invalid-body': 'The request was malformed.',
   'not-configured': 'Sync is not configured yet.',
@@ -62,9 +50,7 @@ const MISSING_LABEL: Record<SyncMissing, string> = {
   passphrase: 'passphrase',
 };
 
-/** The server's floor for a new bucket's passphrase (`MIN_NEW_PASSPHRASE_CHARS`). */
 const MIN_NEW_PASSPHRASE_CHARS = 12;
-/** How long a Push now / Pull now is watched for its outcome. */
 const WATCH_MS = 120_000;
 const POLL_ACTIVE_MS = 2_000;
 const POLL_IDLE_MS = 15_000;
@@ -82,7 +68,6 @@ function syncErrorText(e: SyncError): string {
   return e.s3Code ? `${e.message} (${e.s3Code}${e.httpStatus ? `, HTTP ${e.httpStatus}` : ''})` : e.message;
 }
 
-/** The fixed message for a failed `/api/sync` call, plus its error code. */
 function describeFailure(err: unknown): { code?: SyncApiErrorCode; text: string } {
   if (err instanceof ApiError) {
     try {
@@ -95,15 +80,12 @@ function describeFailure(err: unknown): { code?: SyncApiErrorCode; text: string 
         }
         return { code: body.error, text };
       }
-    } catch {
-      // Not a sync error body: fall through to the status line.
-    }
+    } catch {}
     return { text: `Request failed (HTTP ${err.status}).` };
   }
   return { text: 'Request failed: the server could not be reached.' };
 }
 
-/** Marks a direction's latest outcome, so a watch can tell when a run has ended. */
 function outcomeMark(sync: SyncResponse, dir: Direction): string {
   const s = sync.status;
   return dir === 'push'
@@ -124,14 +106,12 @@ function NoticeLine({ notice, section }: { notice: Notice | null; section: Secti
 }
 
 export interface SyncTabProps {
-  /** The registry settings of group `sync`. */
   rows: EditableSetting[];
   draft: Record<string, SettingValue>;
   fieldErrors: Record<string, string>;
   dirtyKeys: ReadonlySet<string>;
   onChange: (key: string, value: SettingValue) => void;
   baselineOf: (s: EditableSetting) => SettingValue;
-  /** Bumped after every settings save, so the tab refetches its status. */
   settingsRevision: number;
 }
 
@@ -163,8 +143,6 @@ export function SyncTab({
   const [projectFilter, setProjectFilter] = useState('');
   const [uploadedOnly, setUploadedOnly] = useState(false);
 
-  // Every fetch and mutation takes a ticket; only a result newer than the last
-  // one applied lands, so a poll started before an action can't revert it.
   const ticketRef = useRef(0);
   const appliedRef = useRef(0);
   const busyRef = useRef(false);
@@ -177,7 +155,7 @@ export function SyncTab({
   }, []);
 
   const refresh = useCallback(async () => {
-    if (busyRef.current) return; // the mutation's own response is fresher
+    if (busyRef.current) return;
     const ticket = ++ticketRef.current;
     try {
       apply(ticket, await api.getSync());
@@ -186,7 +164,6 @@ export function SyncTab({
     }
   }, [apply]);
 
-  /** Run one mutation: applies its response, or shows its fixed error text. */
   const mutate = useCallback(
     async (
       name: string,
@@ -239,8 +216,6 @@ export function SyncTab({
   const running = sync ? sync.status.running.push || sync.status.running.pull || sync.status.running.purge : false;
   const active = running || watch !== null;
 
-  // Self-rescheduling, so a failed or skipped poll never ends the loop; a
-  // hidden tab idles until visibilitychange (the StatusProvider pattern).
   useEffect(() => {
     let cancelled = false;
     let timer: number | undefined;
@@ -273,7 +248,6 @@ export function SyncTab({
     if (outcomeMark(sync, watch.dir) !== watch.mark) setWatch(null);
   }, [sync, watch]);
 
-  // Ends a watch whose polls keep failing, so the fast cadence can't run forever.
   useEffect(() => {
     if (!watch) return;
     const t = window.setTimeout(() => setWatch(null), Math.max(0, watch.until - Date.now()));
@@ -303,7 +277,6 @@ export function SyncTab({
     return (id: string) => names.get(id) ?? id.slice(0, 8);
   }, [machines, sync]);
 
-  /** Projects with sessions from this machine: only those have anything to upload. */
   const localProjects = useMemo(() => {
     if (!projects || !sync) return [];
     const list: ProjectRow[] = [];
@@ -339,7 +312,6 @@ export function SyncTab({
   const downloadRow = row('syncDownload');
   const downloadForced = downloadRow?.source === 'env' && downloadRow.effective === true;
 
-  // The tab that started a purge never polls during it, so its own request counts too.
   const purging = busy === 'purge' || status.running.purge;
   const chip = purging
     ? { cls: 'indexing', label: 'PURGING' }
@@ -388,8 +360,6 @@ export function SyncTab({
     );
     if (result.ok) clearPassphrase();
     else if (!create && result.code === 'not-initialized') {
-      // The server checks the length only with `create`, so a short passphrase
-      // would open a confirm step that can only fail.
       if (passphrase.trim() === '' || [...passphrase].length < MIN_NEW_PASSPHRASE_CHARS) {
         setNotice({
           section: 'passphrase',
@@ -416,7 +386,6 @@ export function SyncTab({
       return res;
     });
     if (purged) setNotice({ section: 'purge', text: purged, error: false });
-    // A failed purge has still switched every project off.
     if (!outcome.ok) void refresh();
     setPurgeOpen(false);
   };
@@ -432,7 +401,6 @@ export function SyncTab({
     !filter || name.toLowerCase().includes(filter) || cwd.toLowerCase().includes(filter);
   const knownCwds = new Set(localProjects.map((p) => p.cwd));
   const orphanCount = sync.projects.filter((cwd) => !knownCwds.has(cwd)).length;
-  // An opted cwd with no project here (moved, renamed, pruned) stays listed so it can be unticked.
   const optedRows = [
     ...localProjects.filter((p) => opted.has(p.cwd)),
     ...sync.projects
@@ -485,7 +453,6 @@ export function SyncTab({
 
   return (
     <div id="panel-sync" role="tabpanel" aria-labelledby="tab-sync" className="tv-settings__panel tv-sync">
-      {/* ---- Status + actions --------------------------------------------- */}
       <section className="tv-settings__section">
         <div className="tv-settings__section-head">
           <div>
@@ -608,7 +575,6 @@ export function SyncTab({
         </div>
       </section>
 
-      {/* ---- Backend | Passphrase ------------------------------------------ */}
       <div className="tv-settings__grid2">
         <section className="tv-card tv-settings__card">
           <h2 className="tv-settings__card-title">Storage Backend</h2>
@@ -782,7 +748,6 @@ export function SyncTab({
         </section>
       </div>
 
-      {/* ---- This machine | Schedule --------------------------------------- */}
       <div className="tv-settings__grid2">
         <section className="tv-card tv-settings__card">
           <h2 className="tv-settings__card-title">This Machine</h2>
@@ -808,7 +773,6 @@ export function SyncTab({
         </section>
       </div>
 
-      {/* ---- Upload list -------------------------------------------------- */}
       <section className="tv-card tv-settings__card">
         <div className="tv-settings__card-head">
           <h2 className="tv-settings__card-title">Projects to Upload</h2>
@@ -897,7 +861,6 @@ export function SyncTab({
         </div>
       </section>
 
-      {/* ---- Download + machines + danger --------------------------------- */}
       <section className="tv-card tv-settings__card">
         <h2 className="tv-settings__card-title">Download</h2>
         <div className="tv-settings__grid2">

@@ -100,8 +100,6 @@ describe('orderSubagentRunsDepthFirst', () => {
     const parent = subagentRun('parent', 'Explore X');
     const unlinked = subagentRun('unlinked', 'separate task');
     const child = subagentRun('child', 'nested probe', 'parent');
-    // The child is listed AFTER the unrelated root run — it must still be
-    // promoted to sit right after its own parent, not stay where it was.
     expect(orderSubagentRunsDepthFirst([parent, unlinked, child]).map((r) => r.agentId)).toEqual([
       'parent',
       'child',
@@ -135,7 +133,7 @@ describe('sessionToMarkdown — nested subagents', () => {
   const data: SessionDetailResponse = {
     meta: baseMeta,
     thread: [],
-    subagents: [childRun, parentRun], // list order is not depth-first
+    subagents: [childRun, parentRun],
   };
 
   it('orders runs depth-first and labels the nested one with its parent', () => {

@@ -1,17 +1,9 @@
-/**
- * Week-in-review digest (Analytics → Digest): stat cards + short lists over
- * the selected range, with a "Copy as Markdown" button that emits the exact
- * document `claudescope digest` prints (shared renderer in
- * `@claudescope/shared`). Range presets set the page's from/to inputs, so the
- * digest range and the shared date fields stay one source of truth.
- */
 import { useState } from 'react';
 import type { DigestResponse } from '@claudescope/shared';
 import { digestToMarkdown } from '@claudescope/shared';
 import { AgentBadge } from '../../components/index.js';
 import { formatCount, formatCost, formatPct } from './format.js';
 
-/** Monday of the week containing `d` (local). */
 function mondayOf(d: Date): Date {
   const out = new Date(d);
   out.setDate(d.getDate() - ((d.getDay() + 6) % 7));
@@ -26,7 +18,6 @@ export interface DigestPreset {
   to: string;
 }
 
-/** "This week" (Monday → today) and "Last week" (previous Monday → Sunday). */
 function digestPresets(now = new Date()): DigestPreset[] {
   const monday = mondayOf(now);
   const lastMonday = new Date(monday);

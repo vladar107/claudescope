@@ -1,5 +1,3 @@
-/** Reusable rendering + UI components shared across feature pages. */
-
 export { Markdown, type MarkdownProps } from './Markdown.js';
 export { ClampedText, type ClampedTextProps } from './ClampedText.js';
 export { Collapsible, type CollapsibleProps } from './Collapsible.js';

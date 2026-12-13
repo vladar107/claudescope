@@ -1,12 +1,3 @@
-/**
- * Sync configuration edges: env beats file for a sync scalar and the secret,
- * keys never cross targets (not by hash, not by a copied file), torn files
- * read as unset, files are owner-only, and the sync intervals' own minimum.
- *
- * CLAUDESCOPE_HOME is pointed at a temp dir before the modules are imported
- * (the state paths are computed at import time).
- */
-
 import { afterAll, beforeEach, describe, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';

@@ -43,13 +43,9 @@ import {
 import { TIME_ZONE, todayInTimeZone } from '../analytics/format.js';
 import './live.css';
 
-/** Refetch cadence while something is working and the tab is visible. */
 const FAST_REFRESH_MS = 2_500;
-/** Refetch cadence otherwise, and after a failed fetch (sessions still age out without a data change). */
 const SLOW_REFRESH_MS = 30_000;
-/** Refetch cadence while the tab is hidden and idle notifications are on. */
 const HIDDEN_NOTIFY_REFRESH_MS = 15_000;
-/** Re-render cadence for the relative ages. */
 const TICK_MS = 1_000;
 const MINUTE_MS = 60_000;
 const MAX_RUN_LINES = 5;
@@ -74,11 +70,6 @@ function isWorking(live: LiveSession): boolean {
   return RUNNING.includes(live.state);
 }
 
-/**
- * Live view: sessions written to within a window, each with an inferred state.
- * "Possibly stuck" is derived here from the write timestamps, never from the
- * server, and says only that nothing was written — not why.
- */
 export function LivePage() {
   const { indexer, dataVersion } = useServerStatus();
   const navigate = useNavigate();
@@ -110,7 +101,6 @@ export function LivePage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  /** The only fetch path: a new call supersedes (aborts) whatever is in flight. */
   const refresh = useCallback(
     (silent: boolean) => {
       inflight.current?.abort();
@@ -133,7 +123,6 @@ export function LivePage() {
         })
         .catch((err: unknown) => {
           if (controller.signal.aborted) return;
-          // A silent failure keeps the cards on screen; it surfaces only when there is nothing to show.
           if (!silent || !hasData.current) setError(err);
           setFailed(true);
           setLoading(false);
@@ -154,8 +143,6 @@ export function LivePage() {
 
   const working = useMemo(() => (data?.sessions ?? []).some(isWorking), [data]);
 
-  // One timer chained off each settled fetch, so requests never overlap and a failure backs off.
-  // A hidden tab stops polling unless notifications are on: idle transitions are only seen by polling.
   useEffect(() => {
     const hidden = document.visibilityState !== 'visible';
     const delay = hidden ? HIDDEN_NOTIFY_REFRESH_MS : !failed && working ? FAST_REFRESH_MS : SLOW_REFRESH_MS;
@@ -175,7 +162,6 @@ export function LivePage() {
 
   useDataVersionRefetch(() => refresh(true));
 
-  // Today's totals follow the index (dataVersion) and the local date, never the 2.5 s poll.
   const nowMinute = Math.floor(now / MINUTE_MS);
   const todayDate = useMemo(() => todayInTimeZone(), [nowMinute]);
   useEffect(() => {
@@ -193,8 +179,6 @@ export function LivePage() {
     return () => controller.abort();
   }, [dataVersion, todayDate]);
 
-  // Permission can be revoked in the browser after opting in: drop the opt-in rather than keep
-  // polling a hidden tab for notifications that can no longer fire.
   useEffect(() => {
     const check = () => {
       if (!notifyRef.current) return;
@@ -208,7 +192,6 @@ export function LivePage() {
     return () => document.removeEventListener('visibilitychange', check);
   }, []);
 
-  // Transitions are observed between successive responses; the first one is only recorded.
   const prevStates = useRef<Map<string, LiveSession['state']> | null>(null);
   const hiddenIdle = useRef(0);
   const baseTitle = useRef<string | null>(null);
@@ -537,7 +520,6 @@ interface RunLine {
   depth: number;
 }
 
-/** Active runs, each nested run directly under its (active) parent. */
 function runLines(runs: LiveRun[]): RunLine[] {
   const active = runs.filter((r) => r.active);
   const ids = new Set(active.map((r) => r.agentId));

@@ -51,7 +51,6 @@ interface Lane {
   run?: LiveRun;
 }
 
-/** `main` first, then each run under its parent (else main) in the server's order. */
 function buildLanes(live: LiveSession): Lane[] {
   const ids = new Set(live.runs.map((r) => r.agentId));
   const lanes: Lane[] = [{ id: MAIN, name: MAIN, depth: 0 }];
@@ -79,7 +78,6 @@ function clock(at?: number): string {
   });
 }
 
-/** Messages can share an anchor (merged Codex calls, Workflow spawns), so the key counts repeats. */
 function messageKeys(messages: AgentMessage[]): string[] {
   const seen = new Map<string, number>();
   return messages.map((m) => {
@@ -90,14 +88,12 @@ function messageKeys(messages: AgentMessage[]): string[] {
   });
 }
 
-/** Run items live inside collapsed panels that are not mounted, so a run's items deep-link to its spawn block. */
 function transcriptHref(sessionId: string, m: AgentMessage): string | undefined {
   const base = `/sessions/${encodeURIComponent(sessionId)}`;
   if (m.anchorAgentId) return `${base}#subagent-${encodeURIComponent(m.anchorAgentId)}`;
   return m.anchorUuid ? `${base}#${encodeURIComponent(m.anchorUuid)}` : undefined;
 }
 
-/** Focus view of one live session: its agent tree and the messages between agents. */
 export function LiveFocusPage() {
   const { sessionId = '' } = useParams<{ sessionId: string }>();
   const [data, setData] = useState<LiveSessionDetail | null>(null);
@@ -119,7 +115,6 @@ export function LiveFocusPage() {
     return () => window.clearInterval(timer);
   }, []);
 
-  /** The only fetch path: a new call supersedes (aborts) whatever is in flight. */
   const refresh = useCallback(
     (silent: boolean) => {
       inflight.current?.abort();

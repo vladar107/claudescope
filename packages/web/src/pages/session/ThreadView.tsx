@@ -32,29 +32,14 @@ import {
 import { SessionSearchContext } from './SearchContext.js';
 import { blockRevealId } from './search.js';
 
-/** DOM id for a subagent block, used as the jump-menu / deep-link anchor. */
 function subagentAnchor(agentId: string): string {
   return `subagent-${agentId}`;
 }
 
-/**
- * Hop limit for walks over `parentAgentId` chains. The server serves acyclic
- * chains (it unlinks a run that closes a cycle), so this only bounds a corrupt
- * or hand-edited payload.
- */
 const MAX_PARENT_HOPS = 32;
 
-/**
- * How many subagent panels the current one is nested inside. The server
- * breaks parent cycles, so this only caps a corrupt payload — a stack
- * overflow would take the whole tab down instead of one panel.
- */
 const NestDepthContext = createContext(0);
 
-/**
- * Ancestor run ids of `run`, nearest first — the runs whose threads it renders
- * inside. Empty for a run spawned from the main thread or left unlinked.
- */
 export function ancestorRunIds(run: SubagentRun, runById: Map<string, SubagentRun>): string[] {
   const out: string[] = [];
   let cur = run;
@@ -67,12 +52,6 @@ export function ancestorRunIds(run: SubagentRun, runById: Map<string, SubagentRu
   return out;
 }
 
-/**
- * Runs in depth-first order — each run followed by the ones it spawned — with
- * the nesting depth of each. A run whose parent isn't in the list (windowed
- * reads keep ancestors, but be defensive) is treated as a root, and any run a
- * broken chain would otherwise hide is appended flat rather than dropped.
- */
 function nestedRunOrder(runs: SubagentRun[]): { run: SubagentRun; depth: number }[] {
   const known = new Set(runs.map((r) => r.agentId));
   const childrenOf = new Map<string, SubagentRun[]>();
@@ -104,7 +83,6 @@ function nestedRunOrder(runs: SubagentRun[]): { run: SubagentRun; depth: number 
   return out;
 }
 
-/** Track the current location hash (decoded), updating on hashchange. */
 export function useHashTarget(): string {
   const read = () =>
     typeof window !== 'undefined' ? decodeURIComponent(window.location.hash.slice(1)) : '';
@@ -117,17 +95,13 @@ export function useHashTarget(): string {
   return hash;
 }
 
-/** Render an ordered list of turns, nesting subagent runs at their spawn point. */
 export function ThreadList({
   items,
   subagentsByToolUseId,
 }: {
   items: ThreadItem[];
-  /** tool_use id → the subagent run(s) it spawned (Workflow fans out to many). */
   subagentsByToolUseId?: Map<string, SubagentRun[]>;
 }) {
-  // A compaction divider is a sibling of the turn it precedes (never nested in
-  // it, and never carrying its `id`), so anchors and deep links are untouched.
   return (
     <>
       {items.flatMap((item) => [
@@ -140,11 +114,6 @@ export function ThreadList({
   );
 }
 
-/**
- * Memoized: turns are immutable for the life of a session payload, so finder
- * steps and hash changes never re-render the whole list — the reveal context
- * is read in {@link RevealableBlock} below, and the hash in SubagentBlock.
- */
 const Turn = memo(function Turn({
   item,
   subagentsByToolUseId,
@@ -152,16 +121,12 @@ const Turn = memo(function Turn({
   item: ThreadItem;
   subagentsByToolUseId?: Map<string, SubagentRun[]>;
 }) {
-  // Claude Code's 2025 compaction format replaces the context with a summary
-  // carried by this very turn — it reads as harness output, not as a person.
   if (item.compaction?.isSummaryTurn && item.blocks.every((b) => b.kind === 'text')) {
     return (
       <SystemTurn item={item} label="Compaction summary" subtitle="replaced the compacted context" />
     );
   }
 
-  // Harness-injected user turns (task notifications, bash I/O, slash-command
-  // output) are noise in the conversation — collapse them behind a label.
   const systemLabel = item.role === 'user' ? classifySystemTurn(item) : null;
   if (systemLabel) return <SystemTurn item={item} label={systemLabel} />;
 
@@ -217,11 +182,6 @@ const Turn = memo(function Turn({
   );
 });
 
-/**
- * Thin per-block wrapper that subscribes to the finder reveal context, so a
- * finder step re-renders only these wrappers — the memoized ThreadBlockView
- * bails out everywhere except the block whose `forceOpen` actually flipped.
- */
 function RevealableBlock({
   blockId,
   block,
@@ -234,10 +194,6 @@ function RevealableBlock({
   const { blockIds } = useContext(SessionSearchContext);
   return (
     <div className="tv-block" data-block-id={blockId}>
-      {/* A throw while rendering one block (markdown/Shiki/diff over arbitrary
-          transcript content) degrades to an in-place notice; the rest of the
-          thread keeps rendering. Boundary stays inside .tv-block so the finder's
-          DOM queries still resolve. */}
       <ErrorBoundary
         resetKeys={[block]}
         fallback={(error) => <ErrorBox error={error} title="This block failed to render" />}
@@ -248,14 +204,11 @@ function RevealableBlock({
   );
 }
 
-/** The combined text of a turn's text blocks. */
 function turnText(item: ThreadItem): string {
   return item.blocks.map((b) => (b.kind === 'text' ? b.text : '')).join('');
 }
 
-/** Return a label if this user turn is harness/system noise, else null. */
 function classifySystemTurn(item: ThreadItem): string | null {
-  // Only plain-text turns (no tools/attachments) qualify.
   if (item.blocks.some((b) => b.kind === 'tool' || b.kind === 'attachment')) return null;
   const text = turnText(item);
   if (
@@ -267,7 +220,6 @@ function classifySystemTurn(item: ThreadItem): string | null {
   return classifySystemText(text);
 }
 
-/** Compact, collapsed-by-default rendering for a harness/system user turn. */
 function SystemTurn({
   item,
   label,
@@ -275,13 +227,9 @@ function SystemTurn({
 }: {
   item: ThreadItem;
   label: string;
-  /** Overrides the default "system / harness message" line. */
   subtitle?: ReactNode;
 }) {
   const text = turnText(item);
-  // Claude Code wraps slash/bash turns in XML-style tags; parse them into clean
-  // command/terminal UI. Non-command system turns (task notifications, system
-  // reminders) and other agents return null → verbatim fallback below.
   const cmd = parseCommandTurn(text);
   return (
     <article id={item.uuid} className="tv-turn tv-turn--system">
@@ -313,11 +261,6 @@ function SystemTurn({
   );
 }
 
-/**
- * A rule marking where the agent compacted its context, rendered before the
- * first turn that followed. `preTokens`/`postTokens` are best effort — either
- * may be missing, in which case only the known side is shown.
- */
 function CompactionDivider({ compaction }: { compaction: CompactionInfo }) {
   const [open, setOpen] = useState(false);
   const span = compactionSpan(compaction);
@@ -348,7 +291,6 @@ function CompactionDivider({ compaction }: { compaction: CompactionInfo }) {
   );
 }
 
-/** "332K → 18K", or whichever side the agent recorded, or "" for neither. */
 function compactionSpan({ preTokens, postTokens }: CompactionInfo): string {
   if (preTokens !== undefined && postTokens !== undefined) {
     return `${formatCount(preTokens)} → ${formatCount(postTokens)}`;
@@ -358,7 +300,6 @@ function compactionSpan({ preTokens, postTokens }: CompactionInfo): string {
   return '';
 }
 
-/** The actual command, surfaced in the collapsed header so it's legible unexpanded. */
 function commandSubtitle(cmd: CommandTurn) {
   if (cmd.kind === 'slash')
     return <span className="tv-mono">{cmd.name + (cmd.args ? ` ${cmd.args}` : '')}</span>;
@@ -366,7 +307,6 @@ function commandSubtitle(cmd: CommandTurn) {
   return 'system / harness message';
 }
 
-/** Structured body for a parsed command turn — prompt line(s) or terminal output. */
 function CommandBody({ cmd }: { cmd: CommandTurn }) {
   switch (cmd.kind) {
     case 'slash':
@@ -394,7 +334,6 @@ function CommandBody({ cmd }: { cmd: CommandTurn }) {
   }
 }
 
-/** stdout/stderr of a bash turn; empty streams are omitted, stderr flagged. */
 function CommandOutput({ stdout, stderr }: { stdout: string; stderr: string }) {
   const out = stdout.replace(/\s+$/, '');
   const err = stderr.replace(/\s+$/, '');
@@ -412,20 +351,11 @@ function CommandOutput({ stdout, stderr }: { stdout: string; stderr: string }) {
   );
 }
 
-/**
- * A collapsible, indented panel rendering a subagent's full thread. Collapsed by
- * default; opens (and scrolls into view) when the location hash targets it, so
- * the "Subagents" jump menu and deep-links land on an expanded run. It also
- * opens when a run it (transitively) spawned is the target — SessionPage puts
- * the ancestors of a targeted run in the reveal set, since a nested run only
- * mounts once every panel above it is open.
- */
 export function SubagentBlock({
   run,
   subagentsByToolUseId,
 }: {
   run: SubagentRun;
-  /** Passed on so a subagent that spawned a subagent nests it in turn. */
   subagentsByToolUseId?: Map<string, SubagentRun[]>;
 }) {
   const anchor = subagentAnchor(run.agentId);
@@ -446,10 +376,7 @@ export function SubagentBlock({
       el.scrollIntoView({ block: 'start' });
       return;
     }
-    // Not a smooth scrollIntoView: lazily sized turns above and below shrink
-    // as the viewport passes them, so an animation aimed at this block's
-    // current position lands far past it. Jump, then hold the block at the
-    // top while layout settles (the reader's own scroll cancels the hold).
+    // Lazy turn sizing moves the target during smooth scrolling.
     let cancelled = false;
     holdAnchor(scroller, el, () => 0, () => cancelled);
     return () => {
@@ -498,15 +425,6 @@ export function SubagentBlock({
   );
 }
 
-/**
- * A compact dropdown listing all subagents, each linking to its anchor. Runs
- * are listed depth-first and indented by nesting depth, so a subagent spawned
- * by a subagent reads as belonging to it.
- *
- * The native `<details>` is controlled so it closes the way users expect: on
- * selecting an item AND on clicking anywhere outside (native `<details>` does
- * neither, which left the menu stuck open).
- */
 export function SubagentJumpMenu({ subagents }: { subagents: SubagentRun[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDetailsElement>(null);

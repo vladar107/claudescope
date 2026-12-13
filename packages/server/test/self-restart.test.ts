@@ -1,16 +1,3 @@
-/**
- * Unit tests for the post-update self-heal helpers in self-restart.ts: bin
- * resolution from PATH, the trust check that keeps a bin from an attacker-owned
- * PATH dir from ever being executed, installed-version probing via
- * `<bin> version` (the channel-agnostic detection that works for npm symlinks,
- * brew Cellar, and nix makeWrapper scripts alike), and the marker-based loop
- * guard that keeps a failed hand-off or an in-progress install from becoming a
- * restart storm.
- *
- * CLAUDESCOPE_HOME is set before importing the module (config.ts reads env at
- * import time). No real daemon is ever spawned — only tiny fake bin scripts.
- */
-
 import { afterAll, describe, expect, it } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -25,7 +12,6 @@ const sr = await import('../src/self-restart.js');
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-/** A directory containing an (empty, executable) `claudescope` bin. */
 function binDir(name: string, binName = 'claudescope'): string {
   const dir = join(work, name);
   mkdirSync(dir, { recursive: true });
@@ -34,7 +20,6 @@ function binDir(name: string, binName = 'claudescope'): string {
   return dir;
 }
 
-/** An executable fake `claudescope` whose body is the given shell script. */
 function fakeBin(name: string, script: string): string {
   const dir = join(work, name);
   mkdirSync(dir, { recursive: true });
@@ -108,8 +93,6 @@ describe('vetInstalledBin', () => {
   });
 });
 
-// Fake-bin shell scripts need a POSIX shell; the helpers themselves are
-// platform-independent and covered by the matrix above on Windows.
 describe.skipIf(process.platform === 'win32')('readInstalledVersion', () => {
   it('returns the version the bin prints', async () => {
     const bin = fakeBin('ver-ok', 'echo 0.12.0');

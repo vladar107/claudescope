@@ -1,41 +1,3 @@
-/**
- * Google Antigravity connector integration test.
- *
- * Builds the index from synthetic Antigravity transcripts (isolated temp
- * ANTIGRAVITY_CLI_DIR, other agents empty) and exercises the routes, verifying the
- * quirks that make this connector hard:
- *   - cwd is out-of-band (`history.jsonl`), with the `(unknown — Antigravity)`
- *     fallback for a conversation that has no history entry;
- *   - a subagent is a SEPARATE conversation, re-parented under its root session
- *     (so it never appears as its own session) and nested under the parent's
- *     `invoke_subagent` → canonical `Task` tool call (matched by description);
- *   - the subagent's own content is indexed (searchable) under the parent session;
- *   - plaintext `thinking` renders in full (unlike Codex/Copilot);
- *   - tool results are separate typed records correlated by order, and a result
- *     with no preceding call (implicit read) synthesizes a `Read`;
- *   - `write_to_file` → canonical `Write` (feeds Files-changed);
- *   - CLI `read_file` → `Read`; `write_file`/`edit_file` → `Write`/`Edit`/`MultiEdit`
- *     only when their `GENERIC` result is `DONE` without an `error`, else raw;
- *   - an uploaded `uploaded_media_*.png` → base64 ImageBlock, while a symlink
- *     escaping the conversation dir is refused (symlink-safe containment);
- *   - CLI uploads under `.user_uploaded/`, listed by bullet and/or `media[].uri`
- *     with another machine's (or a Windows) path, resolve locally, once per file;
- *   - CLI results are `GENERIC` records paired with their calls by position within
- *     one response, beside typed records; tool ids are derived per record;
- *   - `SYSTEM_MESSAGE` notices collapse as `<task-notification>` turns (never the
- *     title, still searchable), while a child's step-0 prompt stays plain text;
- *   - CLI flat-args `invoke_subagent` runs nest under their exact `Task` via the
- *     spawn result (any completion order, in progress, nested), else via the
- *     child's step-0 `sender=` when the parent transcript is present;
- *   - the `SYSTEM_MESSAGE` subagent summary renders; CHECKPOINT/CONVERSATION_HISTORY
- *     are dropped;
- *   - CLI responses carry per-response usage (totals, gemini-family cost, context
- *     from the last main-thread response); a transcript without it indexes at zero;
- *   - global memory read from the global rule files: `config/AGENTS.md`, a
- *     triggered `config/rules/*.md`, a symlinked duplicate once, and neither an
- *     untriggered rule nor the old `config/agents/AGENTS.md`.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -51,68 +13,44 @@ process.env.ANTIGRAVITY_CLI_DIR = cliDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-// Real UUID-shaped ids: the parent↔child linkage is extracted from the transcript
-// text via a UUID regex (`sender=`, "Conversation ID:"), so ids must look real.
 const PARENT = '11111111-1111-1111-1111-111111111111';
 const CHILD = '22222222-2222-2222-2222-222222222222';
 const ORPHAN = '33333333-3333-3333-3333-333333333333';
-/** A subagent of the subagent: linked from the CHILD's transcript, not the root's. */
 const GRANDCHILD = '44444444-4444-4444-4444-444444444444';
-/** A conversation with one real compaction CHECKPOINT. */
 const COMPACT = '77777777-7777-7777-7777-777777777777';
-/** A CLI conversation: GENERIC results, a step-less record, and system notices. */
 const CLI = '88888888-8888-8888-8888-888888888888';
-/** A conversation whose first record is a SYSTEM_MESSAGE from a conversation (a prompt). */
 const PROMPTED = '99999999-9999-9999-9999-999999999999';
-/** A sender that is a conversation (not a task), absent from the fixtures. */
 const SENDER = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
-/** A CLI conversation with no typed result records: every call is answered by a GENERIC. */
 const CLI_ONLY = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
-/** A CLI conversation of file reads and edits: confirmed, failed, backgrounded, unanswered. */
 const EDITS = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
-/** A CLI conversation whose responses carry token usage, with one subagent. */
 const USAGE = '12121212-1212-1212-1212-121212121212';
 const USAGE_CHILD = '12121212-0000-0000-0000-00000000000a';
-/** Two usage-bearing responses in the same second, the later one past seq 9. */
 const TIE = '13131313-1313-1313-1313-131313131313';
-/** A CLI parent spawning three subagents with flat-args calls in one response. */
 const FLAT_PARENT = 'cccccccc-cccc-cccc-cccc-cccccccccccc';
 const FLAT_A = 'cccccccc-0000-0000-0000-00000000000a';
-/** Spawns FLAT_GRAND with a flat-args call of its own. */
 const FLAT_B = 'cccccccc-0000-0000-0000-00000000000b';
-/** Still running: no completion notice in the parent. */
 const FLAT_C = 'cccccccc-0000-0000-0000-00000000000c';
 const FLAT_GRAND = 'cccccccc-0000-0000-0000-0000000000dd';
-/** Two identical spawns; ids sort opposite to spawn order, so file order can't pair them. */
 const FLAT_TWIN_HI = 'cccccccc-0000-0000-0000-0000000000f1';
 const FLAT_TWIN_LO = 'cccccccc-0000-0000-0000-0000000000e1';
-/** A CLI parent whose spawn results never arrived: children link by their step-0 sender. */
 const STEP_PARENT = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 const STEP_OWL = 'dddddddd-0000-0000-0000-00000000000a';
-/** Two children with the same prompt, spawned by two identical calls. */
 const STEP_TWIN_1 = 'dddddddd-0000-0000-0000-00000000000b';
 const STEP_TWIN_2 = 'dddddddd-0000-0000-0000-00000000000c';
-/** Children whose prompts share a first line; each server id sorts before its web sibling. */
 const AUDIT_SERVER = 'dddddddd-0000-0000-0000-0000000000e1';
 const AUDIT_WEB = 'dddddddd-0000-0000-0000-0000000000e2';
-/** Same full prompt: REVIEW_LINT is linked by its spawn result, REVIEW_LOGIC's never arrived. */
 const REVIEW_LOGIC = 'dddddddd-0000-0000-0000-0000000000f1';
 const REVIEW_LINT = 'dddddddd-0000-0000-0000-0000000000f2';
-/** Its spawn result is cut off inside the JSON, and its first record names no parent. */
 const FLAT_TRUNC = 'cccccccc-0000-0000-0000-0000000000ee';
 const AUDIT_PROMPT = { web: 'You are a code auditor.\nAudit packages/web.', server: 'You are a code auditor.\nAudit packages/server.' };
 const REVIEW_PROMPT = 'You are a reviewer.\nReview the diff.';
 const IMG_NAME = 'uploaded_media_0_1782909688549.png';
 const IMG_ABS = join(cliDir, 'brain', PARENT, IMG_NAME);
-// A poisoned upload: textually inside the conversation dir, but a symlink whose
-// target lives outside it (the connector must refuse to inline it).
 const EVIL_NAME = 'uploaded_media_1_1782909688550.png';
 const EVIL_ABS = join(cliDir, 'brain', PARENT, EVIL_NAME);
 const SECRET_ABS = join(work, 'outside-secret.png');
-/** CLI uploads in `brain/<conv>/.user_uploaded/`, listed with paths from other machines. */
 const UPLOADS = '55555555-5555-5555-5555-555555555555';
 const UPLOADS_DIR = join(cliDir, 'brain', UPLOADS, '.user_uploaded');
-/** A conversation whose `.user_uploaded/` is a symlink to a dir outside it. */
 const LINKED = '66666666-6666-6666-6666-666666666666';
 const OUTSIDE_UPLOADS = join(work, 'outside-uploads');
 const otherHome = (conv: string, name: string): string =>
@@ -123,7 +61,6 @@ const PNG_B64 =
 
 const at = (s: number): string => `2026-07-01T12:00:${String(s).padStart(2, '0')}Z`;
 
-/** One transcript_full.jsonl step record. */
 const step = (
   stepIndex: number,
   source: string,
@@ -138,7 +75,6 @@ const step = (
   ...extra,
 });
 
-/** Write `<cliDir>/brain/<conv>/.system_generated/logs/transcript_full.jsonl`. */
 function writeTranscript(conv: string, records: unknown[]): void {
   const dir = join(cliDir, 'brain', conv, '.system_generated', 'logs');
   mkdirSync(dir, { recursive: true });
@@ -146,8 +82,6 @@ function writeTranscript(conv: string, records: unknown[]): void {
 }
 
 function writeFixtures(): void {
-  // Parent: reads a dir, writes a file, spawns a research subagent, gets its
-  // result back, then an implicit file view (a result with no preceding call).
   writeTranscript(PARENT, [
     step(0, 'USER_EXPLICIT', 'USER_INPUT', {
       content:
@@ -213,17 +147,13 @@ function writeFixtures(): void {
         `[Message] timestamp=${at(7)} sender=${CHILD} priority=MESSAGE_PRIORITY_HIGH ` +
         'content=### Workspace Summary\nProjects found: 3.',
     }),
-    // Truncation scaffolding — must be dropped, never rendered.
     step(8, 'SYSTEM', 'CHECKPOINT', { content: '{{ CHECKPOINT 0 }} earlier turns truncated…' }),
     step(9, 'SYSTEM', 'CONVERSATION_HISTORY', {}),
-    // A result record with no preceding call → synthesize a Read.
     step(10, 'MODEL', 'VIEW_FILE', {
       content: 'File Path: `file:///tmp/proj/README.md`\nTotal Lines: 3\n# Readme',
     }),
   ]);
 
-  // Subagent: its own conversation (no history.jsonl entry). Reports back via
-  // send_message; its result is the parent's SYSTEM_MESSAGE.
   writeTranscript(CHILD, [
     step(0, 'USER_EXPLICIT', 'USER_INPUT', {
       content: '<USER_REQUEST>\nInspect all subdirectories inside /tmp/proj.\n</USER_REQUEST>',
@@ -231,13 +161,9 @@ function writeFixtures(): void {
     step(1, 'MODEL', 'PLANNER_RESPONSE', {
       thinking: 'Exploring the tree.',
       content: 'Found 3 projects.',
-      // AbsolutePath is an empty string; the real path is in Path → firstStr must
-      // fall through past '' (a plain ?? would not).
       tool_calls: [{ name: 'view_file', args: { AbsolutePath: '', Path: '/tmp/proj/a/README.md' } }],
     }),
     step(2, 'MODEL', 'VIEW_FILE', { content: 'File Path: `file:///tmp/proj/a/README.md`\n# A' }),
-    // The subagent spawns one of its own: the prompt (and so the description the
-    // grandchild is matched by) exists ONLY in this transcript.
     step(3, 'MODEL', 'PLANNER_RESPONSE', {
       content: 'Delegating the manifest read.',
       tool_calls: [
@@ -263,12 +189,10 @@ function writeFixtures(): void {
       ],
     }),
     step(6, 'MODEL', 'GENERIC', { content: `Message sent to "${PARENT}".` }),
-    // A compaction inside a subagent: recorded, but never counted for the session.
     step(7, 'SYSTEM', 'CHECKPOINT', {
       content: '# Resuming from a compaction\n<summary>\nSUB SUMMARY\n</summary>',
       input_tokens: 10,
     }),
-    // The boundary renders on the next turn, so give it one.
     step(8, 'MODEL', 'PLANNER_RESPONSE', { content: 'Resumed after compaction.' }),
   ]);
 
@@ -304,10 +228,8 @@ function writeFixtures(): void {
   const cliCall = (name: string, args: Record<string, unknown>) => ({ name, args });
 
   writeTranscript(CLI, [
-    // First record, but from a task (not a conversation) → a notice, not a prompt.
     notice(0, `${CLI}/task-1`, `Task id "${CLI}/task-1" finished with result: zebrafinish done`),
     step(1, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nRun the CLI tools\n</USER_REQUEST>' }),
-    // Three calls, two results: send_message stays open.
     step(2, 'MODEL', 'PLANNER_RESPONSE', {
       tool_calls: [
         cliCall('read_file', { Path: '/tmp/cli/a.txt' }),
@@ -317,28 +239,23 @@ function writeFixtures(): void {
     }),
     generic(3, 'alpha contents'),
     generic(4, 'ls output', { status: 'RUNNING' }),
-    // A typed-result call beside a GENERIC-result one.
     step(5, 'MODEL', 'PLANNER_RESPONSE', {
       tool_calls: [cliCall('view_file', { AbsolutePath: '/tmp/cli/b.txt' }), cliCall('run_command', { CommandLine: 'pwd' })],
     }),
     step(6, 'MODEL', 'VIEW_FILE', { content: 'File Path: `file:///tmp/cli/b.txt`\nbeta contents' }),
     generic(7, 'pwd output'),
-    // No step_index: id from the file position.
     { source: 'MODEL', type: 'PLANNER_RESPONSE', created_at: at(8), tool_calls: [cliCall('run_command', { CommandLine: 'whoami' })] },
     generic(9, 'whoami output', { error: 'permission denied' }),
     notice(10, `${CLI}/task-2`, `Task id "${CLI}/task-2" was canceled: wombatcancel`),
     notice(11, SENDER, 'quokkaresult from the subagent'),
     step(12, 'MODEL', 'PLANNER_RESPONSE', { content: 'All done.' }),
-    // No open call → stays assistant text.
     generic(13, 'stray generic output'),
-    // A repeated step_index, both with calls.
     step(14, 'MODEL', 'PLANNER_RESPONSE', { tool_calls: [cliCall('run_command', { CommandLine: 'date' })] }),
     step(14, 'MODEL', 'PLANNER_RESPONSE', { tool_calls: [cliCall('run_command', { CommandLine: 'uptime' })] }),
   ]);
 
   writeTranscript(CLI_ONLY, [
     step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nList and read\n</USER_REQUEST>' }),
-    // list_dir has a typed record in the desktop format, but not in this file.
     step(1, 'MODEL', 'PLANNER_RESPONSE', {
       tool_calls: [cliCall('list_dir', { DirectoryPath: '/tmp/only' }), cliCall('read_file', { Path: '/tmp/only/x.txt' })],
     }),
@@ -347,7 +264,6 @@ function writeFixtures(): void {
     step(4, 'MODEL', 'PLANNER_RESPONSE', { tool_calls: [cliCall('run_command', { CommandLine: 'false' })] }),
     step(5, 'MODEL', 'GENERIC', { status: 'ERROR', content: '', error: 'exit status 1: kiwifail' }),
     step(6, 'MODEL', 'PLANNER_RESPONSE', { tool_calls: [cliCall('run_command', { CommandLine: 'sleep 9' })] }),
-    // A new user turn closes the open call; the late result can't attach across it.
     step(7, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nNever mind\n</USER_REQUEST>' }),
     generic(8, 'late sleep output'),
   ]);
@@ -383,11 +299,9 @@ function writeFixtures(): void {
       tool_calls: [cliCall('read_file', { Path: '/home/x/.gemini/skills/foo/SKILL.md', StartLine: 3, EndLine: 12 })],
     }),
     generic(9, 'foo skill body'),
-    // Lines that parse as JSON but are not records, and a call that is not an object.
     null,
     ['not', 'a', 'record'],
     step(10, 'MODEL', 'PLANNER_RESPONSE', { content: 'Null call.', tool_calls: [null] }),
-    // Two edits, one result: positional pairing can't say which edit it answers.
     step(11, 'MODEL', 'PLANNER_RESPONSE', {
       tool_calls: [
         cliCall('edit_file', { Path: '/tmp/edits/partial-a.ts', Target: 'p', Replacement: 'q' }),
@@ -399,8 +313,6 @@ function writeFixtures(): void {
   ]);
 
   writeTranscript(PROMPTED, [
-    // Sorts first (no step_index, file position 0) but is skipped: the prompt rule
-    // keys on step_index 0, not on the first record.
     { source: 'SYSTEM', type: 'CONVERSATION_HISTORY', created_at: at(0) },
     notice(0, SENDER, 'Survey the ferns in /tmp/ferns.'),
     step(1, 'MODEL', 'PLANNER_RESPONSE', { content: 'Surveying.' }),
@@ -408,7 +320,6 @@ function writeFixtures(): void {
 
   const spawn = (prompt: string, typeName: string) =>
     cliCall('invoke_subagent', { Prompt: prompt, Role: 'Surveyor', TypeName: typeName });
-  // The real spawn result: two spaces after each colon, then more fields.
   const spawned = (s: number, child: string): Record<string, unknown> =>
     generic(
       s,
@@ -429,7 +340,6 @@ function writeFixtures(): void {
     spawned(2, FLAT_A),
     spawned(3, FLAT_B),
     spawned(4, FLAT_C),
-    // Completion order is the reverse of spawn order; FLAT_C never completes.
     notice(5, FLAT_B, 'South wing done.'),
     step(6, 'MODEL', 'PLANNER_RESPONSE', { content: 'One wing is back.' }),
     notice(7, FLAT_A, 'North wing done.'),
@@ -494,12 +404,9 @@ function writeFixtures(): void {
         '<USER_REQUEST>\nAgain\n</USER_REQUEST>\n<USER_SETTINGS_CHANGE>\nThe user changed setting ' +
         '`Model Selection` from Gemini Display (High) to Gemini Other (Low). No need to comment on this change.\n</USER_SETTINGS_CHANGE>',
     }),
-    // An unpaired GENERIC: an assistant row that is not a response keeps the model id.
     step(5, 'MODEL', 'GENERIC', { content: 'stray usage note' }),
-    // No text, thinking, or tool call: the row exists only for its usage.
     step(6, 'MODEL', 'PLANNER_RESPONSE', usage(300, 7000, 50)),
   ]);
-  // Newer than every parent row, so it would win the context pick if sidechains counted.
   writeTranscript(USAGE_CHILD, [
     notice(0, USAGE, 'Count the coins.'),
     step(1, 'MODEL', 'PLANNER_RESPONSE', { content: 'Counting.', ...usage(400, 600, 70), created_at: at(50) }),
@@ -510,27 +417,22 @@ function writeFixtures(): void {
   writeTranscript(TIE, [
     step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nTie the clock\n</USER_REQUEST>' }),
     ...Array.from({ length: 8 }, (_, i) => step(i + 1, 'MODEL', 'PLANNER_RESPONSE', { content: `Note ${i + 1}.` })),
-    // Rows 9 and 10 (a lexicographic uuid sort would put 9 last) share one second.
     step(9, 'MODEL', 'PLANNER_RESPONSE', { content: 'Earlier.', ...usage(100, 900, 10), created_at: at(30) }),
     step(10, 'MODEL', 'PLANNER_RESPONSE', { content: 'Later.', ...usage(200, 1800, 20), created_at: at(30) }),
   ]);
 
   writeTranscript(STEP_PARENT, [
     step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nCount the wildlife\n</USER_REQUEST>' }),
-    // No spawn results follow (the session died before they were written).
     step(1, 'MODEL', 'PLANNER_RESPONSE', {
       tool_calls: [spawn('Count the bats.', 'counter'), spawn('Count the bats.', 'counter'), spawn('Count the owls.', 'counter')],
     }),
-    // A completion-order zip would hand the owl counter the first (bat) prompt.
     notice(2, STEP_OWL, 'Owls counted.'),
-    // Prompts that share their first line, so their descriptions are equal.
     step(3, 'MODEL', 'PLANNER_RESPONSE', {
       tool_calls: [spawn(AUDIT_PROMPT.web, 'web'), spawn(AUDIT_PROMPT.server, 'server')],
     }),
     step(4, 'MODEL', 'PLANNER_RESPONSE', {
       tool_calls: [spawn(REVIEW_PROMPT, 'lint'), spawn(REVIEW_PROMPT, 'logic')],
     }),
-    // Only the first call's result was written before the session died.
     spawned(5, REVIEW_LINT),
   ]);
   for (const [child, prompt] of [
@@ -555,7 +457,6 @@ function writeFixtures(): void {
     ]);
   }
 
-  // Grandchild: its own conversation, linked only from the CHILD's transcript.
   writeTranscript(GRANDCHILD, [
     step(0, 'USER_EXPLICIT', 'USER_INPUT', {
       content: '<USER_REQUEST>\nRead the manifest in /tmp/proj.\n</USER_REQUEST>',
@@ -563,17 +464,12 @@ function writeFixtures(): void {
     step(1, 'MODEL', 'PLANNER_RESPONSE', { content: 'The platypusmanifest lists 3 packages.' }),
   ]);
 
-  // Orphan: a top-level conversation with NO history entry → unknown-cwd bucket.
   writeTranscript(ORPHAN, [
     step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nHello there\n</USER_REQUEST>' }),
     step(1, 'MODEL', 'PLANNER_RESPONSE', { content: 'Hi!' }),
-    // Orphan CODE_ACTION (no preceding write_to_file): must NOT become a canonical
-    // Write with blank content (which would render an emptied-file diff).
     step(2, 'MODEL', 'CODE_ACTION', { content: 'Created file file:///tmp/orphan.md with requested content.' }),
   ]);
 
-  // The uploaded image bytes referenced by the parent's USER_INPUT metadata,
-  // plus the poisoned one: a symlink escaping the conversation dir.
   writeFileSync(IMG_ABS, Buffer.from(PNG_B64, 'base64'));
   writeFileSync(SECRET_ABS, 'secret bytes that must never be inlined');
   symlinkSync(SECRET_ABS, EVIL_ABS);
@@ -587,7 +483,6 @@ function writeFixtures(): void {
         `- ${otherHome(UPLOADS, 'uploaded_media_missing.png')}\n` +
         `- ${otherHome(UPLOADS, 'uploaded_media_evil.png')}\n` +
         `- ${otherHome(UPLOADS, '../uploaded_media_dotdot.png')}\n</ADDITIONAL_METADATA>`,
-      // The same upload as the first bullet, by its local absolute path.
       media: [{ mime_type: 'image/png', uri: join(UPLOADS_DIR, 'uploaded_media_a.png') }],
     }),
     step(1, 'MODEL', 'PLANNER_RESPONSE', { content: 'They differ.' }),
@@ -608,7 +503,6 @@ function writeFixtures(): void {
   for (const name of ['uploaded_media_a.png', 'uploaded_media_b.png', 'uploaded_media_c.png']) {
     writeFileSync(join(UPLOADS_DIR, name), Buffer.from(PNG_B64, 'base64'));
   }
-  // Inside the conversation dir, so only the `..` rejection keeps it from rendering.
   writeFileSync(join(cliDir, 'brain', UPLOADS, 'uploaded_media_dotdot.png'), Buffer.from(PNG_B64, 'base64'));
   symlinkSync(SECRET_ABS, join(UPLOADS_DIR, 'uploaded_media_evil.png'));
 
@@ -624,8 +518,6 @@ function writeFixtures(): void {
   writeFileSync(join(OUTSIDE_UPLOADS, 'uploaded_media_l.png'), 'linked dir bytes that must never be inlined');
   symlinkSync(OUTSIDE_UPLOADS, join(cliDir, 'brain', LINKED, '.user_uploaded'));
 
-  // history.jsonl maps the PARENT (and only it) to a workspace. A leading
-  // slash-command line without a conversationId is present (as in real data).
   writeFileSync(
     join(cliDir, 'history.jsonl'),
     jsonl([
@@ -634,7 +526,6 @@ function writeFixtures(): void {
     ]),
   );
 
-  // Global memory (Antigravity's global rules).
   mkdirSync(join(geminiHome, 'config', 'agents'), { recursive: true });
   mkdirSync(join(geminiHome, 'config', 'rules'), { recursive: true });
   writeFileSync(join(geminiHome, 'config', 'AGENTS.md'), '# Global rules\n- Be concise.\n');
@@ -685,8 +576,6 @@ const sessionById = async (id: string): Promise<Session> =>
 describe('antigravity session indexing', () => {
   it('re-parents the subagent (no orphan session) and tags sessions antigravity', async () => {
     const list = await sessions();
-    // The subagent conversation is merged into the parent — NOT its own session.
-    // PROMPTED's step-0 sender has no transcript here, so it stays top-level.
     expect(list.map((s) => s.id).sort()).toEqual(
       [PARENT, ORPHAN, UPLOADS, LINKED, COMPACT, CLI, CLI_ONLY, EDITS, USAGE, TIE, PROMPTED, FLAT_PARENT, STEP_PARENT].sort(),
     );
@@ -695,7 +584,6 @@ describe('antigravity session indexing', () => {
 
   it('resolves cwd from history.jsonl, with the unknown bucket as fallback', async () => {
     expect((await sessionById(PARENT)).projectDisplayName).toBe('proj');
-    // No history entry for the orphan conversation → the Antigravity unknown bucket.
     expect((await sessionById(ORPHAN)).projectDisplayName).toBe('(unknown — Antigravity)');
   });
 
@@ -709,7 +597,7 @@ describe('antigravity session indexing', () => {
     const p = await sessionById(PARENT);
     expect(p.totalTokens).toBe(0);
     expect(p.totalCostUsd).toBe(0);
-    expect(p.hasSidechain).toBe(true); // the re-parented subagent rows
+    expect(p.hasSidechain).toBe(true);
     expect((await get(`/api/sessions/${PARENT}`)).json().meta.contextTokens).toBeUndefined();
   });
 
@@ -721,8 +609,6 @@ describe('antigravity session indexing', () => {
   });
 
   it('indexes subagent content under the parent session (searchable)', async () => {
-    // "Found 3 projects." lives only in the subagent transcript; it must surface
-    // under the PARENT session, proving the re-parented rows are indexed.
     const { sessions: results } = (await get('/api/search?q=Found 3 projects')).json();
     expect(results.some((r: { sessionId: string }) => r.sessionId === PARENT)).toBe(true);
     expect(results.some((r: { sessionId: string }) => r.sessionId === CHILD)).toBe(false);
@@ -750,26 +636,20 @@ describe('antigravity session detail', () => {
     expect(run.description).toBe('Inspect all subdirectories inside /tmp/proj.');
     expect(run.thread.length).toBeGreaterThan(0);
 
-    // Empty-string coalescing: the subagent's view_file had AbsolutePath:'' with
-    // the real path in Path → the Read must use the real path, not ''.
     const subFlat = run.thread.flatMap((t: { blocks: Record<string, unknown>[] }) => t.blocks);
     const subRead = subFlat.find((b: Record<string, unknown>) => b.kind === 'tool' && b.name === 'Read');
     expect(subRead.input).toEqual({ file_path: '/tmp/proj/a/README.md' });
 
-    // The run is anchored to the main-thread Task tool call spawned from invoke_subagent.
     const flat = detail.thread.flatMap((t: { blocks: Record<string, unknown>[] }) => t.blocks);
     const task = flat.find((b: Record<string, unknown>) => b.kind === 'tool' && b.name === 'Task');
     expect(task).toBeTruthy();
     expect(run.toolUseId).toBe(task.id);
-    expect(run.parentAgentId).toBeUndefined(); // spawned by the root conversation
+    expect(run.parentAgentId).toBeUndefined();
   });
 
   it('nests a subagent of the subagent under the call in its parent run', async () => {
     const detail = (await get(`/api/sessions/${PARENT}`)).json();
     const child = detail.subagents.find((r: { agentId: string }) => r.agentId === CHILD);
-    // The spawning `invoke_subagent` → Task lives in the CHILD's thread, and its
-    // description exists nowhere else — only the parent pointer scopes the match
-    // there instead of the root's (differently described) Task call.
     const innerTask = child.thread
       .flatMap((t: { blocks: Record<string, unknown>[] }) => t.blocks)
       .find((b: Record<string, unknown>) => b.kind === 'tool' && b.name === 'Task');
@@ -793,25 +673,18 @@ describe('antigravity session detail', () => {
     const detail = (await get(`/api/sessions/${PARENT}`)).json();
     const flat = detail.thread.flatMap((t: { blocks: Record<string, unknown>[] }) => t.blocks);
 
-    // Plaintext thinking renders in full (unlike Codex/Copilot's empty blocks).
     const thinking = flat.find((b: Record<string, unknown>) => b.type === 'thinking');
     expect(thinking.thinking).toBe('Let me look around the workspace.');
 
-    // write_to_file → canonical Write (what changeset.ts keys off for Files-changed).
     const write = flat.find((b: Record<string, unknown>) => b.kind === 'tool' && b.name === 'Write');
     expect(write.input).toEqual({ file_path: '/tmp/proj/summary.md', content: '# Summary\nAll good.' });
 
-    // list_dir result folded into its call.
     const list = flat.find((b: Record<string, unknown>) => b.kind === 'tool' && b.name === 'list_dir');
     expect(JSON.stringify(list.result.content)).toContain('README.md');
 
-    // The VIEW_FILE with no preceding call → synthesized Read, result attached.
     const read = flat.find((b: Record<string, unknown>) => b.kind === 'tool' && b.name === 'Read');
     expect(JSON.stringify(read.result.content)).toContain('README.md');
 
-    // Uploaded screenshot → base64 ImageBlock (carried as an attachment block).
-    // Only the legit upload is inlined — the symlinked one escaping the
-    // conversation dir is refused, so exactly one image comes back.
     const atts = flat.filter((b: Record<string, unknown>) => b.kind === 'attachment');
     expect(atts).toHaveLength(1);
     expect(atts[0].attachment).toMatchObject({
@@ -826,35 +699,31 @@ describe('antigravity session detail', () => {
   it('does not synthesize a blank Write for an orphan write result', async () => {
     const detail = (await get(`/api/sessions/${ORPHAN}`)).json();
     const flat = detail.thread.flatMap((t: { blocks: Record<string, unknown>[] }) => t.blocks);
-    // The orphan CODE_ACTION must not become a canonical Write (no phantom empty diff).
     expect(flat.some((b: Record<string, unknown>) => b.kind === 'tool' && b.name === 'Write')).toBe(false);
-    // Its content is still surfaced as text.
     expect(JSON.stringify(detail.thread)).toContain('Created file');
   });
 
   it('renders the SYSTEM_MESSAGE subagent summary and drops truncation scaffolding', async () => {
     const detail = (await get(`/api/sessions/${PARENT}`)).json();
     const serialized = JSON.stringify(detail.thread);
-    expect(serialized).toContain('Projects found: 3.'); // the subagent's returned summary
-    expect(serialized).not.toContain('CHECKPOINT 0'); // truncation scaffolding dropped
+    expect(serialized).toContain('Projects found: 3.');
+    expect(serialized).not.toContain('CHECKPOINT 0');
   });
 });
 
 describe('antigravity compactions', () => {
   it('turns a "Resuming from a compaction" CHECKPOINT into one boundary with its size', async () => {
     const detail = (await get(`/api/sessions/${COMPACT}`)).json();
-    expect(detail.meta.compactionCount).toBe(1); // the empty CHECKPOINT is not one
+    expect(detail.meta.compactionCount).toBe(1);
     const stamped = detail.thread.filter((t: { compaction?: unknown }) => t.compaction);
     expect(stamped).toHaveLength(1);
-    // preTokens comes from the CHECKPOINT (not the 95,000 the turn before it
-    // would give); postTokens is derived from the first response after it.
     expect(stamped[0].compaction).toMatchObject({ summary: 'SUMMARY TEXT', preTokens: 6000, postTokens: 6500 });
     expect(detail.thread.map((t: { role: string }) => t.role)).toEqual(['user', 'assistant', 'user', 'assistant']);
   });
 
   it('counts none for legacy truncation scaffolding or a subagent compaction', async () => {
     const detail = (await get(`/api/sessions/${PARENT}`)).json();
-    expect(detail.meta.compactionCount).toBe(0); // a signal-bearing agent reports a real 0
+    expect(detail.meta.compactionCount).toBe(0);
     expect(JSON.stringify(detail.thread)).not.toContain('SUB SUMMARY');
     const child = detail.subagents.find((r: { agentId: string }) => r.agentId === CHILD);
     const stamped = child.thread.filter((t: { compaction?: unknown }) => t.compaction);
@@ -870,9 +739,6 @@ describe('antigravity compactions', () => {
 });
 
 describe('antigravity per-response usage', () => {
-  // Main thread: 1000/5000/200, the malformed response (0/0/40), and the
-  // block-less one 300/7000/50. The subagent: 400/600/70, 100/900/30, and the
-  // block-less 50/150/5.
   const IN = 1000 + 300 + 400 + 100 + 50;
   const CACHE_READ = 5000 + 7000 + 600 + 900 + 150;
   const OUT = 200 + 40 + 50 + 70 + 30 + 5;
@@ -901,7 +767,6 @@ describe('antigravity per-response usage', () => {
   it("reads context from the last main-thread response, never a subagent's", async () => {
     const meta = (await get(`/api/sessions/${USAGE}`)).json().meta;
     expect(meta.contextTokens).toBe(300 + 7000);
-    // No window is configured for an unknown gemini id, so no percentage either.
     expect(meta.contextWindow).toBeUndefined();
   });
 
@@ -929,12 +794,9 @@ describe('antigravity uploaded images', () => {
 
   it('inlines a .user_uploaded/ file once, from another machine\'s or a Windows path', async () => {
     const { thread } = (await get(`/api/sessions/${UPLOADS}`)).json();
-    // Bullet (another $HOME) + media (local path) name the same file → one block.
-    // The missing upload, the symlink escaping the dir, and the `..` path add none.
     const first = images(userTurn(thread, 'Compare these screenshots'));
     expect(first).toHaveLength(1);
     expect(first[0]!.attachment).toEqual(pngBlock);
-    // A Windows media uri under brain/<conv>/ and a Windows bullet outside it.
     const second = images(userTurn(thread, 'And these from Windows'));
     expect(second).toHaveLength(2);
     for (const b of second) expect(b.attachment).toEqual(pngBlock);
@@ -981,13 +843,9 @@ describe('antigravity CLI tool results and system notices', () => {
     const items = await thread(CLI);
     expect(resultOf(tool(items, 'Read', { file_path: '/tmp/cli/a.txt' }))).toContain('alpha contents');
     expect(resultOf(tool(items, 'Bash', { command: 'ls' }))).toContain('ls output');
-    // Three calls, two results: the third stays open, and the next response's
-    // results pair with that response's calls (nothing shifts).
     expect(tool(items, 'send_message', { Message: 'hi' }).result).toBeUndefined();
     expect(resultOf(tool(items, 'Bash', { command: 'pwd' }))).toContain('pwd output');
-    // A typed record answers the typed call in the same response.
     expect(resultOf(tool(items, 'Read', { file_path: '/tmp/cli/b.txt' }))).toContain('beta contents');
-    // The step-less record's call is answered too; a failed call keeps its content.
     expect(resultOf(tool(items, 'Bash', { command: 'whoami' }))).toContain('whoami output');
   });
 
@@ -995,14 +853,12 @@ describe('antigravity CLI tool results and system notices', () => {
     const items = await thread(CLI_ONLY);
     expect(resultOf(tool(items, 'list_dir', { DirectoryPath: '/tmp/only' }))).toContain('dir listing');
     expect(resultOf(tool(items, 'Read', { file_path: '/tmp/only/x.txt' }))).toContain('x contents');
-    // An empty-content failure renders its error text as the result.
     expect(resultOf(tool(items, 'Bash', { command: 'false' }))).toContain('exit status 1: kiwifail');
   });
 
   it('flags a GENERIC result with status ERROR or an error field as a failed call', async () => {
     const cli = await thread(CLI);
     expect(tool(cli, 'Bash', { command: 'whoami' }).result?.isError).toBe(true);
-    // A backgrounded call and a typed record are not failures.
     expect(tool(cli, 'Bash', { command: 'ls' }).result?.isError).toBe(false);
     expect(tool(cli, 'Read', { file_path: '/tmp/cli/b.txt' }).result?.isError).toBe(false);
     const only = await thread(CLI_ONLY);
@@ -1030,7 +886,6 @@ describe('antigravity CLI tool results and system notices', () => {
     expect(ids).toHaveLength(8);
     expect(new Set(ids).size).toBe(ids.length);
     expect(tool(items, 'Bash', { command: 'whoami' }).id).toBe(`${CLI}-p8-c0`);
-    // The two records sharing step 14 are told apart by file position.
     expect(tool(items, 'Bash', { command: 'date' }).id).toBe(`${CLI}-s14.14-c0`);
     expect(tool(items, 'Bash', { command: 'uptime' }).id).toBe(`${CLI}-s14.15-c0`);
   });
@@ -1047,7 +902,6 @@ describe('antigravity CLI tool results and system notices', () => {
     for (const needle of ['zebrafinish', 'wombatcancel', 'quokkaresult']) {
       expect(noticeText(needle)).toMatch(/^<task-notification>\n[\s\S]*\n<\/task-notification>$/);
     }
-    // The first record is a notice, so the fallback title skips to the real prompt.
     expect((await sessionById(CLI)).title).toBe('Run the CLI tools');
     for (const q of ['zebrafinish', 'quokkaresult']) {
       const { sessions: results } = (await get(`/api/search?q=${q}`)).json();
@@ -1125,7 +979,6 @@ describe('antigravity CLI file tools', () => {
     for (const path of ['/tmp/edits/partial-a.ts', '/tmp/edits/partial-b.ts']) {
       expect(byPath(all, path)).toMatchObject({ name: 'edit_file', input: { Path: path } });
     }
-    // The result still renders on the call it pairs with positionally.
     expect(JSON.stringify(byPath(all, '/tmp/edits/partial-a.ts').result?.content)).toContain('Edited one of them');
   });
 
@@ -1161,7 +1014,6 @@ describe('antigravity CLI subagent linkage', () => {
     const { thread, subagents } = await detail(FLAT_PARENT);
     const spawns = tasks(thread).slice(0, 3);
     expect(spawns.map((b) => b.id)).toEqual([`${FLAT_PARENT}-s1-c0`, `${FLAT_PARENT}-s1-c1`, `${FLAT_PARENT}-s1-c2`]);
-    // The Task carries its spawn result.
     expect(JSON.stringify(spawns[0]!.result?.content)).toContain(FLAT_A);
     expect(runOf(subagents, FLAT_A)).toMatchObject({ agentType: 'research', toolUseId: spawns[0]!.id });
     expect(runOf(subagents, FLAT_B)).toMatchObject({ agentType: 'explorer', toolUseId: spawns[1]!.id });
@@ -1202,7 +1054,6 @@ describe('antigravity CLI subagent linkage', () => {
     const owlTask = tasks(thread).find((b) => (b.input as { prompt: string }).prompt === 'Count the owls.')!;
     expect(runOf(subagents, STEP_OWL)).toMatchObject({ agentType: 'counter', toolUseId: owlTask.id });
     expect(runOf(subagents, STEP_OWL).parentAgentId).toBeUndefined();
-    // Identical prompts each take their own call, first unclaimed in spawn order.
     const batTasks = tasks(thread).filter((b) => (b.input as { prompt: string }).prompt === 'Count the bats.');
     expect([STEP_TWIN_1, STEP_TWIN_2].map((id) => runOf(subagents, id).toolUseId).sort()).toEqual(
       batTasks.map((b) => b.id).sort(),
@@ -1213,7 +1064,6 @@ describe('antigravity CLI subagent linkage', () => {
     const { subagents } = await detail(STEP_PARENT);
     expect(runOf(subagents, AUDIT_WEB)).toMatchObject({ agentType: 'web', toolUseId: `${STEP_PARENT}-s3-c0` });
     expect(runOf(subagents, AUDIT_SERVER)).toMatchObject({ agentType: 'server', toolUseId: `${STEP_PARENT}-s3-c1` });
-    // In a response cut short, a call its spawn result already claimed is skipped.
     expect(runOf(subagents, REVIEW_LINT)).toMatchObject({ agentType: 'lint', toolUseId: `${STEP_PARENT}-s4-c0` });
     expect(runOf(subagents, REVIEW_LOGIC)).toMatchObject({ agentType: 'logic', toolUseId: `${STEP_PARENT}-s4-c1` });
   });
@@ -1233,7 +1083,6 @@ describe('antigravity CLI subagent linkage', () => {
       antigravityConnector.discover(root).find((f) => f.path === transcript(conv))?.mtimeMs;
     const parent = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
     const child = 'eeeeeeee-0000-0000-0000-00000000000a';
-    /** Spawned by the child: their root moves from the child to the parent. */
     const grandOlder = 'eeeeeeee-0000-0000-0000-0000000000b1';
     const grandNewer = 'eeeeeeee-0000-0000-0000-0000000000b2';
 
@@ -1241,15 +1090,12 @@ describe('antigravity CLI subagent linkage', () => {
       step(0, 'SYSTEM', 'SYSTEM_MESSAGE', {
         content: `<SYSTEM_MESSAGE>\n[Message] sender=${sender} priority=MESSAGE_PRIORITY_HIGH content=${body}</SYSTEM_MESSAGE>`,
       });
-    // Seconds with binary-exact fractions, so the floored mtimes are exact: the
-    // child is 1 ms newer than grandOlder, and grandNewer is newer than both.
     const base = Date.parse('2026-06-01T00:00:00Z') / 1000;
     writeAt(child, [promptFrom(parent, 'Sweep the porch.')], base + 0.501953125);
     writeAt(grandOlder, [promptFrom(child, 'Sweep the steps.')], base + 0.5);
     writeAt(grandNewer, [promptFrom(child, 'Sweep the path.')], base + 1);
     const convs = [child, grandOlder, grandNewer];
     const unlinked = convs.map(keyOf);
-    // A mirror keeps the source mtime: the parent lands later but is older.
     writeAt(parent, [step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: 'porch' })], '2026-01-01T00:00:00Z');
     const linked = convs.map(keyOf);
     convs.forEach((_, i) => expect(linked[i]).not.toBe(unlinked[i]));

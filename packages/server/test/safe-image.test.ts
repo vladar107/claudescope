@@ -1,9 +1,3 @@
-/**
- * Unit tests for the shared symlink-safe image resolver — the containment
- * semantics every connector relies on: real-path escape refusal (traversal and
- * symlinks), within-root symlinks allowed, extension gate, size cap.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,8 +20,8 @@ beforeAll(() => {
   writeFileSync(join(root, 'target.png'), PNG);
   writeFileSync(join(outside, 'secret.png'), PNG);
   writeFileSync(join(root, 'notes.txt'), 'not an image');
-  symlinkSync(join(outside, 'secret.png'), join(root, 'escape.png')); // escapes root
-  symlinkSync(join(root, 'target.png'), join(root, 'alias.png')); // stays inside root
+  symlinkSync(join(outside, 'secret.png'), join(root, 'escape.png'));
+  symlinkSync(join(root, 'target.png'), join(root, 'alias.png'));
 });
 
 afterAll(() => {

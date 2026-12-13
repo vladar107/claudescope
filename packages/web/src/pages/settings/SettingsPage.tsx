@@ -1,14 +1,3 @@
-/**
- * Settings page: header with Save Changes,
- * a Service Lifecycle tile row (controls the INDEXER — the HTTP server stays
- * terminal-only), Global Configuration | Appearance side by side, a full-width
- * Path Configuration card, and Advanced Runtime with the danger zone.
- *
- * Runtime edits persist to ~/.claudescope/settings.json; env vars always win
- * and shadowed fields get a warning. Appearance/rendering preferences are
- * presentation-only and persist in the current browser.
- */
-
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import {
@@ -52,7 +41,6 @@ const STATE_LABELS: Record<string, string> = {
   paused: 'Indexer paused',
 };
 
-/** Baseline a draft compares against: the saved value, else what's in effect. */
 function baselineOf(s: EditableSetting): SettingValue {
   return s.fileValue !== undefined ? s.fileValue : s.effective;
 }
@@ -67,7 +55,6 @@ function formatUptime(startedAt: string): string {
   return `${Math.floor(h / 24)}d ${h % 24}h`;
 }
 
-/** One big square action tile for the lifecycle buttons. */
 function ActionTile({
   icon: Icon,
   label,
@@ -107,8 +94,6 @@ export function SettingsPage() {
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
 
-  // Fresh action response wins over the (up to 10s stale) health poll until
-  // the next poll lands.
   const [localIndexer, setLocalIndexer] = useState<IndexerStatus | null>(null);
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   useEffect(() => setLocalIndexer(null), [health.indexer]);
@@ -123,9 +108,6 @@ export function SettingsPage() {
   const [rebuildOpen, setRebuildOpen] = useState(false);
   const [rebuildBusy, setRebuildBusy] = useState(false);
 
-  // The open tab lives in the URL (`?tab=sync`) so a link can point at it;
-  // switching replaces the entry instead of stacking history. The draft lives
-  // here, so unsaved edits survive a tab switch.
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = searchParams.get('tab') === 'sync' ? 'sync' : 'general';
   const selectTab = (t: 'general' | 'sync') =>
@@ -164,8 +146,6 @@ export function SettingsPage() {
   const availableVersion =
     health.updateAvailable ?? (system?.updateAvailable ? system.latestVersion : null);
   const dirtyKeys = useMemo(
-    // String-compare: number inputs hold strings mid-edit, so '15000' vs
-    // 15000 must not count as dirty when the user reverts an edit.
     () =>
       editable.filter(
         (s) => draft[s.key] !== undefined && String(draft[s.key]) !== String(baselineOf(s)),
@@ -206,11 +186,11 @@ export function SettingsPage() {
       const v = draft[s.key];
       if (s.type === 'path' || s.type === 'string') {
         const trimmed = String(v).trim();
-        patch[s.key] = trimmed === '' ? null : trimmed; // empty clears to default
+        patch[s.key] = trimmed === '' ? null : trimmed;
       } else if (s.type === 'number') {
         const str = String(v).trim();
         if (str === '') {
-          patch[s.key] = null; // empty clears to default, same as paths
+          patch[s.key] = null;
         } else {
           const n = Number(str);
           if (!Number.isFinite(n)) clientErrors[s.key] = 'must be a number';
@@ -315,7 +295,6 @@ export function SettingsPage() {
 
   return (
     <div className="tv-settings">
-      {/* ---- Header: title + Save Changes ---------------- */}
       <header className="tv-settings__header">
         <h1 className="tv-page-title">Settings</h1>
         <div className="tv-settings__header-actions">
@@ -376,7 +355,6 @@ export function SettingsPage() {
 
       {tab === 'general' ? (
         <div id="panel-general" role="tabpanel" aria-labelledby="tab-general" className="tv-settings__panel">
-          {/* ---- Service lifecycle (indexer) ---------------------------------- */}
           <section className="tv-settings__section">
             <div className="tv-settings__section-head">
               <div>
@@ -454,7 +432,6 @@ export function SettingsPage() {
             </div>
           </section>
 
-          {/* ---- Global configuration | Appearance ---------------------------- */}
           <div className="tv-settings__grid2">
             <section className="tv-card tv-settings__card">
               <h2 className="tv-settings__card-title">Global Configuration</h2>
@@ -553,7 +530,6 @@ export function SettingsPage() {
             </section>
           </div>
 
-          {/* ---- Path configuration ------------------------------------------- */}
           <section className="tv-card tv-settings__card">
             <div className="tv-settings__card-head">
               <h2 className="tv-settings__card-title">Path Configuration</h2>
@@ -588,7 +564,6 @@ export function SettingsPage() {
             </div>
           </section>
 
-          {/* ---- Advanced runtime + danger zone -------------------------------- */}
           <section className="tv-card tv-settings__card">
             <h2 className="tv-settings__card-title">Advanced Runtime</h2>
             <div className="tv-settings__grid2">

@@ -1,19 +1,6 @@
-/* ===========================================================================
-   Transcript Viewer — global theme + layout.
-   Dense, readable UI tuned for inspecting long transcripts.
-
-   Theming: the dark palette is the `:root` base; `:root[data-theme='light']`
-   below overrides only the colors. A pre-paint script in index.html resolves
-   the stored 'system' | 'light' | 'dark' choice to a concrete `data-theme`
-   attribute (always 'light' or 'dark'), so there's no flash on load and the CSS
-   only needs the two palettes. Feature agents should rely on these CSS
-   variables + the .tv-* utility classes rather than re-deriving colors/spacing.
-   =========================================================================== */
-
 :root {
   color-scheme: dark;
 
-  /* Palette (dark — the base) */
   --tv-bg: #0e1116;
   --tv-bg-elevated: #161b22;
   --tv-bg-inset: #1c222b;
@@ -27,8 +14,6 @@
 
   --tv-accent: #58a6ff;
   --tv-accent-muted: #1f6feb33;
-  /* Filled action buttons use a deeper, more saturated blue than the (lighter)
-     link accent, so white text stays legible. */
   --tv-btn-primary: #1f6feb;
   --tv-btn-primary-hover: #388bfd;
   --tv-on-accent: #ffffff;
@@ -37,22 +22,17 @@
   --tv-danger: #f85149;
   --tv-danger-bg: #f8514922;
 
-  /* Role accents */
   --tv-user: #58a6ff;
   --tv-assistant: #bc8cff;
   --tv-tool: #d29922;
   --tv-thinking: #6b7682;
 
-  /* Finder (in-session search) highlight — promoted from hardcoded values so
-     the light theme can override them. */
   --tv-finder-highlight: rgba(210, 153, 34, 0.35);
   --tv-finder-active-fg: #0b0f14;
 
-  /* Search-result <mark> highlight (BM25 snippets). */
   --tv-mark-bg: #d29922;
   --tv-mark-fg: #1a1300;
 
-  /* Spacing scale */
   --tv-space-1: 4px;
   --tv-space-2: 8px;
   --tv-space-3: 12px;
@@ -76,9 +56,6 @@
   --tv-fs-lg: 16px;
 }
 
-/* Light theme — overrides only the color palette (GitHub-light tuned, to pair
-   with the github-light Shiki theme). Spacing/fonts/radii are inherited from
-   the :root base above. */
 :root[data-theme='light'] {
   color-scheme: light;
 
@@ -147,10 +124,6 @@ button {
   font-family: inherit;
 }
 
-/* --------------------------------------------------------------------------
-   App shell layout
-   -------------------------------------------------------------------------- */
-
 .tv-app {
   display: grid;
   grid-template-columns: var(--tv-nav-width) 1fr;
@@ -207,7 +180,6 @@ button {
   color: var(--tv-fg);
 }
 
-/* Live session count on the nav item — a small accent pill, pushed to the right. */
 .tv-nav__badge {
   margin-left: auto;
   min-width: 18px;
@@ -222,7 +194,6 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Screen-reader-only text: stays in the accessibility tree, takes no layout space. */
 .tv-visually-hidden {
   position: absolute;
   width: 1px;
@@ -248,7 +219,6 @@ button {
   color: var(--tv-fg-faint);
   border-top: 1px solid var(--tv-border);
 }
-/* Running app version, tucked under the Settings link at the sidebar bottom. */
 .tv-nav__version {
   padding: 2px var(--tv-space-3);
   font-size: 10px;
@@ -257,7 +227,6 @@ button {
   color: var(--tv-fg-faint);
 }
 
-/* Update nudge above the sources — a hint, not an alert, so muted colors. */
 .tv-nav__update {
   font-size: 11px;
   color: var(--tv-fg-muted);
@@ -271,10 +240,6 @@ button {
 .tv-main {
   overflow-y: auto;
 }
-/* Cap + center the content so it doesn't stretch edge-to-edge on wide screens
-   (which left titles/meta far apart) and the leftover space splits evenly
-   instead of piling up on the right. The padding lives here, so the session
-   header's negative-margin full-bleed resolves to this box's edges. */
 .tv-main__inner {
   max-width: 1200px;
   margin: 0 auto;
@@ -286,10 +251,6 @@ button {
   font-weight: 600;
   margin: 0 0 var(--tv-space-4);
 }
-
-/* --------------------------------------------------------------------------
-   Chips & badges
-   -------------------------------------------------------------------------- */
 
 .tv-chips {
   display: inline-flex;
@@ -318,8 +279,6 @@ button {
   font-variant-numeric: tabular-nums;
 }
 
-/* Local-provider badge — muted green, echoing the Junie hue used for
-   agent-run-locally cues elsewhere; flags a session with no API cost. */
 .tv-chip--local {
   border-color: #3fb95066;
   background: #3fb9501a;
@@ -328,8 +287,6 @@ button {
 :root[data-theme='light'] .tv-chip--local {
   color: #1a7f37;
 }
-/* Overflow chip ("+N") for capped lists like <ModelChips> — a button that opens
-   a popover listing the remaining items. */
 .tv-chip--more {
   cursor: pointer;
   color: var(--tv-fg-muted);
@@ -359,8 +316,6 @@ button {
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.4);
 }
 
-/* Per-turn token chips — compact dots (input/output) + grouped cache, matching
-   the thread's token legend. */
 .tv-tok {
   display: inline-flex;
   align-items: center;
@@ -392,10 +347,6 @@ button {
 .tv-tok__dot--cache {
   background: var(--tv-success);
 }
-
-/* --------------------------------------------------------------------------
-   Spinner / loading / error
-   -------------------------------------------------------------------------- */
 
 .tv-spinner {
   display: inline-flex;
@@ -456,10 +407,6 @@ button {
   background: var(--tv-bg-hover);
 }
 
-/* --------------------------------------------------------------------------
-   Collapsible blocks (tool / thinking)
-   -------------------------------------------------------------------------- */
-
 .tv-collapsible {
   border: 1px solid var(--tv-border);
   border-radius: var(--tv-radius);
@@ -493,9 +440,6 @@ button {
   color: var(--tv-fg-faint);
   font-size: 10px;
 }
-/* Scope to this collapsible's OWN header chevron — a descendant selector would
-   also rotate the chevrons of nested closed blocks (e.g. tool calls inside an
-   open subagent), making them point down while collapsed. */
 .tv-collapsible.is-open > .tv-collapsible__header > .tv-collapsible__chevron {
   transform: rotate(90deg);
 }
@@ -534,8 +478,6 @@ button {
   border-color: var(--tv-danger);
 }
 
-/* Quiet variant — tool calls demote to one subtle line with a "details" hint,
-   expanding to the full body. (Rule order: this beats `--tool`'s gold icon.) */
 .tv-collapsible--quiet {
   background: transparent;
 }
@@ -561,14 +503,12 @@ button {
   margin-top: var(--tv-space-3);
 }
 
-/* File path header above a diff / file content. */
 .tv-tool__file {
   font-size: var(--tv-fs-sm);
   margin: 0 0 var(--tv-space-2);
   word-break: break-all;
 }
 
-/* Plain (unhighlighted) code fallback for large payloads / terminal output. */
 .tv-code-plain {
   margin: 0;
   padding: var(--tv-space-2) var(--tv-space-3);
@@ -580,10 +520,6 @@ button {
   font-size: var(--tv-fs-sm);
   line-height: 1.5;
 }
-
-/* --------------------------------------------------------------------------
-   Line diff (Edit / MultiEdit changes)
-   -------------------------------------------------------------------------- */
 
 .tv-diff {
   overflow-x: auto;
@@ -624,10 +560,6 @@ button {
 .tv-diff__line--context {
   color: var(--tv-fg-muted);
 }
-
-/* --------------------------------------------------------------------------
-   Markdown rendering
-   -------------------------------------------------------------------------- */
 
 .tv-md {
   font-size: var(--tv-fs-md);
@@ -691,7 +623,6 @@ button {
   padding: 0;
   font-size: inherit;
 }
-/* Shiki output wrapper (.tv-shiki contains a <pre class="shiki">). */
 .tv-shiki {
   margin: 0 0 var(--tv-space-3);
 }
@@ -734,7 +665,6 @@ button {
   margin: var(--tv-space-4) 0;
 }
 
-/* In-place transcript Markdown source/rendered control. */
 .tv-markdown-shell {
   position: relative;
   min-width: 0;
@@ -792,7 +722,6 @@ button {
   }
 }
 
-/* Lazy Mermaid fences. SVG is generated locally under strict mode. */
 .tv-mermaid {
   margin: 0 0 var(--tv-space-3);
   border: 1px solid var(--tv-border);
@@ -821,7 +750,6 @@ button {
   margin: 0 auto;
 }
 
-/* Plain (non-markdown) preformatted text fallback. */
 .tv-pre {
   font-family: var(--tv-font-mono);
   font-size: var(--tv-fs-base);
@@ -836,24 +764,18 @@ button {
   overflow-x: auto;
 }
 
-/* "Show all (2.4 MB)" affordance under clamped text (ClampedText). */
 .tv-clamp-more {
   display: block;
   margin-top: var(--tv-space-2);
   font-size: var(--tv-fs-sm);
 }
 
-/* Search-result <mark> highlights from server snippets. */
 mark {
   background: var(--tv-mark-bg);
   color: var(--tv-mark-fg);
   border-radius: 2px;
   padding: 0 1px;
 }
-
-/* --------------------------------------------------------------------------
-   Generic surfaces feature agents can reuse
-   -------------------------------------------------------------------------- */
 
 .tv-card {
   background: var(--tv-bg-elevated);
@@ -862,8 +784,6 @@ mark {
   padding: var(--tv-space-4);
 }
 
-/* Buttons — one shared vocabulary. Primary = filled deep blue with readable
-   text; secondary = bordered; sm = compact (inline, e.g. a Copy next to code). */
 .tv-btn {
   display: inline-flex;
   align-items: center;
@@ -917,9 +837,6 @@ mark {
   pointer-events: none;
 }
 
-/* --------------------------------------------------------------------------
-   Confirmation dialog — fixed overlay + a tv-card panel (see ConfirmDialog).
-   -------------------------------------------------------------------------- */
 .tv-dialog-overlay {
   position: fixed;
   inset: 0;
@@ -951,7 +868,6 @@ mark {
   gap: var(--tv-space-2);
 }
 
-/* Search/filter field — one shared control (magnifier in-field + clear ×). */
 .tv-field {
   display: inline-flex;
   align-items: center;
@@ -1010,8 +926,6 @@ mark {
   font-family: var(--tv-font-mono);
 }
 
-/* Context at the last turn (session header + list rows). Quiet by default, amber
-   from 80 % of the model's window and red from 95 % — see `contextLevel`. */
 .tv-ctx {
   color: var(--tv-fg-muted);
   font-variant-numeric: tabular-nums;
@@ -1024,7 +938,6 @@ mark {
   font-weight: 600;
 }
 
-/* Summary strip — compact stat tiles anchoring a list view (portfolio / project). */
 .tv-summary {
   display: flex;
   flex-wrap: wrap;
@@ -1054,11 +967,6 @@ mark {
   line-height: 1.2;
 }
 
-/* --------------------------------------------------------------------------
-   Toggle switch — shared boolean control. The real <input> is visually hidden
-   and paired with a sibling `.tv-switch` span that renders the track + knob:
-     <label><input class="tv-switch__input" type="checkbox"> <span class="tv-switch"/> …</label>
-   -------------------------------------------------------------------------- */
 .tv-switch__input {
   position: absolute;
   opacity: 0;
@@ -1098,13 +1006,6 @@ mark {
   box-shadow: 0 0 0 2px var(--tv-accent-muted);
 }
 
-/* --------------------------------------------------------------------------
-   Responsive — desktop-first, adapting down to small laptops. The project /
-   analytics grids already reflow (auto-fill/auto-fit), so this mainly tightens
-   the chrome: a narrower nav and less padding on smaller viewports, then a
-   collapsed icon rail when space is tight.
-   -------------------------------------------------------------------------- */
-
 @media (max-width: 1080px) {
   :root {
     --tv-nav-width: 188px;
@@ -1118,8 +1019,6 @@ mark {
   :root {
     --tv-nav-width: 56px;
   }
-  /* Collapse nav items to their icons. `font-size: 0` hides the bare label text
-     node; the icon is an SVG with intrinsic dimensions, so it stays visible. */
   .tv-nav__link {
     justify-content: center;
     gap: 0;
@@ -1127,7 +1026,6 @@ mark {
     padding: var(--tv-space-2);
     position: relative;
   }
-  /* Rail badge: a corner marker anchored at the icon's centre, so the icon stays centred. */
   .tv-nav__badge {
     position: absolute;
     top: 50%;
@@ -1138,7 +1036,6 @@ mark {
     font-size: 9px;
     line-height: 14px;
   }
-  /* Collapsed rail: hide the wordmark, keep only the logo, centered. */
   .tv-nav__brand {
     justify-content: center;
     padding: var(--tv-space-2) 0 var(--tv-space-4);
@@ -1147,7 +1044,6 @@ mark {
   .tv-nav__brand-text {
     display: none;
   }
-  /* Drop the source paths to fit the rail. */
   .tv-nav__footer {
     display: none;
   }

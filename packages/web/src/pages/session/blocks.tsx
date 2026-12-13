@@ -15,26 +15,13 @@ import {
   type CodexSessionContext,
 } from './text.js';
 
-/**
- * Render a single parsed thread block by its `kind` discriminator.
- * - text: markdown
- * - thinking: collapsible muted block
- * - tool: paired tool_use + tool_result (handles missing result + is_error)
- * - attachment: unknown/rich block (e.g. image) surfaced safely
- *
- * Memoized: blocks are immutable for the life of a session payload, so when a
- * finder step re-renders the thread via context, only the block whose
- * `forceOpen` flipped actually recomputes.
- */
 export const ThreadBlockView = memo(function ThreadBlockView({
   block,
   role,
   forceOpen = false,
 }: {
   block: ThreadBlock;
-  /** Owning turn role; Codex metadata handling is role-specific. */
   role: ThreadItem['role'];
-  /** Force a collapsible block (thinking/tool) open — used by in-session search. */
   forceOpen?: boolean;
 }) {
   switch (block.kind) {
@@ -81,7 +68,6 @@ export const ThreadBlockView = memo(function ThreadBlockView({
   }
 });
 
-/** Compact presentation for preserved Codex startup metadata. */
 function CodexContextBlock({
   value,
   forceOpen,
@@ -108,11 +94,6 @@ function CodexContextBlock({
   );
 }
 
-/**
- * Best-effort rendering for attachment blocks. Image blocks (the observed
- * unknown raw type) are shown inline when a data/url source is present;
- * everything else is dumped as readable JSON.
- */
 function AttachmentView({ attachment }: { attachment: unknown }) {
   const img = extractImage(attachment);
   if (img) {
@@ -137,7 +118,6 @@ function AttachmentView({ attachment }: { attachment: unknown }) {
   );
 }
 
-/** True when a thread item carries any non-whitespace renderable block. */
 export function hasRenderableContent(blocks: ThreadBlock[]): boolean {
   return blocks.some((b) => {
     if (b.kind === 'text') return stripImageMarkers(b.text).length > 0;

@@ -1,22 +1,3 @@
-/**
- * Graceful-shutdown tests (src/shutdown.ts). The point of the handler is that a
- * `claudescope stop` never kills the process mid-write, so what is pinned here
- * is the ordering that makes that true — stop the poller, let an index pass
- * drain, close the server, close the index — plus the two cases where it must
- * NOT close the index: a pass that outlives the drain budget (closing under a
- * live statement is unsafe), and every failing step still reaching the exit,
- * because the CLI is timing us (daemon.ts EXIT_WAIT_MS).
- *
- * The last case is the observable property the whole path exists for: a clean
- * closeConnection() checkpoints and removes the WAL, so the next open needs no
- * replay — the replay that corrupts a file killed between the FTS index DDL and
- * its CHECKPOINT (data/index.ts).
- *
- * CLAUDESCOPE_HOME / DUCKDB_PATH are set before any server module is imported
- * (config.ts freezes them at import); no real agent source or state dir is
- * touched.
- */
-
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,7 +14,6 @@ type ShutdownDeps = Parameters<typeof shutdown>[0];
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
-/** Recording deps: every step appends its name to `calls`. */
 function makeDeps(over: Partial<ShutdownDeps> = {}): {
   deps: ShutdownDeps;
   calls: string[];
@@ -104,7 +84,6 @@ describe('installShutdownHandlers', () => {
 
     handle.handler('SIGTERM');
     handle.handler('SIGTERM');
-    // Synchronous: the impatient second signal must not queue behind the drain.
     expect(calls).toEqual(['stopTimers', 'exit:1']);
     expect(logs.join('\n')).toMatch(/during shutdown/);
   });

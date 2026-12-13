@@ -1,8 +1,3 @@
-/* ===========================================================================
-   Extensions area styles (skills, MCP servers, hooks, plugins). Scoped under
-   .tv-skills; relies on the global theme variables/utilities from styles/global.css.
-   =========================================================================== */
-
 .tv-skills__lede {
   margin: calc(-1 * var(--tv-space-2)) 0 var(--tv-space-5);
   font-size: var(--tv-fs-md);
@@ -31,9 +26,6 @@
   margin: 0 0 var(--tv-space-2);
 }
 
-/* ---------------------------------------------------------------------------
-   Agent card (landing page)
-   --------------------------------------------------------------------------- */
 .tv-skills-card__head {
   display: flex;
   align-items: center;
@@ -47,7 +39,6 @@
 .tv-skills-card__counts {
   font-size: var(--tv-fs-sm);
 }
-/* Content preview — a quiet quote rail with the latest skill. */
 .tv-skills-card__preview {
   display: flex;
   flex-direction: column;
@@ -75,7 +66,6 @@
   font-size: var(--tv-fs-sm);
   line-height: 1.45;
 }
-/* "No skills store" agents aren't clickable — neutralize the project-card hover. */
 .tv-skills-card--nostore {
   cursor: default;
   opacity: 0.9;
@@ -85,10 +75,6 @@
   background: var(--tv-bg-elevated);
 }
 
-/* ---------------------------------------------------------------------------
-   Skill inventory table (per-agent page). Scrolls inside its own wrapper so a
-   long path never widens the page on a phone.
-   --------------------------------------------------------------------------- */
 .tv-skills__scroll {
   overflow-x: auto;
   background: var(--tv-bg-elevated);
@@ -150,7 +136,6 @@
   color: var(--tv-accent);
 }
 
-/* Skill name + its description, clamped to two lines. */
 .tv-skills__skill {
   min-width: 220px;
   max-width: 320px;
@@ -200,9 +185,6 @@
   cursor: help;
 }
 
-/* ---------------------------------------------------------------------------
-   MCP servers / hooks / plugins sections (per-agent page)
-   --------------------------------------------------------------------------- */
 .tv-ext__tabs {
   display: flex;
   flex-wrap: wrap;

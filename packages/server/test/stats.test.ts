@@ -20,7 +20,6 @@ describe('median / percentile / iqr / cv', () => {
   it('cv is stddev over mean, 0 for constant or tiny samples', () => {
     expect(cv([5])).toBe(0);
     expect(cv([5, 5, 5, 5])).toBe(0);
-    // mean 10, sample stddev 2 → CV 0.2
     expect(cv([8, 10, 12, 10])).toBeCloseTo(Math.sqrt(8 / 3) / 10, 5);
   });
 });

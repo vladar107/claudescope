@@ -1,26 +1,11 @@
-/**
- * `unused-skill` and `unused-subagent`: definitions installed for the harness
- * that it never invoked in the window. A skill's or subagent's description is
- * offered to the model in every session, so an unused one is a fixed context
- * cost and a source of wrong picks.
- *
- * Reuses the Skills and Subagents pages' own rollups (name/dir/alias joins,
- * realPath dedup) with the usage count narrowed to the window, so a name the
- * pages show as used is never reported unused here. A definition changed
- * after the window began is skipped: it hasn't had a full window to be used.
- * Built-in (`system`) skills are skipped too, since the user can't remove them.
- */
-
 import type { InsightFinding, InstalledSkill, InstalledSubagent } from '@claudescope/shared';
 import { hasSkillInvocationSignal, hasSubagentInvocationSignal } from '../agent-capabilities.js';
 import { buildSkillsResponse, collectInstalledSkills, loadSkillUsage, skillNameAliases } from '../skills.js';
 import { buildSubagentsResponse, collectInstalledSubagents, loadSubagentUsage } from '../subagents.js';
 import { inScopeSql, plural, targetsOf, weeklySeries, type Detector, type InsightContext } from './context.js';
 
-/** Rough characters per token, for the description-cost estimate. */
 const CHARS_PER_TOKEN = 4;
 const MIN_UNUSED = 1;
-/** Fewer sessions than this say too little about what goes unused. */
 export const MIN_SESSIONS_FOR_UNUSED = 10;
 
 type Definition = Pick<InstalledSkill | InstalledSubagent, 'name' | 'description' | 'origin' | 'plugin' | 'updatedAt' | 'usage'>;

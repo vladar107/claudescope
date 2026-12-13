@@ -1,15 +1,3 @@
-/**
- * Horizontal breakdown bars for the active group-by (project | model | day).
- *
- * Two independent controls, supplied by the page:
- *   - `metric` — what the bars render: stacked token segments (input/output/
- *     cache) or a single cost bar. The x-axis units follow suit.
- *   - `sortBy` — how rows are ordered (desc): by cost, or by the visible token
- *     sum (total with cache shown, otherwise input + output).
- * Either way the full token + cost breakdown stays in the tooltip, and the list
- * is capped to the top 15 to stay readable.
- */
-
 import { useMemo } from 'react';
 import type { AnalyticsGroupBy, AnalyticsRow, ProjectMeta } from '@claudescope/shared';
 import {
@@ -35,19 +23,13 @@ import { shortKey } from './format.js';
 
 const MAX_BARS = 15;
 
-/** What the bars render. */
 export type BreakdownMetric = 'tokens' | 'cost';
-/** How rows are ordered (descending). */
 export type BreakdownSort = 'tokens' | 'cost';
 
 interface Bucket {
   key: string;
-  /** Axis tick text (friendly: project name, stripped model id, etc.). */
   label: string;
-  /** Tooltip heading — keeps the raw key for non-project rows (e.g. the full
-   *  dated model id), but the project name for project rows. */
   tooltipTitle: string;
-  /** Project cwd, shown as a tooltip subtitle to disambiguate same-named projects. */
   cwd?: string;
   input: number;
   output: number;
@@ -69,12 +51,8 @@ export function BreakdownChart({
   showCache: boolean;
   metric: BreakdownMetric;
   sortBy: BreakdownSort;
-  /** Project id -> metadata, used to label project bars with the Browse name. */
   projectsById?: Map<string, ProjectMeta>;
 }) {
-  // Order by the chosen sort key. For tokens, sort by what the bars actually
-  // render: with cache hidden, ordering by the full total would shuffle the
-  // visible (input + output) bar lengths.
   const data = useMemo<Bucket[]>(() => {
     const sortVal = (b: Bucket) =>
       sortBy === 'cost' ? b.cost : showCache ? b.total : b.input + b.output;
@@ -98,16 +76,12 @@ export function BreakdownChart({
       .slice(0, MAX_BARS);
   }, [rows, groupBy, showCache, sortBy, projectsById]);
 
-  // Map each unique row key to its axis label. The YAxis is keyed on `key` (not
-  // `label`) so two distinct projects that share a display name (e.g. two
-  // `viewer` dirs) keep separate bars; the tick formatter renders the label.
   const labelByKey = useMemo(() => {
     const m = new Map<string, string>();
     for (const b of data) m.set(b.key, b.label);
     return m;
   }, [data]);
 
-  // Scale height with the number of bars so labels never overlap.
   const height = Math.max(220, data.length * 34 + 60);
 
   const { resolvedTheme } = useTheme();
@@ -154,7 +128,6 @@ export function BreakdownChart({
   );
 }
 
-/** Narrow the loosely-typed recharts tooltip payload. */
 function BreakdownTooltip(props: {
   active?: boolean;
   payload?: ReadonlyArray<{ payload?: Bucket }>;

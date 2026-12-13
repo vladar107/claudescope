@@ -1,7 +1,6 @@
 import type { LiveOpenTool, LiveRun, LiveState } from '@claudescope/shared';
 import { toolInputFileName } from '../../components';
 
-/** States that should be writing while they run; silence in them is the stuck signal. */
 export const STALLABLE: LiveState[] = ['tool', 'working', 'subagents'];
 export const RUNNING: LiveState[] = ['working', 'tool', 'subagents'];
 
@@ -26,7 +25,6 @@ function asRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' ? (v as Record<string, unknown>) : {};
 }
 
-/** One-line summary of what a tool call is operating on: file name, else the first useful string field. */
 export function toolSummary(tool: LiveOpenTool): string {
   const file = toolInputFileName(tool.input);
   if (file) return `${tool.name} ${file}`;

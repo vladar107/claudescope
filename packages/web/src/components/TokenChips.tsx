@@ -1,6 +1,5 @@
 import type { MessageUsage } from '@claudescope/shared';
 
-/** Compact, locale-aware integer formatting (e.g. 12345 -> "12.3K"). */
 export function formatCount(n: number): string {
   if (!Number.isFinite(n)) return '0';
   const abs = Math.abs(n);
@@ -10,26 +9,15 @@ export function formatCount(n: number): string {
 }
 
 export interface TokenChipsProps {
-  /** A usage object (assistant message) — chips are derived from its fields. */
   usage?: MessageUsage;
-  /**
-   * Or pass explicit token totals (e.g. session/project aggregates) instead of
-   * a raw usage object. When both are given, explicit props win.
-   */
   input?: number;
   output?: number;
   cacheWrite?: number;
   cacheRead?: number;
-  /** Show a single "total tokens" chip instead of the breakdown. */
   totalOnly?: boolean;
   total?: number;
 }
 
-/**
- * Renders token counts as small pill chips. Accepts either a raw `usage`
- * object or explicit aggregate numbers. Zero-valued breakdown chips are hidden
- * to keep dense lists readable.
- */
 export function TokenChips(props: TokenChipsProps) {
   const input = props.input ?? props.usage?.input_tokens ?? 0;
   const output = props.output ?? props.usage?.output_tokens ?? 0;
@@ -48,8 +36,6 @@ export function TokenChips(props: TokenChipsProps) {
     );
   }
 
-  // Compact form: colored dots for input/output (matching the thread's token
-  // legend), then grouped cache (read · write), shown only when non-zero.
   return (
     <span className="tv-tok">
       <span className="tv-tok__seg">

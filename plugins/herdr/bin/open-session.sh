@@ -1,7 +1,4 @@
 #!/bin/sh
-# Action `open-session`: open the focused pane's agent session in Claudescope.
-# Exact agent session id first, else the pane's folder; several live sessions
-# in that folder open the `pick` popup.
 CSH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$CSH_BIN/lib.sh"
@@ -35,8 +32,6 @@ case $match in
   ambiguous)
     state=${HERDR_PLUGIN_STATE_DIR:-${TMPDIR:-/tmp}}
     mkdir -p "$state"
-    # The popup deletes the file once read; it is removed here only if the
-    # popup never opens.
     pick=$(mktemp "$state/pick.XXXXXX") || exit 0
     cp "$CSH_TMP/resolve.json" "$pick"
     if ! "$CSH_HERDR" plugin pane open --plugin "$CSH_PLUGIN_ID" --entrypoint pick \

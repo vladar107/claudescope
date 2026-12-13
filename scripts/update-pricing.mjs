@@ -1,14 +1,4 @@
 #!/usr/bin/env node
-/**
- * Best-effort refresh of packages/server/pricing.json from Anthropic's published
- * API pricing page. There is NO official pricing API, so this scrapes the docs
- * table — it can break if that page changes. It validates what it parses and
- * aborts (without writing) if anything looks off, so it can never produce a
- * garbage pricing file. Always review the diff afterwards.
- *
- *   node scripts/update-pricing.mjs            # fetch + rewrite pricing.json
- *   node scripts/update-pricing.mjs --dry-run  # print parsed rates, don't write
- */
 
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -24,7 +14,6 @@ const dollars = (cell) => {
   return m ? Number(m[1]) : null;
 };
 
-/** Parse the model-pricing table into { 'Model name': {input, cacheWrite, cacheRead, output} }. */
 export function parseTable(html) {
   const rates = {};
   for (const tr of html.match(/<tr[^>]*>[\s\S]*?<\/tr>/g) ?? []) {
@@ -32,7 +21,6 @@ export function parseTable(html) {
     if (cells.length < 6) continue;
     const name = cells[0];
     if (!/^Claude (Opus|Sonnet|Haiku)/.test(name)) continue;
-    // Columns: Model | Base Input | 5m Writes | 1h Writes | Cache Hits | Output
     const [input, cacheWrite, , cacheRead, output] = [cells[1], cells[2], cells[3], cells[4], cells[5]].map(dollars);
     if ([input, cacheWrite, cacheRead, output].some((n) => n === null || Number.isNaN(n))) continue;
     rates[name.replace(/\s*\(.*$/, '').trim()] = { input, output, cacheWrite, cacheRead };
@@ -40,7 +28,6 @@ export function parseTable(html) {
   return rates;
 }
 
-/** Pick the rate for the first model name matching `re`. */
 function pick(rates, re) {
   const key = Object.keys(rates).find((k) => re.test(k));
   return key ? rates[key] : null;
@@ -86,9 +73,7 @@ async function main() {
   let prev = '';
   try {
     prev = readFileSync(OUT, 'utf8');
-  } catch {
-    /* first write */
-  }
+  } catch {}
   const next = JSON.stringify(config, null, 2) + '\n';
   if (next === prev) {
     process.stdout.write('\npricing.json already up to date.\n');
@@ -98,7 +83,6 @@ async function main() {
   process.stdout.write(`\nWrote ${OUT}. Review the diff, then re-index (restart or POST /api/reindex).\n`);
 }
 
-// Only run when invoked directly (so the parser can be imported in tests).
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   main().catch((err) => {
     process.stderr.write(`update-pricing failed: ${err.message}\n`);

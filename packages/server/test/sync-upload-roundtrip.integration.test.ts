@@ -1,13 +1,3 @@
-/**
- * Sync push to pull round trip: what one machine uploads, another machine's
- * download rebuilds into a mirror that indexes like the source.
- *
- * The second machine is this process after the push: a fresh machine
- * identity (the indexer skips the mirror dir of its own id) and empty local
- * roots, so whatever indexes after the pull comes from the mirror alone.
- * That switch is why this test has a file of its own.
- */
-
 import { beforeAll, describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';

@@ -4,7 +4,6 @@ import type { CanonicalRow } from '../../src/connectors/canonical.js';
 import { at, jsonl } from '../helpers.js';
 import { AGENT, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
-/** One session dir: its `summary.json`, optional files beside it, and `chat_history.jsonl`. */
 async function session(
   id: string,
   cwd: string,
@@ -29,7 +28,6 @@ async function session(
 }
 
 export const grokFixtures: SignalFixtures = {
-  /** A `tool_result` whose body is an error string — no error signal. */
   toolError: () =>
     session('grok-fail-1', '/tmp/errproj', 'Build it', [
       { type: 'user', prompt_index: 0, content: [{ type: 'text', text: '<user_query>\nbuild it\n</user_query>' }] },
@@ -39,7 +37,6 @@ export const grokFixtures: SignalFixtures = {
       { type: 'tool_result', tool_call_id: 'call-g0', content: 'sh: vitest: command not found' },
     ]),
 
-  /** Its `skill` tool → canonical `Skill`, so the name lands in the column. */
   skillLoad: () =>
     session('grok-skill-1', '/tmp/skillproj', 'Use a skill', [
       { type: 'user', prompt_index: 0, content: [{ type: 'text', text: '<user_query>\nwhat time is it\n</user_query>' }] },
@@ -50,7 +47,6 @@ export const grokFixtures: SignalFixtures = {
     ]),
   skillLoadShape: 'native-call',
 
-  /** `spawn_subagent` → `Task`; the type comes from the parent's meta.json, matched by description. */
   subagentSpawn: () =>
     session(
       'grok-sub-1',

@@ -1,29 +1,9 @@
-/**
- * DuckDB's `read_ndjson` treats its path argument as a GLOB, not a literal
- * path: `*`, `?`, and `[` are metacharacters (verified: `read_ndjson('/x/x[1].jsonl')`
- * silently returns the contents of the sibling `/x/x1.jsonl`). A Claude Code
- * project directory is named by encoding the session's cwd, so a cwd
- * containing one of those characters (e.g. `/Users/me/proj[1]`) produces a
- * project directory whose name is itself a stray glob pattern.
- *
- * Fixture: two project directories differing only by a bracket, each holding a
- * file with the SAME basename (`sess.jsonl`) but a distinct session/text. That
- * basename collision is what makes the bug bite: unescaped, DuckDB's glob
- * resolves `-Users-me-proj-[1]/sess.jsonl` to the sibling
- * `-Users-me-proj-1/sess.jsonl` instead of its own file, so the bracketed
- * project's session silently disappears and its sibling's session absorbs both
- * files' events. `sqlPath` (db/duckdb.ts) escapes the glob metacharacters in
- * the read path while the `file_path` column keeps the raw path (see
- * connectors/claude-code/claude-code.ts).
- */
-
 import { afterAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-globpaths-'));
 const projectsDir = join(work, 'projects');
 
@@ -32,8 +12,6 @@ process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.PRICING_REFRESH_INTERVAL_MS = '0';
 
-
-/** Two projects encoded with/without a bracket, each with a same-named file. */
 function writeFixtures(): void {
   const bracketDir = join(projectsDir, '-Users-me-proj-[1]');
   const plainDir = join(projectsDir, '-Users-me-proj-1');

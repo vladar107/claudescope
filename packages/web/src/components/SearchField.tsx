@@ -7,16 +7,10 @@ export interface SearchFieldProps {
   placeholder?: string;
   autoFocus?: boolean;
   ariaLabel?: string;
-  /** Extra class on the wrapper, e.g. `tv-field--grow`. */
   className?: string;
   inputRef?: RefObject<HTMLInputElement | null>;
 }
 
-/**
- * Shared search/filter input: a magnifier inside the field and a clear button,
- * so every search box across the app (Browse/project filters, global Search)
- * reads as the same control.
- */
 export function SearchField({
   value,
   onChange,

@@ -151,3 +151,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0124 | [Refused calls for opencode, Codex and Copilot](./0124-refusal-signals-opencode-codex-copilot.md) | done |
 | 0125 | [Sync: Purge my uploads route and Sync tab button](./0125-sync-purge-route-and-button.md) | done |
 | 0126 | [Fork-copied file edits count once for synthesized-id connectors](./0126-fork-edit-dedup-message-id.md) | done |
+| 0127 | [Trim redundant code comments](./0127-trim-code-comments.md) | done |

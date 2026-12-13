@@ -1,5 +1,3 @@
-/* Browse view — projects grid + session list. Relies on global tokens. */
-
 .tv-browse__header {
   display: flex;
   align-items: flex-end;
@@ -8,7 +6,6 @@
   margin-bottom: var(--tv-space-4);
   flex-wrap: wrap;
 }
-/* Summary tiles sit top-right beside the title (not as a row below). */
 .tv-browse__header .tv-summary {
   margin-bottom: 0;
 }
@@ -24,13 +21,11 @@
   font-size: var(--tv-fs-md);
 }
 
-/* Inline "index still building" line above the grid while cards stream in. */
 .tv-browse__indexing {
   margin-bottom: var(--tv-space-3);
   font-size: var(--tv-fs-sm);
 }
 
-/* Genuinely-empty state: the watched source directories, one per line. */
 .tv-browse__sources {
   margin: var(--tv-space-2) 0 0;
   padding-left: var(--tv-space-4);
@@ -39,7 +34,6 @@
   margin-bottom: var(--tv-space-1);
 }
 
-/* Shared form controls (input + select) */
 .tv-select {
   background: var(--tv-bg-elevated);
   border: 1px solid var(--tv-border-strong);
@@ -66,7 +60,6 @@
   text-decoration: underline;
 }
 
-/* Projects grid */
 .tv-project-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
@@ -107,7 +100,6 @@
   font-size: var(--tv-fs-sm);
   word-break: break-all;
 }
-/* Agent badges on their own row… */
 .tv-project-card__agents {
   display: flex;
   flex-wrap: wrap;
@@ -115,7 +107,6 @@
   align-items: center;
   margin-top: var(--tv-space-1);
 }
-/* …numbers in a muted meta line pinned to the bottom, with cost the bold figure. */
 .tv-project-card__meta {
   display: flex;
   flex-wrap: wrap;
@@ -131,7 +122,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Filter buttons (agent, machine, started from) — see `FilterGroup`. */
 .tv-filter-group__caption {
   align-self: center;
   color: var(--tv-fg-muted);
@@ -169,8 +159,6 @@
   opacity: 0.8;
 }
 
-/* Project header: title with inline stats, then the cwd with any linked
-   remote sources on the same line. */
 .tv-project-header {
   margin-bottom: var(--tv-space-3);
 }
@@ -210,7 +198,6 @@
   overflow-wrap: anywhere;
 }
 
-/* Sessions | Memory tabs with the active tab's toolbar portalled beside them. */
 .tv-project-toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -236,8 +223,6 @@
   white-space: nowrap;
 }
 
-/* Filter groups share one wrapping row; a group wraps as a unit and only
-   wraps inside itself when it is wider than the row. */
 .tv-filter-row {
   display: flex;
   flex-wrap: wrap;
@@ -287,7 +272,6 @@
   justify-content: space-between;
 }
 
-/* Session list */
 .tv-list {
   list-style: none;
   margin: 0;
@@ -297,7 +281,6 @@
   gap: var(--tv-space-2);
 }
 
-/* "Load more" row (or its error) under a paged session list. */
 .tv-browse__more {
   display: flex;
   justify-content: center;
@@ -316,9 +299,6 @@
 .tv-session-row:hover {
   border-color: var(--tv-border-strong);
 }
-/* Make the WHOLE card the click target, not just the inner text: the main link
-   stretches an invisible overlay across the row. The right-hand meta sits under
-   it (clicks still open the session); only the PR link is lifted above. */
 .tv-session-row__main::after {
   content: '';
   position: absolute;
@@ -362,7 +342,6 @@
   gap: var(--tv-space-2);
   flex-shrink: 0;
 }
-/* One tidy meta line on the right: agent + models · tokens · cost (cost bold). */
 .tv-session-row__meta-line {
   display: flex;
   flex-wrap: wrap;
@@ -383,8 +362,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Two-class selectors: the base `.tv-chip` rule (global.css) lands after this
-   file in the bundle, so a single-class modifier would lose its color to it. */
 .tv-chip.tv-chip--model {
   border-color: var(--tv-assistant);
   color: var(--tv-assistant);
@@ -393,7 +370,6 @@
   border-color: var(--tv-warning);
   color: var(--tv-warning);
 }
-/* Compaction count — informational, not a warning: quiet next to the title. */
 .tv-chip.tv-chip--compaction {
   align-items: center;
   border-color: var(--tv-border-strong);
@@ -403,7 +379,6 @@
   border-color: var(--tv-accent);
   color: var(--tv-accent);
 }
-/* The "+N" overflow chip of `ModelChips` keeps the model border, muted text. */
 .tv-chip.tv-chip--model.tv-chip--more {
   color: var(--tv-fg-muted);
 }
@@ -415,15 +390,9 @@
   background: var(--tv-accent-muted);
 }
 
-/* Agent badge — recognizable brand hues per connector, with a faint tint so the
-   color reads at a glance. Claude = Anthropic coral (#D97757); Codex = OpenAI
-   teal-green (#10A37F); Junie = JetBrains green (#3FB950, a grassy green kept
-   distinct from Codex's blue-leaning teal). */
 .tv-chip--agent {
   font-weight: 600;
 }
-/* Compound selectors (two classes) so the agent color beats the base `.tv-chip`
-   `color` rule regardless of stylesheet order in the bundle. */
 .tv-chip--agent.tv-agent--claude-code {
   border-color: #d9775766;
   background: #d977571a;
@@ -459,7 +428,6 @@
   background: #8ab4f81a;
   color: #8ab4f8;
 }
-/* Grok's brand is monochrome — a neutral slate keeps it distinct from the hues. */
 .tv-chip--agent.tv-agent--grok {
   border-color: #9da7b366;
   background: #9da7b31a;
@@ -470,8 +438,6 @@
   background: #db61a21a;
   color: #f778ba;
 }
-/* Light theme: keep the brand tints but darken the text so it stays legible on
-   a light surface. */
 :root[data-theme='light'] .tv-chip--agent.tv-agent--claude-code {
   color: #bf4722;
 }
@@ -502,8 +468,6 @@
 .tv-chip--machine {
   font-family: var(--tv-font-mono);
 }
-/* Machine colors: outline only (agent badges are tinted), in hues no agent,
-   model, sidechain, or PR chip uses. The slot comes from `machineColor()`. */
 .tv-chip--machine.tv-machine--0 {
   border-color: #39c5cf88;
   color: #39c5cf;
@@ -533,7 +497,6 @@
   color: #7a4a3a;
 }
 
-/* Machine matching, on the cwd line: its rows and any error join that line's flex. */
 .tv-project-sources {
   display: contents;
 }

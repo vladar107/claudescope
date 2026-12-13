@@ -1,14 +1,3 @@
-/**
- * Indexing-progress integration tests — the /api/health `indexing` contract
- * (data/index.ts): a pass with work exposes a live {processed, total} counter,
- * skipped-unreadable files still advance it, the first build grows the derived
- * `sessions` table mid-pass (so /api/projects fills in while indexing), and a
- * no-change pass exposes no progress at all.
- *
- * The sampling pattern mirrors production: the HTTP routes query the same
- * DuckDB connection while a reindex pass runs on it.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -16,27 +5,19 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-progress-'));
 const projectsDir = join(work, 'projects');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-// Force a partial `sessions` rebuild after every file so mid-pass growth is
-// observable without depending on wall-clock timing.
 process.env.PARTIAL_REBUILD_MS = '0';
-
 
 const READABLE_COUNT = 10;
 
-/** chmod(000) only bites for a non-root POSIX user; skip the unreadable file
- *  elsewhere so the expected totals stay exact. */
 const canMakeUnreadable =
   process.platform !== 'win32' && typeof process.getuid === 'function' && process.getuid() !== 0;
 
-/** Ten tiny sessions in one project, plus (where possible) one file DuckDB
- *  cannot open at all — the catch-path in the per-file loop. */
 function writeFixtures(): void {
   const proj = join(projectsDir, 'enc-projP');
   mkdirSync(proj, { recursive: true });
@@ -96,9 +77,6 @@ describe('first build', () => {
       return r;
     });
 
-    // Sample once per event-loop turn while the pass runs — progress from
-    // memory every turn, the derived sessions count every few turns (a live
-    // query on the same connection, exactly what /api/projects does).
     let turn = 0;
     while (!resolved) {
       const p = getIndexProgress();
@@ -112,7 +90,6 @@ describe('first build', () => {
     }
     const result = await run;
 
-    // The pass reported a stable total and a non-decreasing counter.
     expect(samples.length).toBeGreaterThan(0);
     expect(samples.every((s) => s.total === expectedTotal)).toBe(true);
     let prev = 0;
@@ -121,14 +98,10 @@ describe('first build', () => {
       expect(s.processed).toBeLessThanOrEqual(s.total);
       prev = s.processed;
     }
-    // Progress stays visible through finalization at processed === total —
-    // which also proves the skipped unreadable file advanced the counter.
     expect(samples.at(-1)?.processed).toBe(expectedTotal);
-    // Cleared once the pass ends; only readable files were indexed.
     expect(getIndexProgress()).toBeNull();
     expect(result.reindexed).toBe(READABLE_COUNT);
 
-    // The partial finalization made sessions visible before the pass finished.
     expect(midPassSessionCounts.some((n) => n > 0)).toBe(true);
 
     const rows = await queryRows(conn, 'SELECT count(*) AS n FROM sessions');
@@ -136,7 +109,6 @@ describe('first build', () => {
   });
 });
 
-/** Run a pass while sampling progress; returns the samples and the result. */
 async function samplePass(): Promise<{ seen: unknown[]; reindexed: number }> {
   let resolved = false;
   const run = reindex().then((r) => {
@@ -155,10 +127,6 @@ async function samplePass(): Promise<{ seen: unknown[]; reindexed: number }> {
 
 describe('passes with nothing to load', () => {
   it('removal-only and no-change passes expose no progress; /api/health carries no indexing key', async () => {
-    // The never-loaded unreadable file has no `files` row, so it stays in the
-    // changed set every pass (deliberate: a later edit retries it). Remove it
-    // to reach a stable state; the removal pass itself has an empty changed
-    // set, so it must not surface a "0 of 0" progress object either.
     if (canMakeUnreadable) {
       rmSync(join(projectsDir, 'enc-projP', 'sessP-unreadable.jsonl'), { force: true });
       const removal = await samplePass();
@@ -166,7 +134,6 @@ describe('passes with nothing to load', () => {
       expect(removal.reindexed).toBe(0);
     }
 
-    // Truly idle pass: nothing discovered as changed, nothing removed.
     const idle = await samplePass();
     expect(idle.seen).toEqual([]);
     expect(idle.reindexed).toBe(0);

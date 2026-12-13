@@ -1,20 +1,3 @@
-/**
- * One agent's extension inventory (`/extensions/:connectorId`) — its skills
- * (where each install lives, which other agents read the very same one, and how
- * often it was invoked), subagent definitions (same shape, plus the model they
- * pin), MCP servers, hooks, and plugins, one tab each; the open tab is kept in
- * `?tab=` so links can point at it.
- *
- * Everything is read LIVE from the agent home dirs on the server (never
- * indexed), so this page just fetches and renders. Skill and subagent usage
- * comes from the index: when the agent's format records no such invocation
- * (`usageSignal: false`) every cell reads "n/a" with the reason in its tooltip
- * — never a fabricated 0. An agent absent from the subagents response has no
- * subagent definitions concept at all. For MCP servers, hooks, and plugins a `null` list
- * means the agent has no such concept ("not supported"); `[]` means supported
- * but nothing configured. Values arrive pre-redacted and render as given.
- */
-
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import type {
@@ -37,7 +20,6 @@ import { formatDate, formatDateTime } from '../browse/format.js';
 import { isBenignError } from '../memory/shared.js';
 import './extensions.css';
 
-/** Columns the table can be sorted by (name is the default). */
 type SortKey = 'name' | 'uses' | 'lastUsed';
 
 interface SortState {
@@ -50,7 +32,6 @@ interface UsageRow {
   usage?: SkillUsage;
 }
 
-/** Sortable value for a skill or subagent; absent usage always sinks to the bottom. */
 function sortValue(s: UsageRow, key: SortKey): number {
   if (key === 'uses') return s.usage?.calls ?? -1;
   const iso = s.usage?.lastUsedAt;
@@ -127,7 +108,6 @@ export function AgentExtensionsPage() {
   const skills = useMemo(() => sortRows(agent?.skills ?? [], sort), [agent, sort]);
   const subagents = useMemo(() => sortRows(subAgent?.subagents ?? [], sort), [subAgent, sort]);
 
-  // Numeric columns read best highest-first, so their first click sorts desc.
   const onSort = (key: SortKey) =>
     setSort((prev) =>
       prev.key === key
@@ -144,8 +124,6 @@ export function AgentExtensionsPage() {
   const subagentCount = subAgent?.subagents.length ?? 0;
   const lists = { mcp: mcpServers, hooks, plugins };
 
-  // The open tab lives in the URL (`?tab=mcp`) so a link can point at it;
-  // switching replaces the entry instead of stacking history.
   const [searchParams, setSearchParams] = useSearchParams();
   const tab = parseTab(searchParams.get('tab'));
   const selectTab = (t: Tab) => setSearchParams(t === 'skills' ? {} : { tab: t }, { replace: true });
@@ -382,7 +360,6 @@ export function AgentExtensionsPage() {
   );
 }
 
-/** Where a skill or subagent comes from — a plugin shows the plugin name, details on hover. */
 function OriginChip({ skill }: { skill: Pick<InstalledSkill, 'origin' | 'plugin'> }) {
   if (skill.origin === 'plugin' && skill.plugin) {
     const { name, marketplace, version } = skill.plugin;
@@ -446,7 +423,6 @@ function parseTab(raw: string | null): Tab {
   return TABS.find((t) => t.id === raw)?.id ?? 'skills';
 }
 
-/** Tab panel: the table, an "unsupported" note (`null`), or an empty note. */
 function ExtPanel<T>({
   id,
   noun,
@@ -637,7 +613,6 @@ const DISABLED_CHIP = (
   </span>
 );
 
-/** Long text ellipsized in the cell, full text on hover. */
 function Clip({ text }: { text: string }) {
   return (
     <span className="tv-mono tv-ext__clip" title={text}>

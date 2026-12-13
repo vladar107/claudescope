@@ -1,11 +1,3 @@
-/**
- * Builds the ledger of messages between the agents of one session from its
- * assembled threads: spawns, reports, and — for agents whose format records
- * them — mid-run messages, waits, stops and status notices. Everything comes
- * from transcript records; nothing is inferred beyond matching a call's target
- * to a run.
- */
-
 import type {
   AgentMessage,
   SubagentRun,
@@ -18,13 +10,9 @@ import { SUBAGENT_TOOL_NAMES } from './parser.js';
 
 export interface AgentMessagesInput {
   connectorId: string;
-  /** Main thread from `assembleThread()`. */
   thread: ThreadItem[];
-  /** From `buildSubagentRuns()`. */
   runs: SubagentRun[];
-  /** The connector's `interAgentSignals`; used only for `mid-run` agents. */
   signals?: InterAgentSignals;
-  /** Runs `deriveLiveState` reports as active; a finished run's report is a result. */
   activeAgentIds?: ReadonlySet<string>;
 }
 
@@ -106,8 +94,6 @@ export function buildAgentMessages(input: AgentMessagesInput): AgentMessage[] {
     return loose.length === 1 ? loose[0]!.agentId : undefined;
   };
 
-  // A notice about a run is only meaningful when its `from` names one: other
-  // task ids (shell, monitor) are not agents of this session.
   const notices: { kind: 'result' | 'notification'; run: SubagentRun; owner: string; item: ThreadItem; text?: string; status?: string }[] = [];
   if (signals?.fromUserText) {
     for (const { owner, thread } of threads) {
@@ -161,12 +147,10 @@ export function buildAgentMessages(input: AgentMessagesInput): AgentMessage[] {
     }
     if (handbacks.length > 0 || active.has(run.agentId)) continue;
 
-    // A Workflow call is shared by all its runs and its result only acknowledges the launch.
     const resultCall = spawn && SUBAGENT_TOOL_NAMES.has(spawn.tool.name) ? spawn : undefined;
     const text = resultCall ? toolResultText(resultCall.tool) : '';
     const asyncLaunch = !!resultCall && !!signals?.isAsyncLaunch?.(resultCall.tool.input, text);
     if (resultCall && !asyncLaunch) {
-      // Foreground: only the call's own result is the report; until it arrives there is none.
       if (!text) continue;
       const at = lastAt ?? parseMs(resultCall.item.timestamp);
       out.push({
@@ -202,7 +186,6 @@ export function buildAgentMessages(input: AgentMessagesInput): AgentMessage[] {
           const call = signals.fromToolCall?.(tool.name, tool.input);
           if (!call) continue;
           const to = resolveTarget(call.target);
-          // A task id that names no run is a shell task, not an agent.
           if (call.target && !to && (call.kind === 'wait' || call.kind === 'stop')) continue;
           const at = parseMs(item.timestamp);
           out.push({

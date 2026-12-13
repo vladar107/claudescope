@@ -1,9 +1,3 @@
-/**
- * What a sync push considers: the local transcripts of the opted projects,
- * their companions, and each synced root's shared files filtered down to the
- * uploaded sessions. Everything here runs before the push writes anything.
- */
-
 import { realpathSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -19,12 +13,6 @@ import { sha256Hex, type S3Client } from './s3.js';
 import type { SkippedFile } from './upload.js';
 import type { UploadState } from './upload-state.js';
 
-/**
- * A shared file's previously uploaded copy, which keeps the lines of
- * turned-off sessions, could not be read back from the bucket. Pushing
- * without it would drop those lines, and filtering the local file instead
- * would upload their new content, so nothing was written.
- */
 export class PreviousSharedFileError extends Error {
   constructor(relPath: string, detail: string, options?: { cause?: unknown }) {
     super(
@@ -48,7 +36,6 @@ export interface Candidate {
 interface Selection {
   candidates: Map<string, Candidate>;
   projectsWithEntries: Set<string>;
-  /** Plaintext of each shared file this push knows: the new filtered copy, or the previous one read back. */
   sharedContent: Map<string, string>;
 }
 
@@ -63,15 +50,9 @@ interface SelectContext {
   signal: AbortSignal | undefined;
 }
 
-/** A manifest entry's identity: `<agent>/<root>/<relPath>`. */
 export const entryKey = (f: { agent: string; root: string; relPath: string }): string =>
   `${f.agent}/${f.root}/${f.relPath}`;
 
-/**
- * The files this push considers: the local transcripts of the opted projects
- * (by session root, so subagent files follow their parent), their companions,
- * and the filtered shared files of each synced root.
- */
 export async function select(ctx: SelectContext): Promise<Selection> {
   const { projects, prev, skipped } = ctx;
   const candidates = new Map<string, Candidate>();
@@ -82,7 +63,6 @@ export async function select(ctx: SelectContext): Promise<Selection> {
     if (supportsSync(c.id) && c.sync) synced.set(c.id, { sync: c.sync, roots: c.roots() });
   }
   const stateDir = realOrSelf(CLAUDESCOPE_HOME);
-  /** Selected transcript paths per `<agent>/<root>`. */
   const selectedByRoot = new Map<string, string[]>();
 
   const add = (agent: string, roots: SourceRoot[], path: string, source: Source): Candidate | undefined => {
@@ -104,7 +84,6 @@ export async function select(ctx: SelectContext): Promise<Selection> {
     const s = synced.get(row.agent);
     if (!s) continue;
     if (!row.allOpted) {
-      // Rows of a session outside the opted projects share this file: uploading it would leak them.
       const located = locate(s.roots, row.path, stateDir);
       if (located) skipped.push({ relPath: located.relPath, agent: row.agent, reason: 'mixed-projects' });
       continue;
@@ -155,8 +134,6 @@ export async function select(ctx: SelectContext): Promise<Selection> {
           skipped.push({ relPath: located.relPath, agent, reason: 'unreadable' });
           continue;
         }
-        // Turned-off sessions keep exactly the lines last uploaded for them;
-        // only the sessions selected now are read from the local file.
         const prevEntry = prevByKey.get(key);
         let sticky = '';
         if (prevEntry && stickyOnly.length > 0) {
@@ -179,18 +156,10 @@ export async function select(ctx: SelectContext): Promise<Selection> {
 interface TranscriptRow {
   path: string;
   agent: string;
-  /** Every session with rows in the file belongs to an opted project. */
   allOpted: boolean;
-  /** The opted projects among them. */
   projects: string[];
 }
 
-/**
- * This machine's indexed files holding rows of at least one opted project's
- * session. A file is attributed through every session its events carry, not
- * `files.session_id` (one arbitrary session of the file), so a file that
- * also holds another project's session is recognised.
- */
 async function selectTranscripts(machineId: string, projects: string[]): Promise<TranscriptRow[]> {
   if (projects.length === 0) return [];
   const opted = `COALESCE(s.project_cwd IN (${projects.map(sqlString).join(', ')}), false)`;
@@ -223,11 +192,6 @@ async function selectTranscripts(machineId: string, projects: string[]): Promise
   }));
 }
 
-/**
- * The plaintext of a shared file's previous manifest entry: from the push
- * state when it still matches the entry, else read back from the bucket and
- * verified segment by segment. Any failure throws {@link PreviousSharedFileError}.
- */
 async function previousSharedContent(ctx: SelectContext, entry: ManifestFile): Promise<string> {
   const cached = ctx.state.sharedCache[entryKey(entry)];
   if (cached && cached.sha256 === entry.sha256 && sha256Hex(Buffer.from(cached.content, 'utf8')) === entry.sha256) {
@@ -269,12 +233,6 @@ function realOrSelf(path: string): string {
   }
 }
 
-/**
- * The root `path` lies strictly under (the most specific one) and its
- * manifest relPath. Undefined when it is under none; `unsafe` when it is, but
- * resolves outside that root (a symlink), into the state dir where mirrors
- * live, or to a relPath a reader would refuse.
- */
 function locate(
   roots: SourceRoot[],
   path: string,

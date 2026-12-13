@@ -1,17 +1,3 @@
-/**
- * Unit tests for the skills inventory: the SKILL.md reader (`readSkillsDir` /
- * `parseSkillFrontmatter`) over a throwaway tree, and the pure rollup
- * (`buildSkillsResponse`) over synthetic connector entries. No DuckDB index and
- * no real agent home dir is touched.
- *
- * Only the bug-prone edges are covered — the ones where a wrong answer is
- * plausible and silent: symlinked installs (the whole reason `realPath`
- * exists), the two different dedupes (across agents → `visibleTo`, within one
- * agent → first-listed wins), usage that must stay ABSENT for an agent whose
- * format records no invocation, frontmatter shapes real skills use, and the
- * card ordering.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -26,9 +12,6 @@ import type {
 } from '../src/data/skills.js';
 import type { SkillsResponse } from '@claudescope/shared';
 
-// `realpathSync` because macOS hands out `/var/folders/…` for a `/private/var`
-// tree — without it EVERY entry would look symlinked and the `realPath` cases
-// below would pass for the wrong reason.
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-skills-')));
 
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
@@ -58,7 +41,6 @@ afterAll(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
-/** Write `<dir>/<name>/SKILL.md` with the given body and return the skill dir. */
 function writeSkill(dir: string, name: string, body: string): string {
   const skillDir = join(dir, name);
   mkdirSync(skillDir, { recursive: true });
@@ -66,14 +48,12 @@ function writeSkill(dir: string, name: string, body: string): string {
   return skillDir;
 }
 
-/** A tree of this test's own, so cases can't collide through a shared dir. */
 function caseDir(name: string): string {
   const dir = join(work, 'cases', name);
   mkdirSync(dir, { recursive: true });
   return dir;
 }
 
-/** A synthetic connector entry — the shape a `skills()` hook returns. */
 function entry(over: Partial<SkillEntry> & { name: string; path: string }): SkillEntry {
   return {
     origin: 'user',
@@ -108,7 +88,6 @@ describe('readSkillsDir — symlinks', () => {
     const byName = new Map(entries.map((e) => [e.name, e]));
     expect([...byName.keys()].sort()).toEqual(['linked', 'plain']);
 
-    // A plain dir resolves to itself — the data layer drops `realPath` then.
     expect(byName.get('plain')!.realPath).toBe(byName.get('plain')!.path);
     expect(byName.get('linked')!.path).toBe(join(store, 'linked'));
     expect(byName.get('linked')!.realPath).toBe(target);
@@ -167,8 +146,6 @@ describe('readSkillsDir — frontmatter and entry shapes', () => {
     writeFileSync(join(store, 'plain-note.md'), '---\nname: plain-note\n---\n# notes\n');
 
     const names = readSkillsDir({ dir: store, origin: 'user', rootFiles: true }).map((e) => e.name);
-    // `.system` is only reachable when a connector names it explicitly (Codex);
-    // a description-less root `.md` is a note, not a skill.
     expect(names.sort()).toEqual(['described', 'kept']);
   });
 
@@ -192,8 +169,6 @@ describe('readSkillsDir — frontmatter and entry shapes', () => {
 });
 
 describe('claudeCodeSkills — plugin manifest edges', () => {
-  // `claudeHome()` is the parent of CLAUDE_PROJECTS_DIR, so this is the
-  // sandboxed `~/.claude`.
   const home = dirname(process.env.CLAUDE_PROJECTS_DIR!);
   const manifest = join(home, 'plugins', 'installed_plugins.json');
 
@@ -238,7 +213,6 @@ describe('plugin layouts', () => {
   }
 
   it('reads the manifest skills path, commands, and the default dir — all namespaced', () => {
-    // revdiff's layout: no `skills/`, the skill under `./.claude-plugin/skills/`.
     const root = caseDir('plugin-revdiff');
     mkdirSync(join(root, '.claude-plugin'), { recursive: true });
     writeFileSync(join(root, '.claude-plugin', 'plugin.json'), JSON.stringify({ name: 'revdiff', skills: './.claude-plugin/skills/', commands: ['./cmds'] }));
@@ -272,7 +246,6 @@ describe('plugin layouts', () => {
   });
 
   it('reads the newest cached version of every Codex plugin, namespaced like Claude Code', () => {
-    // `codexHome()` is the parent of CODEX_SESSIONS_DIR.
     const cache = join(dirname(process.env.CODEX_SESSIONS_DIR!), 'plugins', 'cache');
     const oldV = join(cache, 'mkt', 'tool', '1.0.0');
     const newV = join(cache, 'mkt', 'tool', '2.0.0');
@@ -287,8 +260,6 @@ describe('plugin layouts', () => {
 
 describe('junieSkills — bundled build', () => {
   it('reads the bundled skills of the NEWEST build, compared numerically', () => {
-    // `junieHome()` is the parent of JUNIE_SESSIONS_DIR. Lexically '999.1' would
-    // outrank '3196.5'; only a numeric compare picks the real newest build.
     const versions = join(dirname(process.env.JUNIE_SESSIONS_DIR!), 'versions');
     writeSkill(join(versions, '999.1', 'skills'), 'old', '---\nname: old\n---\n');
     writeSkill(join(versions, '3196.5', 'skills'), 'bundled', '---\nname: bundled\n---\n');
@@ -316,8 +287,6 @@ describe('buildSkillsResponse — dedupe', () => {
   });
 
   it('collapses two dirs of ONE agent resolving to the same install, first listed wins', () => {
-    // opencode reads `~/.claude/skills` AND `~/.agents/skills`, which may be the
-    // very same symlink target — one row, tagged with the primary dir's origin.
     const real = join(work, 'agents', 'skills', 'dup');
     const collected: ConnectorSkillEntries[] = [
       {
@@ -355,7 +324,6 @@ describe('buildSkillsResponse — usage attribution', () => {
     const agent = res.agents[0]!;
     expect(agent.usageSignal).toBe(true);
     expect(agent.skills[0]!.usage).toEqual(USAGE);
-    // Invoked but installed nowhere this agent reaches, busiest first.
     expect(agent.unlocated.map((u) => u.name)).toEqual(['project-scoped', 'rarely-used']);
 
     const overview = res.connectors[0]!;
@@ -366,10 +334,6 @@ describe('buildSkillsResponse — usage attribution', () => {
   });
 
   it('leaves usage absent for an agent whose format records no invocation', () => {
-    // Every registered agent has a signal today, so this is a future connector
-    // (unclassified → no signal). The index can still carry rows under its id
-    // (a legacy row, a name shared with another agent) — they must NOT become
-    // figures.
     const collected: ConnectorSkillEntries[] = [
       { connectorId: 'future-agent', entries: [entry({ name: 'now', path: join(work, 'future', 'skills', 'now') })] },
     ];
@@ -379,7 +343,6 @@ describe('buildSkillsResponse — usage attribution', () => {
     expect(agent.usageSignal).toBe(false);
     expect(agent.usageNote).toBeUndefined();
     expect(agent.skills[0]!.usage).toBeUndefined();
-    // "Unlocated" is only knowable where usage is: no invented list, no 0 count.
     expect(agent.unlocated).toEqual([]);
     const overview = res.connectors[0]!;
     expect(overview.used).toBe(0);
@@ -390,7 +353,6 @@ describe('buildSkillsResponse — usage attribution', () => {
 
 describe('buildSkillsResponse — directory-name join', () => {
   it('attaches usage recorded under the directory name to a skill declared under another', () => {
-    // A SKILL.md read names the DIRECTORY; the frontmatter may say otherwise.
     const collected: ConnectorSkillEntries[] = [
       { connectorId: 'codex', entries: [entry({ name: 'PR Review', dirName: 'pr-review', path: join(work, 'codex', 'skills', 'pr-review') })] },
     ];
@@ -398,7 +360,6 @@ describe('buildSkillsResponse — directory-name join', () => {
     const res = buildSkillsResponse([info('codex', 'Codex')], collected, usage);
     const skill = res.agents[0]!.skills[0]!;
     expect(skill.usage).toEqual({ calls: 5, sessions: 3, lastUsedAt: '2026-03-01T00:00:00.000Z' });
-    // Neither key is "unlocated": both belong to this install.
     expect(res.agents[0]!.unlocated).toEqual([]);
   });
 });
@@ -409,7 +370,6 @@ describe('skillNameAliases', () => {
       { connectorId: 'codex', entries: [
         entry({ name: 'claudescope:history', dirName: 'history', path: '/c/history' }),
         entry({ name: 'now', dirName: 'now', path: '/c/now' }),
-        // Two installs share the dir name `shared` — nobody can say which one a read meant.
         entry({ name: 'a:shared', dirName: 'shared', path: '/c/a/shared' }),
         entry({ name: 'b:shared', dirName: 'shared', path: '/c/b/shared' }),
       ] },
@@ -418,7 +378,6 @@ describe('skillNameAliases', () => {
     const aliases = skillNameAliases(collected);
     expect([...aliases.get('codex')!]).toEqual([['history', 'claudescope:history']]);
     expect([...aliases.get('pi')!]).toEqual([['pr-review', 'PR Review']]);
-    // Folding is a CASE over the same map; no aliases → the bare expression.
     expect(skillNameFoldSql('agent', 'skill', new Map())).toBe('skill');
     expect(skillNameFoldSql('agent', 'skill', aliases)).toBe(
       "CASE WHEN agent = 'codex' AND skill = 'history' THEN 'claudescope:history' WHEN agent = 'pi' AND skill = 'pr-review' THEN 'PR Review' ELSE skill END",
@@ -442,7 +401,6 @@ describe('buildSkillsResponse — card order', () => {
       new Map(),
     );
     expect(res.connectors.map((c) => c.connectorId)).toEqual(['grok', 'codex', 'junie']);
-    // `agents` follows the card order and skips unsupported agents entirely.
     expect(res.agents.map((a) => a.connectorId)).toEqual(['grok', 'codex']);
   });
 

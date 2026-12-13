@@ -1,24 +1,3 @@
-/**
- * Fitness function for the MCP-invocation signal contract.
- *
- * `unused-mcp` credits a call to a configured server when one of the row's
- * `tool_names` entries starts with the connector's `mcpToolPrefix(server)`.
- * Nothing in a connector's own test sees the two halves drift apart: a
- * normalizer that stops naming the server, or a prefix hook that reduces the
- * server name differently, silently turns every configured server into
- * "never called". So every declared connector with a TypeScript normalizer
- * runs a fixture holding ONE call on a server whose name needs reducing
- * (`team.docs`), and the detector's own attribution must credit it.
- * Claude Code derives `tool_names` in SQL, so only its declaration is checked
- * (`connector-harness-config.test.ts`).
- *
- * The rest pins the shapes a wrapper call takes, where a miss or a double
- * count is easy: Codex `exec` scripts versus namespaced calls, Copilot's
- * legacy server names, and FreeHand's `freehand mcp call` command lines. A
- * wrapper's MCP calls go to `nested_tool_names`, never `tool_names`, which
- * tool-call counts read one entry per block.
- */
-
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
 import { connectors } from '../src/connectors/registry.js';
@@ -34,12 +13,9 @@ import { MCP_SERVER, MCP_TOOL, SIGNAL_FIXTURES } from './connector-fixtures/inde
 const server = (name: string): McpServerEntry => ({ name, transport: 'stdio', scope: 'user', sourcePath: '/cfg' });
 
 const csv = (v: string | undefined): string[] => (v ? v.split(',') : []);
-/** Every `tool_names` entry of the rows, in order. */
 const toolNames = (rows: CanonicalRow[]): string[] => rows.flatMap((r) => csv(r.tool_names));
-/** Every `nested_tool_names` entry of the rows, in order. */
 const nestedNames = (rows: CanonicalRow[]): string[] => rows.flatMap((r) => csv(r.nested_tool_names));
 
-/** Calls per configured server, counted the way `unused-mcp` counts them. */
 function credited(id: string, rows: CanonicalRow[], names: string[]): Record<string, number> {
   const c = connectors.find((x) => x.id === id)!;
   const counts = new Map<string, number>();
