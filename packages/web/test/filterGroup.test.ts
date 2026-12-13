@@ -20,7 +20,7 @@ describe('splitFilterOptions', () => {
   });
 
   it('keeps a rest of one inline, counted after the pin', () => {
-    const five = agents.slice(0, 5); // junie, claude, grok, codex, pi
+    const five = agents.slice(0, 5);
     expect(splitFilterOptions(five, undefined, 3).rest).toHaveLength(2);
     const { shown, rest } = splitFilterOptions(five, 'junie', 3);
     expect(values(shown)).toEqual(['claude', 'codex', 'pi', 'junie', 'grok']);

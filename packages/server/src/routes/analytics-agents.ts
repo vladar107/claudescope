@@ -1,25 +1,3 @@
-/**
- * GET /api/analytics/agents — cross-agent comparison over the sessions in scope
- * (optional project + session-start date range), one row per agent.
- *
- * Same aggregation semantics as /api/analytics (assistant events,
- * usage_canonical dedup, the shared cache-hit denominator), grouped by the
- * session's connector — except the tool-call count, which is a per-row count and
- * dedups fork copies only (THE RULE in `data/analytics-metrics.ts`). Date bounds
- * filter on the session START — a session is atomic here, like
- * /api/analytics/sessions.
- *
- * Data-gap semantics are the point of this endpoint: agents record usage at
- * different granularities (see AgentUsageGranularity), so metrics an agent
- * cannot honestly report are `null` ("not available") — NEVER 0. The
- * granularity is a per-connector property of the source format, declared in
- * `data/agent-capabilities.ts`, not inferred from the data (a zero-usage corpus is
- * still a real 0 for a per-response agent).
- *
- * Ride-along: PR-linked session stats (count + cost per PR-linked session).
- * Only Claude Code emits pr-link records, so this is a Claude-Code-only stat.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type {
   AgentComparisonResponse,
@@ -47,8 +25,6 @@ export async function registerAgentComparisonRoute(app: FastifyInstance): Promis
     const filters = await scopeFilters(conn, req.query);
     const whereSql = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
 
-    // Sessions in scope, then: per-agent session counts + per-agent deduped
-    // event sums (assistant events of the scoped sessions).
     const scopedCte = `
       WITH scoped AS (
         SELECT id, connector_id, has_sidechain, pr_url, total_cost_usd
@@ -93,9 +69,6 @@ export async function registerAgentComparisonRoute(app: FastifyInstance): Promis
        ORDER BY s.sessions DESC, s.connector_id`,
     );
 
-    // Error/interrupt signals ride along in the same scorecard (same scope);
-    // the aggregation lives with /api/analytics/errors and is shared with the
-    // digest — see analytics-errors.ts for the availability semantics.
     const signals = new Map(
       (await errorSignalsByAgent(conn, req.query)).map((s) => [s.connectorId, s]),
     );
@@ -151,8 +124,6 @@ export async function registerAgentComparisonRoute(app: FastifyInstance): Promis
       };
     });
 
-    // Ride-along: PR-linked sessions in the same scope. sessions.total_cost_usd
-    // is already usage_canonical-deduped at derivation time.
     const prRows = await queryRows(
       conn,
       `${scopedCte}

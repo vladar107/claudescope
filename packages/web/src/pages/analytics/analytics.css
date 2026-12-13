@@ -1,8 +1,3 @@
-/* ===========================================================================
-   Analytics page styles. Scoped under .tv-analytics; relies on the global
-   theme variables/utilities from styles/global.css.
-   =========================================================================== */
-
 .tv-analytics__toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -17,14 +12,12 @@
   gap: var(--tv-space-1);
 }
 
-/* From/To (+ clear) move as one unit when the toolbar wraps. */
 .tv-analytics__dates {
   display: flex;
   align-items: flex-end;
   gap: var(--tv-space-4);
 }
 
-/* "Show cache" toggle — aligned to the bottom of the toolbar row. */
 .tv-analytics__toggle {
   display: inline-flex;
   align-items: center;
@@ -41,7 +34,6 @@
   letter-spacing: 0.04em;
 }
 
-/* Segmented group-by toggle */
 .tv-segmented {
   display: inline-flex;
   border: 1px solid var(--tv-border);
@@ -92,7 +84,6 @@
   max-width: 16rem;
 }
 
-/* "Not available" metric marker (agent comparison) — a data gap, never a 0. */
 .tv-na {
   color: var(--tv-fg-muted);
   cursor: help;
@@ -112,7 +103,6 @@
   color: var(--tv-fg);
 }
 
-/* Summary cards */
 .tv-analytics__cards {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
@@ -140,7 +130,6 @@
   font-size: var(--tv-fs-sm);
   color: var(--tv-fg-muted);
 }
-/* Total-tokens breakdown: a mini reconcile bar above the in/out/cache legend. */
 .tv-stat-card__tokens {
   display: flex;
   flex-direction: column;
@@ -167,7 +156,6 @@
   background: var(--tv-border-strong);
 }
 
-/* Chart cards */
 .tv-analytics__charts {
   display: flex;
   flex-direction: column;
@@ -196,7 +184,6 @@
   color: var(--tv-fg-faint);
 }
 
-/* Per-chart action controls (e.g. the breakdown Metric / Sort toggles). */
 .tv-chart-card__actions {
   display: flex;
   align-items: center;
@@ -215,7 +202,6 @@
   letter-spacing: 0.04em;
 }
 
-/* Compact variant of the segmented toggle for chart-card headers. */
 .tv-segmented--sm .tv-segmented__btn {
   padding: var(--tv-space-1) var(--tv-space-3);
   font-size: var(--tv-fs-sm);
@@ -230,7 +216,6 @@
   font-size: var(--tv-fs-md);
 }
 
-/* Recharts tooltip surface */
 .tv-chart-tooltip {
   background: var(--tv-bg-elevated);
   border: 1px solid var(--tv-border-strong);
@@ -277,11 +262,6 @@
   color: var(--tv-fg);
 }
 
-/* ---------------------------------------------------------------------------
-   Session efficiency view — cost + efficiency ratios table.
-   Numeric alignment is set ONLY via .tv-eff__num (never a blanket td rule),
-   so the left-aligned session column needs no competing override.
-   --------------------------------------------------------------------------- */
 .tv-eff__summary {
   display: flex;
   align-items: center;
@@ -430,7 +410,6 @@
   color: var(--tv-fg-muted);
 }
 
-/* Uniform IQR outlier flag — identical for cache, $/resp, tools/resp. */
 .tv-eff__out {
   color: var(--tv-accent);
   font-weight: 600;
@@ -441,14 +420,12 @@
   vertical-align: 1px;
 }
 
-/* n/a marker for metrics an agent's source format cannot report (hover = why). */
 .tv-na {
   color: var(--tv-fg-muted);
   font-size: 12px;
   cursor: help;
 }
 
-/* Project scope <select> — mirrors the date inputs. */
 .tv-analytics__select {
   background: var(--tv-bg-inset);
   border: 1px solid var(--tv-border);
@@ -460,7 +437,6 @@
   max-width: 220px;
 }
 
-/* Digest view. */
 .tv-digest__bar {
   display: flex;
   align-items: center;
@@ -487,7 +463,6 @@
   margin-right: var(--tv-space-2);
 }
 
-/* Skill usage: which agent each stacked segment belongs to. */
 .tv-skill-legend {
   display: flex;
   flex-wrap: wrap;
@@ -495,7 +470,6 @@
   margin: 0 0 var(--tv-space-3);
 }
 
-/* Insights view. */
 .tv-insights {
   display: grid;
   gap: var(--tv-space-3);

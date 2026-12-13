@@ -1,26 +1,9 @@
-/**
- * Full-text search over a corpus containing fork/resume copies.
- *
- * `events.uuid` is NOT unique: forking or resuming a session copies the whole
- * history into a new file with the uuids preserved, so the same uuid exists under
- * two session ids. `match_bm25` looks its document up by the FTS key with a
- * scalar subquery, so a uuid-keyed index returned multiple rows there — which
- * newer DuckDB raises `More than one row returned by a subquery` for.
- *
- * The fix is a key that really is unique per row (`events.doc_id`), not a
- * connection-wide `scalar_subquery_error_on_multiple_rows = false` that would
- * turn every genuine multi-row scalar subquery in the app into a silent
- * arbitrary pick. This asserts both halves: the key is distinct per row, the
- * shared connection keeps the strict default, and search still crosses forks.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-searchfork-'));
 const projectsDir = join(work, 'projects');
 
@@ -28,13 +11,8 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-/** A rare token so the BM25 hit is unambiguous. */
 const NEEDLE = 'xyzzyplugh';
 
-/**
- * An original session plus a fork of it. The fork preserves every uuid (that is
- * what makes this the interesting case) and rewrites only the session id.
- */
 function writeFixtures(): void {
   const proj = join(projectsDir, 'enc-projS');
   mkdirSync(proj, { recursive: true });
@@ -137,20 +115,13 @@ describe('GET /api/search over forked sessions', () => {
     const res = await app.inject({ method: 'GET', url: `/api/search?q=${NEEDLE}` });
     expect(res.statusCode).toBe(200);
     const body = res.json();
-    // The route catches its own errors and returns [], so an empty list is how a
-    // broken FTS lookup shows up here — assert we actually got hits.
     expect(body.sessions.length).toBeGreaterThan(0);
     expect(body.sessions[0].snippet).toContain('<mark>');
-    // Both copies are their own documents under the per-row key, so neither the
-    // original nor the fork is swallowed by the other.
     const hitSessions = new Set(body.sessions.map((s: { sessionId: string }) => s.sessionId));
     expect(hitSessions).toEqual(new Set(['sessOrig', 'sessFork']));
   });
 
   it('works on a connection that has served no prior search', async () => {
-    // A search must never depend on some earlier query having prepared the
-    // connection for it. Search from a second app on the same (already-open)
-    // connection, which the first test has since used, to keep that honest.
     const Fastify = (await import('fastify')).default;
     const { registerRoutes } = await import('../src/routes/index.js');
     const fresh = Fastify();

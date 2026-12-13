@@ -1,23 +1,3 @@
-/**
- * /api/analytics/insights end to end over a real index, on the edges that
- * would make a recommendation wrong:
- *
- *  1. One failure seen with different paths in three sessions is ONE finding;
- *     a failure in two real sessions plus a fork copy is not a pattern (fork
- *     copies are excluded like every per-row count).
- *  2. An interrupted or refused tool call is recorded as a failed result, but
- *     it is not a failure of the call: neither may form a repeated-error
- *     group. A refusal counts once, under denied-calls, even though Claude
- *     Code follows it with an interrupt marker, and under the tool it
- *     answers, not a subagent's call that landed in between.
- *  3. Sessions outside the window never count, and the weekly series covers
- *     every week of the window, zero weeks included.
- *  4. A project-scoped MCP server loads only in its project, so it is unused
- *     only if that project had sessions in the window.
- *  5. A harness whose format can't feed a detector reports it unavailable
- *     with a reason, never as an empty result; `agent` is required.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -34,15 +14,11 @@ const RANGE = 'from=2026-01-01&to=2026-01-31&timeZone=UTC';
 interface Failure {
   text: string;
   forkedFrom?: string;
-  /** The failing call's tool (default Bash). */
   tool?: string;
-  /** A subagent calls this tool while the call waits, as a parallel Agent run does. */
   meanwhile?: string;
-  /** The user follows the result with an interrupt, as Claude Code writes after a "no". */
   thenInterrupt?: boolean;
 }
 
-/** A Claude Code session on `day` whose tool calls fail with `failures`, in order. */
 function writeSession(id: string, day: string, failures: Failure[]): void {
   const dir = join(projectsDir, CWD.replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(dir, { recursive: true });
@@ -127,11 +103,8 @@ beforeAll(async () => {
   writeSession('ins-1', '2026-01-06', [MODULE(1), LOCKED(), INTERRUPTED_TOO, REFUSED]);
   writeSession('ins-2', '2026-01-14', [MODULE(2), LOCKED(), INTERRUPTED_TOO, REFUSED]);
   writeSession('ins-3', '2026-01-21', [MODULE(3), INTERRUPTED_TOO, REFUSED]);
-  // A fork of ins-2: its copied failure is not a third session.
   writeSession('ins-fork', '2026-01-22', [LOCKED('ins-2')]);
-  // Outside the window.
   writeSession('ins-old', '2025-11-03', [MODULE(4)]);
-  // Enough sessions for the unused-extension detectors to speak.
   for (let n = 0; n < 7; n++) writeSession(`ins-quiet-${n}`, '2026-01-27', []);
   writeFileSync(
     join(projectsDir, '..', '..', '.claude.json'),
@@ -144,8 +117,6 @@ beforeAll(async () => {
     }),
   );
 
-  // FreeHand reaches MCP servers from bash: its one call lands in
-  // nested_tool_names, beside the Bash block.
   const freehandSessions = process.env.FREEHAND_SESSIONS_DIR!;
   mkdirSync(freehandSessions, { recursive: true });
   writeFileSync(

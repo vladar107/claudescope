@@ -1,5 +1,3 @@
-/* Live tab — sessions written to recently. Relies on global tokens. */
-
 .tv-live__header {
   display: flex;
   align-items: flex-end;

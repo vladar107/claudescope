@@ -1,18 +1,3 @@
-/**
- * Analytics dashboard (/analytics).
- *
- * Calls `GET /api/analytics` with a group-by toggle (project | model | day) and
- * an optional date range, then renders:
- *   - summary cards (total tokens, total cost, assistant messages, input-from-cache)
- *   - a per-day time series of tokens + cost (always fetched on `day`)
- *   - a breakdown bar chart for the active group-by (token + cost)
- *
- * Notes: analytics rows/totals are over ASSISTANT events only (the events that
- * carry usage), per the API contract. `messageCount` here is the assistant
- * message count. The "input from cache" share is
- * `cacheRead / (cacheRead + cacheCreation + input)`.
- */
-
 import type { ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import type {
@@ -59,7 +44,6 @@ const SORT_OPTIONS: { value: BreakdownSort; label: string }[] = [
   { value: 'cost', label: 'Cost' },
 ];
 
-/** Fetch state for one analytics query. */
 interface QueryState {
   data: AnalyticsResponse | null;
   loading: boolean;
@@ -72,11 +56,8 @@ export function AnalyticsPage() {
   const [groupBy, setGroupBy] = useState<AnalyticsGroupBy>('project');
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  // Cache tokens dwarf input/output and clutter the charts — hidden by default.
   const [showCache, setShowCache] = useState(false);
   const [view, setView] = useState<'overview' | 'efficiency' | 'digest' | 'insights'>('overview');
-  // Efficiency grain: the same analysis at two grouping levels — per-agent
-  // scorecard (comparison) or per-session table (outlier hunting).
   const [grain, setGrain] = useState<'agents' | 'sessions'>('agents');
   const [effSort, setEffSort] = useState<SessionEfficiencySort>('cost');
   const [effDir, setEffDir] = useState<SortDir>('desc');
@@ -86,7 +67,6 @@ export function AnalyticsPage() {
     error: unknown;
   }>({ data: null, loading: true, error: null });
   const [effRetry, setEffRetry] = useState(0);
-  // Efficiency view: optional project scope ('' = whole corpus), shared by both grains.
   const [effProject, setEffProject] = useState('');
   const [agents, setAgents] = useState<{
     data: AgentComparisonResponse | null;
@@ -94,35 +74,23 @@ export function AnalyticsPage() {
     error: unknown;
   }>({ data: null, loading: true, error: null });
   const [agentsRetry, setAgentsRetry] = useState(0);
-  // Digest view fetch state (range comes from the shared from/to inputs).
   const [digest, setDigest] = useState<{
     data: DigestResponse | null;
     loading: boolean;
     error: unknown;
   }>({ data: null, loading: true, error: null });
   const [digestRetry, setDigestRetry] = useState(0);
-  // Breakdown chart controls (default to tokens, preserving prior behavior):
-  // `metric` picks what the bars render, `sortBy` picks the row order.
   const [metric, setMetric] = useState<BreakdownMetric>('tokens');
   const [sortBy, setSortBy] = useState<BreakdownSort>('tokens');
 
-  // Project id -> metadata, so the breakdown can label project bars with the
-  // same human-friendly name (and cwd) the Browse tab shows, instead of the
-  // raw stable id. Fetched once; date range / group-by don't affect it.
   const [projectsById, setProjectsById] = useState<Map<string, ProjectMeta>>(new Map());
 
-  // The breakdown query follows the active group-by toggle.
   const [breakdown, setBreakdown] = useState<QueryState>(INITIAL);
-  // The time series is always grouped by day (independent of the toggle) so the
-  // trend chart is available regardless of the selected breakdown dimension.
   const [series, setSeries] = useState<QueryState>(INITIAL);
   const [activity, setActivity] = useState<{ data: ActivityResponse | null; loading: boolean; error: unknown }>({ data: null, loading: true, error: null });
   const [tools, setTools] = useState<{ data: ToolUsageResponse | null; loading: boolean; error: unknown }>({ data: null, loading: true, error: null });
-  // Same endpoint as `tools` with kind=skill, in its own state so one card's
-  // failure never blanks the other.
   const [skills, setSkills] = useState<{ data: ToolUsageResponse | null; loading: boolean; error: unknown }>({ data: null, loading: true, error: null });
 
-  // Keep calendar dates intact so the server can interpret them in TIME_ZONE.
   const range = useMemo(() => {
     return { from: from || undefined, to: to || undefined };
   }, [from, to]);
@@ -280,8 +248,6 @@ export function AnalyticsPage() {
     return () => ctrl.abort();
   }, [view, grain, effProject, range.from, range.to]);
 
-  // Header click: re-clicking the active column flips direction; a new column
-  // starts at descending (largest first).
   const onEffSort = (key: SessionEfficiencySort) => {
     if (key === effSort) setEffDir((d) => (d === 'desc' ? 'asc' : 'desc'));
     else {
@@ -290,8 +256,6 @@ export function AnalyticsPage() {
     }
   };
 
-  // Load the project list once for id -> displayName mapping. On failure the
-  // breakdown falls back to the raw key, so a missing list never blocks it.
   useEffect(() => {
     const ctrl = new AbortController();
     api
@@ -301,8 +265,6 @@ export function AnalyticsPage() {
     return () => ctrl.abort();
   }, []);
 
-  // Totals are identical across both queries (same filter, different grouping);
-  // prefer whichever has loaded.
   const totals = breakdown.data?.totals ?? series.data?.totals ?? null;
   const error = breakdown.error ?? series.error;
   const totalsLoading = (breakdown.loading || series.loading) && !totals;
@@ -638,10 +600,6 @@ function groupByNoun(g: AnalyticsGroupBy): string {
         : 'by day';
 }
 
-// ---------------------------------------------------------------------------
-// Summary cards
-// ---------------------------------------------------------------------------
-
 function SummaryCards({
   totals,
   loading,
@@ -662,11 +620,6 @@ function SummaryCards({
   }
   if (!totals) return null;
 
-  // Reconcile the headline: total = input + output + cache. Cache reads usually
-  // dominate, which is why the big number looks unexplained without the split.
-  // "Show cache" governs the headline too — by default the total reflects only
-  // billed input + output, and toggling cache on folds it back into the number,
-  // the reconcile bar, and the legend.
   const cacheTokens = totals.cacheReadTokens + totals.cacheCreationTokens;
   const totalTokens = showCache ? totals.totalTokens : totals.inputTokens + totals.outputTokens;
   const cacheReadShare = totals.totalTokens > 0 ? totals.cacheReadTokens / totals.totalTokens : 0;
@@ -718,10 +671,6 @@ function SummaryCards({
   );
 }
 
-// ---------------------------------------------------------------------------
-// Segmented control (reused by the breakdown chart's Metric / Sort toggles)
-// ---------------------------------------------------------------------------
-
 function SegmentedControl<T extends string>({
   label,
   options,
@@ -763,11 +712,6 @@ function StatCard({ label, value, sub }: { label: string; value: string; sub?: R
   );
 }
 
-/**
- * A thin stacked bar showing how the total token count splits into input /
- * output / cache, so the headline number visibly reconciles. Spans (not divs)
- * so it nests inside the card's sub `<span>`; cache is muted since it dominates.
- */
 function TokenMiniBar({ input, output, cache }: { input: number; output: number; cache: number }) {
   const total = input + output + cache || 1;
   const pct = (n: number) => `${(n / total) * 100}%`;
@@ -779,10 +723,6 @@ function TokenMiniBar({ input, output, cache }: { input: number; output: number;
     </span>
   );
 }
-
-// ---------------------------------------------------------------------------
-// Chart card shell
-// ---------------------------------------------------------------------------
 
 function ChartCard({
   title,

@@ -1,13 +1,3 @@
-/**
- * Infers what a live session is doing from the tail of its assembled thread.
- *
- * There is no process introspection: every state is read off the transcript
- * (see docs/plans/0095-live-tab.md). The parser drops rows that carry only
- * tool results, so the tail is never a tool result — an unanswered call shows
- * up as a `ToolInteraction` with no `result`, and the rules below reason over
- * items and blocks instead.
- */
-
 import type {
   LiveCompaction,
   LiveMinuteCount,
@@ -30,40 +20,23 @@ import { isSyntheticTurn } from './title.js';
 
 export interface LiveStateInput {
   connectorId: string;
-  /** Main thread from `assembleThread()`. */
   thread: ThreadItem[];
-  /** From `buildSubagentRuns()`. */
   runs: SubagentRun[];
   nowMs: number;
-  /** Live window; a run counts as active only if its last item is within it. */
   windowMs: number;
-  /** `SessionData.endedAt` — the declared end marker's timestamp. */
   endedAt?: string;
-  /** `detail=full`: `lastText` keeps its newlines, and it and tool-input strings get {@link FULL_TEXT_CAP}. */
   full?: boolean;
 }
 
 export interface LiveStateResult {
   state: LiveState;
-  /** Timestamp of the last main-thread item, epoch ms. */
   stateSinceMs?: number;
-  /** Set only when state is `tool`; a `subagents` state drops it (the open call is a spawn). */
   openTool?: LiveOpenTool;
   subagents: { running: number; done: number };
-  /** Last main-thread assistant text, collapsed (unless `full`) and capped; absent when none. */
   lastText?: string;
-  /** Active runs first, then most recently written. */
   runs: LiveRun[];
-  /** Failed main-thread tool calls; present only where the format records failures. */
   toolErrors?: number;
-  /**
-   * Per-minute item counts over the last ACTIVITY_KEEP_MS of `nowMs`. A cached
-   * result is trimmed to the request's clock with {@link trimMinutes}, which
-   * only drops old buckets; anything newer changes the fingerprint and
-   * re-derives.
-   */
   activity: LiveMinuteCount[];
-  /** Main-thread compactions; present only where the agent records them. */
   compactions?: LiveCompaction[];
 }
 
@@ -84,7 +57,6 @@ function activityOf(threads: ThreadItem[][], nowMs: number): LiveMinuteCount[] {
   return [...buckets].map(([minute, count]) => ({ minute, count })).sort((a, b) => a.minute - b.minute);
 }
 
-/** The buckets within the last `windowMs` of `nowMs`; the stored ones may predate it. */
 export function trimMinutes<T extends { minute: number }>(buckets: T[], nowMs: number, windowMs: number): T[] {
   const floor = Math.floor((nowMs - windowMs) / 60_000);
   return buckets.filter((b) => b.minute >= floor);
@@ -103,12 +75,6 @@ function compactionsOf(thread: ThreadItem[]): LiveCompaction[] {
   return out;
 }
 
-/**
- * A run whose tail reads `working` but that has written nothing for this long
- * is treated as finished: some harnesses end a run with a hand-back tool call
- * (closed, so `working`) rather than final text. An open call is exempt — a
- * long command writes nothing while it runs.
- */
 const RUN_QUIET_MS = 90_000;
 
 const INPUT_STRING_CAP = 200;
@@ -118,7 +84,6 @@ const INPUT_DEPTH_CAP = 4;
 
 const capText = (text: string, cap: number): string => (text.length > cap ? `${text.slice(0, cap)}…` : text);
 
-/** Copy of `value` with every string over `cap` truncated; never mutates it. */
 function capInput(value: unknown, cap: number, depth = 0): unknown {
   if (typeof value === 'string') return capText(value, cap);
   if (value === null || typeof value !== 'object') return value;
@@ -142,8 +107,6 @@ function itemText(item: ThreadItem): string {
     .trim();
 }
 
-/** A user turn that is only local-command scaffolding: no model reply is coming.
- *  A `<task-notification>` is wrapper text too, but the model does answer it. */
 function isLocalCommandTurn(text: string): boolean {
   if (/^<(task-notification|system-reminder)>/i.test(text)) return false;
   return isSyntheticTurn(text);
@@ -177,7 +140,6 @@ interface Tail {
   openTool?: LiveOpenTool;
 }
 
-/** Tail rules for one thread, without subagents or end markers. */
 function tailOf(connectorId: string, thread: ThreadItem[], inputCap: number): Tail {
   const last = thread[thread.length - 1];
   if (!last) return { state: 'unknown' };

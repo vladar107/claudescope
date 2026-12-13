@@ -1,7 +1,4 @@
 #!/bin/sh
-# Actions `search` and `cost`: open the popup of the same name. A popup gets
-# no HERDR_PANE_ID, so the pane the key was pressed in travels as CSH_SRC_PANE
-# (the split for a resume opens next to it).
 CSH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$CSH_BIN/lib.sh"

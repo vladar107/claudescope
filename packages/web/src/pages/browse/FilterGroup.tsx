@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
 
-/** One value of a session-list filter, with its project-wide session count. */
 export interface FilterOption {
   value: string;
   label: string;
@@ -8,23 +7,14 @@ export interface FilterOption {
 }
 
 export interface FilterGroupProps {
-  /** Shown before the buttons ("Machine"); none for the leading agent group. */
   caption?: string;
   ariaLabel: string;
-  /** Project-wide counts, never the loaded page: the ranking must not move as filters change. */
   options: FilterOption[];
   selected: string | undefined;
   onSelect: (value: string | undefined) => void;
-  /** Values shown inline before the rest collapse into "+N". */
   max?: number;
 }
 
-/**
- * Split filter options into the inline buttons and the "+N" overflow. The
- * `max` largest by count show inline; a selected value ranked lower is pinned
- * after them so the active filter is always visible. A rest of one stays
- * inline: "+1" would take the room of the chip it hides.
- */
 export function splitFilterOptions(
   options: FilterOption[],
   selected: string | undefined,
@@ -45,10 +35,6 @@ export function splitFilterOptions(
 const btnClass = (active: boolean): string =>
   active ? 'tv-filter-group__btn is-active' : 'tv-filter-group__btn';
 
-/**
- * A single-select filter: "All", the top values inline, and the rest behind a
- * "+N" popover (same open/close mechanics as `ModelChips`).
- */
 export function FilterGroup({ caption, ariaLabel, options, selected, onSelect, max = 3 }: FilterGroupProps) {
   const [open, setOpen] = useState(false);
   const [refocus, setRefocus] = useState(false);
@@ -57,8 +43,6 @@ export function FilterGroup({ caption, ariaLabel, options, selected, onSelect, m
   const triggerRef = useRef<HTMLButtonElement>(null);
   const { shown, rest } = splitFilterOptions(options, selected, max);
 
-  // A pick can leave a rest of one, which unmounts the trigger; focus the picked
-  // chip then, so keyboard focus never drops to the page.
   useEffect(() => {
     if (!refocus) return;
     setRefocus(false);

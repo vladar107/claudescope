@@ -1,11 +1,3 @@
-/**
- * `--machine` / MCP `machine` resolution (agent/query.ts `resolveMachine`),
- * without a daemon. The edges: ids are lowercase UUIDs but may be pasted in
- * any case; names are free text from other machines (untrusted, can collide,
- * can differ only in case, can even look like another machine's id); and the
- * machine list is empty for a moment after the CLI starts the daemon.
- */
-
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { MachineInfo } from '@claudescope/shared';
 import type { ApiClient } from '../src/agent/api-client.js';
@@ -32,7 +24,6 @@ describe('resolveMachine', () => {
   });
 
   it('rejects a name two machines share, while each id still works', () => {
-    // The realistic collision: a mirror that kept the same hostname as this machine.
     const ms = [m(A, 'mac', true), m(B, 'mac')];
     expect(() => resolveMachine(ms, 'mac')).toThrow(`"mac" (${A}), "mac" (${B})`);
     expect(resolveMachine(ms, B)).toBe(B);
@@ -66,7 +57,6 @@ describe('knownMachines', () => {
     vi.useRealTimers();
   });
 
-  /** A client whose machine list stays empty for the first `emptyCalls` requests. */
   const startingDaemon = (emptyCalls: number): ApiClient => {
     let calls = 0;
     return { machines: async () => (calls++ < emptyCalls ? [] : [m(A, 'desk', true)]) } as unknown as ApiClient;

@@ -1,15 +1,3 @@
-/**
- * /api/analytics/errors integration tests — the n/a contract and the interrupt
- * marker, per the repo test doctrine (the bug-prone edges, not happy-path glue):
- *
- *  1. NULL-vs-counted tool errors — Claude Code counts `is_error` tool_results
- *     (a real 0 stays 0); Junie's format carries no error signal, so its sums
- *     must surface as `toolErrors: null` ("can't know"), never 0.
- *  2. Interrupt marker — prefix-anchored: the genuine Claude Code interrupt
- *     message counts, an ordinary message QUOTING the marker mid-text does not.
- *     Interrupts are null (not 0) for every non-Claude agent.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -44,7 +32,6 @@ function claudeLine(type: 'user' | 'assistant', uuid: string, parent: string | n
   };
 }
 
-/** Claude session: 2 tool calls (1 errored), 1 genuine interrupt, 1 quote of the marker. */
 function writeClaudeFixture(): void {
   const dir = join(projectsDir, '-tmp-errsproj');
   mkdirSync(dir, { recursive: true });
@@ -74,12 +61,10 @@ function writeClaudeFixture(): void {
         role: 'user',
         content: [{ type: 'tool_result', tool_use_id: 't2', content: 'ok' }],
       }),
-      // A genuine interrupt: the marker IS the message text.
       claudeLine('user', 'u5', 'u4', 5, {
         role: 'user',
         content: [{ type: 'text', text: '[Request interrupted by user for tool use]' }],
       }),
-      // An ordinary message merely QUOTING the marker — must NOT count.
       claudeLine('user', 'u6', 'u5', 6, {
         role: 'user',
         content: 'earlier we discussed the [Request interrupted by user] marker semantics',
@@ -88,8 +73,6 @@ function writeClaudeFixture(): void {
   );
 }
 
-
-/** Junie session: one tool step + one terminal step — tool calls with NO error signal. */
 function writeJunieFixture(): void {
   const id = 'session-260101-100000-errs';
   const dir = join(junieDir, id);

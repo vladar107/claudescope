@@ -12,7 +12,6 @@ process.env.CODEX_SESSIONS_DIR = codexDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
 let app: import('fastify').FastifyInstance;
 let closeConnection: typeof import('../src/db/duckdb.js').closeConnection;
 
@@ -31,9 +30,6 @@ beforeAll(async () => {
       ], usage: { input_tokens: 1, output_tokens: 1 } } },
     ]),
   );
-  // Fork-copy session: same message.id 'm1', same tool_use blocks, carrying forkedFrom.
-  // Every copied row keeps the marker, so the fork filter drops the whole copy —
-  // proving the fork exclusion is load-bearing.
   const forkBase = { sessionId: 'sTF', cwd: '/tmp/tools', gitBranch: 'main', version: '2.1.0' };
   const forkFrom = { sessionId: 'sT', messageUuid: 'a1' };
   writeFileSync(
@@ -48,9 +44,6 @@ beforeAll(async () => {
     ]),
   );
 
-  // Session with one Skill call, plus a fork copy sharing message.id 'm2'.
-  // Same fork-dedup story as the tools case above: kind=skill must still count
-  // the skill once, not twice.
   const skillBase = { sessionId: 'sS', cwd: '/tmp/tools', gitBranch: 'main', version: '2.1.0' };
   writeFileSync(
     join(projA, 'sS.jsonl'),
@@ -72,10 +65,6 @@ beforeAll(async () => {
       ], usage: { input_tokens: 1, output_tokens: 1 } } },
     ]),
   );
-  // Split message: two assistant rows share message.id 'm3' with identical usage,
-  // so the canonical election falls to the uuid tiebreak and 'sp-a' (text only)
-  // wins. The tool_use blocks live on the non-canonical 'sp-b' — the common shape
-  // in real transcripts, and invisible to this endpoint under a usage_canonical filter.
   const splitBase = { sessionId: 'sP', cwd: '/tmp/tools', gitBranch: 'main', version: '2.1.0' };
   const splitUsage = { input_tokens: 3, output_tokens: 2 };
   writeFileSync(
@@ -119,27 +108,19 @@ describe('GET /api/analytics/tools', () => {
     expect(none.rows.length).toBe(0);
   });
 
-
   it('counts each tool occurrence (unnested), descending', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/analytics/tools' });
     const body = res.json() as { rows: { tool: string; agent: string; count: number }[] };
     const sumTool = (t: string) => body.rows.filter((r) => r.tool === t).reduce((n, r) => n + r.count, 0);
-    // The fork-copy row shares message.id 'm1' and carries the same [Edit, Edit, Bash]
-    // blocks, but is excluded as a fork copy. Counts must remain Edit=2 and Bash=1,
-    // not 4 and 2 — proving the fork exclusion is load-bearing.
     expect(sumTool('Edit')).toBe(2);
     expect(sumTool('Bash')).toBe(1);
-    // Each row is attributed to the agent that emitted it (here, all Claude Code).
     expect(body.rows.every((r) => r.agent === 'claude-code')).toBe(true);
-    // descending
     expect(body.rows[0]?.count).toBeGreaterThanOrEqual(body.rows[body.rows.length - 1]?.count ?? 0);
   });
 
   it('kind=skill counts the skill argument of Skill calls, deduped across a fork', async () => {
     const res = await app.inject({ method: 'GET', url: '/api/analytics/tools?kind=skill' });
     const body = res.json() as { rows: { tool: string; agent: string; count: number }[] };
-    // The fork-copy session shares message.id 'm2' and the same Skill call, but
-    // carries the fork marker — the count must stay 1, not 2.
     expect(body.rows.filter((r) => r.tool === 'claudescope:history')).toEqual([
       { tool: 'claudescope:history', agent: 'claude-code', count: 1 },
     ]);
@@ -148,7 +129,6 @@ describe('GET /api/analytics/tools', () => {
   it('counts calls that sit on the non-canonical row of a split message', async () => {
     const tools = (await app.inject({ method: 'GET', url: '/api/analytics/tools' })).json() as { rows: { tool: string; count: number }[] };
     const skills = (await app.inject({ method: 'GET', url: '/api/analytics/tools?kind=skill' })).json() as { rows: { tool: string; count: number }[] };
-    // Both blocks live on 'sp-b', the row the usage election did NOT pick.
     expect(tools.rows.find((r) => r.tool === 'Glob')?.count).toBe(1);
     expect(skills.rows.find((r) => r.tool === 'claudescope:verify')?.count).toBe(1);
   });

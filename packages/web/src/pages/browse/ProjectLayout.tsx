@@ -1,15 +1,3 @@
-/**
- * Shared chrome for a single project (`/projects/:projectId` and its `/memory`
- * child). Owns the breadcrumb, project name + cwd, and the Sessions | Memory tab
- * bar with a slot beside it for the active tab's toolbar; the tab's body renders
- * through `<Outlet>`.
- *
- * Because the header and the project-meta fetch live here (not in each tab),
- * switching Sessions ↔ Memory swaps only the body — the header stays put and the
- * project list isn't refetched, so the transition reads as a panel switch rather
- * than a full page load.
- */
-
 import { useEffect, useState } from 'react';
 import { Link, NavLink, Outlet, useOutletContext, useParams } from 'react-router';
 import type { MachineInfo, ProjectMeta } from '@claudescope/shared';
@@ -22,20 +10,15 @@ import '../memory/memory.css';
 
 export interface ProjectOutletContext {
   projectId: string;
-  /** Project meta (name, cwd, per-agent breakdown); null while loading or unknown. */
   project: ProjectMeta | null;
-  /** Element beside the tab bar that a tab portals its toolbar into; null until mounted. */
   toolbarSlot: HTMLElement | null;
-  /** The known machines, fetched once for the whole project view. */
   machines: MachineInfo[];
 }
 
-/** Tab children read the shared project meta via this hook. */
 export function useProjectContext(): ProjectOutletContext {
   return useOutletContext<ProjectOutletContext>();
 }
 
-/** Ignore aborted/offline fetch errors that are not user-actionable. */
 function isBenignError(err: unknown): boolean {
   if (err instanceof DOMException && err.name === 'AbortError') return true;
   if (err instanceof ApiError && err.status === 0) return true;
@@ -49,7 +32,6 @@ export function ProjectLayout() {
   const { projectId = '' } = useParams<{ projectId: string }>();
   const [project, setProject] = useState<ProjectMeta | null>(null);
   const [allProjects, setAllProjects] = useState<ProjectMeta[]>([]);
-  // State, not a ref: the tab must re-render once the slot exists to portal into it.
   const [toolbarSlot, setToolbarSlot] = useState<HTMLElement | null>(null);
   const machines = useMachines();
 
@@ -58,7 +40,6 @@ export function ProjectLayout() {
     setProject(projects.find((p) => p.id === projectId) ?? null);
   };
 
-  // Project meta is fetched once for the whole project view; tab switches reuse it.
   useEffect(() => {
     const controller = new AbortController();
     api
@@ -70,14 +51,11 @@ export function ProjectLayout() {
     return () => controller.abort();
   }, [projectId]);
 
-  // Keep the header stats (sessions/tokens/cost) in step with the session list
-  // below, which silently refetches when a reindex pass lands new data.
   useDataVersionRefetch((signal) => {
     api
       .listProjects(signal)
       .then(showProjects)
       .catch(() => {
-        /* transient — the next change retries */
       });
   });
 

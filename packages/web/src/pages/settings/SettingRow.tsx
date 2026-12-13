@@ -1,22 +1,13 @@
-/**
- * One editable setting row: label, input (per type), provenance badge, and
- * contextual hints — env-override warning, missing-path notice, per-field
- * validation error, "applies on next start" for non-live settings.
- */
-
 import type { EditableSetting, SettingValue } from '@claudescope/shared';
 
 export interface SettingRowProps {
   setting: EditableSetting;
-  /** Current draft value (may be a string mid-edit for number fields). */
   value: SettingValue;
-  /** Server-side validation error for this key, if the last save failed. */
   error?: string;
   dirty: boolean;
   onChange: (value: SettingValue) => void;
 }
 
-/** Provenance chip: where the effective value comes from. */
 function SourceBadge({ setting }: { setting: EditableSetting }) {
   const label =
     setting.source === 'env' ? 'env' : setting.source === 'file' ? 'saved' : 'default';

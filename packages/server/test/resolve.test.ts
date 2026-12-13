@@ -1,9 +1,3 @@
-/**
- * `claudescope resolve` matching rules (agent/resolve.ts), without a daemon:
- * the live list depends on snapshot timing, so `live`/`ambiguous` are pinned
- * here and the integration test in cli-query.test.ts covers only id/recent/none.
- */
-
 import { describe, expect, it } from 'vitest';
 import type { LiveSession, ProjectMeta, SessionMeta } from '@claudescope/shared';
 import { matchProject, resolveById, resolveByProject } from '../src/agent/resolve.js';
@@ -85,7 +79,6 @@ describe('matchProject', () => {
 
   it('does not count the home directory as an ancestor', () => {
     expect(matchProject(PROJECTS, `${HOME}/scratch/thing`, HOME)).toBeNull();
-    // ...but a pane sitting in $HOME itself is that project.
     expect(matchProject(PROJECTS, HOME, HOME)?.id).toBe('home');
   });
 
@@ -99,7 +92,6 @@ describe('matchProject', () => {
 
   it('matches through a symlinked spelling of the directory (macOS /tmp → /private/tmp)', () => {
     const canon = (p: string): string => p.replace(/^\/tmp(?=\/|$)/, '/private/tmp');
-    // Recorded under the symlink, asked under the real path, and vice versa.
     expect(matchProject([project('t', '/tmp/proj')], '/private/tmp/proj/sub', HOME, canon)).toEqual({
       id: 't',
       cwd: '/tmp/proj',
@@ -120,9 +112,6 @@ describe('resolveById', () => {
     expect(resolveById(meta('s1', 'foo'), PROJECTS, []).sessions[0]?.live).toBe(false);
   });
 
-  // A pane's integration can keep reporting the session it started with after
-  // the agent began a new one (/clear): the id is idle while the pane's real
-  // session is live in the same project.
   it('a non-live id while others in its project are live → ambiguous, live first, the id last', () => {
     const res = resolveById(meta('old', 'foo'), PROJECTS, [
       live('a', 'foo', 1),

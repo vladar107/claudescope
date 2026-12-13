@@ -1,9 +1,3 @@
-/**
- * Live S3 client check against a real R2 bucket. Opt-in: needs
- * CLAUDESCOPE_R2_LIVE=1 and ~/.config/claudescope-r2-test.env
- * (R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY).
- */
-
 import { randomBytes } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -26,7 +20,6 @@ describe.skipIf(!enabled)('S3 client against live R2', () => {
   const keys = [`${prefix}a/1`, `${prefix}b/2`];
   let client: S3Client | undefined;
 
-  // Fallback for a run that failed before the test body deleted its objects.
   afterAll(async () => {
     if (!client) return;
     for (const key of keys) {

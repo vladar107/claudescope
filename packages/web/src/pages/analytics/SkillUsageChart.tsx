@@ -8,11 +8,9 @@ import { AgentBadge, agentLabel } from '../../components/index.js';
 interface SkillBar {
   skill: string;
   count: number;
-  /** Calls per agent — one stacked segment each. */
   byAgent: Record<string, number>;
 }
 
-/** Rows arrive one per (skill, agent); fold them to one bar per skill, split by agent. */
 function bySkill(rows: ToolUsageRow[]): { data: SkillBar[]; agents: string[] } {
   const map = new Map<string, SkillBar>();
   const totals = new Map<string, number>();
@@ -23,13 +21,10 @@ function bySkill(rows: ToolUsageRow[]): { data: SkillBar[]; agents: string[] } {
     map.set(r.tool, b);
     totals.set(r.agent, (totals.get(r.agent) ?? 0) + r.count);
   }
-  // Stack order = agent volume, so the biggest contributor sits at the base.
   const agents = [...totals.entries()].sort((a, z) => z[1] - a[1]).map(([agent]) => agent);
   return { data: [...map.values()].sort((a, b) => b.count - a.count), agents };
 }
 
-/** Skill names are `plugin:skill` and can be long; size the axis to the
- *  longest label instead of clipping it, within a cap. */
 function yAxisWidth(data: SkillBar[]): number {
   const longest = Math.max(0, ...data.map((d) => d.skill.length));
   return Math.min(240, Math.max(84, 16 + longest * 7));

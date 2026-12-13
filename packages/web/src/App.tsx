@@ -23,9 +23,7 @@ interface NavItem {
   to: string;
   label: string;
   icon: LucideIcon;
-  /** `end` for routes that should only match exactly (the index route). */
   end?: boolean;
-  /** Live session count shown as a pill on the item. */
   badge?: 'live';
 }
 
@@ -38,13 +36,11 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/analytics', label: 'Analytics', icon: LineChart },
 ];
 
-/** Legacy `/skills/:connectorId` bookmarks land on the agent's extensions page. */
 function SkillsRedirect() {
   const { connectorId = '' } = useParams<{ connectorId: string }>();
   return <Navigate to={`/extensions/${encodeURIComponent(connectorId)}`} replace />;
 }
 
-/** Left navigation sidebar. */
 function Sidebar() {
   const { updateAvailable, version } = useServerStatus();
   const liveCount = useLiveCount();
@@ -82,7 +78,6 @@ function Sidebar() {
         </NavLink>
       ))}
       <div className="tv-nav__spacer" />
-      {/* Settings anchors the bottom of the sidebar, apart from the main nav. */}
       <NavLink
         to="/settings"
         className={({ isActive }) => (isActive ? 'tv-nav__link is-active' : 'tv-nav__link')}
@@ -102,10 +97,7 @@ function Sidebar() {
   );
 }
 
-/** Application shell: left navigation plus the routed page outlet. */
 export function App() {
-  // A render throw on a page degrades to an in-place error (sidebar stays usable);
-  // pathname in resetKeys clears the boundary when the user navigates elsewhere.
   const { pathname } = useLocation();
   return (
     <div className="tv-app">

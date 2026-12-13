@@ -1,6 +1,3 @@
-/* Settings page — mockup layout: header w/ Save Changes, lifecycle tiles,
-   two-column config cards, path configuration, advanced runtime + danger. */
-
 .tv-settings {
   display: flex;
   flex-direction: column;
@@ -8,9 +5,6 @@
   max-width: 1040px;
 }
 
-/* Header: page title left, Save Changes right. Sticky so Save stays reachable
-   while scrolling; bleeds over the .tv-main__inner padding so scrolled content
-   never peeks above it. */
 .tv-settings__header {
   position: sticky;
   top: 0;
@@ -39,7 +33,6 @@
   font-size: var(--tv-fs-sm);
 }
 
-/* Sections & cards */
 .tv-settings__section {
   display: flex;
   flex-direction: column;
@@ -79,8 +72,6 @@
   line-height: 1.5;
 }
 
-/* Two-column layout. Cards stretch to equal height so a shorter card doesn't
-   leave a ragged gap next to its neighbor. */
 .tv-settings__grid2 {
   display: grid;
   grid-template-columns: 1fr 1fr;
@@ -95,7 +86,6 @@
   }
 }
 
-/* Status chip (● INDEXER RUNNING) */
 .tv-settings__chip {
   display: inline-flex;
   align-items: center;
@@ -126,7 +116,6 @@
   background: var(--tv-warning);
 }
 
-/* Lifecycle action tiles */
 .tv-settings__tiles {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
@@ -164,7 +153,6 @@
   color: var(--tv-accent);
 }
 
-/* Setting rows */
 .tv-settings__row {
   display: flex;
   flex-direction: column;
@@ -239,7 +227,6 @@
   gap: var(--tv-space-2);
 }
 
-/* Provenance badges */
 .tv-settings__badge {
   padding: 1px var(--tv-space-2);
   border-radius: 999px;
@@ -266,7 +253,6 @@
   color: var(--tv-fg-faint);
 }
 
-/* Hints */
 .tv-settings__hints {
   display: flex;
   flex-direction: column;
@@ -287,7 +273,6 @@
   color: var(--tv-fg-faint);
 }
 
-/* Theme tiles (Appearance card) */
 .tv-settings__theme-tiles {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -317,7 +302,6 @@
   box-shadow: 0 0 0 1px var(--tv-accent);
 }
 
-/* Reindex interval slider */
 .tv-settings__slider-row {
   display: flex;
   align-items: center;
@@ -328,7 +312,6 @@
   accent-color: var(--tv-accent);
 }
 
-/* Danger zone */
 .tv-settings__danger {
   display: flex;
   flex-direction: column;
@@ -347,7 +330,6 @@
   letter-spacing: 0.03em;
 }
 
-/* Tabs (General | Sync) */
 .tv-settings__tabs {
   display: flex;
   gap: var(--tv-space-1);
@@ -359,8 +341,6 @@
   gap: var(--tv-space-4);
 }
 
-/* Sync tab. Its env var names are long, so row heads wrap and grid cells may
-   shrink below their content instead of pushing the card past the page. */
 .tv-sync .tv-settings__row-head {
   flex-wrap: wrap;
 }
@@ -471,7 +451,6 @@
   color: var(--tv-warning);
 }
 
-/* Upload list: filter row, then a capped scroll box with sticky group heads. */
 .tv-sync__filters {
   display: flex;
   flex-wrap: wrap;
@@ -535,7 +514,6 @@
   font-size: var(--tv-fs-md);
 }
 
-/* Download card */
 .tv-sync__stack {
   display: flex;
   flex-direction: column;

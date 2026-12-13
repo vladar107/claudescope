@@ -1,13 +1,3 @@
-/**
- * Unit tests for the SessionStart hook (`claudescope hook session-start`).
- *
- * The hook runs after every compaction under a 5 s harness budget, and what it
- * prints is a command line the agent is told to run, so the edges that matter
- * are the ones that would make it noisy or unsafe: triggers it must stay quiet
- * on even when a matcher lets them through, the opt-out, and session ids that
- * are not safe on a command line.
- */
-
 import { describe, expect, it } from 'vitest';
 import { runSessionStartHook } from '../src/agent/hook.js';
 
@@ -22,7 +12,6 @@ const stdin = (over: Record<string, unknown> = {}): string =>
     ...over,
   });
 
-/** The injected text out of the hook's JSON line. */
 function context(line: string | null): string {
   expect(line).not.toBeNull();
   const parsed = JSON.parse(line as string) as {

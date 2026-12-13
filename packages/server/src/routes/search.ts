@@ -1,19 +1,3 @@
-/**
- * GET /api/search — full-text search over transcripts and/or agent memory.
- *
- * Transcripts use the BM25 `fts` index on `events.text_content` (keyed by
- * `doc_id`); memory is searched live (it isn't indexed). The `scope` param picks
- * which: `sessions` (default), `all` (both), or `memory` (memory only). Both
- * kinds carry a snippet with matched terms highlighted via `<mark>`. Optional
- * filters: `project` (slug), `type` (user|assistant|all; sessions only), and
- * `machine` (a machine id; memory belongs to the local machine, so another
- * machine's id drops memory hits).
- *
- * `literal=true` swaps the transcript half for an exact substring match over
- * text, failed tool-result bodies, tool names and skill names (newest first);
- * memory search is unaffected.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type {
   MemorySearchHit,
@@ -34,12 +18,10 @@ import { collectMemory } from '../data/memory.js';
 import { enumParam } from '../params.js';
 import { makeSnippet } from './snippet.js';
 
-/** Cap on live memory hits returned. */
 const MEMORY_LIMIT = 50;
 const SEARCH_TYPES = ['user', 'assistant', 'all'] as const;
 const SEARCH_SCOPES = ['sessions', 'all', 'memory'] as const;
 
-/** Session columns every transcript hit carries, read as `SessionMeta` names them. */
 const SESSION_COLUMNS = `s.connector_id AS connector_id,
        s.ended_at AS ended_at,
        s.total_cost_usd AS total_cost_usd,
@@ -53,7 +35,6 @@ function sessionFields(rd: RowReader): SessionFields {
     endedAt: toIso(rd.req('ended_at')),
     totalCostUsd: rd.num('total_cost_usd'),
   };
-  // Looked up, not joined, as in `rowToSessionMeta`: a rename shows without a reindex.
   const machineId = rd.str('machine_id');
   if (machineId) {
     fields.machineId = machineId;
@@ -63,7 +44,6 @@ function sessionFields(rd: RowReader): SessionFields {
   return fields;
 }
 
-/** Sessions (BM25) search. Empty unless scope includes sessions. */
 async function searchSessions(
   q: string,
   terms: string[],
@@ -72,7 +52,6 @@ async function searchSessions(
   machine: unknown,
   format: SnippetFormat,
 ): Promise<SearchResult[]> {
-  // The FTS index is keyed by `events.doc_id`, unique per row (see schema.ts).
   const conn = await getConnection();
   const identifierQuery = /\d/.test(q);
   const matchExpression = `fts_main_events.match_bm25(
@@ -129,12 +108,6 @@ async function searchSessions(
   });
 }
 
-/**
- * Sessions (literal) search: the whole query as one case-insensitive substring,
- * newest first, no ranking. It also reaches the columns FTS does not index —
- * failed tool-result bodies, tool names and skill names — so an error the
- * assistant never restated in prose, or a tool/skill invocation, is findable.
- */
 async function searchLiteral(
   q: string,
   type: SearchType,
@@ -143,9 +116,6 @@ async function searchLiteral(
   format: SnippetFormat,
 ): Promise<SearchResult[]> {
   const conn = await getConnection();
-  // Case-fold in ONE engine: DuckDB's `lower()` and JavaScript's `toLowerCase()`
-  // disagree on dozens of code points (U+0130 `İ`, final sigma, …), so a needle
-  // lowered here could miss rows the SQL filter matches — and vice versa.
   const lit = `lower(${sqlString(q)})`;
 
   const filters: string[] = [
@@ -188,9 +158,6 @@ async function searchLiteral(
   return rows.map((r): SearchResult => {
     const rd = readRow(r, 'search-literal');
     const cwd = rd.str('project_cwd');
-    // Which column matched is decided by the same SQL that filtered, never
-    // re-tested here. The match may live in a column with no prose to quote, so
-    // those synthesize a line that still shows what it matched.
     const matched = rd.str('matched');
     const source =
       matched === 'text'
@@ -213,7 +180,6 @@ async function searchLiteral(
   });
 }
 
-/** Live memory search. Empty unless scope includes memory. */
 async function searchMemory(
   terms: string[],
   project: string | undefined,
@@ -224,7 +190,6 @@ async function searchMemory(
   const scored: { hits: number; hit: MemorySearchHit }[] = [];
 
   for (const it of items) {
-    // A project filter restricts to that project's facts (drops global memory).
     if (project && (it.scope !== 'project' || it.projectId !== project)) continue;
 
     const s = it.source;
@@ -232,7 +197,6 @@ async function searchMemory(
     const hits = lowered.filter((t) => t && haystack.includes(t)).length;
     if (hits === 0) continue;
 
-    // Snippet from the body where possible, else the title.
     const bodyHasTerm = lowered.some((t) => t && s.markdown.toLowerCase().includes(t));
     const snippet = makeSnippet(bodyHasTerm ? s.markdown : s.title, terms, format);
 
@@ -283,8 +247,6 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
     const machine: unknown = req.query.machine;
     const memoryOnThisMachine = machine === undefined || machine === '' || machine === localMachine().id;
 
-    // Each kind is guarded so a failure in one (e.g. an FTS edge case) still
-    // returns the other rather than 500-ing the whole request.
     const sessions =
       scope === 'memory'
         ? []
@@ -292,8 +254,6 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
             ? searchLiteral(q, type, project, machine, format)
             : searchSessions(q, terms, type, project, machine, format)
           ).catch((err) => {
-            // Don't 500 the whole request, but don't let a real FTS regression
-            // silently look like "no results" either — leave a trace.
             req.log.warn({ err }, 'session search failed');
             return [];
           });

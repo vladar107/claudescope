@@ -1,14 +1,3 @@
-/**
- * Deterministic synthetic-corpus generator for the perf suite. Writes a
- * miniature `~/.claude/projects` tree (same on-disk layout the indexer expects)
- * into a target dir. Seeded so the corpus is byte-identical across runs and
- * machines — which is what makes a same-runner A/B comparison meaningful.
- *
- * Mirrors the fixture shape in test/api.integration.test.ts (user/assistant
- * turns, paired tool_use/tool_result, thinking blocks, usage tokens, subagents,
- * ai-title + pr-link aux events) but parameterized by size.
- */
-
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -18,8 +7,8 @@ export interface CorpusOptions {
   eventsPerSession: number;
   largeSessions: number;
   largeSessionEvents: number;
-  toolRatio: number; // fraction of assistant turns that issue a tool call
-  thinkingRatio: number; // fraction of assistant turns with a thinking block
+  toolRatio: number;
+  thinkingRatio: number;
   seed: number;
 }
 
@@ -27,10 +16,8 @@ export interface CorpusInfo {
   totalEvents: number;
   totalBytes: number;
   sessionIds: string[];
-  /** A deliberately large session, for the session-load scenario. */
   largeSessionId: string;
   largeSessionFile: string;
-  /** Rare token guaranteed to appear in the corpus, for the search scenario. */
   searchTerm: string;
 }
 
@@ -39,7 +26,6 @@ const MODELS = ['claude-opus-4-8', 'claude-sonnet-4-6', 'claude-haiku-4-5'];
 const FILLER =
   'lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor incididunt';
 
-/** Small fast deterministic PRNG (mulberry32). */
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
   return () => {
@@ -53,7 +39,6 @@ function mulberry32(seed: number): () => number {
 
 const ms = (base: number, step: number) => new Date(base + step * 1000).toISOString();
 
-/** Build one session's JSONL lines; returns the events array. */
 function buildSession(
   rng: () => number,
   sessionId: string,
@@ -73,7 +58,6 @@ function buildSession(
   const uuid = (tag: string) => `${sessionId}-${tag}-${n}`;
 
   while (n < targetEvents) {
-    // user turn
     const uId = uuid('u');
     events.push({
       ...base,
@@ -88,13 +72,11 @@ function buildSession(
     n++;
     if (n >= targetEvents) break;
 
-    // assistant turn
     const aId = uuid('a');
     const model = MODELS[Math.floor(rng() * MODELS.length)];
     const wantsTool = rng() < opts.toolRatio;
     const content: unknown[] = [];
     if (rng() < opts.thinkingRatio) {
-      // Claude persists only a thinking signature, not the text.
       content.push({ type: 'thinking', thinking: '', signature: 's' });
     }
     const term = rng() < 0.5 ? ` ${SEARCH_TERM}` : '';
@@ -127,7 +109,6 @@ function buildSession(
     prev = aId;
     n++;
 
-    // matching tool_result user turn
     if (toolId && n < targetEvents) {
       const rId = uuid('r');
       events.push({
@@ -144,8 +125,6 @@ function buildSession(
     }
   }
 
-  // For sessions that should exercise the subagent path, add an Agent spawn
-  // whose description correlates with the subagent meta written by the caller.
   if (withSubagent) {
     const aId = uuid('a');
     events.push({
@@ -176,7 +155,6 @@ function buildSession(
 const jsonl = (events: unknown[]): string =>
   events.map((e) => JSON.stringify(e)).join('\n') + '\n';
 
-/** Generate the corpus on disk under `projectsDir`; returns summary info. */
 export function generateCorpus(projectsDir: string, opts: CorpusOptions): CorpusInfo {
   const rng = mulberry32(opts.seed);
   const sessionIds: string[] = [];
@@ -220,13 +198,10 @@ export function generateCorpus(projectsDir: string, opts: CorpusOptions): Corpus
     mkdirSync(projDir, { recursive: true });
     for (let s = 0; s < opts.sessionsPerProject; s++) {
       const id = `s${p}_${String(s).padStart(4, '0')}`;
-      // Give a slice of sessions a subagent to exercise that load path.
       writeSession(projDir, cwd, id, opts.eventsPerSession, s % 5 === 0);
     }
   }
 
-  // Large sessions live in their own project; the first is returned for the
-  // session-load scenario.
   const largeDir = join(projectsDir, 'enc-projLarge');
   mkdirSync(largeDir, { recursive: true });
   const largeCwd = '/tmp/perf/projLarge';

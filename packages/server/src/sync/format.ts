@@ -1,19 +1,3 @@
-/**
- * Sync bucket layout and manifest format.
- *
- *   v1/bucket.json                        plaintext `{ formatVersion, kdf, keycheck }`
- *   v1/machines/<machineId>/manifest      sealed manifest JSON (the commit point of a push)
- *   v1/machines/<machineId>/seg/<id>      sealed, immutable transcript segments
- *
- * Segment ids are random 128-bit hex strings, not derived from any path, so
- * the bucket listing reveals neither project paths nor session ids; only the
- * sealed manifest maps them to files.
- *
- * `keycheck` is a known constant sealed with the key-check key, carried inside
- * `bucket.json` so a bucket is initialised by one conditional PUT: there is no
- * half-initialised state to repair.
- */
-
 import { randomBytes } from 'node:crypto';
 import {
   ENVELOPE_OVERHEAD,
@@ -30,28 +14,22 @@ import {
 import type { S3Client } from './s3.js';
 
 export const FORMAT_VERSION = 1;
-/** The oldest reader that can read what this client writes. */
 export const MIN_READER_VERSION = 1;
 
 export const BUCKET_PREFIX = 'v1/';
 export const BUCKET_JSON_KEY = `${BUCKET_PREFIX}bucket.json`;
 export const MACHINES_PREFIX = `${BUCKET_PREFIX}machines/`;
 
-/** Largest segment a writer may produce and a reader accepts. */
 export const MAX_SEGMENT_BYTES = 8 * 1024 * 1024;
-/** Largest sealed manifest a reader fetches; pass it as `maxBytes` to `getObject`. */
 export const MAX_MANIFEST_BYTES = 64 * 1024 * 1024;
-/** `bucket.json` holds a few hundred bytes; anything near this is not ours. */
 const MAX_BUCKET_JSON_BYTES = 64 * 1024;
 
 const KEYCHECK_PLAINTEXT = 'claudescope-sync keycheck v1';
 const MACHINE_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const SEGMENT_ID_RE = /^[0-9a-f]{32}$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
-/** Connector ids and source-root names; both become mirror directory names. */
 const ID_RE = /^[a-z0-9][a-z0-9-]*$/;
 
-/** A machine id is the lowercase UUID generated once per install. */
 export function isMachineId(id: string): boolean {
   return MACHINE_ID_RE.test(id);
 }
@@ -86,7 +64,6 @@ export function manifestAad(machineId: string): EnvelopeAad {
   return { objectKey: manifestKey(machineId), machineId, segmentIndex: -1 };
 }
 
-/** Associated data for segment `index` of a file in `machineId`'s manifest. */
 export function segmentAad(machineId: string, segmentId: string, index: number): EnvelopeAad {
   return { objectKey: segmentKey(machineId, segmentId), machineId, segmentIndex: index };
 }
@@ -99,31 +76,19 @@ export interface ManifestSegment {
   sha256: string;
 }
 
-/**
- * Writers must drop files whose paths collide by case, Unicode form, or as a
- * directory prefix of another before sealing: the reader rejects the whole manifest.
- */
 export interface ManifestFile {
-  /** Connector id. */
   agent: string;
-  /** Name of the connector's source root the file lives under (e.g. `projects`, `cli`, `app`). */
   root: string;
-  /**
-   * POSIX path relative to that root (see {@link isSafeRelPath}). The mirror
-   * copy lands at `mirror/<machineId>/<agent>/<root>/<relPath>`.
-   */
   relPath: string;
   size: number;
   mtimeMs: number;
   sha256: string;
-  /** The file's bytes, in order. */
   segments: ManifestSegment[];
 }
 
 export interface Manifest {
   formatVersion: number;
   minReaderVersion: number;
-  /** Increases with every push from this machine. */
   seq: number;
   writtenAt: string;
   machine: { id: string; name: string; installNonce: string; home: string };
@@ -133,14 +98,9 @@ export interface Manifest {
 
 export type ParseManifestResult =
   | { status: 'ok'; manifest: Manifest }
-  /** Written for a newer reader; skip the machine, prune nothing. */
   | { status: 'too-new'; minReaderVersion: number }
   | { status: 'invalid'; reason: string };
 
-/**
- * True for a relative POSIX path that stays inside its root: no leading `/`,
- * no empty, `.` or `..` segments, no backslashes, no NUL.
- */
 export function isSafeRelPath(p: unknown): p is string {
   if (typeof p !== 'string' || p === '' || p.startsWith('/')) return false;
   if (p.includes('\\') || p.includes('\0')) return false;
@@ -181,12 +141,6 @@ function matching(v: unknown, re: RegExp, at: string): string {
   return s;
 }
 
-/**
- * Parse and strictly validate decrypted manifest JSON. Unknown fields are
- * dropped (a newer writer may add optional ones without raising
- * `minReaderVersion`); a manifest that needs a newer reader comes back as
- * `too-new` before its shape is checked.
- */
 export function parseManifest(json: string): ParseManifestResult {
   let raw: unknown;
   try {
@@ -227,10 +181,8 @@ export function parseManifest(json: string): ParseManifestResult {
       const root = matching(f.root, ID_RE, `${at}.root`);
       if (!isSafeRelPath(f.relPath)) fail(`${at}.relPath is not a safe relative path`);
       const relPath = f.relPath;
-      // Case- and normalization-insensitive, as on APFS/NTFS: two such entries would land on one mirror file.
       const fileKey = `${agent}/${root}/${relPath}`.normalize('NFC').toLowerCase();
       if (seenFiles.has(fileKey) || seenDirs.has(fileKey)) fail(`${at} collides with another file's path`);
-      // `a` as a file and `a/b` as a file can't both land in a mirror.
       const relStart = `${agent}/${root}/`.length;
       for (let cut = fileKey.indexOf('/', relStart); cut >= 0; cut = fileKey.indexOf('/', cut + 1)) {
         const dir = fileKey.slice(0, cut);
@@ -282,14 +234,12 @@ export function parseManifest(json: string): ParseManifestResult {
   }
 }
 
-/** The plaintext `bucket.json`. `keycheck` is base64 of the sealed key-check constant. */
 export interface BucketJson {
   formatVersion: number;
   kdf: KdfParams;
   keycheck: string;
 }
 
-/** The passphrase doesn't open this bucket's key check. */
 export class WrongPassphraseError extends Error {
   constructor() {
     super('Wrong sync passphrase: it does not match the one this bucket was set up with');
@@ -297,7 +247,6 @@ export class WrongPassphraseError extends Error {
   }
 }
 
-/** `bucket.json` carries KDF parameters other than the ones this machine pinned. */
 export class KdfDowngradeError extends Error {
   constructor() {
     super(
@@ -308,7 +257,6 @@ export class KdfDowngradeError extends Error {
   }
 }
 
-/** `bucket.json` is missing, malformed, or from a newer format. */
 export class BucketFormatError extends Error {
   constructor(
     readonly reason: 'not-initialized' | 'invalid' | 'too-new',
@@ -321,12 +269,6 @@ export class BucketFormatError extends Error {
 
 export type InitBucketResult = { status: 'created'; keys: SyncKeys; params: KdfParams } | { status: 'exists' };
 
-/**
- * Initialise an empty bucket with one `If-None-Match: *` PUT of
- * `bucket.json`, so two machines can't both initialise it. When the bucket
- * is already initialised nothing is written; open it instead. A HEAD first
- * guards providers that ignore the conditional header.
- */
 export async function initBucket(
   client: S3Client,
   passphrase: string,
@@ -335,7 +277,6 @@ export async function initBucket(
   if ((await client.headObject(BUCKET_JSON_KEY)).status === 'ok') return { status: 'exists' };
   const { kdf, N, r, p, salt } = opts.kdf ?? newKdfParams();
   const params: KdfParams = { kdf, N, r, p, salt };
-  // Derives (and validates params) before writing anything, so a failure leaves the bucket untouched.
   const keys = await deriveKeys(passphrase, params);
   const bucketJson: BucketJson = {
     formatVersion: FORMAT_VERSION,
@@ -345,18 +286,11 @@ export async function initBucket(
   const bytes = Buffer.from(JSON.stringify(bucketJson), 'utf8');
   const put = await client.putObject(BUCKET_JSON_KEY, bytes, { ifNoneMatch: '*' });
   if (put.status === 'exists') return { status: 'exists' };
-  // A provider that ignores If-None-Match lets a racing machine overwrite ours:
-  // only the machine that reads back its own bytes won.
   const back = await client.getObject(BUCKET_JSON_KEY, { maxBytes: MAX_BUCKET_JSON_BYTES });
   if (back.status !== 'ok' || !bytes.equals(back.body)) return { status: 'exists' };
   return { status: 'created', keys, params };
 }
 
-/**
- * Open an initialised bucket: read `bucket.json`, refuse KDF parameters below
- * the floor or different from `pinned`, derive the keys, and verify them
- * against the key check. Returns the params so the caller can pin them.
- */
 export async function openBucket(
   client: S3Client,
   passphrase: string,

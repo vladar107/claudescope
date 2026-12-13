@@ -1,22 +1,13 @@
-/**
- * Render an assembled session (or a slice of one) to Markdown. Pure — no DOM —
- * shared by the web export menu and server-side consumers (MCP/CLI output),
- * which additionally cap tool payloads via `maxToolChars`.
- */
-
 import type { SessionDetailResponse } from './api.js';
 import type { SubagentRun, ThreadBlock, ThreadItem } from './thread.js';
 import { extOf, lineDiff } from './diff.js';
 import { redactText } from './redact.js';
 
 export interface ExportOptions {
-  /** Mask home paths and likely secrets before exporting. */
   redact: boolean;
-  /** Cap tool inputs/results at this many chars (token frugality); 0/absent = no cap. */
   maxToolChars?: number;
 }
 
-/** Truncate `text` to `max` chars with an explicit marker of what was dropped. */
 export function truncateText(text: string, max: number): string {
   if (max <= 0 || text.length <= max) return text;
   return `${text.slice(0, max)}… [truncated, ${text.length - max} more chars]`;
@@ -31,13 +22,11 @@ const stringify = (v: unknown): string => {
   }
 };
 
-/** Per-render string transforms: redaction and tool-payload capping. */
 interface Renderers {
   r: (s: string) => string;
   cap: (s: string) => string;
 }
 
-/** A unified-diff body (-, +, space prefixes) for an Edit's old→new. */
 function diffBody(oldText: string, newText: string): string {
   return lineDiff(oldText, newText)
     .map((l) => `${l.type === 'add' ? '+' : l.type === 'del' ? '-' : ' '}${l.text}`)
@@ -108,18 +97,6 @@ function turnToMd(item: ThreadItem, rr: Renderers): string {
   return `### ${who}\n\n${body}`;
 }
 
-/**
- * Order subagent runs depth-first — each run immediately followed by its
- * children (in list order) — so a nested run (one spawned from another run's
- * thread) renders right after its parent instead of scattered by discovery
- * order. Shared by {@link sessionToMarkdown} and the server's
- * `shapeSessionMarkdown` so both export paths nest the same way.
- *
- * A run whose `parentAgentId` doesn't name another run in the list (absent,
- * or dangling — e.g. the parent fell outside a window) renders as top-level.
- * Defensive against a corrupt parent cycle: a run is emitted at most once, so
- * two runs pointing at each other terminate instead of recursing forever.
- */
 export function orderSubagentRunsDepthFirst(runs: SubagentRun[]): SubagentRun[] {
   const byId = new Map(runs.map((r) => [r.agentId, r]));
   const children = new Map<string, SubagentRun[]>();
@@ -147,7 +124,7 @@ export function orderSubagentRunsDepthFirst(runs: SubagentRun[]): SubagentRun[] 
     for (const child of children.get(run.agentId) ?? []) visit(child);
   };
   for (const root of roots) visit(root);
-  for (const run of runs) if (!visited.has(run.agentId)) visit(run); // cycle leftovers
+  for (const run of runs) if (!visited.has(run.agentId)) visit(run);
 
   return ordered;
 }
@@ -156,7 +133,7 @@ function subagentToMd(run: SubagentRun, rr: Renderers, parent?: SubagentRun): st
   const turns = run.thread
     .map((t) => turnToMd(t, rr))
     .join('\n\n')
-    .replace(/^### /gm, '#### '); // demote one level inside a subagent
+    .replace(/^### /gm, '#### ');
   const head = `### 🧩 Subagent · ${run.agentType} — ${rr.r(run.description || run.agentId)}`;
   const nested = parent ? ` (nested in ${rr.r(parent.description || parent.agentId)})` : '';
   return `${head}${nested}\n\n${turns}`;
@@ -170,13 +147,11 @@ function renderers(opts: ExportOptions): Renderers {
   };
 }
 
-/** Render a slice of thread items to Markdown turns (no session header). */
 export function threadItemsToMarkdown(items: ThreadItem[], opts: ExportOptions): string {
   const rr = renderers(opts);
   return items.map((t) => turnToMd(t, rr)).join('\n\n');
 }
 
-/** Render a session detail response to a Markdown document. */
 export function sessionToMarkdown(data: SessionDetailResponse, opts: ExportOptions): string {
   const { meta, thread, subagents } = data;
   const rr = renderers(opts);

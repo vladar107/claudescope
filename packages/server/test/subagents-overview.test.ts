@@ -1,15 +1,3 @@
-/**
- * Unit tests for the pure subagents rollup (`buildSubagentsResponse`) over
- * synthetic connector entries. No DuckDB index and no real agent home dir is
- * touched.
- *
- * Only the edges where a wrong answer is plausible and silent: usage that must
- * stay ABSENT for an agent whose format names no spawned subagent, a spawn
- * recorded under an alias rather than the definition's name, an alias that
- * must NOT claim another definition's spawns, a shared definition reported
- * through `visibleTo`, and built-ins landing in the unlocated bucket.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -40,7 +28,6 @@ afterAll(() => {
   rmSync(work, { recursive: true, force: true });
 });
 
-/** A synthetic connector entry — the shape a `subagents()` hook returns. */
 function entry(over: Partial<SubagentEntry> & { name: string; path: string }): SubagentEntry {
   return {
     aliases: [],
@@ -60,8 +47,6 @@ const usageIndex = (
 
 describe('buildSubagentsResponse — usage signal', () => {
   it('leaves usage absent and unlocated empty for an agent whose format names no spawn', () => {
-    // Junie is declared without a signal; rows under its id (a legacy row, a
-    // shared name) must NOT become figures or an invented unlocated list.
     const collected: ConnectorSubagentEntries[] = [
       { connectorId: 'junie', entries: [entry({ name: 'helper', path: join(work, 'junie', 'agents', 'helper.md') })] },
     ];
@@ -96,8 +81,6 @@ describe('buildSubagentsResponse — usage join', () => {
   });
 
   it("never lets an alias claim the spawns of another definition's name", () => {
-    // A plugin agent's unprefixed alias `reviewer` collides with a user agent
-    // actually named `reviewer`: those spawns are the user agent's alone.
     const collected: ConnectorSubagentEntries[] = [
       {
         connectorId: 'claude-code',

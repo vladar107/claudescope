@@ -10,11 +10,8 @@ import { extOf, MAX_HIGHLIGHT } from './diff.js';
 import { extractImage } from './image.js';
 
 export interface ToolBlockProps {
-  /** The parsed tool interaction (tool_use paired with its tool_result). */
   tool: ToolInteraction;
-  /** Open by default. Default false (collapsed for dense reading). */
   defaultOpen?: boolean;
-  /** Force the block open (e.g. it contains an in-session search match). */
   forceOpen?: boolean;
 }
 
@@ -24,7 +21,6 @@ function asRecord(v: unknown): Record<string, unknown> {
 function str(v: unknown): string | undefined {
   return typeof v === 'string' ? v : undefined;
 }
-/** Plain text of a tool result's content blocks. */
 function resultText(result: ToolInteraction['result']): string {
   if (!result) return '';
   return result.content
@@ -42,7 +38,6 @@ function stringifyInput(input: unknown): string {
   }
 }
 
-/** Syntax-highlighted code, falling back to clamped plain text for large payloads. */
 function Code({ code, lang, forceExpand = false }: { code: string; lang?: string; forceExpand?: boolean }) {
   if (code.length > MAX_HIGHLIGHT) {
     return <ClampedText className="tv-code-plain" text={code} code forceExpand={forceExpand} />;
@@ -50,17 +45,8 @@ function Code({ code, lang, forceExpand = false }: { code: string; lang?: string
   return <CodeBlock code={code} lang={lang} />;
 }
 
-/** Shell commands whose stdout is verbatim file content (so we can highlight it). */
 const READ_COMMANDS = new Set(['cat', 'bat', 'nl', 'head', 'tail', 'sed', 'less', 'more']);
 
-/**
- * If a shell command is a simple single-file read (`cat foo.ts`, `sed -n '1,40p'
- * a.cs`), return the file's extension so the command's OUTPUT can be highlighted
- * like a file view — many agents (notably Codex) read files via the shell rather
- * than a dedicated Read tool. Bails on shell metacharacters (pipe/redirect/subshell
- * — the output is then no longer the raw file) or an unrecognized command; an
- * unknown/extension-less target yields undefined, leaving the output plain.
- */
 function readOutputLang(command: string | undefined): string | undefined {
   if (!command) return undefined;
   const c = command.trim();
@@ -80,7 +66,6 @@ function FileHeader({ path, note }: { path: string; note?: string }) {
   );
 }
 
-/** Render normalized tool_result content blocks. Text/JSON shown as (clamped) text. */
 function renderResultBlocks(blocks: ContentBlock[], forceExpand: boolean) {
   return blocks.map((block, i) => {
     if (block.type === 'text')
@@ -126,7 +111,6 @@ function ResultSection({
   );
 }
 
-/** Tool-specific body: diffs for edits, highlighted code for files/commands. */
 function ToolBody({
   tool,
   isError,
@@ -189,10 +173,6 @@ function ToolBody({
     case 'Read': {
       const fp = str(input.file_path);
       const text = resultText(tool.result);
-      // When the result carries non-text blocks (e.g. an image from reading a PNG —
-      // including pi screenshots, whose result has BOTH descriptive text and the
-      // image), render via ResultSection so the image is shown instead of being
-      // suppressed by the text. Plain text/code reads keep the highlighted Code view.
       const hasNonTextBlocks = tool.result
         ? tool.result.content.some((b) => b.type !== 'text' && b.type !== 'thinking')
         : false;
@@ -209,9 +189,6 @@ function ToolBody({
     }
     case 'Bash': {
       const out = resultText(tool.result);
-      // Highlight the output as code when the command just reads a file (so a
-      // `cat`/`sed` of a source file looks like a Read); leave real command logs
-      // and any error output as plain text.
       const outLang = isError ? undefined : readOutputLang(str(input.command));
       return (
         <>
@@ -245,7 +222,6 @@ function ToolBody({
   }
 }
 
-/** Per-tool glyph, so a collapsed tool line reads at a glance. */
 const TOOL_ICONS: Record<string, LucideIcon> = {
   Read: FileText,
   Edit: FilePen,
@@ -254,32 +230,23 @@ const TOOL_ICONS: Record<string, LucideIcon> = {
   Bash: SquareTerminal,
 };
 
-/** Strip common id prefixes and clip, so a call id reads as a short tag. */
 function shortToolId(id: string): string {
   const stripped = id.replace(/^(call_|toolu_|tool_)/i, '');
   return stripped.length > 10 ? stripped.slice(0, 8) : stripped;
 }
 
-/** The file name a tool input points at (`file_path`), or '' when it has none. */
 export function toolInputFileName(input: unknown): string {
   const fp = str(asRecord(input).file_path);
   if (!fp) return '';
   return fp.split(/[/\\]/).filter(Boolean).pop() ?? fp;
 }
 
-/** A short, quiet descriptor for the collapsed tool line (file name, else call id). */
 function toolDescriptor(tool: ToolInteraction): string {
   const file = toolInputFileName(tool.input);
   if (file) return file;
   return tool.id ? `call · ${shortToolId(tool.id)}` : '';
 }
 
-/**
- * Collapsible shell for a single tool call — quiet by default (one line: an
- * icon, the tool name, a short descriptor, and a "details" hint), expanding to
- * the tool-aware body: Edit/MultiEdit render a red/green diff, Write/Read/Bash
- * render syntax-highlighted code, and everything else highlighted JSON + text.
- */
 export function ToolBlock({ tool, defaultOpen = false, forceOpen = false }: ToolBlockProps) {
   const isError = tool.result?.isError === true;
   const [userOpen, setUserOpen] = useState(defaultOpen);

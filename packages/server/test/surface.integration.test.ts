@@ -1,16 +1,3 @@
-/**
- * Surface ("started from") indexing — the edges the derivation can get wrong.
- *
- *  1. A desktop session's message rows carry `entrypoint: "claude-desktop"`.
- *  2. A CLI session forked in the desktop app: the fork file's copied rows carry
- *     `forkedFrom` and the origin's `cli` entrypoint at earlier timestamps, so
- *     they must not decide the fork's surface.
- *  3. Subagent rows carry their own entrypoint and must not decide the parent's
- *     surface, even when they are the session's earliest rows that carry one;
- *     reloading the subagent file alone leaves the parent's surface intact.
- *  4. A session with no `entrypoint` has no surface — absent, not `cli`.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -28,7 +15,6 @@ process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const CWD = '/tmp/surfproj';
-
 
 function row(opts: {
   uuid: string;
@@ -62,7 +48,6 @@ const subagentFile = join(proj, 'withSub', 'subagents', 'agent-x.jsonl');
 function writeFixtures(): void {
   mkdirSync(join(proj, 'withSub', 'subagents'), { recursive: true });
 
-  // Non-message rows carry no entrypoint; they must not matter.
   writeFileSync(join(proj, 'desktop.jsonl'), jsonl([
     { type: 'custom-title', sessionId: 'desktop', customTitle: 'Desk work' },
     row({ uuid: 'd-u1', sessionId: 'desktop', minute: 0, entrypoint: 'claude-desktop' }),
@@ -73,8 +58,6 @@ function writeFixtures(): void {
     row({ uuid: 'o-u1', sessionId: 'origin', minute: 10, entrypoint: 'cli' }),
     row({ uuid: 'o-a1', sessionId: 'origin', minute: 11, entrypoint: 'cli' }),
   ]));
-  // The fork repeats the origin's rows (sessionId rewritten, original timestamps
-  // and entrypoint kept, `forkedFrom` added), then continues in the desktop app.
   writeFileSync(join(proj, 'fork.jsonl'), jsonl([
     row({ uuid: 'o-u1', sessionId: 'fork', minute: 10, entrypoint: 'cli', forkedFrom: { sessionId: 'origin', messageUuid: 'o-u1' } }),
     row({ uuid: 'o-a1', sessionId: 'fork', minute: 11, entrypoint: 'cli', forkedFrom: { sessionId: 'origin', messageUuid: 'o-a1' } }),
@@ -82,9 +65,6 @@ function writeFixtures(): void {
     row({ uuid: 'f-a1', sessionId: 'fork', minute: 21, entrypoint: 'claude-desktop' }),
   ]));
 
-  // The main thread's first turn predates `entrypoint` (started on an older
-  // Claude Code, resumed on a newer one), so the subagent's rows are the
-  // session's earliest that carry one.
   writeFileSync(withSubFile, jsonl([
     row({ uuid: 'w-u1', sessionId: 'withSub', minute: 30 }),
     row({ uuid: 'w-a1', sessionId: 'withSub', minute: 31 }),
@@ -100,7 +80,6 @@ function writeFixtures(): void {
     row({ uuid: 'p-u1', sessionId: 'plain', minute: 40, entrypoint: 'cli' }),
   ]));
 
-  // Older Claude Code: no entrypoint field at all.
   writeFileSync(join(proj, 'noEntry.jsonl'), jsonl([
     row({ uuid: 'n-u1', sessionId: 'noEntry', minute: 50 }),
     row({ uuid: 'n-a1', sessionId: 'noEntry', minute: 51 }),

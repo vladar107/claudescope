@@ -1,9 +1,3 @@
-/**
- * Pure statistics helpers for the perf suite. No server/DuckDB imports — used
- * by both scenarios.ts (sampling) and compare.ts (gating), and compare.ts must
- * stay importable without pulling in the index.
- */
-
 export const median = (xs: number[]): number => {
   const s = [...xs].sort((a, b) => a - b);
   const m = Math.floor(s.length / 2);
@@ -16,10 +10,8 @@ export const percentile = (xs: number[], p: number): number => {
   return s[idx];
 };
 
-/** Interquartile range — robust spread for the ±IQR display. */
 export const iqr = (xs: number[]): number => percentile(xs, 75) - percentile(xs, 25);
 
-/** Coefficient of variation (stddev / mean); 0 for empty or zero-mean samples. */
 export function cv(xs: number[]): number {
   if (xs.length < 2) return 0;
   const m = xs.reduce((a, b) => a + b, 0) / xs.length;
@@ -28,7 +20,6 @@ export function cv(xs: number[]): number {
   return Math.sqrt(variance) / Math.abs(m);
 }
 
-/** Standard normal CDF (Zelen & Severo / A&S 7.1.26, |err| < 7.5e-8). */
 function normalCdf(z: number): number {
   const t = 1 / (1 + 0.2316419 * Math.abs(z));
   const d = 0.3989422804014327 * Math.exp((-z * z) / 2);
@@ -37,13 +28,6 @@ function normalCdf(z: number): number {
   return z > 0 ? 1 - p : p;
 }
 
-/**
- * One-sided Mann-Whitney U test: p-value for the alternative "samples in `y`
- * are stochastically GREATER than samples in `x`". Normal approximation with
- * midranks, tie correction, and continuity correction — fine for the pooled
- * sample sizes the suite produces (~10+ per side). Returns 1 (no evidence)
- * when a side is empty or every value is tied.
- */
 export function mannWhitneyGreater(x: number[], y: number[]): number {
   const n1 = x.length;
   const n2 = y.length;
@@ -57,7 +41,7 @@ export function mannWhitneyGreater(x: number[], y: number[]): number {
   for (let i = 0; i < n; ) {
     let j = i;
     while (j + 1 < n && all[j + 1].v === all[i].v) j++;
-    const midrank = (i + j + 2) / 2; // ranks are 1-based
+    const midrank = (i + j + 2) / 2;
     for (let k = i; k <= j; k++) ranks[k] = midrank;
     const ties = j - i + 1;
     if (ties > 1) tieAdj += ties ** 3 - ties;
@@ -68,7 +52,7 @@ export function mannWhitneyGreater(x: number[], y: number[]): number {
   const u = rankSumY - (n2 * (n2 + 1)) / 2;
   const mu = (n1 * n2) / 2;
   const sigma2 = ((n1 * n2) / 12) * (n + 1 - tieAdj / (n * (n - 1)));
-  if (sigma2 <= 0) return 1; // all values identical
+  if (sigma2 <= 0) return 1;
   const z = (u - mu - 0.5) / Math.sqrt(sigma2);
   return 1 - normalCdf(z);
 }

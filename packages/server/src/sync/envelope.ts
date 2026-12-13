@@ -1,17 +1,3 @@
-/**
- * Sync encryption envelope.
- *
- * A passphrase derives a 32-byte master key with `scrypt`; HKDF-SHA256 splits
- * it into an encryption key (every synced object) and a key-check key (only
- * the bucket's `keycheck` object, so a known plaintext is never sealed under
- * the data key). Each object is AES-256-GCM with a fresh random 96-bit nonce
- * behind a versioned header. The associated data binds the envelope version,
- * object key, machine id, and segment index, so the storage provider can't
- * swap, move, or reorder objects without failing authentication. The bucket's
- * format version is deliberately not bound: a reader must still be able to
- * open a newer machine's manifest to learn that it needs a newer reader.
- */
-
 import {
   createCipheriv,
   createDecipheriv,
@@ -20,7 +6,6 @@ import {
   scrypt,
 } from 'node:crypto';
 
-/** `scrypt` parameters as stored in `bucket.json`. `salt` is base64. */
 export interface KdfParams {
   kdf: 'scrypt';
   N: number;
@@ -34,21 +19,16 @@ export interface SyncKeys {
   checkKey: Buffer;
 }
 
-/**
- * Associated data bound into every sealed object (together with the envelope
- * header). `segmentIndex` is -1 for non-segment objects.
- */
+// Readers must decrypt newer manifests to detect unsupported bucket versions.
 export interface EnvelopeAad {
   objectKey: string;
   machineId: string;
   segmentIndex: number;
 }
 
-/** Floors a client enforces on any `bucket.json`, so a provider can't weaken the KDF. */
 const MIN_KDF = { N: 2 ** 15, r: 8, p: 1 } as const;
-/** Ceilings, so a hostile `bucket.json` can't make derivation exhaust memory or time. */
+// Untrusted bucket parameters could exhaust the client's memory.
 const MAX_KDF = { memoryBytes: 256 * 1024 * 1024, p: 4 } as const;
-/** Parameters for a new bucket (OWASP's scrypt recommendation: 128 MiB, ~0.3 s). */
 const DEFAULT_KDF = { N: 2 ** 17, r: 8, p: 1 } as const;
 
 const MIN_SALT_BYTES = 16;
@@ -58,12 +38,10 @@ const TAG_BYTES = 16;
 const MAGIC = Buffer.from('CSYN', 'ascii');
 const ENVELOPE_VERSION = 1;
 const HEADER_BYTES = MAGIC.length + 1 + NONCE_BYTES;
-/** Bytes {@link seal} adds to a plaintext: header plus tag. */
 export const ENVELOPE_OVERHEAD = HEADER_BYTES + TAG_BYTES;
 const ENC_INFO = 'claudescope-sync v1 encryption key';
 const CHECK_INFO = 'claudescope-sync v1 key-check key';
 
-/** KDF parameters below {@link MIN_KDF}: refused, whoever wrote them. */
 export class WeakKdfParamsError extends Error {
   constructor(detail: string) {
     super(`Refusing weak scrypt parameters: ${detail}`);
@@ -71,7 +49,6 @@ export class WeakKdfParamsError extends Error {
   }
 }
 
-/** Malformed or out-of-range KDF parameters. */
 export class InvalidKdfParamsError extends Error {
   constructor(detail: string) {
     super(`Invalid KDF parameters: ${detail}`);
@@ -79,7 +56,6 @@ export class InvalidKdfParamsError extends Error {
   }
 }
 
-/** A sealed object failed to open: wrong key, tampered bytes, wrong associated data, or an unknown header. */
 export class EnvelopeAuthError extends Error {
   constructor() {
     super('Encrypted object failed authentication (wrong key, tampered or misplaced object)');
@@ -87,16 +63,10 @@ export class EnvelopeAuthError extends Error {
   }
 }
 
-/** Fresh parameters for a new bucket, with a random 128-bit salt. */
 export function newKdfParams(): KdfParams {
   return { kdf: 'scrypt', ...DEFAULT_KDF, salt: randomBytes(MIN_SALT_BYTES).toString('base64') };
 }
 
-/**
- * Validate KDF parameters from an untrusted source and return them typed.
- * Below-floor values throw {@link WeakKdfParamsError}; anything else unusable
- * throws {@link InvalidKdfParamsError}.
- */
 export function checkKdfParams(value: unknown): KdfParams {
   if (typeof value !== 'object' || value === null) throw new InvalidKdfParamsError('not an object');
   const { kdf, N, r, p, salt } = value as Record<string, unknown>;
@@ -129,14 +99,11 @@ function scryptMemory(N: number, r: number): number {
   return 128 * N * r;
 }
 
-/** Derive the sync keys from a passphrase. Throws on weak or invalid params before running scrypt. */
 export async function deriveKeys(passphrase: string, params: KdfParams): Promise<SyncKeys> {
   const { N, r, p, salt } = checkKdfParams(params);
   const master = await new Promise<Buffer>((resolve, reject) => {
-    // Node refuses when roughly 128·N·r exceeds maxmem (default 32 MiB); leave headroom.
     const maxmem = 2 * scryptMemory(N, r);
     const saltBytes = Buffer.from(salt, 'base64');
-    // The same passphrase typed on macOS and Linux can arrive in different Unicode forms.
     scrypt(passphrase.normalize('NFC'), saltBytes, KEY_BYTES, { N, r, p, maxmem }, (err, key) =>
       err ? reject(err) : resolve(key),
     );
@@ -147,7 +114,6 @@ export async function deriveKeys(passphrase: string, params: KdfParams): Promise
   return keys;
 }
 
-/** Canonical AAD bytes: a fixed-order JSON array, so field order in the caller's object is irrelevant. */
 function aadBytes(aad: EnvelopeAad): Buffer {
   if (!Number.isSafeInteger(aad.segmentIndex) || aad.segmentIndex < -1) {
     throw new Error(`Invalid segment index ${aad.segmentIndex}`);
@@ -162,7 +128,6 @@ function assertKeyLength(key: Uint8Array): void {
   if (key.length !== KEY_BYTES) throw new Error(`Encryption key must be ${KEY_BYTES} bytes`);
 }
 
-/** Encrypt `plaintext` as `magic | version | nonce | ciphertext | tag`, bound to `aad`. */
 export function seal(key: Uint8Array, plaintext: Uint8Array, aad: EnvelopeAad): Buffer {
   assertKeyLength(key);
   const nonce = randomBytes(NONCE_BYTES);
@@ -172,7 +137,6 @@ export function seal(key: Uint8Array, plaintext: Uint8Array, aad: EnvelopeAad): 
   return Buffer.concat([header, cipher.update(plaintext), cipher.final(), cipher.getAuthTag()]);
 }
 
-/** Decrypt an object sealed by {@link seal}. Any mismatch throws {@link EnvelopeAuthError}. */
 export function open(key: Uint8Array, sealed: Uint8Array, aad: EnvelopeAad): Buffer {
   assertKeyLength(key);
   const buf = Buffer.from(sealed.buffer, sealed.byteOffset, sealed.byteLength);

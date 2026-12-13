@@ -1,23 +1,3 @@
-/**
- * Project links on a real index: a remote project at the same path under its
- * machine's home as a local project groups with it.
- *
- * The edges that matter:
- *   - a home that arrives with no transcript changing still links (the pass
- *     must finalize on a home change alone);
- *   - a rule change regroups through `requestRelink()` with no file changing,
- *     rebuilding `sessions` alone (no usage election, no FTS rebuild);
- *   - a rule saved just before a stop still regroups in the next process;
- *   - a torn `machine.json` keeps the last-known home, so the merge holds;
- *   - a fresh process serves the links from the boot seed and an idle pass;
- *   - a hand edit of `project-map.json` regroups on the next pass;
- *   - a malformed stored snapshot is filtered, never served;
- *   - the snapshot empties when the last remote machine goes.
- *
- * The local cwds are strings under the real home dir written into fixture
- * transcripts in a temp dir; nothing is created under the real home.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
@@ -141,8 +121,6 @@ describe('rules regroup through requestRelink()', () => {
     const [{ text_content: text }] = (await rows(`SELECT text_content FROM events WHERE uuid = 'loc-foo-u1'`)) as [
       { text_content: string },
     ];
-    // Planted behind the indexer's back: a full finalize would undo the first
-    // and index the second; a regroup must do neither.
     await rows(`UPDATE events SET usage_canonical = FALSE WHERE uuid = 'loc-foo-a1'`);
     await rows(`UPDATE events SET text_content = '${marker}' WHERE uuid = 'loc-foo-u1'`);
     try {
@@ -175,7 +153,6 @@ describe('rules regroup through requestRelink()', () => {
 describe('the last-known home', () => {
   it('keeps the merge while machine.json is torn', async () => {
     writeMirrorMachine(box.mirrorDir, M1, '{"id": "');
-    // A relink forces the rebuild that would drop the link if the home were lost.
     await requestRelink();
     expect((await projectOf('rem-foo')).project).toBe(LOCAL_FOO);
     writeMirrorMachine(box.mirrorDir, M1, machineJson(REMOTE_HOME));

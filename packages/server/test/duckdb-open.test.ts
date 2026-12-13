@@ -1,19 +1,9 @@
-/**
- * Open-failure classification (db/duckdb.ts). getConnection() deletes the index
- * on a failed open, so what counts as "corrupt" is a destructive decision: a
- * lock conflict once wiped the running daemon's database from under it, because
- * a second process (a stray `npm run dev`, a racing `claudescope mcp`) shares
- * the same state dir. These cases pin down which failures may trigger that
- * discard and which must be rethrown untouched — with the REAL DuckDB messages.
- */
-
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { isNonCorruptionOpenError } from '../src/db/duckdb.js';
 
-/** Verbatim from a second process opening the daemon's index (DuckDB v1.5). */
 const LOCK_CONFLICT =
   'IO Error: Could not set lock on file "/Users/u/.claudescope/index.duckdb": ' +
   'Conflicting lock is held in /opt/homebrew/bin/node (PID 66590) by user u. ' +
@@ -26,7 +16,6 @@ describe('isNonCorruptionOpenError', () => {
 
   it('never discards when the json/fts extensions cannot be installed', () => {
     const cases = [
-      // Verbatim shape of a failed INSTALL (DuckDB v1.5, unreachable repository).
       'HTTP Error: Failed to download extension "fts" at URL ' +
         '"http://extensions.duckdb.org/v1.5.3/osx_arm64/fts.duckdb_extension.gz" (HTTP 404)',
       'IO Error: Extension "json" not found. Extension "json" is an existing extension.',
@@ -53,7 +42,6 @@ describe('isNonCorruptionOpenError', () => {
       'index schema is stale (expected v21); rebuilding',
       'IO Error: The file "/Users/u/.claudescope/index.duckdb" exists, ' +
         'but it is not a valid DuckDB database file!',
-      // An unreplayable WAL is the original reason the discard path exists.
       'IO Error: Failure while replaying WAL file "index.duckdb.wal"',
     ];
     for (const message of rebuildable) {
@@ -64,8 +52,6 @@ describe('isNonCorruptionOpenError', () => {
 });
 
 describe('DUCKDB_EXTENSION_DIR', () => {
-  // No DuckDB instance is opened here on purpose: that would download the
-  // extensions into this throwaway home.
   const home = mkdtempSync(join(tmpdir(), 'claudescope-extdir-'));
   afterAll(() => rmSync(home, { recursive: true, force: true }));
 

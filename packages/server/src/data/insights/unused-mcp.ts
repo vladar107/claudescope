@@ -1,16 +1,3 @@
-/**
- * `unused-mcp`: configured MCP servers the harness never called in the window.
- * Every enabled server's tool schemas load into each session's context, so an
- * unused one is a fixed cost and widens the model's choice of tools for
- * nothing.
- *
- * Calls are counted per raw tool name (THE RULE for per-row counts), from
- * `tool_names` plus the MCP calls wrapper calls made (`nested_tool_names`),
- * and attributed to a server by the connector's `mcpToolPrefix`, longest
- * prefix first; servers sharing that prefix are all credited. Disabled servers are skipped, and so is a project server whose
- * project had no session in scope: neither loaded anywhere.
- */
-
 import type { InsightFinding } from '@claudescope/shared';
 import { queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
@@ -40,12 +27,6 @@ async function toolCalls(ctx: InsightContext): Promise<Map<string, number>> {
   }));
 }
 
-/**
- * Calls per server, each tool name credited to the server with the longest
- * matching prefix. Servers whose prefixes are identical (a user server and a
- * plugin's of the same name, where the format doesn't tell them apart) are all
- * credited: the call can't be attributed to one, and none may read as unused.
- */
 export function callsPerServer(
   servers: McpServerEntry[],
   prefixOf: (s: McpServerEntry) => string,
@@ -63,7 +44,6 @@ export function callsPerServer(
   return out;
 }
 
-/** The project dirs of the sessions in scope, home contracted like `McpServerEntry.project`. */
 async function scopedProjects(ctx: InsightContext): Promise<Set<string>> {
   const rows = await queryRows(ctx.conn, `${scopedCte(ctx, ['project_cwd'])} SELECT DISTINCT project_cwd FROM scoped WHERE project_cwd IS NOT NULL`);
   return new Set(rows.map((r) => contractHome(readRow(r, 'insights-mcp-projects').str('project_cwd'))));

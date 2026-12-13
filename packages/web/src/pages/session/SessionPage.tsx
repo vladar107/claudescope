@@ -40,12 +40,6 @@ import { SessionFinder } from './SessionFinder.js';
 import { highlightMatchInBlock, clearHighlights } from './finderDom.js';
 import './session.css';
 
-/**
- * Session reader. Fetches the assembled thread for `:id` and renders an ordered
- * conversation of user/assistant turns. A sticky header carries the title +
- * aggregate meta; each turn is anchored by message uuid so search deep-links
- * (`/sessions/:id#<uuid>`) can scroll to a specific message.
- */
 export function SessionPage() {
   const { id } = useParams<{ id: string }>();
   const [data, setData] = useState<SessionDetailResponse | null>(null);
@@ -76,11 +70,8 @@ export function SessionPage() {
     return () => controller.abort();
   }, [id, reloadKey]);
 
-  // Cancel any in-flight refresh when the session changes or the page unmounts.
   useEffect(() => () => refreshController.current?.abort(), [id]);
 
-  // Cancels a stick-to-bottom hold when the reader leaves the session mid-hold,
-  // so navigating away never keeps pinning the shared app scroller.
   const stickCancelled = useRef(false);
   useEffect(() => {
     stickCancelled.current = false;
@@ -89,11 +80,6 @@ export function SessionPage() {
     };
   }, [id]);
 
-  // Soft refresh: re-fetch the thread and swap it in place without unmounting
-  // the view, so the scroll position is preserved (turns are keyed by uuid and
-  // new turns append at the end). Header `meta` stats may lag until a reindex.
-  // `silent` (the live poller) skips the `refreshing` spinner — auto-updates
-  // must not flash UI. Resolves true only when new data was swapped in.
   const refresh = useCallback(
     async (opts?: { silent?: boolean }): Promise<boolean> => {
       if (!id || loading || refreshing) return false;
@@ -103,8 +89,6 @@ export function SessionPage() {
       if (!opts?.silent) setRefreshing(true);
       try {
         const res = await api.getSession(id, controller.signal);
-        // Stick-to-bottom: a reader already at the bottom follows new turns; one
-        // scrolled up to read is left untouched (implicit scroll preservation).
         const scroller = document.querySelector('main.tv-main');
         const pin = scroller instanceof HTMLElement && isNearBottom(scroller);
         setData(res);
@@ -117,7 +101,6 @@ export function SessionPage() {
           !(err instanceof DOMException && err.name === 'AbortError') &&
           !(err instanceof ApiError && err.status === 0)
         ) {
-          // Keep the current content on a failed refresh; just stop the spinner.
           console.error('Session refresh failed', err);
         }
         return false;
@@ -128,9 +111,6 @@ export function SessionPage() {
     [id, loading, refreshing],
   );
 
-  // ⌘R / Ctrl+R does an in-place soft refresh instead of a full browser reload
-  // (which would lose scroll position). ⌘⇧R still falls through to the browser's
-  // hard reload as an escape hatch.
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'r') {
@@ -142,8 +122,6 @@ export function SessionPage() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [refresh]);
 
-  // Auto-refresh while the transcript is still being written: poll the cheap
-  // fingerprint probe and silently swap new turns in as they land.
   const refreshSilently = useCallback(() => refresh({ silent: true }), [refresh]);
   useLiveSession({ sessionId: id, active: data !== null && !loading, refreshSilently });
 
@@ -170,12 +148,8 @@ function SessionView({
   const [searchParams] = useSearchParams();
   const machines = useMachines();
 
-  // Only render turns that actually carry visible content.
   const items = useMemo(() => thread.filter((t) => hasRenderableContent(t.blocks)), [thread]);
 
-  // Subagents linked to a spawn point render nested at that tool call (a single
-  // Workflow call fans out to many); any that couldn't be matched are listed in
-  // an "Other subagents" section at the end.
   const subagentsByToolUseId = useMemo(() => {
     const map = new Map<string, SubagentRun[]>();
     for (const s of subagents) {
@@ -184,7 +158,6 @@ function SessionView({
       if (list) list.push(s);
       else map.set(s.toolUseId, [s]);
     }
-    // Order co-located runs by when they started (first turn timestamp).
     for (const list of map.values()) {
       list.sort((a, b) => (a.thread[0]?.timestamp ?? '').localeCompare(b.thread[0]?.timestamp ?? ''));
     }
@@ -193,17 +166,9 @@ function SessionView({
   const orphanSubagents = useMemo(() => subagents.filter((s) => !s.toolUseId), [subagents]);
   const runById = useMemo(() => new Map(subagents.map((s) => [s.agentId, s])), [subagents]);
 
-  // Mount turns progressively: the first chunk renders immediately, the rest
-  // stream in during idle time, so a huge session never blocks the first paint
-  // behind one giant React commit.
   const { visibleItems, allMounted, mounted, ensureMounted, sentinelRef } =
     useProgressiveMount(items);
 
-  // subagentId → uuid of the top-level turn its run renders under. Used to
-  // mount the right turn before navigating to a match/anchor inside a nested
-  // subagent (orphan runs render after the list and are always mounted). A run
-  // spawned by another run renders inside its parent's panel, so it resolves
-  // through the ancestor chain to the turn its top-level ancestor renders under.
   const spawnTurnBySubagentId = useMemo(() => {
     const map = new Map<string, string>();
     for (const item of items) {
@@ -225,10 +190,6 @@ function SessionView({
     return map;
   }, [items, subagents, subagentsByToolUseId, runById]);
 
-  // Post-load hash navigation (subagent jump menu, time anchors): the target's
-  // turn may not be mounted yet, in which case the native hash scroll (and a
-  // nested SubagentBlock's own open-on-hash effect) has nothing to land on —
-  // request mounting and let those take over once the element exists.
   const hashTarget = useHashTarget();
   useEffect(() => {
     if (!hashTarget || allMounted) return;
@@ -240,9 +201,6 @@ function SessionView({
     if (target) ensureMounted(target);
   }, [hashTarget, allMounted, mounted, spawnTurnBySubagentId, ensureMounted]);
 
-  // Scroll to the #<anchor> deep-link once its turn is mounted. Only on the
-  // first load for a given session — a soft refresh swaps `data` but must not
-  // yank a deep-linked reader away from their place.
   const hashScrolledForId = useRef<string | null>(null);
   useEffect(() => {
     if (hashScrolledForId.current === meta.id) return;
@@ -253,9 +211,8 @@ function SessionView({
     }
     const el = document.getElementById(hash);
     if (!el) {
-      // Target not in the DOM yet: request its turn and retry as turns mount.
       if (allMounted) {
-        hashScrolledForId.current = meta.id; // never going to appear — give up
+        hashScrolledForId.current = meta.id;
         return;
       }
       const agentId = hash.startsWith('subagent-') ? hash.slice('subagent-'.length) : undefined;
@@ -266,20 +223,14 @@ function SessionView({
     hashScrolledForId.current = meta.id;
     el.scrollIntoView({ block: 'center' });
     el.classList.add('is-targeted');
-    // Fire-and-forget: this effect re-runs as idle mounting grows `mounted`,
-    // so a cleanup-managed timer would be cleared before it fires and leave
-    // the highlight stuck on. Removing a class on a detached node is harmless.
     window.setTimeout(() => el.classList.remove('is-targeted'), 2400);
   }, [meta.id, mounted, allMounted, spawnTurnBySubagentId, ensureMounted]);
 
-  // Cheap (no diffing): just groups edits by file, for the tab count.
   const changes = useMemo(() => buildChangeset(thread, subagents), [thread, subagents]);
   const [tab, setTab] = useState<'conversation' | 'changes'>(() =>
     searchParams.get('tab') === 'changes' && changes.length > 0 ? 'changes' : 'conversation',
   );
 
-  // ── In-session finder ────────────────────────────────────────────────────
-  // Initialize from a `?find=` deep-link (e.g. from a global search result).
   const [query, setQuery] = useState(() => searchParams.get('find') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
@@ -287,12 +238,8 @@ function SessionView({
   const threadRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  // Safari can't intercept ⌘R (see the keydown handler above), so a full
-  // reload there — or a hard reload anywhere — restores the reader's place.
   useScrollRestore({ sessionId: meta.id, items, mounted, allMounted, ensureMounted, threadRef });
 
-  // Debounce the query and require >= 2 chars, so rapid typing (or a 1-char
-  // query that matches everything) never triggers heavy work on every keystroke.
   useEffect(() => {
     const t = window.setTimeout(
       () => setDebouncedQuery(query.trim().length >= 2 ? query.trim() : ''),
@@ -301,31 +248,20 @@ function SessionView({
     return () => window.clearTimeout(t);
   }, [query]);
 
-  // Searchable corpus, built lazily on the first non-empty query (readers who
-  // never search pay nothing) and kept until the query clears or `data` swaps.
-  // Query/filter changes then only re-run the cheap string scan below.
   const searching = debouncedQuery.length > 0;
   const corpus = useMemo(
     () => (searching ? buildSearchCorpus(thread, subagents, subagentsByToolUseId) : null),
     [searching, thread, subagents, subagentsByToolUseId],
   );
 
-  // Ordered match list, computed from data (collapsed content included).
   const matches = useMemo(
     () => (corpus ? findMatches(corpus, debouncedQuery, roleFilter) : []),
     [corpus, debouncedQuery, roleFilter],
   );
   const count = matches.length;
 
-  // Reset to the first match whenever the result set changes.
   useEffect(() => setActiveIndex(0), [matches]);
 
-  // Reveal ONLY the active match's block/subagent — never all of them — plus
-  // the runs above it: a nested run is rendered by its parent's panel, so it
-  // exists in the DOM only while every ancestor is open. The hash target's
-  // ancestors join the set for the same reason; the target itself is left to
-  // SubagentBlock's own hash effect, which opens AND scrolls to it (and leaves
-  // it collapsible).
   const activeMatch = count > 0 ? matches[Math.min(activeIndex, count - 1)] : undefined;
   const hashRunId = hashTarget.startsWith('subagent-')
     ? hashTarget.slice('subagent-'.length)
@@ -341,12 +277,7 @@ function SessionView({
     return { blockIds: base.blockIds, subagentIds };
   }, [activeMatch, hashRunId, runById]);
 
-  // Highlight the active match within its (now-revealed) block. Scoped to one
-  // block, so it stays cheap. Re-run on a short delay to catch async code
-  // blocks, and on `mounted` growth in case the match's turn wasn't in the
-  // DOM yet (progressive mounting). Once highlighted, later `mounted` growth
-  // must NOT re-run it — highlightMatchInBlock scrolls to the match, and
-  // re-running per idle tick would keep yanking the reader back to it.
+  // Scrolling on every mount would pull the reader back to the active match.
   const highlighted = useRef<{ match: FinderMatch; query: string } | null>(null);
   useEffect(() => {
     const done = highlighted.current;
@@ -356,7 +287,7 @@ function SessionView({
     highlighted.current = null;
     if (!container || !activeMatch) return;
     const anchorUuid = activeMatch.subagentId
-      ? spawnTurnBySubagentId.get(activeMatch.subagentId) // undefined → orphan section, always mounted
+      ? spawnTurnBySubagentId.get(activeMatch.subagentId)
       : activeMatch.turnUuid;
     if (anchorUuid) ensureMounted(anchorUuid);
     const run = () => {
@@ -369,10 +300,8 @@ function SessionView({
     return () => window.clearTimeout(t);
   }, [activeMatch, debouncedQuery, mounted, spawnTurnBySubagentId, ensureMounted]);
 
-  // Clear highlights when leaving the session.
   useEffect(() => clearHighlights, []);
 
-  // Cmd/Ctrl+F focuses the finder instead of the browser's find.
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'f') {
@@ -389,10 +318,6 @@ function SessionView({
     setActiveIndex((i) => (count === 0 ? 0 : (i + delta + count) % count));
   };
 
-  // Memoize the (expensive) thread subtree so switching tabs — which only
-  // changes `tab` — doesn't re-render hundreds of turns / re-parse markdown.
-  // It recomputes only when the data or the finder's reveal actually change
-  // (and Turn/ThreadBlockView are memoized, so even then most turns bail out).
   const threadView = useMemo(
     () => (
       <SessionSearchContext.Provider value={reveal}>
@@ -502,7 +427,6 @@ function SessionView({
           />
         </div>
 
-        {/* Tier one: the title, with the PR action promoted to the right. */}
         <div className="tv-session__titlebar">
           <h1 className="tv-session__title" title={title}>
             {title}
@@ -533,7 +457,6 @@ function SessionView({
           ) : null}
         </div>
 
-        {/* Tier one stats: agent + models, then cost (the bold figure) + tokens + duration. */}
         <div className="tv-session__primary">
           <AgentBadge connectorId={meta.connectorId} />
           {machines.length > 1 && meta.machineId ? (
@@ -552,7 +475,6 @@ function SessionView({
           {duration ? <span className="tv-muted">{duration}</span> : null}
         </div>
 
-        {/* Tier two: counts, branch, timestamps, size — present, not loud. */}
         <div className="tv-session__meta tv-muted">
           <span className="tv-session__meta-item">
             <MessageSquare size={13} aria-hidden="true" /> {meta.messageCount} messages
@@ -601,8 +523,7 @@ function SessionView({
         </div>
       ) : null}
 
-      {/* Both views stay mounted; we toggle visibility (the thread element is
-          memoized above, so switching tabs doesn't re-render it). */}
+      {/* Switching tabs keeps the memoized thread mounted to avoid a full render. */}
       <div style={tab === 'conversation' ? undefined : { display: 'none' }}>{threadView}</div>
 
       {changes.length > 0 ? (
@@ -617,14 +538,9 @@ function SessionView({
   );
 }
 
-/**
- * Context at the last main-thread turn, with the share of the model's window
- * when pricing knows it. Absent for agents that record no per-response usage.
- */
 function ContextFigure({ meta }: { meta: SessionMeta }) {
   if (meta.contextTokens === undefined) return null;
   const level = contextLevel(meta.contextTokens, meta.contextWindow);
-  // Own group after the spend figures: context is a snapshot, not a total.
   return (
     <>
       <span className="tv-session__sep" aria-hidden="true">
@@ -637,13 +553,10 @@ function ContextFigure({ meta }: { meta: SessionMeta }) {
   );
 }
 
-/** Spells out what the figure measures and which window it is measured against. */
 function contextTitle(meta: SessionMeta): string {
   const what =
     'Context at the last turn: input + cache read + cache write of the last assistant response.';
   if (meta.contextWindow === undefined) return `${what} The window size is unknown for this model.`;
-  // The window belongs to the model of that turn; name it only for a
-  // single-model session, where there is no ambiguity about which one that is.
   const only = meta.models.length === 1 ? meta.models[0] : undefined;
   const model = only ? ` (${shortModel(only)})` : '';
   return `${what} Window: ${formatCount(meta.contextWindow)}${model}`;

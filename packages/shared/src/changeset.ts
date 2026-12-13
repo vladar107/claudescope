@@ -1,10 +1,3 @@
-/**
- * Derive a session "changeset" — every file the agent touched via Edit /
- * MultiEdit / Write. Pure (no React/DOM/DB), shared by the web Files-changed
- * tab (grouped by path) and the server's index-time `file_edits` extraction
- * (one record per edit-bearing tool call).
- */
-
 import type { SubagentRun, ThreadItem } from './thread.js';
 import { diffStats, extOf, lineDiff } from './diff.js';
 
@@ -19,25 +12,16 @@ export interface FileChange {
   edits: FileEdit[];
 }
 
-/**
- * One edit-bearing tool call (canonical `Edit`/`MultiEdit`/`Write`) with its
- * addressing metadata, so index-time extraction can key rows by
- * `(uuid, tool_use_id)` for fork dedup. `edits` holds one pair for
- * Edit/Write and one per inner edit for MultiEdit.
- */
 export interface EditToolCall {
   path: string;
   toolName: string;
-  /** uuid of the thread item carrying the tool_use block. */
   uuid: string;
-  /** The tool_use block id ('' when the format carries none). */
   toolUseId: string;
   timestamp: string;
   isSidechain: boolean;
   edits: FileEdit[];
 }
 
-/** Added/removed line counts for a file's edits. Computed lazily (runs lineDiff). */
 export function fileStats(edits: FileEdit[]): { additions: number; deletions: number } {
   let additions = 0;
   let deletions = 0;
@@ -86,10 +70,6 @@ function collect(thread: ThreadItem[], sidechain: boolean, out: EditToolCall[]):
   }
 }
 
-/**
- * Every edit-bearing tool call in a session (main thread first, then each
- * subagent run), in document order.
- */
 export function collectEditCalls(thread: ThreadItem[], subagents: SubagentRun[]): EditToolCall[] {
   const out: EditToolCall[] = [];
   collect(thread, false, out);
@@ -97,11 +77,6 @@ export function collectEditCalls(thread: ThreadItem[], subagents: SubagentRun[])
   return out;
 }
 
-/**
- * Build the changeset for a session (main thread + subagents), in the order
- * files were first touched. Cheap: only groups edits by file — line-level
- * add/remove stats are computed lazily per file via {@link fileStats}.
- */
 export function buildChangeset(thread: ThreadItem[], subagents: SubagentRun[]): FileChange[] {
   const byPath = new Map<string, FileEdit[]>();
   for (const call of collectEditCalls(thread, subagents)) {

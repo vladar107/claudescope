@@ -1,18 +1,3 @@
-/**
- * GET /api/analytics — token + cost aggregation grouped by project, model, or
- * day, with overall totals and a cache-hit ratio.
- *
- * cacheHitRatio is the shared formula in `data/analytics-metrics.ts` — computed
- * both per-row and for the totals; `cache_write` belongs in the denominator
- * alongside `cache_read` and `input`. Optional inclusive date bounds
- * `from` / `to` filter on the event timestamp; an optional `project` id narrows
- * every grouping to that project's sessions.
- *
- * Token/cost SUMs and messageCount filter on `usage_canonical` so one billed API
- * call counts once (Claude Code writes a row per content block and copies usage
- * across fork sessions); messageCount is therefore "billed API calls, deduped".
- */
-
 import type { FastifyInstance } from 'fastify';
 import type {
   AnalyticsGroupBy,
@@ -35,14 +20,6 @@ const ANALYTICS_GROUPS = ['project', 'model', 'day', 'agent'] as const;
 
 const WITH_SESSIONS = 'FROM events e JOIN sessions s ON e.session_id = s.id';
 
-/**
- * The grouping key expression plus the FROM clause it needs. Project grouping
- * joins through the sessions table so a session's events all roll up to its
- * canonical modal project_cwd — matching the project ids returned by
- * /api/projects — rather than fragmenting across mid-session sub-directory cwds.
- * `withSessions` forces that join for the other groupings too, so a project
- * filter on `s.project_cwd` selects exactly the events of that project's row.
- */
 function groupSource(
   groupBy: AnalyticsGroupBy,
   timeZone: string,
@@ -82,10 +59,6 @@ export async function registerAnalyticsRoute(app: FastifyInstance): Promise<void
     const project = req.query.project || undefined;
     const { keyExpr, fromSql } = groupSource(groupBy, timeZone, project !== undefined);
 
-    // Scope goes through the shared helper (which validates the bounds); this
-    // route filters the EVENT timestamp, not the session start, hence the `ts`
-    // override, and the session's canonical project, hence the `cwd` one. The
-    // sessions join is optional here, so the machine goes through the session id.
     const filters: string[] = [
       "e.type = 'assistant'",
       ...(await scopeFilters(
@@ -119,7 +92,6 @@ export async function registerAnalyticsRoute(app: FastifyInstance): Promise<void
       const cacheWrite = rd.num('cache_write_tokens');
       const cacheRead = rd.num('cache_read_tokens');
       let key = rd.str('group_key');
-      // For project grouping, expose the slug id (matches /api/projects ids).
       if (groupBy === 'project' && key && key !== 'unknown') {
         key = projectIdFromCwd(key);
       }

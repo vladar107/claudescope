@@ -1,11 +1,3 @@
-/**
- * GET /api/projects — aggregate session metadata per distinct real `cwd`.
- *
- * Projects are grouped by `sessions.project_cwd` (the modal cwd of each
- * session's events), so the (lossy) encoded directory name is never used for
- * identity. Token totals exclude nothing; cost is summed from per-event cost.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { AgentBreakdown, MachineBreakdown, ProjectMeta, ProjectSource, SurfaceBreakdown } from '@claudescope/shared';
 import { getConnection, queryRows } from '../db/duckdb.js';
@@ -31,8 +23,6 @@ export async function registerProjectsRoute(app: FastifyInstance): Promise<void>
        ORDER BY last_active DESC NULLS LAST`,
     );
 
-    // Per-agent slices, fetched as flat rows and grouped by cwd below (simpler
-    // and more portable than nested struct aggregation).
     const agentRows = await queryRows(
       conn,
       `SELECT
@@ -135,18 +125,10 @@ interface MachineKey {
   id: string;
 }
 
-/** The local machine first, then by name, then by id. */
 function compareMachines(a: MachineKey, b: MachineKey): number {
   return Number(b.isLocal) - Number(a.isLocal) || a.name.localeCompare(b.name) || a.id.localeCompare(b.id);
 }
 
-/**
- * The machines in each project, by project cwd, or null with one machine
- * known. The local machine's part comes from the per-machine breakdown; the
- * remote ones from the project-links snapshot of the last `sessions` rebuild,
- * which holds each remote project's raw cwd (the column itself is rewritten
- * when linked).
- */
 function projectSources(
   known: ReadonlyMap<string, KnownMachine>,
   machinesByCwd: ReadonlyMap<string, MachineBreakdown[]>,
@@ -185,12 +167,10 @@ function projectSources(
   return byCwd;
 }
 
-/** DuckDB TIMESTAMP values come back as Date or string; normalize to ISO. */
 export function toIso(value: unknown): string {
   if (value instanceof Date) return value.toISOString();
   if (value && typeof value === 'object' && 'toString' in value) {
     const s = String(value);
-    // DuckDBTimestampValue stringifies as 'YYYY-MM-DD HH:MM:SS(.ffffff)'.
     const parsed = new Date(s.replace(' ', 'T') + (s.includes('Z') ? '' : 'Z'));
     if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
     return s;

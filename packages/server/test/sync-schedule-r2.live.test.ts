@@ -1,15 +1,3 @@
-/**
- * Live sync scheduler round trip against a real R2 bucket. Opt-in: needs
- * CLAUDESCOPE_R2_LIVE=1 and ~/.config/claudescope-r2-test.env
- * (R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY).
- *
- * Machine A pushes a session through the scheduler's real inputs (the
- * CLAUDESCOPE_SYNC_* env vars, saved keys, opted projects); the sandbox then
- * becomes machine B and pulls it. No bucket.json is written: the bucket may
- * be shared with another run under another passphrase. Everything under
- * machine A's prefix is deleted afterwards.
- */
-
 import { randomBytes, randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -74,7 +62,6 @@ describe.skipIf(!enabled)('sync scheduler against live R2', () => {
     saveProjects([cwd]);
   }, 60_000);
 
-  // Runs after a failed test too: nothing of this run stays in the bucket.
   afterAll(async () => {
     try {
       mods?.scheduler.stopSyncScheduler();
@@ -97,7 +84,6 @@ describe.skipIf(!enabled)('sync scheduler against live R2', () => {
     expect(afterPush.lastPushError).toBeUndefined();
     expect(afterPush.lastPush?.outcome).toBe('pushed');
 
-    // Become machine B: a fresh identity in the same sandbox.
     const idB = randomUUID();
     writeFileSync(
       mods.config.MACHINE_IDENTITY_PATH,
@@ -110,7 +96,6 @@ describe.skipIf(!enabled)('sync scheduler against live R2', () => {
     await mods.scheduler.pullNow();
     const afterPull = mods.scheduler.getSyncStatus();
     expect(afterPull.lastPullError).toBeUndefined();
-    // Other runs' machines in the bucket report `skipped` (decrypt): assert on A only.
     expect(afterPull.lastPull?.machines.find((m) => m.machineId === machineA)?.status).toBe('updated');
     expect(existsSync(join(box.mirrorDir, machineA!))).toBe(true);
   }, 180_000);

@@ -20,7 +20,6 @@ describe('lineDiff', () => {
   });
 
   it('handles pure additions and deletions', () => {
-    // A wholly-empty side contributes no phantom line.
     expect(lineDiff('', 'x')).toEqual([{ type: 'add', text: 'x' }]);
     expect(lineDiff('x', '')).toEqual([{ type: 'del', text: 'x' }]);
     expect(lineDiff('', '')).toEqual([]);

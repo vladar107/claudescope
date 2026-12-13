@@ -1,29 +1,3 @@
-/**
- * JetBrains Junie session → canonical thread normalizer.
- *
- * Junie does NOT store a conversational message log. A session is an
- * event-sourced UI render stream (`session-<id>/events.jsonl`): top-level
- * `UserPromptEvent`s interleaved with `SessionA2uxEvent` wrappers around nested
- * `agentEvent`s (status spinners, block updates, LLM usage). This parses one
- * session into Claude-shaped `RawEvent[]` — alternating user/assistant turns
- * whose `message.content` carries text / tool_use / tool_result / image blocks —
- * so the existing thread assembler and the canonical index row builder reuse it.
- *
- * Translation model:
- *   - Each top-level `UserPromptEvent` opens a user turn (its `prompt` text plus
- *     any pasted clipboard images, base64-inlined). It also flushes the pending
- *     assistant turn.
- *   - Everything between two user prompts is one assistant turn. Block events
- *     (`Tool`/`Terminal`/`ViewFiles`/`FileChanges`BlockUpdatedEvent) are
- *     coalesced by `stepId` (they're emitted repeatedly IN_PROGRESS→COMPLETED;
- *     last write wins) into one tool_use + tool_result pair each. The trailing
- *     `ResultBlockUpdatedEvent.result` becomes the assistant's final text block.
- *   - Token usage is summed from the turn's `LlmResponseMetadataEvent.modelUsage`
- *     entries; the model is the last one seen.
- *
- * STRICTLY READ-ONLY with respect to ~/.junie — files are only ever read.
- */
-
 import { readFileSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import type {
@@ -47,11 +21,8 @@ export interface JunieSession {
   events: (UserEvent | AssistantEvent)[];
 }
 
-
-/** cwd shown for sessions Junie never recorded a directory for. */
 const UNKNOWN_CWD = '(unknown — Junie)';
 
-/** Mutable per-turn token accumulator (assignable to {@link MessageUsage}). */
 interface JunieUsage {
   input_tokens: number;
   output_tokens: number;
@@ -66,37 +37,21 @@ const zeroUsage = (): JunieUsage => ({
   cache_creation_input_tokens: 0,
 });
 
-/** A logical agent step, merged across the block events that share its stepId. */
 interface StepAgg {
   order: number;
-  /** Human label from a ToolBlockUpdatedEvent (e.g. "Open README.rst"). */
   label?: string;
-  /** Shell command from a TerminalBlockUpdatedEvent. */
   command?: string;
-  /** Skill loaded by a `toolType: 'Skill'` ToolBlockUpdatedEvent. */
   skill?: { name: string; path?: string };
-  /** File ranges from a ViewFilesBlockUpdatedEvent. */
   files?: unknown[];
-  /** Edits from a FileChangesBlockUpdatedEvent. */
   changes?: Record<string, unknown>[];
-  /** Output/details text shown under the block. */
   details?: string;
   status?: string;
 }
 
-/**
- * Map an absolute image path to an inlined base64 ImageBlock, or null.
- *
- * The path comes from transcript content (`customAttachments` / `@`-mentions),
- * so it is UNTRUSTED: a poisoned session could name `/Users/you/.ssh/id_rsa` or
- * `../../etc/passwd`. The shared resolver confines reads to Junie's own home
- * dir — the only tree this connector is ever allowed to read.
- */
 function imageBlockFromPath(path: string): ImageBlock | null {
   return resolveImageWithin(junieHome(), path);
 }
 
-/** Image blocks for a UserPromptEvent's string-path attachments (objects skipped). */
 function attachmentImages(customAttachments: unknown): ImageBlock[] {
   if (!Array.isArray(customAttachments)) return [];
   const out: ImageBlock[] = [];
@@ -109,19 +64,8 @@ function attachmentImages(customAttachments: unknown): ImageBlock[] {
   return out;
 }
 
-// Junie embeds a pasted screenshot as an `@<absolute-path>.png` mention in the
-// prompt text (not always in customAttachments). Match an absolute path with an
-// image extension — POSIX (`/…`) or Windows (`C:\…` / `C:/…`) — so it can be
-// inlined and the raw path cleaned from the text. `\S` stops at whitespace
-// (a pre-existing limitation: paths with spaces aren't matched).
 const IMAGE_MENTION_RE = /@((?:[A-Za-z]:[\\/]|\/)\S+?\.(?:png|jpe?g|gif|webp))\b/gi;
 
-/**
- * Pull `@<image-path>` mentions out of a prompt: inline each as an ImageBlock
- * when the file still exists (Junie purges clipboard images fast), and replace
- * the raw path token with a readable marker so it never leaks into the rendered
- * text. Returns the cleaned text and any embedded images.
- */
 function extractPromptImages(prompt: string): { text: string; images: ImageBlock[] } {
   const images: ImageBlock[] = [];
   const text = prompt.replace(IMAGE_MENTION_RE, (_match, path: string) => {
@@ -136,18 +80,11 @@ function extractPromptImages(prompt: string): { text: string; images: ImageBlock
   return { text, images };
 }
 
-/** Plain text of a Junie FileContent object (`{kind, text}`), or '' if absent. */
 function fileContentText(c: unknown): string {
   if (!c || typeof c !== 'object') return '';
   return str((c as Record<string, unknown>).text);
 }
 
-/**
- * One `Edit` tool_use + tool_result per changed file in a FileChanges step. The
- * `file_path` / `old_string` / `new_string` shape is what the web changeset
- * extractor (and the Files-changed tab) recognizes, so Junie's edits get real
- * diffs and +/- counts; Junie stores the full before/after content per file.
- */
 function changeBlocks(stepId: string, changes: Record<string, unknown>[], sessionId: string): ContentBlock[] {
   const blocks: ContentBlock[] = [];
   changes.forEach((c, i) => {
@@ -170,10 +107,7 @@ function changeBlocks(stepId: string, changes: Record<string, unknown>[], sessio
   return blocks;
 }
 
-/** Derive tool_use + tool_result blocks for one coalesced step. */
 function stepToBlocks(stepId: string, agg: StepAgg, sessionId: string): ContentBlock[] {
-  // File edits become standard Edit blocks (one per file) so they flow into the
-  // changeset/Files-changed tab — distinct from the other block kinds below.
   if (agg.changes && agg.changes.length > 0) {
     return changeBlocks(stepId, agg.changes, sessionId);
   }
@@ -184,15 +118,10 @@ function stepToBlocks(stepId: string, agg: StepAgg, sessionId: string): ContentB
   const resultText = agg.details ?? '';
 
   if (agg.skill) {
-    // Junie's "Read skill" block carries the skill structurally → canonical
-    // `Skill`, so `events.skill_names` records the load like Claude Code's.
     name = 'Skill';
     input.skill = agg.skill.name;
     if (agg.skill.path) input.path = agg.skill.path;
   } else if (agg.command) {
-    // Canonical `Bash` (not a raw `terminal` name) so the command renders with
-    // bash highlighting + an Output section instead of raw JSON — the web
-    // renderer keys off the Claude tool names.
     name = 'Bash';
     input.command = agg.command;
   } else if (agg.files && agg.files.length > 0) {
@@ -214,11 +143,9 @@ function stepToBlocks(stepId: string, agg: StepAgg, sessionId: string): ContentB
 interface IndexMeta {
   title: string;
   cwd: string;
-  /** ISO timestamp from `createdAt`, used to seed turns Junie left untimestamped. */
   createdAt: string;
 }
 
-/** Look up a session's metadata (title, projectDir, createdAt) from index.jsonl. */
 function readIndexMeta(eventsPath: string, sessionId: string): IndexMeta {
   const empty: IndexMeta = { title: '', cwd: '', createdAt: '' };
   const indexPath = join(dirname(dirname(eventsPath)), 'index.jsonl');
@@ -241,14 +168,11 @@ function readIndexMeta(eventsPath: string, sessionId: string): IndexMeta {
           createdAt: created > 0 ? new Date(created).toISOString() : '',
         };
       }
-    } catch {
-      /* tolerate a corrupt index line */
-    }
+    } catch {}
   }
   return empty;
 }
 
-/** Parse a Junie session's events.jsonl into a Claude-shaped session, or null. */
 export function parseSession(eventsPath: string): JunieSession | null {
   let raw: string;
   try {
@@ -265,14 +189,10 @@ export function parseSession(eventsPath: string): JunieSession | null {
   const events: (UserEvent | AssistantEvent)[] = [];
   let seq = 0;
   let prevUuid: string | null = null;
-  // Seed with the session's createdAt so the leading turns — which Junie emits
-  // before the first timestamped event — still carry a sortable timestamp.
   let lastTs = meta.createdAt;
 
   let assistantOpen = false;
   let steps = new Map<string, StepAgg>();
-  // ResultBlockUpdatedEvent text, keyed by stepId so a later update of the same
-  // step replaces (not duplicates) its earlier streamed text.
   let resultSteps = new Map<string, string>();
   let usage = zeroUsage();
   let model = '';
@@ -287,7 +207,6 @@ export function parseSession(eventsPath: string): JunieSession | null {
     const finalText = [...resultSteps.values()].join('\n\n').trim();
     if (finalText) blocks.push({ type: 'text', text: finalText });
 
-    // Reset the buffer before a possible early return so state never leaks.
     const hadContent = blocks.length > 0;
     const turnUsage: MessageUsage = usage;
     const turnModel = model;
@@ -340,7 +259,6 @@ export function parseSession(eventsPath: string): JunieSession | null {
     }
   };
 
-  /** Merge one block event's fields into the step keyed by its stepId. */
   const mergeStep = (ae: Record<string, unknown>): void => {
     const stepId = str(ae.stepId);
     if (!stepId) return;
@@ -365,7 +283,7 @@ export function parseSession(eventsPath: string): JunieSession | null {
     try {
       o = JSON.parse(t) as Record<string, unknown>;
     } catch {
-      continue; // tolerate a corrupt/partial line
+      continue;
     }
     const kind = str(o.kind);
 
@@ -375,7 +293,7 @@ export function parseSession(eventsPath: string): JunieSession | null {
       pushUser(text, [...images, ...attachmentImages(o.customAttachments)]);
       continue;
     }
-    if (kind !== 'SessionA2uxEvent') continue; // SendToAgentEvent, TaskState, … are markers
+    if (kind !== 'SessionA2uxEvent') continue;
 
     const ts = num(o.timestampMs);
     if (ts > 0) lastTs = new Date(ts).toISOString();
@@ -416,24 +334,19 @@ export function parseSession(eventsPath: string): JunieSession | null {
         mergeStep(ae);
         break;
       default:
-        break; // status spinners, state blobs, context reports, tips — ignored
+        break;
     }
   }
   flushAssistant();
 
-  // Title fallback: AgentTaskNameUpdatedEvent / index taskName already applied;
-  // if still empty the generic first-user-message fallback in the indexer wins.
   return { sessionId, cwd: cwd || UNKNOWN_CWD, title, events };
 }
 
-
-/** Flatten a parsed session into canonical index rows for one file. */
 export function toCanonicalRows(session: JunieSession, filePath: string): CanonicalRow[] {
   return session.events.map((e) => {
     const msg = (e as AssistantEvent | UserEvent).message;
     const arr = Array.isArray(msg.content) ? msg.content : [];
     const usage = (msg as { usage?: MessageUsage }).usage;
-    // Text + tool labels feed full-text search; base64 image data is excluded.
     const text = arr
       .map((b) =>
         b.type === 'text'
@@ -465,10 +378,10 @@ export function toCanonicalRows(session: JunieSession, filePath: string): Canoni
       is_sidechain: false,
       tool_use_count: arr.filter((b) => b.type === 'tool_use').length,
       tool_names: toolNamesCsv(arr),
-      tool_error_count: null, // Junie results are 'modified: path' strings — no error signal
+      tool_error_count: null,
       tool_error_text: null,
       skill_names: skillNamesCsv(arr),
-      subagent_names: '', // Junie's spawn_subagent never reaches events.jsonl
+      subagent_names: '',
       text_content: text,
       title: session.title,
     };

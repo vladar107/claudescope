@@ -1,12 +1,3 @@
-/**
- * Session-efficiency endpoint integration tests.
- *
- * Built like dedup.integration.test.ts: a synthetic ~/.claude/projects tree is
- * indexed into a throwaway DuckDB, then exercised through Fastify .inject().
- * Focus on the bug-prone edges: ratio math, the usage_canonical dedup invariant
- * (denominator D counts a billed call once), the minResponses floor, degenerate
- * (no-assistant) exclusion, the started_at date filter, and sort.
- */
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -71,7 +62,6 @@ function writeFixtures(): void {
   const proj = join(projectsDir, 'eff-proj');
   mkdirSync(proj, { recursive: true });
 
-  // cacheHeavy: 2 clean calls, lots of cache read, no tools. cache-hit ≈ 0.99.
   const ch = { input: 10, output: 20, cacheRead: 1000, cacheWrite: 0 };
   writeFileSync(join(proj, 'cacheHeavy.jsonl'), jsonl([
     { type: 'ai-title', sessionId: 'cacheHeavy', aiTitle: 'Cache heavy' },
@@ -80,7 +70,6 @@ function writeFixtures(): void {
     asst({ uuid: 'h-a2', sessionId: 'cacheHeavy', timestamp: '2026-03-01T10:30:00.000Z', messageId: 'h2', usage: ch }),
   ]));
 
-  // cachePoor: 3 calls, no cache, 2 tools each. cache-hit = 0, tools/resp = 2.
   const cp = { input: 1000, output: 100, cacheRead: 0, cacheWrite: 0 };
   writeFileSync(join(proj, 'cachePoor.jsonl'), jsonl([
     { type: 'ai-title', sessionId: 'cachePoor', aiTitle: 'Cache poor' },
@@ -90,8 +79,6 @@ function writeFixtures(): void {
     asst({ uuid: 'p-a3', sessionId: 'cachePoor', timestamp: '2026-03-02T10:00:03.000Z', messageId: 'p3', tools: 2, usage: cp }),
   ]));
 
-  // splitDedup: one billed call written as 3 lines (same id) + one normal call.
-  // Canonical responses must be 2, not 4; cost counts the split once.
   const sp = { input: 10, output: 30, cacheRead: 500, cacheWrite: 0 };
   const sp2 = { input: 10, output: 10, cacheRead: 500, cacheWrite: 0 };
   writeFileSync(join(proj, 'splitDedup.jsonl'), jsonl([
@@ -103,21 +90,18 @@ function writeFixtures(): void {
     asst({ uuid: 's-a4', sessionId: 'splitDedup', timestamp: '2026-03-03T10:00:05.000Z', messageId: 'msg_s2', usage: sp2 }),
   ]));
 
-  // oneShot: a single assistant response — below a minResponses=2 floor.
   writeFileSync(join(proj, 'oneShot.jsonl'), jsonl([
     { type: 'ai-title', sessionId: 'oneShot', aiTitle: 'One shot' },
     user('o-u1', 'oneShot', '2026-03-04T10:00:00.000Z', 'hi'),
     asst({ uuid: 'o-a1', sessionId: 'oneShot', timestamp: '2026-03-04T10:00:01.000Z', messageId: 'o1', usage: cp }),
   ]));
 
-  // noAssistant: only user events — D = 0, must never appear.
   writeFileSync(join(proj, 'noAssistant.jsonl'), jsonl([
     { type: 'ai-title', sessionId: 'noAssistant', aiTitle: 'No assistant' },
     user('n-u1', 'noAssistant', '2026-03-05T10:00:00.000Z', 'hi'),
     user('n-u2', 'noAssistant', '2026-03-05T10:00:02.000Z', 'still hi'),
   ]));
 
-  // oldStamp: cache-heavy clone started in 2025 — excluded by from=2026-01-01.
   writeFileSync(join(proj, 'oldStamp.jsonl'), jsonl([
     { type: 'ai-title', sessionId: 'oldStamp', aiTitle: 'Old' },
     user('d-u1', 'oldStamp', '2025-06-01T10:00:00.000Z', 'hi'),
@@ -161,19 +145,19 @@ describe('GET /api/analytics/sessions', () => {
     expect(ch.cacheHitRatio).toBeCloseTo(2000 / (2000 + 0 + 20), 6);
     expect(ch.toolCallsPerResponse).toBe(0);
     expect(ch.costPerResponse).toBeCloseTo((costOf({ input: 10, output: 20, cacheRead: 1000, cacheWrite: 0 }) * 2) / 2, 12);
-    expect(ch.tokensPerResponse).toBe((20 + 40 + 2000 + 0) / 2); // 1030
+    expect(ch.tokensPerResponse).toBe((20 + 40 + 2000 + 0) / 2);
 
     const cp = m.get('cachePoor') as SessionEfficiencyRow;
     expect(cp.responses).toBe(3);
     expect(cp.cacheHitRatio).toBe(0);
     expect(cp.toolCallsPerResponse).toBe(2);
-    expect(cp.tokensPerResponse).toBe((3000 + 300) / 3); // 1100
+    expect(cp.tokensPerResponse).toBe((3000 + 300) / 3);
   });
 
   it('counts a multi-block split as ONE response (usage_canonical dedup)', async () => {
     const m = byId(await fetchEff('?minResponses=1'));
     const s = m.get('splitDedup') as SessionEfficiencyRow;
-    expect(s.responses).toBe(2); // msg_s once + msg_s2 — not 4
+    expect(s.responses).toBe(2);
     expect(s.costUsd).toBeCloseTo(
       costOf({ input: 10, output: 30, cacheRead: 500, cacheWrite: 0 }) +
         costOf({ input: 10, output: 10, cacheRead: 500, cacheWrite: 0 }),
@@ -195,7 +179,6 @@ describe('GET /api/analytics/sessions', () => {
   });
 
   it('filters by project slug (shared scope resolution; bogus slug matches nothing)', async () => {
-    // Dynamic import, matching the file's env-before-server-modules pattern.
     const { projectIdFromCwd } = await import('../src/data/project-id.js');
     const slug = projectIdFromCwd(CWD);
     const scoped = await fetchEff(`?minResponses=1&project=${encodeURIComponent(slug)}`);
@@ -214,7 +197,6 @@ describe('GET /api/analytics/sessions', () => {
   it('sorts by the requested column (cacheHitRatio desc)', async () => {
     const res = await fetchEff('?minResponses=1&sort=cacheHitRatio');
     const idx = res.rows.findIndex((r) => r.sessionId === 'cachePoor');
-    // cachePoor has cache-hit 0 → must rank below the cache-heavy sessions.
     expect(res.rows[0].cacheHitRatio).toBeGreaterThan(0);
     expect(idx).toBeGreaterThan(0);
   });
@@ -233,7 +215,6 @@ describe('GET /api/analytics/sessions', () => {
     const full = await fetchEff('?minResponses=1&limit=50');
     expect(page1.rows.length).toBe(1);
     expect(full.rows.length).toBeGreaterThan(1);
-    // sessionCount + per-column stats reflect ALL qualifying sessions, not the page.
     expect(page1.summary.sessionCount).toBe(full.summary.sessionCount);
     expect(page1.summary.totalCostUsd).toBeCloseTo(full.summary.totalCostUsd, 12);
     expect(page1.summary.columns.cacheHitRatio.median).toBeCloseTo(
@@ -255,7 +236,6 @@ describe('GET /api/analytics/sessions', () => {
       expect(Number.isFinite(s.q1)).toBe(true);
       expect(Number.isFinite(s.q3)).toBe(true);
     }
-    // top3 cost concentration is a subset of total spend.
     expect(summary.top3CostUsd).toBeGreaterThan(0);
     expect(summary.top3CostUsd).toBeLessThanOrEqual(summary.totalCostUsd + 1e-9);
   });
@@ -269,7 +249,6 @@ describe('GET /api/analytics/sessions', () => {
     for (let i = 1; i < asc.rows.length; i++) {
       expect(asc.rows[i].costUsd).toBeGreaterThanOrEqual(asc.rows[i - 1].costUsd);
     }
-    // cheapest session leads asc; priciest leads desc.
     expect(asc.rows[0].costUsd).toBeLessThanOrEqual(desc.rows[0].costUsd);
   });
 });

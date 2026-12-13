@@ -1,8 +1,5 @@
-/** Inline loading spinner with an optional label. */
 export interface SpinnerProps {
-  /** Text shown next to the spinner. */
   label?: string;
-  /** Larger variant for full-page/centered loading states. */
   size?: 'sm' | 'lg';
 }
 

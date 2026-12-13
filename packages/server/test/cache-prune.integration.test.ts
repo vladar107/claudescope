@@ -1,19 +1,3 @@
-/**
- * Normalize-cache pruning.
- *
- * Connectors that can't be projected per-row write the normalized session to
- * `~/.claudescope/cache/<agent>/<hash>.ndjson` — the transcript **verbatim**,
- * including whatever secrets appeared in it. Nothing removed those files: not the
- * indexer's removed-file prune (DB rows only), not "Rebuild index" (which discards
- * `index.duckdb*`), and no CLI command. So deleting a session from `~/.codex` left
- * Claudescope's plaintext copy on disk indefinitely, and the directory only grew.
- *
- * The interesting edge is the interaction with connector isolation: a connector
- * whose `discover()` throws has its indexed sessions deliberately preserved
- * (the absence is transient), so its cache must be preserved too — otherwise a
- * flaky source would delete the cache it is about to need again.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   existsSync,
@@ -28,7 +12,6 @@ import {
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-cacheprune-'));
 const home = join(work, 'home');
 const codexDir = join(work, 'codex');
@@ -41,7 +24,6 @@ const SECRET = 'sk-cache-prune-must-not-outlive-the-source-9f2b';
 const ts = (s: number) => new Date(Date.UTC(2026, 2, 1, 10, 0, s)).toISOString();
 const codexCache = join(home, 'cache', 'codex');
 
-/** A minimal but real Codex rollout, so the normalizer actually produces rows. */
 function writeRollout(name: string, sessionId: string, secret: string): string {
   const dir = join(codexDir, '2026', '03', '01');
   mkdirSync(dir, { recursive: true });
@@ -69,7 +51,6 @@ const cacheFiles = (): string[] => {
   }
 };
 
-/** Does any cache file still contain the transcript's secret? */
 const secretOnDisk = (): boolean =>
   cacheFiles().some((f) => readFileSync(join(codexCache, f), 'utf8').includes(SECRET));
 
@@ -96,7 +77,6 @@ afterAll(async () => {
 describe('a deleted session leaves no plaintext copy behind', () => {
   it('caches both sessions while they exist', () => {
     expect(cacheFiles()).toHaveLength(2);
-    // The whole reason this matters: the cache holds the transcript verbatim.
     expect(secretOnDisk()).toBe(true);
   });
 
@@ -112,13 +92,10 @@ describe('a deleted session leaves no plaintext copy behind', () => {
 
     expect(cacheFiles()).toHaveLength(1);
     expect(secretOnDisk()).toBe(false);
-    // The surviving session is untouched — pruning is per-file, not a wipe.
     expect(readFileSync(join(codexCache, cacheFiles()[0]!), 'utf8')).toContain('codex-cache-b');
   });
 
   it('sweeps an orphan that no connector ever claimed', async () => {
-    // Simulates a file left by an older version, or a crash between prepare()
-    // and the load. The name is not any live source's hash, so it must go.
     const orphan = join(codexCache, 'deadbeefdeadbeef.ndjson');
     writeFileSync(orphan, `{"session_id":"gone","text_content":"${SECRET}"}\n`);
     expect(existsSync(orphan)).toBe(true);
@@ -129,9 +106,6 @@ describe('a deleted session leaves no plaintext copy behind', () => {
   });
 
   it('keeps the entry for a source that still exists', async () => {
-    // Guards the obvious catastrophic failure: an over-eager sweep deleting the
-    // cache of every unchanged file (only CHANGED files are re-prepared, so a
-    // wrongly-pruned entry would leave the projection reading a missing file).
     const before = cacheFiles();
     await reindex();
     await reindex();
@@ -148,8 +122,6 @@ describe('a connector whose discovery fails keeps its cache', () => {
     const before = cacheFiles();
     expect(before).toHaveLength(1);
 
-    // Same isolation the indexer applies to indexed sessions: a throwing
-    // connector's absence is transient, so its cache must survive.
     codex.discover = () => {
       throw new Error('transient source failure');
     };
@@ -160,7 +132,6 @@ describe('a connector whose discovery fails keeps its cache', () => {
       codex.discover = realDiscover;
     }
 
-    // And it recovers once discovery works again.
     await reindex();
     expect(cacheFiles()).toEqual(before);
   });

@@ -1,27 +1,14 @@
-/**
- * Unit tests for the runtime pricing refresh. Fixture-based; no network.
- *
- * The fixture mirrors the real LiteLLM `model_prices_and_context_window.json`
- * shape (per-token USD costs, `litellm_provider`, `mode`, a `sample_spec` key)
- * and exercises mapping, validation, and the end-to-end `refreshPricing` write
- * with `fetch` stubbed and FETCHED_PRICING_PATH pointed at a temp dir. The env
- * override is set before importing the module, since config.ts reads env at
- * import time.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// --- temp snapshot location (decided before the module under test imports) ---
 const work = mkdtempSync(join(tmpdir(), 'claudescope-pricing-'));
 const fetchedPath = join(work, 'pricing.fetched.json');
 process.env.FETCHED_PRICING_PATH = fetchedPath;
 
 const { mapLiteLLM, validateFetched, refreshPricing } = await import('../src/data/pricing-refresh.js');
 
-/** A LiteLLM-shaped fixture covering every mapping branch. */
 const LITELLM = {
   sample_spec: {
     input_cost_per_token: 0.0,
@@ -29,8 +16,6 @@ const LITELLM = {
     litellm_provider: 'one of https://docs.litellm.ai/docs/providers',
     mode: 'chat',
   },
-  // anthropic chat model with all four rates present (+ a context window) and
-  // an explicit 1-hour cache-write rate.
   'claude-sonnet-4-5': {
     litellm_provider: 'anthropic',
     mode: 'chat',
@@ -41,7 +26,6 @@ const LITELLM = {
     cache_read_input_token_cost: 0.3e-6,
     max_input_tokens: 200000,
   },
-  // a non-integer window must not cost the entry its rates.
   'claude-haiku-4-5': {
     litellm_provider: 'anthropic',
     mode: 'chat',
@@ -49,7 +33,6 @@ const LITELLM = {
     output_cost_per_token: 5e-6,
     max_input_tokens: '200k',
   },
-  // openai chat model missing cache fields (one null, one absent) → 0.
   'gpt-5': {
     litellm_provider: 'openai',
     mode: 'chat',
@@ -58,9 +41,6 @@ const LITELLM = {
     cache_read_input_token_cost: 0.125e-6,
     cache_creation_input_token_cost: null,
   },
-  // openai responses-mode model (e.g. Codex) — must be kept. Also carries
-  // priority (fast-mode) rates, with no priority cache-write cost published —
-  // exercises the base-rate-ratio fallback (base cacheWrite 0.5 * ratio 2 = 1).
   'gpt-5-codex': {
     litellm_provider: 'openai',
     mode: 'responses',
@@ -71,34 +51,29 @@ const LITELLM = {
     output_cost_per_token_priority: 20e-6,
     cache_read_input_token_cost_priority: 0.25e-6,
   },
-  // provider-prefixed duplicate — must be skipped (bare id stored in transcripts).
   'gemini/gemini-2.5-pro': {
     litellm_provider: 'gemini',
     mode: 'chat',
     input_cost_per_token: 1.25e-6,
     output_cost_per_token: 10e-6,
   },
-  // non-allowlisted provider — skipped.
   'bedrock-claude': {
     litellm_provider: 'bedrock',
     mode: 'chat',
     input_cost_per_token: 3e-6,
     output_cost_per_token: 15e-6,
   },
-  // non-chat mode — skipped.
   'text-embedding-3-small': {
     litellm_provider: 'openai',
     mode: 'embedding',
     input_cost_per_token: 0.02e-6,
     output_cost_per_token: 0,
   },
-  // malformed: missing output cost — skipped without throwing.
   'mistral-broken': {
     litellm_provider: 'mistral',
     mode: 'chat',
     input_cost_per_token: 2e-6,
   },
-  // sanity-cap violation ($10,001 per MTok input) — skipped.
   'xai-absurd': {
     litellm_provider: 'xai',
     mode: 'chat',
@@ -123,13 +98,10 @@ describe('mapLiteLLM', () => {
 
   it('leaves the window out (not the entry) when max_input_tokens is unusable', () => {
     expect(rates['claude-haiku-4-5']).toEqual({ input: 1, output: 5, cacheWrite: 0, cacheRead: 0 });
-    // gpt-5 has no max_input_tokens at all → no key, not `contextWindow: undefined`.
     expect('contextWindow' in rates['gpt-5']!).toBe(false);
   });
 
   it('leaves cacheWrite1h out (not the entry) when the source has no above-1hr cost', () => {
-    // claude-haiku-4-5 carries no cache_creation_input_token_cost_above_1hr at
-    // all — the entry must still map, just without the optional field.
     expect('cacheWrite1h' in rates['claude-haiku-4-5']!).toBe(false);
   });
 
@@ -148,9 +120,6 @@ describe('mapLiteLLM', () => {
   });
 
   it('maps *_priority fields into fast, falling back to the base-rate ratio for an unpublished priority cache rate', () => {
-    // input_cost_per_token_priority=2.5e-6 vs base 1.25e-6 → ratio 2; no
-    // cache_creation_input_token_cost_priority → base cacheWrite (0.5) * 2 = 1.
-    // cache_read IS published (0.25e-6) → used as-is, not derived from the ratio.
     expect(rates['gpt-5-codex']?.fast).toEqual({ input: 2.5, output: 20, cacheWrite: 1, cacheRead: 0.25 });
   });
 
@@ -219,8 +188,8 @@ describe('refreshPricing', () => {
 
     const result = await refreshPricing();
     expect(result.path).toBe(fetchedPath);
-    expect(result.modelCount).toBe(4); // claude-sonnet-4-5, claude-haiku-4-5, gpt-5, gpt-5-codex
-    expect(result.changed).toBe(4); // no previous snapshot → all changed
+    expect(result.modelCount).toBe(4);
+    expect(result.changed).toBe(4);
 
     const snapshot = JSON.parse(readFileSync(fetchedPath, 'utf8'));
     expect(typeof snapshot.fetchedAt).toBe('string');
@@ -239,7 +208,6 @@ describe('refreshPricing', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ok(LITELLM)));
     await refreshPricing();
 
-    // Alter exactly one model's rate; the others are identical.
     const altered = {
       ...LITELLM,
       'gpt-5': { ...LITELLM['gpt-5'], output_cost_per_token: 20e-6 },
@@ -255,7 +223,6 @@ describe('refreshPricing', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ok(LITELLM)));
     await refreshPricing();
 
-    // Same rates everywhere, but claude-sonnet-4-5 loses its above-1hr cost.
     const withoutAbove1hr = {
       ...LITELLM,
       'claude-sonnet-4-5': {
@@ -273,7 +240,6 @@ describe('refreshPricing', () => {
     vi.stubGlobal('fetch', vi.fn(async () => ok(LITELLM)));
     await refreshPricing();
 
-    // Same rates everywhere, but gpt-5-codex loses its priority-tier rates.
     const withoutPriority = {
       ...LITELLM,
       'gpt-5-codex': {
@@ -294,7 +260,6 @@ describe('refreshPricing', () => {
     await refreshPricing();
     const before = readFileSync(fetchedPath, 'utf8');
 
-    // A valid HTTP response whose body fails validation (no anthropic/openai).
     vi.stubGlobal('fetch', vi.fn(async () => ok({ sample_spec: {} })));
     await expect(refreshPricing()).rejects.toThrow();
 
@@ -311,11 +276,8 @@ describe('refreshPricing', () => {
   });
 });
 
-// Best-effort cleanup of the temp dir after the suite.
 process.on('exit', () => {
   try {
     rmSync(work, { recursive: true, force: true });
-  } catch {
-    // ignore
-  }
+  } catch {}
 });

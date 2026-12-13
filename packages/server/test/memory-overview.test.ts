@@ -1,10 +1,3 @@
-/**
- * Unit tests for the memory landing rollup (`buildConnectorOverviews`). Pure
- * over synthetic `AttributedMemory[]` — no DuckDB index, no agent home dirs.
- * Covers the bug-prone edges: newest-preview selection, instructions-only vs
- * no-provider connectors, and the markdown excerpt derivation.
- */
-
 import { describe, expect, it } from 'vitest';
 import { connectors } from '../src/connectors/registry.js';
 import type { AttributedMemory } from '../src/data/memory.js';
@@ -14,7 +7,6 @@ function allOverviews(items: AttributedMemory[]) {
   return buildConnectorOverviews(items, connectors);
 }
 
-/** A project fact with sensible defaults; override what each case cares about. */
 function fact(over: Partial<AttributedMemory> & { connectorId: string; updatedAt: string; title: string }): AttributedMemory {
   const { connectorId, updatedAt, title, label, projectId, ...rest } = over;
   return {
@@ -46,8 +38,7 @@ describe('buildConnectorOverviews', () => {
     expect(cc.supported).toBe(true);
     expect(cc.globalFiles).toBe(0);
     expect(cc.totalFacts).toBe(3);
-    expect(cc.projectsWithFacts).toBe(2); // proj-a + proj-b, distinct
-    // Preview is the newest by updatedAt, regardless of input order.
+    expect(cc.projectsWithFacts).toBe(2);
     expect(cc.preview?.title).toBe('newest');
     expect(cc.preview?.scope).toBe('project');
   });
@@ -80,7 +71,6 @@ describe('buildConnectorOverviews', () => {
   });
 
   it('marks a no-provider connector supported=false with no preview', () => {
-    // pi and opencode implement neither globalMemory nor projectMemory.
     const overviews = allOverviews([]);
     for (const id of ['pi', 'opencode']) {
       const o = overviews.find((x) => x.connectorId === id)!;
@@ -102,8 +92,6 @@ describe('buildConnectorOverviews', () => {
           provenance: 'agent-authored',
           kind: 'fact',
           title: 'no-claude-co-author',
-          // No description → excerpt comes from the body, with frontmatter and
-          // markdown structure stripped and whitespace collapsed.
           markdown:
             '---\nname: no-claude-co-author\ntype: feedback\n---\n\n## Heading\n\nCommit as the *user* only and omit the [trailer](http://x).',
           sourcePath: '~/.claude/projects/x/memory/no-claude-co-author.md',
@@ -119,9 +107,7 @@ describe('buildConnectorOverviews', () => {
 
   it('includes only visible connectors and orders content > supported-empty > unsupported', () => {
     const items: AttributedMemory[] = [
-      // claude-code has content (a fact) → rank 0.
       fact({ connectorId: 'claude-code', title: 'f', updatedAt: '2026-01-01T00:00:00.000Z' }),
-      // codex is supported but empty here → rank 1; pi is unsupported → rank 2.
     ];
     const visible = connectors.filter((c) => ['claude-code', 'codex', 'pi'].includes(c.id));
     const overviews = buildConnectorOverviews(items, visible);
@@ -131,10 +117,8 @@ describe('buildConnectorOverviews', () => {
     const rank = (o: { supported: boolean; preview?: unknown }) =>
       o.supported && o.preview ? 0 : o.supported ? 1 : 2;
     const ranks = overviews.map(rank);
-    // Non-decreasing rank → the documented sort order holds.
     expect([...ranks].sort((a, b) => a - b)).toEqual(ranks);
     expect(overviews[0].connectorId).toBe('claude-code');
-    // Unsupported ones sit last.
     expect(rank(overviews[overviews.length - 1])).toBe(2);
   });
 });

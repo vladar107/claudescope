@@ -1,25 +1,3 @@
-/**
- * The project-links API on a real index: `ProjectMeta.sources`, and the
- * PUT/DELETE routes that save a rule, regroup, and answer the resulting
- * project id.
- *
- * The edges that matter:
- *   - `sources` appears only once a second machine is known;
- *   - a link, a keep-separate rule, and a delete each answer the id of the
- *     project the source sits in AFTER the regroup (the id hashes the cwd);
- *   - a remote project at a local project's own path (two machines with the
- *     same home) is no link, and cannot be kept apart;
- *   - every PUT guard rejects before anything is written: a remote project
- *     that is not in the snapshot, the local machine posing as the remote one,
- *     a `localCwd` that is only a remote machine's project;
- *   - DELETE checks the format only, so a stale rule can still be cleared;
- *   - a corrupt `project-map.json` is refused (409), never overwritten;
- *   - a regroup pass that fails answers 500, with the rule kept on disk.
- *
- * The local cwds are strings under the real home dir written into fixture
- * transcripts in a temp dir; nothing is created under the real home.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -41,13 +19,10 @@ const { PROJECT_MAP_PATH } = await import('../src/config.js');
 const M1 = randomUUID();
 const REMOTE_HOME = '/home/remote-user';
 const REMOTE_FOO = `${REMOTE_HOME}/src/foo`;
-/** Named differently from any local project: only a manual rule can link it. */
 const REMOTE_OTHER = '/srv/checkouts/foo-renamed';
-/** A project of the remote machine only, never linked. */
 const REMOTE_SOLO = '/srv/solo';
 const LOCAL_FOO = join(homedir(), 'src', 'foo');
 const LOCAL_BAR = join(homedir(), 'src', 'bar');
-/** A second remote machine with the local home dir: its project sits at a local project's own path. */
 const M2 = randomUUID();
 const LOCAL_SAME = join(homedir(), 'src', 'same');
 
@@ -230,7 +205,6 @@ describe('invalid requests', () => {
 
 describe('a regroup pass that fails', () => {
   it('answers 500 saying the rule is saved, and the next pass applies it', async () => {
-    // A changed transcript makes the relink a full pass, which reaches the injected finalize failure.
     writeAgentSession('claude-code', box.localRoots['claude-code'], { sessionId: 'loc-late', cwd: LOCAL_BAR });
     failNextFinalizeForTests();
     const res = await put({ machineId: M1, remoteCwd: REMOTE_FOO, localCwd: null });

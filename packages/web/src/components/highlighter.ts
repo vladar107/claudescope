@@ -1,16 +1,5 @@
-/**
- * Lazy, shared Shiki highlighter. Loading the full grammar/theme set is heavy,
- * so we create a single highlighter instance on first use and reuse it. A small
- * curated set is preloaded so common languages highlight without a flash; any
- * other language Shiki bundles is grammar-loaded on demand the first time it
- * appears (each grammar is its own lazy chunk), and only truly unknown
- * languages fall back to plaintext. All failures are swallowed so the caller
- * can render plain text.
- */
-
 import type { BundledLanguage, Highlighter, SpecialLanguage } from 'shiki';
 
-/** Grammars preloaded with the highlighter; everything else loads on demand. */
 const PRELOADED_LANGS = [
   'typescript',
   'javascript',
@@ -32,18 +21,15 @@ const PRELOADED_LANGS = [
   'toml',
 ] as const;
 
-/** Resolved app theme → Shiki bundled theme name. */
 export type ResolvedTheme = 'light' | 'dark';
 const THEMES = ['github-dark', 'github-light'] as const;
 
-/** Map the app's resolved theme to the Shiki theme to render with. */
 export function shikiThemeFor(theme: ResolvedTheme): string {
   return theme === 'light' ? 'github-light' : 'github-dark';
 }
 
 let highlighterPromise: Promise<Highlighter | null> | null = null;
 
-/** Get (or lazily create) the shared highlighter. Resolves null on failure. */
 export function getHighlighter(): Promise<Highlighter | null> {
   if (!highlighterPromise) {
     highlighterPromise = import('shiki')
@@ -55,11 +41,6 @@ export function getHighlighter(): Promise<Highlighter | null> {
   return highlighterPromise;
 }
 
-/**
- * Normalize a language hint (markdown fence tag or file extension) to a Shiki
- * grammar id. Purely an alias map — whether the grammar exists is decided by
- * {@link resolveLang} against Shiki's bundled registry.
- */
 function normalizeLang(lang: string | undefined): string {
   if (!lang) return 'text';
   const l = lang.toLowerCase();
@@ -98,14 +79,8 @@ function normalizeLang(lang: string | undefined): string {
   return alias[l] ?? l;
 }
 
-// Grammar loads in flight or settled, so each language is requested once.
 const langLoads = new Map<string, Promise<unknown>>();
 
-/**
- * Resolve a language hint to a grammar the shared highlighter can actually
- * use, loading it on demand from Shiki's bundle when it isn't preloaded.
- * Resolves to 'text' for unknown languages or on any load failure.
- */
 export async function resolveLang(lang: string | undefined): Promise<string> {
   const hl = await getHighlighter();
   if (!hl) return 'text';
@@ -131,11 +106,6 @@ function escapeHtml(s: string): string {
   return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 }
 
-/**
- * Syntax-highlight `code` and return the inner HTML of each line separately, so
- * a caller (e.g. the diff view) can place each line in its own row. Resolves
- * null on failure; HTML is built from escaped token text + theme colors.
- */
 export async function highlightLines(
   code: string,
   lang: string | undefined,

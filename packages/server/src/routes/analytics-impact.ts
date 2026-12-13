@@ -1,19 +1,3 @@
-/**
- * GET /api/analytics/impact — code-impact aggregation over `file_edits`
- * (LOC added/removed, files touched, edit-call counts), grouped by agent, day,
- * or file, with optional project + inclusive date bounds.
- *
- * The metric is agent-reported churn from canonical Edit/MultiEdit/Write tool
- * calls — not git truth (reverted/overwritten edits count each time). Rows are
- * already deduplicated across fork/resume copies at index time
- * (`edit_canonical` — see data/file-edits.ts), so plain SUMs are safe. Every
- * connector maps its edits to the canonical tools, so unlike token metrics this
- * comparison is fair across all agents.
- *
- * Date bounds filter on the edit's own timestamp, falling back to the session
- * start for formats whose tool calls carry no timestamp.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { ImpactGroupBy, ImpactResponse, ImpactRow, ImpactTotals } from '@claudescope/shared';
 import { getConnection, queryRows } from '../db/duckdb.js';
@@ -24,7 +8,6 @@ import {
   scopeFilters,
 } from '../data/analytics-scope.js';
 
-/** Cap for `groupBy=file` — the long tail of one-touch files isn't informative. */
 const FILE_ROW_LIMIT = 200;
 
 function keyExpr(groupBy: ImpactGroupBy, timeZone: string): string {

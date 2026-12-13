@@ -5,11 +5,6 @@ export interface SummaryItem {
   value: ReactNode;
 }
 
-/**
- * A compact row of stat tiles (label + bold value) that anchors the top of a
- * list view. Shared by the Browse portfolio header and the project detail
- * header so the two read as the same pattern at different altitudes.
- */
 export function SummaryStrip({ items }: { items: SummaryItem[] }) {
   return (
     <div className="tv-summary">

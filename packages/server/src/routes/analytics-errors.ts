@@ -1,30 +1,3 @@
-/**
- * GET /api/analytics/errors — per-agent error/interrupt signals over the
- * sessions in scope (optional project + date bounds on the session START —
- * sessions are atomic here, like /api/analytics/sessions).
- *
- * Tool calls and tool errors are both per-row counts, so they dedup fork copies
- * only — never through `usage_canonical`, which would drop the tool_use blocks
- * of every split message. See THE RULE in `data/analytics-metrics.ts`; this is
- * what keeps the numbers here equal to /api/analytics/tools.
- *
- * Two signals with very different availability, both exposed n/a-aware:
- *  - Tool errors: sums of `events.tool_error_count` (whichever rows carry the
- *    tool_result — user rows for Claude Code/Codex, see the SQL comment).
- *    The column is NULL for formats with no error signal (Junie's plain-string
- *    results, Antigravity's typed records), and SQL SUM keeps an all-NULL group
- *    NULL — so `toolErrors: null` means "can't know", never 0. Copilot counts
- *    permission-denied calls as errors (see plan 0039's open question).
- *  - User interrupts: the `[Request interrupted by user…]` marker Claude Code
- *    writes as the user-message text (FreeHand's normalizer synthesizes the same
- *    marker from its `interrupt` record). Prefix-anchored match (an ordinary
- *    message *quoting* the marker mid-text must not count), with the same
- *    sidechain/fork exclusions as the activity punchcard.
- *
- * `errorSignalsByAgent` is exported for the digest route, which rolls the same
- * aggregation up instead of re-deriving it.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { ErrorAnalyticsResponse, ErrorAnalyticsRow } from '@claudescope/shared';
@@ -42,21 +15,14 @@ export interface ErrorScope {
   machine?: string;
 }
 
-/** Raw per-agent aggregates, before n/a shaping. */
 export interface ErrorSignals {
   connectorId: string;
   sessions: number;
   toolCalls: number;
-  /** NULL when every row's tool_error_count is NULL (format has no signal). */
   toolErrors: number | null;
-  /** Raw marker count — only meaningful for claude-code. */
   interrupts: number;
 }
 
-/**
- * Per-agent tool-call/error/interrupt sums over the sessions in scope. Shared
- * by /api/analytics/errors and the digest.
- */
 export async function errorSignalsByAgent(
   conn: DuckDBConnection,
   scope: ErrorScope,

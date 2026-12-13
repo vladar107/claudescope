@@ -1,14 +1,3 @@
-/**
- * `repeated-tool-error`: the same failure across several sessions. A failure
- * that recurs across sessions is one the harness keeps walking into, so a
- * rule in the instructions (or a hook that blocks the call) pays for itself.
- *
- * Rows follow THE RULE for per-row counts (fork copies excluded, never the
- * usage election). Interrupts and refused calls are recorded as failed
- * results by some formats but are not failures of the call; the interrupts
- * and denied-calls detectors own them.
- */
-
 import type { InsightEvidence, InsightFinding } from '@claudescope/shared';
 import { queryRows, sqlString } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
@@ -31,11 +20,9 @@ import {
 import { denialSql } from './denied-calls.js';
 import { displayLine, errorLine, errorSignature } from './error-signature.js';
 
-/** A signature is a finding only past both floors: one bad session is not a pattern. */
 export const MIN_SESSIONS = 3;
 export const MIN_OCCURRENCES = 3;
 const MAX_FINDINGS = 10;
-/** Most recent failed rows read per harness and window. */
 const ROW_CAP = 20_000;
 
 interface Occurrence {
@@ -79,7 +66,6 @@ async function failedRows(ctx: InsightContext): Promise<Occurrence[]> {
   return out;
 }
 
-/** Group occurrences by signature into findings, most widespread first. */
 export function groupFailures(ctx: InsightContext, occurrences: Occurrence[]): InsightFinding[] {
   const groups = new Map<string, Occurrence[]>();
   for (const o of occurrences) {

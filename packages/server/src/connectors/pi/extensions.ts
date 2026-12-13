@@ -1,14 +1,3 @@
-/**
- * pi extensions (plugins) — read live from `~/.pi/agent`, never indexed.
- *   - packages: the `packages` array of `settings.json` (string or `{ source }`)
- *   - extension files: `extensions/*.{ts,js}` and `extensions/<dir>/index.{ts,js}`
- * No MCP (pi has none built in) and no hooks (code inside extensions).
- * Formats: https://github.com/badlogic/pi-mono/blob/main/packages/coding-agent/docs/packages.md
- * and …/docs/extensions.md.
- *
- * STRICTLY READ-ONLY with respect to ~/.pi — files are only ever read.
- */
-
 import { existsSync } from 'node:fs';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { piHome } from '../../settings.js';

@@ -1,25 +1,3 @@
-/**
- * Tool-count semantics integration tests.
- *
- * THE RULE under test: token/cost SUMs dedup by billed API call
- * (`usage_canonical`), but per-row COUNTS — `tool_use_count`, the
- * `tool_names`/`skill_names` unnest, `tool_error_count` — dedup fork copies ONLY
- * (`forked_from_session_id IS NULL`). Claude Code writes one JSONL row per
- * content block of an assistant message, all sharing `message.id` and repeating
- * the FULL usage; exactly one of those rows wins the usage election, and it is
- * usually NOT one of the rows carrying the tool_use blocks. Filtering tool
- * counts on `usage_canonical` therefore hides most real tool calls.
- *
- * The fixture is one Claude Code session written the REAL way (a text row plus
- * two tool_use rows under one `message.id`), a user row carrying the two
- * tool_results (one failed), and a second single-row response — then a full FORK
- * copy of that file under a second sessionId, every line carrying `forkedFrom`.
- * The copy must contribute nothing, exactly as it contributes no tokens.
- *
- * Built like `dedup.integration.test.ts`: a synthetic ~/.claude/projects tree is
- * indexed into a throwaway DuckDB, then exercised through Fastify `.inject()`.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -27,7 +5,6 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-toolcounts-'));
 const projectsDir = join(work, 'projects');
 
@@ -35,19 +12,16 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
 const MODEL = 'claude-opus-4-8';
 const CWD = '/tmp/toolcounts';
 const MAIN = 'toolMain';
 const FORK = 'toolFork';
 
-/** The two billed calls, each written once per fixture session. */
 const USAGE_1 = { input: 100, output: 10, cacheRead: 50, cacheWrite: 0 };
 const USAGE_2 = { input: 200, output: 20, cacheRead: 0, cacheWrite: 0 };
 
 type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number };
 
-/** One assistant line: a single content block, the message-level usage repeated. */
 function asst(opts: {
   uuid: string;
   parentUuid: string | null;
@@ -95,7 +69,6 @@ const userText = (uuid: string, parentUuid: string | null, sessionId: string, ts
   message: { role: 'user', content: text },
 });
 
-/** The user turn carrying both tool_results — one of them failed. */
 const userResults = (sessionId: string) => ({
   type: 'user',
   uuid: 'm-u2',
@@ -113,19 +86,11 @@ const userResults = (sessionId: string) => ({
   },
 });
 
-/**
- * One session's lines. `forkedFrom` (when given) is stamped on EVERY line, the
- * way Claude Code marks a forked copy of the whole history.
- */
 function lines(sessionId: string, forkedFrom?: { sessionId: string; messageUuid: string }): unknown[] {
   const ff = forkedFrom ? { forkedFrom } : {};
   return [
     { type: 'ai-title', sessionId, aiTitle: `Session ${sessionId}` },
     { ...userText('m-u1', null, sessionId, '2026-01-01T10:00:00.000Z', 'run something'), ...ff },
-    // ONE billed response (msg_1) written as THREE rows sharing message.id and
-    // repeating the full usage: a text block, then the two tool_use blocks. The
-    // uuid tiebreak makes the TEXT row canonical, so both tool calls sit on rows
-    // that lose the usage election.
     asst({ uuid: 'm-a1', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.000Z', messageId: 'msg_1', usage: USAGE_1, content: { type: 'text', text: 'on it' }, ...ff }),
     asst({ uuid: 'm-a2', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.100Z', messageId: 'msg_1', usage: USAGE_1, content: { type: 'tool_use', id: 'tu_bash', name: 'Bash', input: { command: 'ls' } }, ...ff }),
     asst({ uuid: 'm-a3', parentUuid: 'm-u1', sessionId, timestamp: '2026-01-01T10:00:01.200Z', messageId: 'msg_1', usage: USAGE_1, content: { type: 'tool_use', id: 'tu_read', name: 'Read', input: { file_path: '/tmp/x' } }, ...ff }),
@@ -138,7 +103,6 @@ function writeFixtures(): void {
   const proj = join(projectsDir, 'enc-toolcounts');
   mkdirSync(proj, { recursive: true });
   writeFileSync(join(proj, `${MAIN}.jsonl`), jsonl(lines(MAIN)));
-  // Fork: the same history copied under a new sessionId, every line marked.
   writeFileSync(
     join(proj, `${FORK}.jsonl`),
     jsonl(lines(FORK, { sessionId: MAIN, messageUuid: 'm-a4' })),
@@ -194,7 +158,6 @@ describe('tool calls are counted per row excluding fork copies, never through th
     const { rows } = await get('/api/analytics/agents');
     const claude = rows.find((r: { connectorId: string }) => r.connectorId === 'claude-code');
     expect(claude.toolCalls).toBe(2);
-    // Responses stay on the usage election: two billed calls, not five rows.
     expect(claude.responses).toBe(2);
     expect(claude.toolCallsPerResponse).toBeCloseTo(1, 12);
   });
@@ -205,10 +168,6 @@ describe('tool calls are counted per row excluding fork copies, never through th
     expect(main.toolCallCount).toBe(2);
     expect(main.responses).toBe(2);
     expect(main.toolCallsPerResponse).toBeCloseTo(1, 12);
-    // The fork's copied rows are excluded everywhere, so it has no canonical
-    // response left and falls below the route's minResponses floor — the same
-    // reason its token totals are zero. Its zero tool calls are asserted through
-    // /api/sessions below, which has no such floor.
     expect(rows.some((r: { sessionId: string }) => r.sessionId === FORK)).toBe(false);
   });
 
@@ -232,9 +191,9 @@ describe('tool calls are counted per row excluding fork copies, never through th
 
   it('tokens still count once per billed message, unaffected by the row-level rule', async () => {
     const { totals } = await get('/api/analytics');
-    expect(totals.inputTokens).toBe(USAGE_1.input + USAGE_2.input); // 300
-    expect(totals.outputTokens).toBe(USAGE_1.output + USAGE_2.output); // 30
-    expect(totals.cacheReadTokens).toBe(USAGE_1.cacheRead + USAGE_2.cacheRead); // 50
+    expect(totals.inputTokens).toBe(USAGE_1.input + USAGE_2.input);
+    expect(totals.outputTokens).toBe(USAGE_1.output + USAGE_2.output);
+    expect(totals.cacheReadTokens).toBe(USAGE_1.cacheRead + USAGE_2.cacheRead);
     expect(totals.messageCount).toBe(2);
   });
 });

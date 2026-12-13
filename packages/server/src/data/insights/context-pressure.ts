@@ -1,18 +1,3 @@
-/**
- * `context-pressure`: sessions that run out of room. Three measurements, each
- * reported only where the harness records it (`COMPACTION_SIGNAL`,
- * `PROMPT_SIZED_USAGE`):
- *
- *  - compactions: share of sessions that compacted at least once;
- *  - full at the end: sessions whose last prompt filled most of the window;
- *  - start size: the median prompt of a session's FIRST response, which is
- *    the fixed cost every session pays (system prompt, instructions, tool and
- *    MCP schemas, skill descriptions) before any work happens.
- *
- * The window comes from pricing (`contextWindowFor`); a model with no known
- * window yields no full-at-end or start-size finding rather than a guess.
- */
-
 import type { InsightEvidence, InsightFinding } from '@claudescope/shared';
 import { queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
@@ -34,11 +19,8 @@ import {
 } from './context.js';
 
 const MIN_SESSIONS = 3;
-/** Compacting sessions as a share of all sessions before it is a finding. */
 const COMPACTION_SHARE = 0.1;
-/** A session ends "full" at this share of its window. */
 const FULL_SHARE = 0.8;
-/** The median start size as a share of the window before it is a finding. */
 const START_SHARE = 0.15;
 const MIN_START_SESSIONS = 5;
 

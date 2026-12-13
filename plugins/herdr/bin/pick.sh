@@ -1,13 +1,8 @@
 #!/bin/sh
-# Popup `pick`: several live sessions share the pane's folder; choose the one
-# to open. The candidates arrive as the `resolve --json` result in the file
-# named by CSH_PICK_FILE (written by open-session.sh, deleted here).
 CSH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$CSH_BIN/lib.sh"
 
-# The file holds session titles: read it and delete it before anything that
-# can exit early (csh_init).
 pick=${CSH_PICK_FILE:-}
 if [ -z "$pick" ] || [ ! -r "$pick" ]; then
   printf 'claudescope: no candidates to pick from.\n'
@@ -25,8 +20,6 @@ export CSH_BIN
 printf '%s\n' "$candidates" >"$CSH_TMP/resolve.json"
 
 jq '[.sessions[]? | select(.live) | .meta.id | strings]' "$CSH_TMP/resolve.json" >"$CSH_TMP/live.json"
-# A non-live candidate is the pane's own recorded session (a stale id); the live
-# ones stay first.
 stale=$(jq -r 'any(.sessions[]?; .live != true)' "$CSH_TMP/resolve.json")
 jq '[.sessions[]? | select(.live == true) | .meta]
     + [.sessions[]? | select(.live != true) | .meta | .title = "this pane'"'"'s recorded session (not live) · " + (.title // "")]' "$CSH_TMP/resolve.json" | csh_rows_sessions >"$CSH_TMP/rows.tsv"
@@ -40,7 +33,6 @@ fi
 where=$(jq -r "$CSH_JQ_DEFS"' .project.cwd // "" | clean' "$CSH_TMP/resolve.json")
 
 if command -v fzf >/dev/null 2>&1; then
-  # $CSH_BIN is expanded by fzf's shell from the environment, not spliced here.
   # shellcheck disable=SC2016
   line=$(SHELL=/bin/sh fzf --delimiter='\t' --with-nth=2.. --prompt='session> ' \
     --header="$heading in ${where:-this folder} · Enter opens in claudescope" \

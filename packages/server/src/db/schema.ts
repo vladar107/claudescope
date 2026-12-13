@@ -1,93 +1,7 @@
-/**
- * DuckDB schema for the index store.
- *
- * The index keeps each session's `message` as JSON only transiently (during
- * load); persisted tables are FULLY FLATTENED so the API layer never has to
- * re-parse JSON at query time. An `fts` index over {@link events}.textContent
- * is rebuilt after every load.
- *
- * Tables:
- *  - files:    one row per indexed `*.jsonl` file. Tracks mtime+size so the
- *              indexer can skip unchanged files (incremental reindex).
- *  - events:   one row per conversational (user/assistant) event, with usage,
- *              per-event cost, and extracted plain text for full-text search.
- *  - sessions: derived per-session metadata (counts, totals, time span, etc).
- *  - pr_links: pr-link events keyed by sessionId.
- *  - titles:   ai-title events keyed by sessionId (latest wins).
- *  - machines: the local machine and every valid mirror machine.
- *  - shadowed_sessions: (file, session) pairs dropped because another
- *              machine's copy of the session won.
- */
-
-// Bump when a persisted table shape changes — OR when derivation logic changes
-// the persisted derived values (e.g. how a title or the FTS text is computed),
-// so existing indexes pick up the new output. On a version mismatch the index
-// (a derived cache) is discarded and rebuilt from source — see db/duckdb.ts.
-// v5: Codex title fallback (first user message) + `<image …>` placeholder strip.
-// v6: usage dedup by billed API call (message_id / forked_from_session_id / usage_canonical).
-// v7: fallback title cleaning (strip markup/wrapper blobs) + `title_derived` flag.
-// v8: per-event tool_names (comma-joined canonical tool names) for the tool-usage breakdown.
-// v9: subagent embedding for codex/pi/opencode/copilot — child transcripts re-key
-//     to their root session (is_sidechain), so stale child-as-session rows must go.
-// v10: code-impact analytics — per-tool-call `file_edits` rows (extracted at
-//      index time from the assembled thread) + nullable `events.tool_error_count`
-//      (NULL = the source format carries no error signal, distinct from 0).
-// v11: provider-aware cost — events.provider + sessions.providers; providers
-//      listed in pricing 'providers' zero-rate at index time.
-// v12: Codex fallback titles skip the injected AGENTS/environment bootstrap.
-// v13: fallback titles skip complete synthetic command/system turns for every connector.
-// v14: FTS retains numeric terms for versions, issue keys, and other identifiers.
-// v15: Codex guardian approval-review rollouts are excluded from persisted events.
-// v16: Codex current-format subagent linkage and structured tool outputs change
-//      derived tool errors/file edits, so unchanged normalized rows must rebuild.
-// v17: Codex pathless bootstrap headings and current guardian-review rollouts
-//      change persisted fallback titles and indexed sessions.
-// v18: current Codex exec-wrapped apply_patch calls populate canonical file edits.
-// v19: per-event tool_error_text (failed tool_result bodies) and skill_names,
-//      indexed for literal search and the skill-usage breakdown.
-// v20: context & compactions — `compactions` aux table (one row per context
-//      compaction, per file) + sessions.context_tokens / context_model /
-//      compaction_count derived at rebuild.
-// v21: pr_links admits only http(s) URLs (pr_url is rendered as a link).
-// v22: FTS keyed by a unique per-row doc_id = hash(file_path, uuid) so the
-//      connection-wide scalar-subquery relaxation can go.
-// v23: skill_names also derived from SKILL.md reads (Codex, pi, Copilot,
-//      Antigravity) and from opencode's / Junie's native skill calls, which now
-//      map to canonical `Skill` — existing rows must be re-normalized.
-// v24: events.cache_write_1h_tokens (the 1-hour-TTL subset of cache_write_tokens,
-//      Claude Code only) splits cost between the 1h and 5m cache-write rates.
-// v25: Codex guardian-review rollouts now contribute usage-only events (re-keyed
-//      to the parent session, flagged `events.usage_only` and priced via the new
-//      nullable `events.pricing_model` override) instead of being dropped outright.
-// v26: events.speed ('fast' | NULL) — Claude Code fast-mode and Codex priority-tier
-//      usage now price at exact-id-only fast rates instead of standard ones.
-// v27: events.subagent_names — the subagent_type of canonical Task/Agent spawns,
-//      for the subagent-usage breakdown on the Extensions page.
-// v28: project_cwd votes on the cwd with Claude Code worktrees folded into their
-//      repo; sessions.cwd (the starting directory, for resume); custom-title wins
-//      over ai-title; events.entrypoint + sessions.surface ("started from").
-// v29: sync multi-root indexing — files.machine_id + sessions.machine_id, the
-//      `machines` table, and `shadowed_sessions` for one-copy-per-session.
-// v30: Antigravity CLI re-normalization — subagents re-key under their parent,
-//      tool results pair with their calls, compactions become rows, CLI file
-//      edits reach `file_edits`, and responses carry their token usage.
-// v31: Antigravity failed GENERIC results set `is_error`, so tool_error_count
-//      becomes a number for existing Antigravity rows.
-// v33: Codex, Copilot and FreeHand MCP calls name their server — direct calls
-//      in tool_names, calls made from a wrapper in events.nested_tool_names
-//      (`mcp__<server>__<tool>`), so existing rows must be re-normalized.
-// v35: FreeHand legacy apply_patch calls that applied populate `file_edits`.
-// v36: refusals reach the failed result's text — opencode keeps `state.error`,
-//      Codex flags bare refusal answers and failed `exec` scripts as `is_error`,
-//      and Copilot projects each denial kind to its own text.
-// v37: file_edits fork dedup keys on the billed call's message_id when present,
-//      so FreeHand fork copies (session-prefixed ids) count once.
+// Bump this when derived values change without a DDL change so existing indexes rebuild.
 export const SCHEMA_VERSION = 37;
 
-/** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [
-  // Key/value table holding the schema signature this DB was built with, so a
-  // version OR shape change forces a rebuild (see db/duckdb.ts).
   `CREATE TABLE IF NOT EXISTS meta (key VARCHAR PRIMARY KEY, value VARCHAR)`,
 
   `CREATE TABLE IF NOT EXISTS files (
@@ -226,12 +140,6 @@ export const SCHEMA_DDL: readonly string[] = [
      title      VARCHAR
    )`,
 
-  // One row per context compaction, filled by each connector's `compactions`
-  // aux projection (Claude Code reads its raw `compact_boundary` system rows;
-  // cache-backed connectors write `type: 'compaction'` rows into their NDJSON
-  // cache). Keyed by FILE, like events: a reload of one file replaces exactly
-  // its rows, so a subagent file's compactions survive the parent's reload.
-  // trigger/pre/post are NULL when the agent records no metadata.
   `CREATE TABLE IF NOT EXISTS compactions (
      file_path    VARCHAR NOT NULL,
      session_id   VARCHAR NOT NULL,
@@ -243,12 +151,6 @@ export const SCHEMA_DDL: readonly string[] = [
      post_tokens  BIGINT
    )`,
 
-  // One row per edit-bearing tool call (canonical Edit/MultiEdit/Write),
-  // extracted at index time from the assembled thread (see data/file-edits.ts).
-  // Rows are deleted/re-extracted per SESSION (the extraction unit — a session
-  // spans its main + subagent files). Fork/resume copies duplicate calls across
-  // sessions; `edit_canonical` marks one row per copied call and file as the
-  // counted one (see electCanonicalEdits), mirroring usage_canonical.
   `CREATE TABLE IF NOT EXISTS file_edits (
      session_id   VARCHAR NOT NULL,
      uuid         VARCHAR,
@@ -262,18 +164,12 @@ export const SCHEMA_DDL: readonly string[] = [
      edit_canonical BOOLEAN DEFAULT TRUE
    )`,
 
-  // The local machine (is_local) and every mirror machine whose machine.json
-  // is valid, refreshed each pass. A machine whose discovery failed this pass
-  // keeps its row, like its files.
   `CREATE TABLE IF NOT EXISTS machines (
      id       VARCHAR PRIMARY KEY,
      name     VARCHAR,
      is_local BOOLEAN DEFAULT FALSE
    )`,
 
-  // A (file, session) pair whose rows were left out of `events` because the
-  // same session is indexed from a higher-priority machine's file. Lets the
-  // loser reload when the winner's file goes away.
   `CREATE TABLE IF NOT EXISTS shadowed_sessions (
      file_path  VARCHAR NOT NULL,
      session_id VARCHAR NOT NULL

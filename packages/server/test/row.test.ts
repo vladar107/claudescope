@@ -11,7 +11,7 @@ describe('readRow', () => {
 
   it('distinguishes a present-null column from an absent one', () => {
     const rd = readRow({ present: null }, 'ctx');
-    expect(rd.req('present')).toBeNull(); // present → returns null, no throw
+    expect(rd.req('present')).toBeNull();
     expect(() => rd.req('absent')).toThrow();
   });
 
@@ -28,7 +28,7 @@ describe('readRow', () => {
     expect(rd.str('s')).toBe('42');
     expect(rd.num('n')).toBe(3.5);
     expect(rd.bool('b')).toBe(true);
-    expect(rd.bool('z')).toBe(false); // present but falsy
+    expect(rd.bool('z')).toBe(false);
   });
 
   it('num falls back on a non-finite value', () => {

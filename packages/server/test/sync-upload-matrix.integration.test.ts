@@ -1,15 +1,3 @@
-/**
- * Sync push acceptance matrix (docs/plans/0104-sync-upload.md, Testing),
- * against the in-process fake S3 server and a real index built from synthetic
- * fixtures in a sandbox. Complements sync-upload.integration.test.ts, which
- * covers the push protocol on one Claude Code project; this file covers what
- * needs every connector, the mirror, containment, large files, segment GC
- * over time, and secrets. The mirror round trip is in
- * sync-upload-roundtrip.integration.test.ts.
- *
- * Each test gets its own bucket, so its push state starts empty.
- */
-
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -68,7 +56,6 @@ beforeAll(async () => {
 const deletedKeys = (reqs: FakeRequest[]): string[] => reqs.filter((r) => r.method === 'DELETE').map((r) => r.key!);
 const segIds = (m: Manifest): string[] => m.files.flatMap((f) => f.segments.map((s) => s.id));
 
-/** The cross-project files of `agent`'s root that an upload filters (relPaths). */
 const SHARED_FILES: Record<SyncedAgent, string[]> = {
   'claude-code': [],
   codex: [],
@@ -124,7 +111,6 @@ describe('turned-off and never-opted projects', () => {
     appendFileSync(p2.path, nextTurn(p2, later));
     bucket.mark();
 
-    // P2 turned off: only P1 stays opted.
     const res = await bucket.push([p1.cwd]);
 
     expect(res).toMatchObject({ status: 'pushed', seq: 2, filesUploaded: 1, segmentsUploaded: 1 });
@@ -182,8 +168,6 @@ describe('mirror files', () => {
     const cwd = `/tmp/matrix-nested-${hex()}`;
     const prompt = `nested-${hex(6)}`;
     writeAgentSession('copilot', mirrorRoot(box.mirrorDir, other, 'copilot'), { sessionId: randomUUID(), cwd, prompt });
-    // Copilot discovers only <root>/<session>/events.jsonl, so a local root one
-    // level above the mirror's finds nothing, yet the mirrored copy lies under it.
     const saved = process.env.COPILOT_SESSIONS_DIR;
     process.env.COPILOT_SESSIONS_DIR = join(box.mirrorDir, other, 'copilot');
     try {
@@ -234,7 +218,6 @@ describe.skipIf(process.platform === 'win32')('containment', () => {
     const id = randomUUID();
     const cwd = `/tmp/matrix-linked-file-${hex()}`;
     const prompt = `linked-file-${hex(6)}`;
-    // Written where it belongs, then moved out and linked back in.
     const real = writeAgentSession('copilot', join(outside, 'copilot'), { sessionId: id, cwd, prompt });
     const dir = join(box.localRoots.copilot, id);
     mkdirSync(dir, { recursive: true });
@@ -252,7 +235,6 @@ describe.skipIf(process.platform === 'win32')('containment', () => {
   });
 
   it('skips a transcript reachable only through a symlinked dir, and its shared-file line', async () => {
-    // A session in the same project makes index.jsonl upload, filtered.
     const kept = writeFullSession('junie', box.localRoots.junie, 'kept');
     const keptCwd = kept.cwd;
     const id = `session-${randomUUID()}`;
@@ -310,10 +292,8 @@ describe.skipIf(process.platform === 'win32')('containment', () => {
   });
 });
 
-/** Byte equality without a diff: a failed toEqual on megabytes renders the whole buffer. */
 const sameBytes = (a: Buffer, b: Buffer): boolean => a.equals(b);
 
-/** About `bytes` of extra rows of `p`'s session, each line ~4 KiB. */
 function bulk(p: Project, bytes: number): string {
   const lines: string[] = [];
   let size = 0;
@@ -327,7 +307,6 @@ function bulk(p: Project, bytes: number): string {
       parentUuid: null,
       timestamp: '2026-06-01T10:03:00.000Z',
       message: { role: 'user', content: 'bulk' },
-      // Not a column the projection reads: keeps the index small.
       padding: 'x'.repeat(4000),
     })}\n`;
     lines.push(line);
@@ -349,7 +328,6 @@ describe('multi-segment files', () => {
     expect(first.segments.map((s) => s.size)).toEqual([MAX_SEGMENT_BYTES, statSync(p.path).size - MAX_SEGMENT_BYTES]);
     expect(sameBytes(reassemble(bucket.fake, keys, machineId, first), readFileSync(p.path))).toBe(true);
 
-    // A tail crossing another 8 MiB boundary: two new segments, numbered 2 and 3.
     const tail = bulk(p, MAX_SEGMENT_BYTES + 512 * 1024);
     appendFileSync(p.path, tail);
     bucket.mark();
@@ -361,10 +339,8 @@ describe('multi-segment files', () => {
     const appended = grown.segments.slice(2);
     expect(appended.map((s) => s.size)).toEqual([MAX_SEGMENT_BYTES, Buffer.byteLength(tail) - MAX_SEGMENT_BYTES]);
     expect(segmentPuts(bucket.since()).map((r) => r.key)).toEqual(appended.map((s) => segmentKey(machineId, s.id)));
-    // reassemble opens each segment with its position as the AAD index and checks every sha256.
     expect(sameBytes(reassemble(bucket.fake, keys, machineId, grown), readFileSync(p.path))).toBe(true);
 
-    // Small appends, one segment each, until the file holds too many segments.
     let prev = grown;
     let appends = 0;
     for (;;) {
@@ -417,7 +393,6 @@ describe('segment GC', () => {
     await bucket.push([p.cwd]);
     expect(deletedKeys(bucket.since())).toEqual([]);
 
-    // Past the grace period, but this push dies at its manifest PUT: nothing is collected.
     clock.now = T0 + GC_GRACE_MS;
     appendFileSync(p.path, nextTurn(p));
     bucket.fake.failNext({ status: 500, code: 'InternalError' }, isManifestPut);
@@ -448,8 +423,6 @@ describe('segment GC', () => {
     await bucket.push([p.cwd]);
     const retired = segIds(bucket.manifest());
     writeFileSync(p.path, nextTurn(p, 'rewritten once'));
-    // The commit records the retired ids; the process then dies during the GC
-    // pass that follows (its LIST), so no sighting was ever saved.
     let atList: Buffer | undefined;
     bucket.fake.onRequest = (r) => {
       if (r.method === 'GET' && r.key === undefined) atList ??= readFileSync(bucket.statePath);
@@ -485,7 +458,6 @@ describe('segment GC', () => {
     const orphans = segmentPuts(bucket.since()).map((r) => r.key!);
     expect(orphans).toHaveLength(1);
 
-    // The next push re-uploads the tail under a new id and owes a sweep, which adopts the orphan.
     clock.now = T0 + 60 * 60 * 1000;
     await bucket.push([p.cwd]);
     const m = bucket.manifest();
@@ -543,7 +515,6 @@ describe('segment GC', () => {
     clock.now = T0;
     await bucket.push([p.cwd]);
     const referenced = segIds(bucket.manifest());
-    // A stale or hand-edited state that lists the live segments as long unreferenced.
     const s = JSON.parse(readFileSync(bucket.statePath, 'utf8')) as Record<string, unknown>;
     const longUnreferenced = { firstUnreferencedAt: T0 - 10 * GC_GRACE_MS, sightings: 9 };
     s.gc = Object.fromEntries(referenced.map((id) => [id, longUnreferenced]));
@@ -571,8 +542,6 @@ describe('keys', () => {
     const otherKeys = await deriveKeys(`another passphrase ${hex()}`, floorKdf());
     bucket.mark();
 
-    // Without the check, the 304 let this push seal new segments and the
-    // manifest under other keys, over segments sealed with the first ones.
     await expect(bucket.push([p.cwd], { keys: otherKeys })).rejects.toMatchObject({
       name: 'ManifestUnreadableError',
       reason: 'auth',
@@ -617,7 +586,6 @@ describe('secrets', () => {
     try {
       await attempt(() => bucket.push([p.cwd]));
       appendFileSync(p.path, nextTurn(p));
-      // Both attempts of the segment PUT fail.
       for (let i = 0; i < 2; i++) {
         bucket.fake.failNext({ status: 500, code: 'InternalError' }, isSegmentPut);
       }

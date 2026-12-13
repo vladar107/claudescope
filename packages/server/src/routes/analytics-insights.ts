@@ -1,11 +1,3 @@
-/**
- * GET /api/analytics/insights — ranked, evidence-backed findings for ONE
- * harness (`agent` is required: a finding must name one harness's config
- * file). Default window: the last 30 local calendar days ending now; bounds
- * apply to the session start, as in the other session-atomic analytics.
- * See `data/insights/` for the detectors.
- */
-
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { InsightsResponse } from '@claudescope/shared';

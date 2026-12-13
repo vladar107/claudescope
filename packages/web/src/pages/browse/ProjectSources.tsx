@@ -1,5 +1,3 @@
-/** Machine matching controls for a project header: unlink remote sources, or link a remote-only project to a local one. */
-
 import { useState } from 'react';
 import { useNavigate } from 'react-router';
 import type { MachineInfo, ProjectLinkKind, ProjectLinkResponse, ProjectMeta, ProjectSource } from '@claudescope/shared';
@@ -14,7 +12,6 @@ interface Props {
 
 const LINK_LABEL = { 'home-path': 'matched by home path', manual: 'linked by hand' } as const;
 
-/** One link change, and the source it is for (named in the error if it fails). */
 interface Step {
   source: ProjectSource;
   call: () => Promise<ProjectLinkResponse>;
@@ -32,8 +29,6 @@ export function ProjectSources({ project, projects, machines }: Props) {
   const remotes = sources.filter((s) => !s.isLocal);
   const hasLocal = sources.some((s) => s.isLocal);
 
-  // Steps run in order. On a failure the rest are skipped, the failing
-  // source is named, and the view still moves to where the last success left it.
   const run = async (steps: Step[]) => {
     setBusy(true);
     setError(null);
@@ -57,8 +52,6 @@ export function ProjectSources({ project, projects, machines }: Props) {
 
   if (hasLocal) {
     const linked = remotes.filter(isLinked);
-    // A remote at a local project's own path groups with it whatever the
-    // rules say, so only Reset (back to that project) can move it.
     const localCwds = new Set(projects.filter((p) => p.sources?.some((s) => s.isLocal)).map((p) => p.cwd));
     if (linked.length === 0) return null;
     return (

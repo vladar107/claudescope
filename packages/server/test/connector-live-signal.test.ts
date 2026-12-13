@@ -1,14 +1,3 @@
-/**
- * Fitness function for the live-state capability declarations.
- *
- * `LIVE_STATE_SIGNAL` says whether a connector's thread tail can be read as a
- * live state; `SESSION_END_SIGNAL` says whether its format writes an explicit
- * end marker. Every registered connector must be classified on exactly one
- * side of each. Copilot's `endedAt` (set by a shutdown, cleared on resume) is
- * pinned below; `deriveLiveState` honouring `endedAt` only for declared
- * connectors is covered in live-state.test.ts.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -21,8 +10,6 @@ const copilotDir = join(work, 'copilot');
 process.env.COPILOT_SESSIONS_DIR = copilotDir;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
-/** A Copilot events.jsonl: a turn, a shutdown, then optionally a resumed turn. */
 function writeCopilot(name: string, resumed: boolean): string {
   const dir = join(copilotDir, name);
   mkdirSync(dir, { recursive: true });

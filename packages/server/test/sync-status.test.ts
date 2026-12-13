@@ -1,9 +1,3 @@
-/**
- * The persisted sync status: the error-to-code mapping that keeps raw error
- * text (endpoint, access key id) out of status, the target stamp and torn-file
- * handling of `status.json`, and the bucket-size sum.
- */
-
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -134,7 +128,6 @@ describe('bucketBytes', () => {
     mkdirSync(dir, { recursive: true });
     writeFileSync(
       join(dir, STATE_FILE_NAME),
-      // A fingerprint from another reader keeps the files: they are still on disk.
       JSON.stringify({ schema: 1, fingerprint: 'other-reader', seq: 3, etag: '"e"', files: Object.fromEntries(files) }),
     );
   }

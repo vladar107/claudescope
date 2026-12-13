@@ -14,10 +14,6 @@ export interface SessionFinderProps {
   inputRef: RefObject<HTMLInputElement | null>;
 }
 
-/**
- * Always-visible in-session finder bar. Enter / Shift+Enter step matches;
- * Escape clears. Cmd/Ctrl+F (handled by the page) focuses the input.
- */
 export function SessionFinder({
   query,
   onQuery,
@@ -29,7 +25,6 @@ export function SessionFinder({
   onNext,
   inputRef,
 }: SessionFinderProps) {
-  // Mirror the page's 2-char minimum so a single character doesn't read as "No matches".
   const hasQuery = query.trim().length >= 2;
   return (
     <div className="tv-finder" role="search">

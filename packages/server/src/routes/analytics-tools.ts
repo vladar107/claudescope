@@ -1,18 +1,3 @@
-/**
- * GET /api/analytics/tools — count of tool calls by raw (canonical) tool name
- * AND the agent that emitted it (joined from `sessions.connector_id`), descending.
- * Unnests the `events.tool_names` CSV. Duplicates are dropped by excluding fork
- * copies (`toolCallRowsSql`), NOT by `usage_canonical` — see THE RULE in
- * `data/analytics-metrics.ts`. The web maps raw names → categories via
- * `toolCategory()` and surfaces the per-agent attribution in the tooltip.
- *
- * `kind=skill` swaps the source column to `events.skill_names` — the skill each
- * call loads (a canonical `Skill` call's `skill` argument, or the directory
- * named by a `…/skills/<dir>/SKILL.md` read; see `connectors/skill-names.ts`)
- * — so the same `tool` field carries a skill name instead of a tool name. A
- * recorded directory name is folded into the installed skill's name the same
- * way the Skills page does it (`skillNameAliases`), so one skill is one bar.
- */
 import type { FastifyInstance } from 'fastify';
 import type { ToolUsageKind, ToolUsageResponse, ToolUsageRow } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
@@ -44,8 +29,6 @@ export async function registerToolsRoute(app: FastifyInstance): Promise<void> {
       toolCallRowsSql(),
       `e.${column} <> ''`,
     ];
-    // Project scope resolves like every other analytics route; date bounds stay
-    // on the event timestamp (a call belongs to the day it happened).
     filters.push(
       ...(await scopeFilters(conn, req.query, { cwd: 's.project_cwd', ts: 'e.ts', machine: 's.machine_id' })),
     );

@@ -1,24 +1,3 @@
-/**
- * Sessions carry their machine, and `machine` narrows the sessions list and
- * every analytics route.
- *
- * The edges that matter:
- *   - the name comes from the indexer's in-memory map, so a local rename or a
- *     rewritten mirror `machine.json` shows after one idle pass, and a fresh
- *     process has names from the boot seed and from a pass that rewrites
- *     nothing;
- *   - a session id indexed on two machines lists only under the winner, and
- *     counts only there in the project's machine breakdown;
- *   - events-only analytics filter through the session id, which must still
- *     catch subagent rows (re-keyed to their root session);
- *   - a rule test: every registered `/api/analytics*` route honours the
- *     filter, and a route missing from the table below fails it;
- *   - the raw param is untrusted: an injection attempt and a repeated param
- *     match nothing and are never an error; an empty one is no filter;
- *   - search hits carry the machine too, and memory (read live from this
- *     machine) drops out when the search names any other machine.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -47,7 +26,6 @@ import { jsonl } from './helpers.js';
 import { mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
 
 const box = sandboxEnv('claudescope-machines-');
-// The env var outranks settings.json and would shadow the rename below.
 delete process.env.CLAUDESCOPE_MACHINE_NAME;
 
 const { reindex, getDataVersion, resetKnownMachinesForTests, seedKnownMachines } = await import(
@@ -64,19 +42,15 @@ const LOCAL_SESSIONS = ['dup', 'loc-a'];
 const M1_SESSIONS = ['rem-a', 'rem-b'];
 
 interface SessionOpts {
-  /** UTC day and hour of the first row. */
   day: string;
   hour: number;
   model: string;
-  /** Tool calls of the first response; a `Write` call writes `writes`. */
   tools: string[];
   writes?: string;
   outputTokens: number;
-  /** Adds an `Agent` call and its subagent file (on `subModel`). */
   subModel?: string;
 }
 
-/** A Claude Code session under `root`; every row is stamped within `hour`. */
 function writeSession(root: string, id: string, o: SessionOpts): void {
   const dir = join(root, CWD.replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(dir, { recursive: true });
@@ -154,7 +128,6 @@ const m1Root = mirrorRoot(box.mirrorDir, M1, 'claude-code');
 const m2Root = mirrorRoot(box.mirrorDir, M2, 'claude-code');
 
 let app: FastifyInstance;
-/** Every GET route registered, as Fastify saw it. */
 const registered: string[] = [];
 
 beforeAll(async () => {
@@ -173,7 +146,6 @@ beforeAll(async () => {
     subModel: 'claude-haiku-4-5',
   });
   writeSession(m1Root, 'rem-b', { ...remote, tools: [], outputTokens: 10 });
-  // The mirror's copy of a session also indexed locally: the local copy wins.
   writeSession(m1Root, 'dup', { ...remote, tools: ['Read'], outputTokens: 900 });
 
   writeMirrorMachine(box.mirrorDir, M2, { id: M2, name: 'atlas' });
@@ -286,11 +258,6 @@ describe('the machine filter on /api/sessions', () => {
   });
 });
 
-/**
- * Per analytics route: a URL and the values that identify whose data it
- * returned (models, session ids, tools, files, hours, days). Filtering on M1
- * must yield exactly `m1`; unfiltered must differ.
- */
 interface RouteCase {
   url: string;
   witness: (body: unknown) => string[];
@@ -304,7 +271,6 @@ const routeCase = <T>(url: string, witness: (body: T) => string[], m1: string[])
 
 const RANGE = 'from=2026-05-01&to=2026-07-01';
 const ANALYTICS: Record<string, RouteCase> = {
-  // The haiku rows come from the subagent file, re-keyed to rem-a.
   '/api/analytics': routeCase<AnalyticsResponse>(
     '/api/analytics?groupBy=model',
     (b) => b.rows.map((r) => r.key),
@@ -320,7 +286,6 @@ const ANALYTICS: Record<string, RouteCase> = {
     (b) => b.rows.map((r) => `${r.connectorId} sessions=${r.sessions} subagents=${r.subagentSessions}`),
     ['claude-code sessions=2 subagents=1'],
   ),
-  // 2026-06-03 is a Wednesday; the streak follows the machine too.
   '/api/analytics/activity': routeCase<ActivityResponse>(
     '/api/analytics/activity',
     (b) => [
@@ -339,7 +304,6 @@ const ANALYTICS: Record<string, RouteCase> = {
     (b) => b.rows.map((r) => r.key),
     [`${CWD}/remote.txt`],
   ),
-  // rem-a: Grep, Write, Agent, and the subagent's Glob.
   '/api/analytics/errors': routeCase<ErrorAnalyticsResponse>(
     '/api/analytics/errors',
     (b) => b.rows.map((r) => `${r.connectorId} sessions=${r.sessions} calls=${r.toolCalls}`),
@@ -506,7 +470,6 @@ describe('names follow renames within one idle pass', () => {
     resetKnownMachinesForTests();
     const version = getDataVersion();
     expect((await reindex()).reindexed).toBe(0);
-    // No machines write and no derived change: the names came from the read.
     expect(getDataVersion()).toBe(version);
     const { metas } = await listIds('limit=500');
     expect(machineOf(metas, 'loc-a').machineName).toBe('desk-2');

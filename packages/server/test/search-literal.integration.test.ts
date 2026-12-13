@@ -1,22 +1,9 @@
-/**
- * `GET /api/search?literal=true` — exact substring search.
- *
- * The BM25 path answers a different question than an agent asking "have I seen
- * THIS string before?": it tokenizes, so punctuation-heavy error messages and
- * identifiers dissolve into common words, and it only ever looks at
- * `events.text_content` — a tool failure the assistant never restated in prose
- * is not in the index it searches at all. The literal branch therefore also
- * covers `tool_error_text`, `tool_names` and `skill_names`, and interpolates the
- * query into SQL, so the quoting has to survive a string full of quotes.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-searchlit-'));
 const projectsDir = join(work, 'projects');
 
@@ -24,9 +11,7 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-/** Assistant prose carrying an error verbatim — quotes, colons and all. */
 const ENOENT = `Error: ENOENT: no such file or directory, open '/tmp/x.json'`;
-/** Body of a failed tool_result; no assistant message repeats it. */
 const LOCK_ERROR =
   'IO Error: Could not set lock on file "/tmp/lit/index.duckdb": Conflicting lock is held';
 
@@ -61,8 +46,6 @@ function writeFixtures(): void {
       },
     },
     {
-      // Only the failed result carries the message: no text/thinking block, so
-      // this row has no text_content and cannot be found by the BM25 path.
       ...base,
       type: 'user',
       uuid: 'u-lock',
@@ -75,8 +58,6 @@ function writeFixtures(): void {
       },
     },
     {
-      // The skill name lives in the call's input; tool_names only says "Skill"
-      // and the prose never mentions it.
       ...base,
       type: 'assistant',
       uuid: 'a-skill',
@@ -95,8 +76,6 @@ function writeFixtures(): void {
       },
     },
     {
-      // `İ` (U+0130) lowercases to two code points in JavaScript and to one
-      // in DuckDB, so lowering the needle on the JS side loses this row entirely.
       ...base,
       type: 'user',
       uuid: 'u-turkish',
@@ -113,7 +92,6 @@ function writeFixtures(): void {
 let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
 
-/** Run a search; `literal` and `type` are opt-in so the BM25 default is testable too. */
 async function search(
   q: string,
   extra: Record<string, string> = {},
@@ -170,7 +148,6 @@ describe('GET /api/search?literal=true', () => {
   it('case-folds only in DuckDB, so a code point JS lowercases differently still hits', async () => {
     const hits = await search('for İnfo service', { literal: 'true' });
     expect(hits.map((h) => h.messageUuid)).toEqual(['u-turkish']);
-    // Snippet drawn from the matched text, not the synthetic tool-name fallback.
     expect(hits[0].snippet).toBe('Config <mark>for İnfo service</mark>');
   });
 

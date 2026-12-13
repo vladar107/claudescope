@@ -1,13 +1,3 @@
-/**
- * Live sync push against a real R2 bucket. Opt-in: needs
- * CLAUDESCOPE_R2_LIVE=1 and ~/.config/claudescope-r2-test.env
- * (R2_ENDPOINT, R2_BUCKET, R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY).
- *
- * Pushes from a sandbox with a fresh machine id and keys derived from a
- * random passphrase (no bucket.json), reads the result back through the same
- * client, and deletes everything under that machine's prefix afterwards.
- */
-
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -35,7 +25,6 @@ describe.skipIf(!enabled)('sync push against live R2', () => {
     machinePrefix: typeof import('../src/sync/format.js').machinePrefix;
   };
 
-  /** Every object under this machine's prefix, keyed like the fake's store, for the bucket reader. */
   async function download(): Promise<Map<string, FakeObject>> {
     const objects = new Map<string, FakeObject>();
     for await (const page of client!.listObjects(mods.machinePrefix(machineId!))) {
@@ -77,7 +66,6 @@ describe.skipIf(!enabled)('sync push against live R2', () => {
     machineId = localMachine().id;
   }, 60_000);
 
-  // Runs after a failed test too: nothing of this run stays in the bucket.
   afterAll(async () => {
     try {
       if (client && machineId) {

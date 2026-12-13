@@ -1,10 +1,3 @@
-/**
- * How Claude Code records messages between agents: the `SendMessage`,
- * `TaskOutput` and `TaskStop` tools, `<task-notification>` user rows, and the
- * `<agent-message from="…">[Subagent hand-back] …` row a background subagent's
- * report arrives in.
- */
-
 import type { InterAgentCall, InterAgentNotice, InterAgentSignals } from '../types.js';
 
 const str = (v: unknown): string | undefined => (typeof v === 'string' && v.length > 0 ? v : undefined);

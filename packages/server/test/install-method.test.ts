@@ -1,14 +1,3 @@
-/**
- * Unit tests for the install-root trust rules in install-method.ts — the gate
- * that decides which `claudescope` on PATH the daemon may execute for a
- * self-restart. The rules are pure string work over the four real layouts (npm
- * global, npm on Windows, Homebrew Cellar, Nix store) plus the ones that must
- * yield NO root, so they are tested without touching the filesystem.
- *
- * CLAUDESCOPE_HOME is set before importing the module (config.ts reads env at
- * import time).
- */
-
 import { describe, expect, it } from 'vitest';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';

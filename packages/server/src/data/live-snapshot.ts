@@ -1,18 +1,3 @@
-/**
- * Index snapshot for the Live tab. The shared DuckDB connection runs one
- * statement at a time, so a live request that queried it directly would queue
- * behind whatever long statement an indexer pass is executing. Instead the
- * live routes read this in-memory copy of the recently-written sessions' `files`
- * and `sessions` rows, refreshed stale-while-revalidate: only the very first
- * request awaits a build; after a reindex bumps `dataVersion`, one refresh runs
- * and requests wait for it only briefly before serving the previous snapshot.
- *
- * The snapshot is a superset of every later request's candidates: its floor
- * leaves room for the widest window plus the reindex-interval lag of `files`
- * mtimes, a later request's floor is only higher, and a session that newly
- * becomes active must be re-indexed first, which invalidates the snapshot.
- */
-
 import { LIVE_WINDOW_MINUTES, type LiveMinuteCost } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { localMachine } from '../machine.js';
@@ -31,13 +16,11 @@ export interface LiveSnapshot {
   dataVersion: number;
   files: Map<string, SnapshotFile[]>;
   sessionRows: Map<string, Record<string, unknown>>;
-  /** Per-minute cost of per-response sessions, from the build time's last hour (+ reindex lag). */
   costMinutes: Map<string, LiveMinuteCost[]>;
 }
 
 const MAX_WINDOW_MS = Math.max(...(LIVE_WINDOW_MINUTES as readonly number[])) * 60_000;
 
-/** How far back per-minute cost is kept for each live session (the burn rate reads the last 10 minutes). */
 export const COST_KEEP_MS = 60 * 60_000;
 
 let snapshot: LiveSnapshot | null = null;
@@ -77,8 +60,6 @@ async function build(): Promise<LiveSnapshot> {
     for (const row of rows) sessionRows.set(String(row.id), row);
   }
 
-  // One grouped query per build, never per request; `ts` is UTC-naive, which
-  // epoch_ms() reads as UTC.
   const costMinutes = new Map<string, LiveMinuteCost[]>();
   const costIds = [...sessionRows]
     .filter(([, row]) => usageGranularity(String(row.connector_id ?? '')) === 'per-response')
@@ -121,15 +102,9 @@ function startBuild(): Promise<LiveSnapshot> {
   return building;
 }
 
-/** How long a request waits for the refresh a reindex just triggered. */
 export const SNAPSHOT_REFRESH_WAIT_MS = 250;
 
-/**
- * The current snapshot. Awaits only the first build. After a reindex it races
- * the (deduped) refresh against a short timeout — a pass just ended, so the
- * connection is usually idle and the new snapshot lands in time — and falls
- * back to the previous snapshot while the refresh finishes in the background.
- */
+// Live requests would otherwise queue behind index builds on the shared connection.
 export async function getLiveSnapshot(): Promise<LiveSnapshot> {
   if (!snapshot) return startBuild();
   if (snapshot.dataVersion === getDataVersion()) return snapshot;

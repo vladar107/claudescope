@@ -3,10 +3,6 @@ import type { RawEvent, SubagentRun, ThreadItem } from '@claudescope/shared';
 import { assembleThread, buildSubagentRuns } from '../src/data/parser.js';
 import type { SubagentSource } from '../src/data/session-loader.js';
 
-// ---------------------------------------------------------------------------
-// Minimal raw-event factories (only the fields the parser reads).
-// ---------------------------------------------------------------------------
-
 let clock = 0;
 function ts(): string {
   clock += 1;
@@ -49,7 +45,6 @@ function assistant(
   } as unknown as RawEvent;
 }
 
-/** A `compact_boundary` system row (Claude Code native / synthesized). */
 function boundary(
   opts: { compactMetadata?: Record<string, unknown>; summary?: string } = {},
 ): RawEvent {
@@ -65,7 +60,6 @@ function boundary(
   } as unknown as RawEvent;
 }
 
-/** A user turn flagged as the post-compaction summary (2025 format). */
 function compactSummary(uuid: string, content: unknown): RawEvent {
   return { ...(user(uuid, content) as object), isCompactSummary: true } as RawEvent;
 }
@@ -92,7 +86,6 @@ describe('assembleThread', () => {
       assistant('a1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }]),
       user('u1', [{ type: 'tool_result', tool_use_id: 't1', content: 'file.txt' }]),
     ]);
-    // The result-only user turn produces no standalone blocks -> dropped.
     expect(thread).toHaveLength(1);
     const tool = thread[0]?.blocks[0];
     expect(tool).toMatchObject({ kind: 'tool', id: 't1', name: 'Bash' });
@@ -157,10 +150,6 @@ describe('assembleThread', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Compaction stamping
-// ---------------------------------------------------------------------------
-
 describe('assembleThread compactions', () => {
   it('stamps the boundary metadata on the next conversational turn', () => {
     const thread = assembleThread([
@@ -200,13 +189,10 @@ describe('assembleThread compactions', () => {
       postTokens: 12_000,
       isSummaryTurn: true,
     });
-    // One compaction -> one stamp; the following turn stays clean.
     expect(thread[2]?.compaction).toBeUndefined();
   });
 
   it('merges them in either order (subagent files are timestamp-sorted, which can flip it)', () => {
-    // On disk the summary turn can carry an EARLIER timestamp than its boundary,
-    // so a sorted stream sees the summary first. Still one compaction.
     const thread = assembleThread([
       assistant('a1', [{ type: 'text', text: 'before' }]),
       compactSummary('u1', 'This session is being continued from…'),
@@ -220,7 +206,6 @@ describe('assembleThread compactions', () => {
       isSummaryTurn: true,
     });
     expect(thread[2]?.compaction).toBeUndefined();
-    // …but a boundary that follows a summary AND another turn is a second compaction.
     const two = assembleThread([
       compactSummary('u1', 'first summary'),
       assistant('a1', [{ type: 'text', text: 'work' }]),
@@ -282,11 +267,6 @@ describe('assembleThread compactions', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// buildSubagentRuns
-// ---------------------------------------------------------------------------
-
-/** A main thread with an Agent and a Workflow tool call. */
 function mainThreadWithSpawns(): ThreadItem[] {
   return [
     {
@@ -460,13 +440,11 @@ describe('buildSubagentRuns', () => {
       source({ agentId: 'a', agentType: 'Explore', description: 'Explore X' }),
     ]);
     expect(run?.toolCallCount).toBe(1);
-    expect(run?.totalTokens).toBe(17); // 10 + 5 + 2
+    expect(run?.totalTokens).toBe(17);
     expect(run?.messageCount).toBe(2);
   });
 
   it('elects the max-output row per message id instead of summing every block row', () => {
-    // Claude Code writes one row per content block of an assistant message,
-    // all sharing `message.id` and repeating the FULL usage object.
     const blockUsage = (output: number) => ({
       input_tokens: 100,
       output_tokens: output,
@@ -498,7 +476,6 @@ describe('buildSubagentRuns', () => {
     const [run] = buildSubagentRuns(mainThreadWithSpawns(), [
       source({ agentId: 'a', agentType: 'Explore', description: 'Explore X', events }),
     ]);
-    // max-output row of msg1 (100 + 30 + 10 + 5 = 145) + the id-less row (7 + 3 + 1 + 2 = 13).
     expect(run?.totalTokens).toBe(158);
   });
 
@@ -524,11 +501,6 @@ describe('buildSubagentRuns', () => {
   });
 });
 
-// ---------------------------------------------------------------------------
-// Nested subagents (a subagent spawning a subagent)
-// ---------------------------------------------------------------------------
-
-/** A depth-1 run whose thread itself carries an Agent call (`tu_nested`). */
 function spawningSource(agentId: string, description: string, nestedDescription: string): SubagentSource {
   return source({
     agentId,
@@ -556,7 +528,6 @@ function spawningSource(agentId: string, description: string, nestedDescription:
 describe('buildSubagentRuns — nested subagents', () => {
   it('links a run by exact id to a call inside another run, whichever is listed first', () => {
     const runs = buildSubagentRuns(mainThreadWithSpawns(), [
-      // Child listed BEFORE its parent: spawn points must come from every run.
       source({ agentId: 'child', description: 'nested probe', toolUseId: 'tu_nested', parentAgentId: 'parent' }),
       spawningSource('parent', 'Explore X', 'nested probe'),
     ]);
@@ -567,8 +538,6 @@ describe('buildSubagentRuns — nested subagents', () => {
   });
 
   it('a named parent narrows description matching to that run — the same-description trap', () => {
-    // The nested call reuses the main thread's description. Without the parent
-    // restriction the child would be attached to the main-thread call.
     const runs = buildSubagentRuns(mainThreadWithSpawns(), [
       spawningSource('parent', 'Explore X', 'Explore X'),
       source({ agentId: 'child', description: 'Explore X', parentAgentId: 'parent' }),
@@ -579,8 +548,6 @@ describe('buildSubagentRuns — nested subagents', () => {
   });
 
   it('without parent metadata, description matching never leaves the main thread', () => {
-    // Legacy child: no id, no parent. Its description only exists inside a
-    // run's thread — it must stay unlinked rather than nest by guesswork.
     const runs = buildSubagentRuns(mainThreadWithSpawns(), [
       spawningSource('parent', 'Explore X', 'nested probe'),
       source({ agentId: 'legacy', description: 'nested probe' }),
@@ -594,7 +561,6 @@ describe('buildSubagentRuns — nested subagents', () => {
     const unknown = buildSubagentRuns(mainThreadWithSpawns(), [
       source({ agentId: 'a', description: 'Explore X', parentAgentId: 'ghost' }),
     ]);
-    // Falls back to main-thread matching, so the depth-1 link still lands.
     expect(unknown[0]).toMatchObject({ toolUseId: 'tu_agent' });
     expect(unknown[0]?.parentAgentId).toBeUndefined();
 
@@ -604,8 +570,6 @@ describe('buildSubagentRuns — nested subagents', () => {
     expect(self[0]).toMatchObject({ toolUseId: 'tu_agent' });
     expect(self[0]?.parentAgentId).toBeUndefined();
 
-    // a's call is in b's thread and b's call is in a's thread. The cycle must
-    // be broken (one link may legitimately survive) so a chain walker ends.
     const cycle = buildSubagentRuns([], [
       { ...spawningSource('a', 'A', 'B'), toolUseId: 'tu_nested', parentAgentId: 'b' },
       { ...spawningSource('b', 'B', 'A'), toolUseId: 'tu_nested', parentAgentId: 'a' },
@@ -625,13 +589,6 @@ describe('buildSubagentRuns — nested subagents', () => {
 });
 
 describe('malformed transcript rows', () => {
-  // Transcripts are read with `JSON.parse(...) as RawEvent` — no shape check —
-  // and the indexer's SQL explicitly tolerates a user/assistant row with no
-  // `message` (`WHEN message IS NULL THEN …`). Such rows therefore reach the
-  // assembler, where dereferencing `message.content` used to throw and 500 the
-  // whole session-detail route: the session listed in Browse but could not be
-  // opened. 0 of 5,687 real rows hit this, so it is a robustness guard, not a
-  // live bug — but one bad line should never cost a whole transcript.
   const raw = (o: unknown): RawEvent[] => [o] as unknown as RawEvent[];
 
   it('skips a conversational row with no message object', () => {
@@ -647,7 +604,6 @@ describe('malformed transcript rows', () => {
         parentUuid: null,
         message: { role: 'assistant', content },
       });
-      // A string IS valid content, so only that one produces a turn.
       expect(assembleThread(events)).toHaveLength(typeof content === 'string' ? 1 : 0);
     },
   );

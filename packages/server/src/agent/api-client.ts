@@ -1,12 +1,3 @@
-/**
- * Typed client for the daemon's localhost HTTP API.
- *
- * Agent-facing consumers (the MCP server, the CLI query subcommands) never open
- * the DuckDB index themselves — the daemon holds the file read-write and DuckDB
- * allows only one such process — so every read proxies through the running
- * daemon over loopback HTTP.
- */
-
 import type {
   AnalyticsQuery,
   AnalyticsResponse,
@@ -31,10 +22,8 @@ import type {
   ToolUsageResponse,
 } from '@claudescope/shared';
 
-/** Query-param bag: undefined/empty values are omitted from the URL. */
 type Params = Record<string, string | number | boolean | undefined>;
 
-/** A non-2xx answer from the daemon; `status` lets a caller treat e.g. 404 as "not found". */
 export class ApiError extends Error {
   constructor(
     message: string,

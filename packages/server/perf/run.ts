@@ -1,14 +1,3 @@
-/**
- * Perf harness entry point. Generates a deterministic synthetic corpus into a
- * throwaway temp dir, runs the hot-path scenarios (warmup + median-of-N), and
- * writes a result JSON + prints a human table.
- *
- *   npm run bench -- --out result.json [--scale 1] [--runs 5]
- *
- * Env vars are set BEFORE importing any server module (config binds the DB path
- * at import time), mirroring test/api.integration.test.ts.
- */
-
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
@@ -28,11 +17,9 @@ const scale = Math.max(1, Number(values.scale));
 const runs = Math.max(1, Number(values.runs));
 const outPath = resolve(String(values.out));
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-perf-'));
 const projectsDir = join(work, 'projects');
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
-// Isolate from any real ~/.codex / ~/.pi so the bench corpus is exactly what we generate.
 process.env.CODEX_SESSIONS_DIR = join(work, 'codex-empty');
 process.env.PI_SESSIONS_DIR = join(work, 'pi-empty');
 process.env.OPENCODE_DATA_DIR = join(work, 'opencode-empty');
@@ -66,7 +53,6 @@ async function main(): Promise<void> {
     seed: 1234,
   });
 
-  // Import scenarios (and thus the server) only now that env is set.
   const { runAllScenarios } = await import('./scenarios.js');
   const { closeConnection } = await import('../src/db/duckdb.js');
 

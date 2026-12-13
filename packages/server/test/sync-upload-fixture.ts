@@ -1,13 +1,3 @@
-/**
- * Shared setup for sync push tests: a sandbox with a real index, the push
- * keys, a fake S3 bucket per test, and synthetic sessions to push.
- *
- * Imports nothing from `src/` at load time that reads the state paths:
- * {@link uploadHarness} calls `sandboxEnv` first and imports the server
- * modules after it. Call it at the top level of a test file, before that
- * file's own dynamic imports of server modules.
- */
-
 import { afterAll, afterEach } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -32,7 +22,6 @@ import type { PushOptions, PushResult } from '../src/sync/upload.js';
 export const hex = (n = 4): string => randomBytes(n).toString('hex');
 export const relTo = (root: string, path: string): string => relative(root, path).split(sep).join('/');
 
-/** The scrypt floor parameters: cheap, and valid for the envelope. */
 export const floorKdf = (): KdfParams => ({
   kdf: 'scrypt',
   N: 2 ** 15,
@@ -44,7 +33,6 @@ export const floorKdf = (): KdfParams => ({
 export const writes = (reqs: FakeRequest[]): FakeRequest[] =>
   reqs.filter((r) => r.method === 'PUT' || r.method === 'DELETE');
 export const isSegmentPut = (r: FakeRequest): boolean => r.method === 'PUT' && !!r.key?.includes('/seg/');
-/** A PUT of a machine's manifest (tests push from one machine). */
 export const isManifestPut = (r: FakeRequest): boolean =>
   r.method === 'PUT' && /^v1\/machines\/[^/]+\/manifest$/.test(r.key ?? '');
 export const segmentPuts = (reqs: FakeRequest[]): FakeRequest[] => reqs.filter(isSegmentPut);
@@ -52,12 +40,9 @@ export const segmentPuts = (reqs: FakeRequest[]): FakeRequest[] => reqs.filter(i
 export interface Bucket {
   fake: FakeS3;
   client: S3Client;
-  /** This bucket's push state file. */
   statePath: string;
-  /** Push with the harness's client, keys, and clock; `extra` overrides any option. */
   push(projects: readonly string[], extra?: Partial<PushOptions>): Promise<PushResult>;
   manifest(): Manifest;
-  /** Requests received since `mark()`. */
   since(): FakeRequest[];
   mark(): void;
 }
@@ -66,34 +51,21 @@ export interface Project {
   cwd: string;
   sessionId: string;
   prompt: string;
-  /** The transcript's absolute path. */
   path: string;
-  /** Its manifest relPath under the Claude Code `projects` root. */
   relPath: string;
 }
 
 interface UploadHarness {
   box: Sandbox;
   keys: SyncKeys;
-  /** The local machine id when the harness was made. */
   machineId: string;
-  /** The clock pushes see; tests that care about time set `clock.now`. */
   clock: { now: number };
-  /** A fresh fake S3 bucket, closed after the test; its unique name keeps its push state apart. */
   newBucket(opts?: { secretAccessKey?: string }): Promise<Bucket>;
-  /** A client for `fake`, optionally signing with another secret. */
   clientFor(fake: FakeS3, secretAccessKey?: string): S3Client;
-  /** A Claude Code session in a fresh project dir; call `reindex()` before pushing it. */
   newClaudeProject(label: string, cwd?: string): Project;
-  /** A number no other project of this file has. */
   nextProjectNumber(): number;
 }
 
-/**
- * Sandbox the environment, derive the push keys from `passphrase`, and
- * register the cleanup hooks: open buckets close after each test; the index
- * connection and the sandbox go after the file.
- */
 export async function uploadHarness(opts: { prefix: string; passphrase: string }): Promise<UploadHarness> {
   const box = sandboxEnv(opts.prefix);
   const { closeConnection } = await import('../src/db/duckdb.js');
@@ -115,8 +87,6 @@ export async function uploadHarness(opts: { prefix: string; passphrase: string }
     await Promise.all(openBuckets.splice(0).map((f) => f.close()));
   });
   afterAll(async () => {
-    // A pull starts an index pass that nothing awaits. Closing DuckDB under it
-    // frees the instance mid-query, which kills the worker on Windows.
     while (isReindexInFlight()) await reindex().catch(() => {});
     await closeConnection();
     rmSync(box.work, { recursive: true, force: true });
@@ -169,10 +139,6 @@ export async function uploadHarness(opts: { prefix: string; passphrase: string }
   };
 }
 
-/**
- * User turn number `n` (2 and up; 1 is the fixture's own prompt) of `p`'s
- * session, as a JSONL line. The same `n` gives the same bytes.
- */
 export function extraTurn(p: Project, n: number, text = `follow-up ${n}`): string {
   return jsonl([
     {
@@ -188,17 +154,10 @@ export function extraTurn(p: Project, n: number, text = `follow-up ${n}`): strin
   ]);
 }
 
-// Clear of the small numbers tests pass to extraTurn themselves.
 let turnCount = 100;
 
-/** A user turn of `p`'s session that no other call returns; `text` defaults to a unique follow-up. */
 export const nextTurn = (p: Project, text?: string): string => extraTurn(p, ++turnCount, text);
 
-/**
- * One session of `agent` with every side file its format has, its prompt in
- * each of them. `files` is what an upload of it must carry (transcripts and
- * companions; the filtered shared files are on top).
- */
 interface FullSession {
   agent: SyncedAgent;
   id: string;
@@ -238,7 +197,6 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
       );
       const meta = join(subDir, 'agent-x1.meta.json');
       writeFileSync(meta, JSON.stringify({ agentType: 'Explore', description: `scan ${prompt}` }));
-      // Not read by the connector, so never uploaded.
       mkdirSync(join(dirname(main), id, 'tool-results'), { recursive: true });
       writeFileSync(join(dirname(main), id, 'tool-results', 'out.txt'), `raw ${prompt}`);
       files.push(main, sub, meta);
@@ -304,7 +262,6 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
       mkdirSync(join(dir, 'files'), { recursive: true });
       const shot = join(dir, 'files', 'shot.png');
       writeFileSync(shot, Buffer.concat([PNG, Buffer.from(prompt)]));
-      // Session-scoped memory beside the screenshots: never read, never uploaded.
       writeFileSync(join(dir, 'files', 'notes.md'), `notes ${prompt}`);
       files.push(file, join(dir, 'workspace.yaml'), shot);
       break;
@@ -374,7 +331,6 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
       break;
     }
     case 'freehand': {
-      // A headless run (its task in task.md) that a person later sent an image to.
       const journal = writeFreehandSession(
         root,
         id,
@@ -393,7 +349,6 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
         },
       );
       const dir = dirname(dirname(journal));
-      // The model's own trimmed copy of its context: never read, never uploaded.
       writeFileSync(join(dir, 'transcript.json'), JSON.stringify({ prompt }));
       files.push(
         journal,
@@ -408,10 +363,8 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
   return { agent, id, cwd, prompt, files };
 }
 
-/** Per synced connector: a session in an opted project and one in a project never opted in. */
 type Matrix = Map<SyncedAgent, { opted: FullSession; never: FullSession }>;
 
-/** Write the {@link Matrix} sessions into `box`'s local roots; index them before pushing. */
 export function writeMatrix(box: Sandbox): Matrix {
   const matrix: Matrix = new Map();
   for (const agent of SYNCED_AGENTS) {

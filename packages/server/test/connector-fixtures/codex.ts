@@ -4,7 +4,6 @@ import type { CanonicalRow } from '../../src/connectors/canonical.js';
 import { at, jsonl } from '../helpers.js';
 import { AGENT, MCP_SERVER, MCP_TOOL, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
-/** One rollout file of these records, dated 2026-08-01. */
 export async function rollout(name: string, rows: unknown[]): Promise<CanonicalRow[]> {
   const dir = join(sourceDir('CODEX_SESSIONS_DIR'), '2026', '08', '01');
   mkdirSync(dir, { recursive: true });
@@ -15,7 +14,6 @@ export async function rollout(name: string, rows: unknown[]): Promise<CanonicalR
 }
 
 export const codexFixtures: SignalFixtures = {
-  /** A shell call whose exec envelope reports a non-zero exit. */
   toolError: () =>
     rollout('019f8888-aaaa-7bbb-8ccc-000000000001', [
       { type: 'session_meta', timestamp: at(0), payload: { id: 'codex-fail-1', cwd: '/tmp/errproj' } },
@@ -25,7 +23,6 @@ export const codexFixtures: SignalFixtures = {
       { type: 'response_item', timestamp: at(4), payload: { type: 'function_call_output', call_id: 'c1', output: 'Chunk ID: a1\nWall time: 0.2 seconds\nProcess exited with code 1\nOutput:\nsh: vitest: command not found' } },
     ]),
 
-  /** A skill arrives as a `$mention` in the prompt, then the model reads its SKILL.md. */
   skillLoad: () =>
     rollout('019f9999-aaaa-7bbb-8ccc-000000000001', [
       { type: 'session_meta', timestamp: at(0), payload: { id: 'codex-skill-1', cwd: '/tmp/skillproj' } },
@@ -36,7 +33,6 @@ export const codexFixtures: SignalFixtures = {
     ]),
   skillLoadShape: 'file-read',
 
-  /** `spawn_agent` → `Task`, its `agent_type` argument the subagent_type. */
   subagentSpawn: () =>
     rollout('019f9999-aaaa-7bbb-8ccc-000000000011', [
       { type: 'session_meta', timestamp: at(0), payload: { id: 'codex-sub-1', cwd: '/tmp/subproj' } },
@@ -46,7 +42,6 @@ export const codexFixtures: SignalFixtures = {
       { type: 'response_item', timestamp: at(4), payload: { type: 'function_call_output', call_id: 'c1', output: '{"agent_id":"019f9999-aaaa-7bbb-8ccc-0000000000ff"}' } },
     ]),
 
-  /** An `exec` script calls the tool; the `McpToolCall` item between call and output names the server. */
   mcpCall: () =>
     rollout('019f9999-aaaa-7bbb-8ccc-000000000021', [
       { type: 'session_meta', timestamp: at(0), payload: { id: 'codex-mcp-1', cwd: '/tmp/mcpproj' } },

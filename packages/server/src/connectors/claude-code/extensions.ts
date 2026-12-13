@@ -1,19 +1,3 @@
-/**
- * Claude Code extensions inventory — MCP servers, hooks, and plugins, read live
- * (never indexed) from `~/.claude`.
- *
- *   - MCP: `.claude.json` — inside `CLAUDE_CONFIG_DIR` when set there, else
- *     beside the config dir. Only its `mcpServers` (user scope) and each
- *     `projects[<cwd>].mcpServers` (project scope) are picked; the rest of that
- *     file (OAuth data, history) is never read out.
- *   - hooks: `settings.json` `hooks` (user scope).
- *   - plugins: every install in `installed_plugins.json`, enabled unless
- *     `settings.json` `enabledPlugins[<name>@<marketplace>]` is `false`.
- *     Their bundled MCP servers and hooks are listed too.
- *
- * STRICTLY READ-ONLY with respect to ~/.claude — files are only ever read.
- */
-
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
@@ -84,21 +68,14 @@ export function claudeCodePlugins(): PluginEntry[] {
   return bundles().map((b) => b.plugin);
 }
 
-/** Claude Code turns a server name into a tool-name segment this way (`claude.ai Drive` → `claude_ai_Drive`). */
 const mcpSegment = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_');
 
-/** `mcp__<server>__`, or `mcp__plugin_<plugin>_<server>__` for a plugin's server. */
 export function claudeCodeMcpToolPrefix(server: McpServerEntry): string {
   return server.plugin
     ? `mcp__plugin_${mcpSegment(server.plugin.name)}_${mcpSegment(server.name)}__`
     : `mcp__${mcpSegment(server.name)}__`;
 }
 
-/**
- * Claude Code's fixed texts for a refused call, as a SQL CASE over the failed
- * result's text: the user's "no", a permission deny rule, the built-in safety
- * check, and auto mode's classifier (with the reason it gives).
- */
 export function claudeCodeRefusalKindSql(textExpr: string): string {
   const t = `ltrim(${textExpr})`;
   return `CASE

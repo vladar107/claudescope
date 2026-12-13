@@ -1,9 +1,3 @@
-/**
- * Sync push decisions: tail appends and their segment indexes at the 8 MiB
- * boundary, when an append must become a rewrite, collision dropping that
- * matches the manifest reader, and the grace-period segment GC.
- */
-
 import { describe, expect, it } from 'vitest';
 import {
   MAX_SEGMENT_BYTES,
@@ -30,7 +24,6 @@ const MAX = MAX_SEGMENT_BYTES;
 const H1 = '1'.repeat(64);
 const H2 = '2'.repeat(64);
 
-/** A manifest entry of `size` bytes split into `count` segments (the last takes the remainder). */
 function entry(size: number, count: number, patch: Partial<ManifestFile> = {}): ManifestFile {
   const base = Math.floor(size / count);
   const segments = Array.from({ length: count }, (_, i) => ({
@@ -99,11 +92,9 @@ describe('planFile', () => {
   });
 
   it('turns an append into a rewrite once the segment count would pass the compaction threshold', () => {
-    // A small file may hold 1 + COMPACT_SLACK segments.
     const limit = 1 + COMPACT_SLACK;
     expect(planFile(entry(100, limit - 1), { size: 101, prefixSha256: H1 }).kind).toBe('append');
     expect(planFile(entry(100, limit), { size: 101, prefixSha256: H1 }).kind).toBe('rewrite');
-    // Growing to 2 segments' worth raises the limit by one, but the 2-segment tail adds two.
     expect(planFile(entry(100, limit - 1), { size: 2 * MAX - 50, prefixSha256: H1 }).kind).toBe('append');
     expect(planFile(entry(100, limit), { size: 2 * MAX - 50, prefixSha256: H1 }).kind).toBe('rewrite');
   });
@@ -170,7 +161,6 @@ describe('segment GC', () => {
   const t0 = 1_000_000;
   const verified = { nonceVerified: true };
 
-  /** Retire `a` at t0, then run passes at the given times with nothing referenced. */
   function retiredThenPasses(...times: number[]): GcState {
     let s = retireSegments({}, [a, b], new Set([b]), t0);
     for (const t of times) s = observePass(s, new Set([b]), t);
@@ -179,7 +169,6 @@ describe('segment GC', () => {
 
   it('waits for the grace period and two sightings', () => {
     expect(dueForDeletion(retiredThenPasses(t0 + 1, t0 + 2), new Set(), t0 + GC_GRACE_MS - 1, verified)).toEqual([]);
-    // A forward clock jump: one pass already past the grace period is not enough.
     const jumped = t0 + 10 * GC_GRACE_MS;
     expect(dueForDeletion(retiredThenPasses(jumped), new Set(), jumped, verified)).toEqual([]);
     const s = retiredThenPasses(t0 + 1, t0 + GC_GRACE_MS);
@@ -192,7 +181,6 @@ describe('segment GC', () => {
     const s = retiredThenPasses(t0 + 1, late);
     expect(dueForDeletion(s, new Set(), late, { nonceVerified: false })).toEqual([]);
     expect(dueForDeletion(s, new Set([a]), late, verified)).toEqual([]);
-    // Referenced again by a later manifest: dropped from the state, so the count restarts.
     const back = observePass(s, new Set([a]), late);
     expect(back).toEqual({});
     expect(dueForDeletion(back, new Set(), late + GC_GRACE_MS, verified)).toEqual([]);
@@ -210,7 +198,6 @@ describe('segment GC', () => {
     const listed = [orphan, a, 'manifest', 'C'.repeat(32), `${'c'.repeat(31)}`, '__proto__'];
     let s = observePass({}, new Set([a]), t0, listed);
     expect(s).toEqual({ [orphan]: { firstUnreferencedAt: t0, sightings: 1 } });
-    // An orphan listed again is counted, not reset.
     s = observePass(s, new Set([a]), t0 + GC_GRACE_MS, listed);
     expect(dueForDeletion(s, new Set([a]), t0 + GC_GRACE_MS, verified)).toEqual([orphan]);
   });

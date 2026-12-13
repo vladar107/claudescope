@@ -19,8 +19,6 @@ describe('toolErrorText', () => {
   });
 
   it('drops a failed result whose body is neither a string nor a block array', () => {
-    // The SQL derivation yields NULL for such a body and string_agg skips it;
-    // an all-unknown event therefore has no text at all, not an empty one.
     expect(toolErrorText([{ type: 'tool_result', is_error: true, content: { code: 1 } }])).toBeNull();
     expect(
       toolErrorText([

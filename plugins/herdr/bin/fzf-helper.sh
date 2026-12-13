@@ -1,7 +1,4 @@
 #!/bin/sh
-# fzf callbacks for the search and pick popups. fzf runs these through fixed
-# strings whose only variable parts are its own quoted placeholders ({q},
-# {1}); everything else arrives through the environment the popup exported.
 CSH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$CSH_BIN/lib.sh"

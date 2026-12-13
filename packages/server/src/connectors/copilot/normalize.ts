@@ -1,51 +1,3 @@
-/**
- * GitHub Copilot CLI session → canonical thread normalizer.
- *
- * Source layout: `~/.copilot/session-state/<uuid>/events.jsonl` — an event-sourced
- * stream (Junie/pi-shaped) where each line is
- * `{type, data, id, timestamp, parentId}`. The transcript is spread across record
- * types: `session.start` carries cwd/branch/repository, `session.model_change`
- * the model, `assistant.message` the text + tool calls (+ encrypted reasoning),
- * `tool.execution_complete` the tool results, `session.context_changed` a
- * context compaction (→ a synthetic `compact_boundary`), and `session.shutdown`
- * the ONLY token counts (session-level — there is no per-message usage). The sibling
- * `workspace.yaml` carries the session title; `files/<displayName>` holds persisted
- * attachments (screenshots) when saving is enabled.
- *
- * This parses one session into Claude-shaped `RawEvent[]` so the thread assembler
- * and the canonical index-row builder both reuse it (mirrors `pi`/`opencode`).
- *
- * Notable quirks:
- *  - **Tokens only in `session.shutdown`** → attached to the LAST assistant turn;
- *    `message.id` is never set, so the cost path counts the single token-bearing
- *    row exactly once. A session with no shutdown (crash/kill/running) has zero cost.
- *  - **Reasoning is encrypted** (`reasoningOpaque`) → empty `thinking` block carrying
- *    the opaque blob as `signature` (renders empty, like Codex).
- *  - **Screenshots**: the `events.jsonl` attachment path is a dead `$TMPDIR` copy, but
- *    when saving is enabled the bytes live at `files/<displayName>`. Resolved to a
- *    base64 `ImageBlock` ONLY in `loadSession` (`resolveImages`); the index keeps the
- *    inline `[📷 …]` marker that Copilot embeds in the message text.
- *  - **Files-changed**: an `edit`/`create`/`write` tool is mapped to a canonical
- *    `Edit`/`Write` block ONLY when it actually succeeded (a granted, successful
- *    `tool.execution_complete`); a denied/failed attempt passes through under its raw
- *    name so it shows in-thread but never reaches the Files-changed tab.
- *  - **Subagents are inline**: a `task` tool call spawns a subagent whose whole
- *    event stream runs INLINE in the parent's `events.jsonl` between
- *    `subagent.started`/`subagent.completed`, every inner event tagged with an
- *    event-level `agentId` (= the spawning `task` toolCallId). Tagged events are
- *    routed into per-agent buffers (never the main thread), the `task` call is
- *    canonicalized to a `Task` block, and each buffer becomes a `SubagentSource`
- *    nested at its spawn point — by that exact id, see `buildSubagentRuns`.
- *    A subagent that spawns a subagent makes the call from its own stream, so
- *    the inner run is segmented like any other and carries the outer agent as
- *    its `parentAgentId`. Whether Copilot tags the inner run's events with the
- *    inner or the outer `agentId` is UNVERIFIED — no real nested sample exists;
- *    the flat per-agent map assumes the inner one (anything else collapses the
- *    inner run into its parent's stream rather than mislabelling it).
- *
- * STRICTLY READ-ONLY with respect to ~/.copilot — files are only ever read.
- */
-
 import { readFileSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type {
@@ -64,19 +16,6 @@ import { toolErrorCount, toolErrorText } from '../tool-errors.js';
 import { compactionRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 
-/**
- * One normalized thread event: a conversational turn, or the synthetic
- * `compact_boundary` marker a `session.context_changed` compaction becomes.
- * (`CopilotEvent` below is the raw on-disk line, not this.)
- */
-/**
- * The result text a denied permission is projected to, one per refusal kind,
- * so the user's "no", a rule's and an automatic decision read apart; the
- * connector's `refusalKindSql` maps each back to its key. The Assisted
- * Permissions judge saves its denials as `denied-interactively-by-user` too:
- * only `decisionSource` tells them from a person's. A `denied-*` kind not
- * listed here projects to `Permission denied (<kind>).`
- */
 export const COPILOT_DENIED_TEXTS = {
   user: 'Permission denied by the user.',
   'assisted approval': 'Permission denied by assisted approval.',
@@ -106,17 +45,10 @@ function deniedText(kind: string, decisionSource: string): string {
 
 export type CopilotThreadEvent = UserEvent | AssistantEvent | SystemEvent;
 
-/** One inline subagent run, segmented out of the parent's event stream. */
 export interface CopilotSubagent {
-  /** The spawning `task` toolCallId — the `agentId` tag on the run's events. */
   agentId: string;
-  /** Copilot agent name from `subagent.started` (e.g. `explore`); '' if lost. */
   agentType: string;
-  /** The `task` call's `arguments.description` — same string the canonical
-   *  `Task` block carries, so the run anchors to its spawn point. */
   description: string;
-  /** agentId of the run whose stream carried the spawning `task` call, when a
-   *  subagent spawned this one; absent when the main thread did. */
   parentAgentId?: string;
   events: CopilotThreadEvent[];
 }
@@ -128,21 +60,11 @@ export interface CopilotSession {
   title: string;
   events: CopilotThreadEvent[];
   subagents: CopilotSubagent[];
-  /** `session.shutdown` timestamp, unless a conversational event follows it.
-   *  Read by `loadSession` only — never projected into the indexed rows. */
   endedAt?: string;
 }
 
-
-/** Copilot stores token counts as `{tokenCount: N}` buckets. */
 const tokenCount = (v: unknown): number => num(rec(v).tokenCount);
 
-/**
- * `session.shutdown.data.tokenDetails` → canonical usage. The breakdown is
- * `input` (non-cached) + `cache_read` + `output`; `cache_write` is absent today
- * (0). Reasoning is already folded into `output` by Copilot (OpenAI semantics),
- * so we don't add `reasoningTokens` — that would double-count.
- */
 function shutdownUsage(data: Record<string, unknown>): MessageUsage {
   const td = rec(data.tokenDetails);
   return {
@@ -160,14 +82,6 @@ const zeroUsage = (): MessageUsage => ({
   cache_creation_input_tokens: 0,
 });
 
-/**
- * Map a Copilot tool request to a canonical `tool_use` block. File-mutating tools
- * (`edit`/`create`/`write`) only become canonical `Edit`/`Write` — which the
- * Files-changed extractor (`changeset.ts`) keys off — when the call actually
- * succeeded; otherwise they pass through under their raw name so a denied/failed
- * attempt is visible in-thread but doesn't count as a file change. Read-only tools
- * (`view`→`Read`, `bash`→`Bash`) map unconditionally. Unknown tools pass through.
- */
 function toolUseBlock(
   name: string,
   args: Record<string, unknown>,
@@ -211,18 +125,9 @@ function toolUseBlock(
         input: { command: str(args.command), timeout: args.timeout, description: str(args.description) },
       };
   }
-  // failed/denied edit, sql, ask_user, fetch_*, or any unknown tool → generic render
   return { type: 'tool_use', id, name, input: args };
 }
 
-/**
- * Resolve a persisted attachment (`files/<displayName>`) to a base64 `ImageBlock`.
- * The `events.jsonl` attachment `path` is a deleted `$TMPDIR` copy, so we resolve by
- * `displayName` (basename, then symlink-safe containment inside `files/` via the
- * shared resolver). Returns null for a non-image, or when the bytes weren't saved
- * (screenshot-saving off) — the inline `[📷 …]` marker in the message text already
- * conveys the attachment in that case.
- */
 function resolveImage(sessionDir: string, displayName: string): ContentBlock | null {
   const name = basename(displayName);
   if (!name) return null;
@@ -230,10 +135,6 @@ function resolveImage(sessionDir: string, displayName: string): ContentBlock | n
   return resolveImageWithin(filesDir, join(filesDir, name));
 }
 
-/**
- * The `files/<name>` paths {@link resolveImage} may read for a session: every
- * image-named `file` attachment of a `user.message`, whether or not it exists.
- */
 export function attachmentImagePaths(eventsPath: string): string[] {
   let raw: string;
   try {
@@ -263,8 +164,6 @@ export function attachmentImagePaths(eventsPath: string): string[] {
   return [...out];
 }
 
-/** A `user.message` → canonical blocks: the literal text (which already carries the
- *  `[📷 name]` marker) plus any resolvable saved-image attachments. */
 function userBlocks(
   data: Record<string, unknown>,
   sessionDir: string,
@@ -292,13 +191,9 @@ interface CopilotEvent {
   id?: string;
   timestamp?: string;
   parentId?: string | null;
-  /** Present on every event belonging to an inline subagent run (= the
-   *  spawning `task` toolCallId); absent on main-thread events. */
   agentId?: string;
 }
 
-/** Per-thread turn buffer: the main transcript and each subagent run get their
- *  own event list, uuid chain, and running model. */
 interface TurnStream {
   events: CopilotThreadEvent[];
   seq: number;
@@ -308,7 +203,6 @@ interface TurnStream {
   model: string;
 }
 
-/** Minimal `workspace.yaml` reader — only a few scalar keys are needed. */
 function readWorkspaceYaml(path: string): { name?: string; cwd?: string; branch?: string } {
   let raw: string;
   try {
@@ -323,11 +217,6 @@ function readWorkspaceYaml(path: string): { name?: string; cwd?: string; branch?
   return { name: get('name'), cwd: get('cwd'), branch: get('branch') };
 }
 
-/**
- * Parse a Copilot `events.jsonl` into a Claude-shaped session, or null if
- * unreadable. `resolveImages` (loadSession only) reads saved attachment bytes off
- * disk; the index path leaves it off to avoid reading images it never embeds.
- */
 export function parseCopilotSession(
   path: string,
   opts: { resolveImages?: boolean } = {},
@@ -344,9 +233,7 @@ export function parseCopilotSession(
     if (!t) continue;
     try {
       lines.push(JSON.parse(t) as CopilotEvent);
-    } catch {
-      /* tolerate a corrupt/partial trailing line */
-    }
+    } catch {}
   }
 
   const sessionDir = dirname(path);
@@ -355,27 +242,13 @@ export function parseCopilotSession(
   let cwd = '';
   let branch: string | null = null;
 
-  // Pass 1: session identity (session.start) + per-tool outcome (success/denied)
-  // + subagent identities. Outcomes and subagent metadata are needed when
-  // emitting a tool_use, which precedes both the tool.execution_complete and the
-  // subagent.started in the stream — so collect them up front.
   const resultById = new Map<string, { content: string; isError: boolean }>();
   const deniedById = new Map<string, string>();
   const toolCallByRequest = new Map<string, string>();
   const agentMetaById = new Map<string, { agentType: string; model: string }>();
   const knownAgentIds = new Set<string>();
-  // `task` toolRequest descriptions by toolCallId — the Task block and its
-  // SubagentSource must carry the SAME string (the anchor buildSubagentRuns
-  // matches on), so both sides read from this one map. The owner is the stream
-  // the spawning message ran in ('' = main thread): a subagent that spawns a
-  // subagent makes the call from inside its OWN stream, and the nested run
-  // needs that pointer to resolve against the right spawn point.
   const taskDescById = new Map<string, string>();
   const taskOwnerById = new Map<string, string>();
-  // MCP calls by toolCallId: `tool.execution_start` names the configured server
-  // key (`mcpConfigServerName`; legacy events may put the display name in
-  // `mcpServerName`). The request's own `mcpServerName` covers a call that
-  // never started.
   const mcpServerById = new Map<string, string>();
   for (const ev of lines) {
     const d = rec(ev.data);
@@ -404,7 +277,6 @@ export function parseCopilotSession(
       const id = str(rec(d.permissionRequest).toolCallId);
       if (id && str(d.requestId)) toolCallByRequest.set(str(d.requestId), id);
     } else if (ev.type === 'permission.completed') {
-      // `toolCallId` is optional here; the request names the call otherwise.
       const r = rec(d.result);
       const id = str(d.toolCallId) || toolCallByRequest.get(str(d.requestId)) || '';
       if (id && str(r.kind).startsWith('denied')) deniedById.set(id, deniedText(str(r.kind), str(d.decisionSource)));
@@ -416,8 +288,6 @@ export function parseCopilotSession(
       }
     }
   }
-  // A denied call either ends with a failed tool.execution_complete or none at
-  // all; the denial is why it failed, so its text is the result either way.
   for (const [id, text] of deniedById) {
     if (resultById.get(id)?.isError !== false) resultById.set(id, { content: text, isError: true });
   }
@@ -426,10 +296,6 @@ export function parseCopilotSession(
   const title = ws.name ?? '';
   const resolveImages = opts.resolveImages ?? false;
 
-  // Pass 2: build the threaded events with a synthesized uuid/parent chain.
-  // Events tagged with an `agentId` belong to an inline subagent run and are
-  // routed into that agent's own stream (never the main thread); untagged
-  // events build the main transcript.
   const main: TurnStream = {
     events: [],
     seq: 0,
@@ -438,7 +304,7 @@ export function parseCopilotSession(
     sidechain: false,
     model: '',
   };
-  const subStreams = new Map<string, TurnStream>(); // insertion-ordered
+  const subStreams = new Map<string, TurnStream>();
   const subStream = (agentId: string): TurnStream => {
     let s = subStreams.get(agentId);
     if (!s) {
@@ -472,9 +338,6 @@ export function parseCopilotSession(
     s.prevUuid = uuid;
   };
 
-  /** A context compaction marker for the stream it appeared in. It carries no
-   *  metadata or summary, and deliberately does NOT advance `prevUuid` — the
-   *  next turn still chains to the previous one. */
   const pushCompaction = (s: TurnStream, ts: string): void => {
     s.events.push({
       uuid: `${s.uuidPrefix}-${s.seq++}`,
@@ -485,7 +348,6 @@ export function parseCopilotSession(
     } as SystemEvent);
   };
 
-  /** One `assistant.message` → an assistant turn (+ a tool-result user turn). */
   const assistantTurn = (s: TurnStream, d: Record<string, unknown>, ts: string): void => {
     if (str(d.model)) s.model = str(d.model);
     const blocks: ContentBlock[] = [];
@@ -501,10 +363,6 @@ export function parseCopilotSession(
       const args = rec(tr.arguments);
       const outcome = resultById.get(id);
       const mcpServer = mcpServerById.get(id) ?? str(tr.mcpServerName);
-      // A `task` call that actually ran a subagent → canonical `Task`: the spawn
-      // point the nested run anchors to (buildSubagentRuns matches the run by
-      // this description + subagent_type). A task with no trace of a run (never
-      // started, no tagged events) passes through under its raw name.
       blocks.push(
         str(tr.name) === 'task' && knownAgentIds.has(id)
           ? {
@@ -530,7 +388,7 @@ export function parseCopilotSession(
         });
       }
     }
-    if (blocks.length === 0) return; // empty assistant scaffolding turn — skip
+    if (blocks.length === 0) return;
     const uuid = `${s.uuidPrefix}-${s.seq++}`;
     s.events.push({
       uuid,
@@ -540,7 +398,6 @@ export function parseCopilotSession(
       message: { role: 'assistant', model: s.model, content: blocks, usage: zeroUsage() },
     } as AssistantEvent);
     s.prevUuid = uuid;
-    // Tool results ride a following synthetic user turn (assembler pairs by id).
     if (toolResults.length > 0) pushUser(s, ts, toolResults);
   };
 
@@ -549,7 +406,7 @@ export function parseCopilotSession(
   for (const ev of lines) {
     const d = rec(ev.data);
     const ts = str(ev.timestamp);
-    if (ev.type === 'subagent.started' || ev.type === 'subagent.completed') continue; // metadata (pass 1)
+    if (ev.type === 'subagent.started' || ev.type === 'subagent.completed') continue;
     const stream = str(ev.agentId) ? subStream(str(ev.agentId)) : main;
     if (endedAt && (ev.type === 'user.message' || ev.type === 'assistant.message')) endedAt = undefined;
     if (ev.type === 'session.model_change') {
@@ -559,19 +416,14 @@ export function parseCopilotSession(
     } else if (ev.type === 'assistant.message') {
       assistantTurn(stream, d, ts);
     } else if (ev.type === 'session.context_changed') {
-      // The ONLY compaction signal Copilot writes. Other reasons for a context
-      // change are not compactions and stay skipped.
       if (str(d.reason) === 'compaction') pushCompaction(stream, ts);
     } else if (ev.type === 'session.shutdown') {
       shutdown = shutdownUsage(d);
       if (ts) endedAt = ts;
     }
-    // session.start (pass 1), system.message, session.info, hook.*, tool.*,
-    // permission.*, abort, and any unknown/new type are tolerated and skipped.
   }
 
-  // Tokens exist only at session level → attach to the last MAIN assistant turn
-  // (subagent turns carry no usage; Copilot reports no per-agent breakdown).
+  // Copilot records usage once per session, at shutdown.
   if (shutdown) {
     for (let i = main.events.length - 1; i >= 0; i--) {
       const e = main.events[i];
@@ -584,12 +436,11 @@ export function parseCopilotSession(
 
   const subagents: CopilotSubagent[] = [];
   for (const [agentId, s] of subStreams) {
-    if (s.events.length === 0) continue; // spawned but produced nothing — no run to show
+    if (s.events.length === 0) continue;
     const owner = taskOwnerById.get(agentId) ?? '';
     subagents.push({
       agentId,
       agentType: agentMetaById.get(agentId)?.agentType ?? '',
-      // '' when the spawning call is lost — renders detached, never mismatched.
       description: taskDescById.get(agentId) ?? '',
       ...(owner && owner !== agentId ? { parentAgentId: owner } : {}),
       events: s.events,
@@ -607,15 +458,10 @@ export function parseCopilotSession(
   };
 }
 
-
-/** Flatten a parsed session into canonical index rows for one file. Subagent
- *  events are included (same session, `is_sidechain` true) so their text is
- *  searchable under the session and `has_sidechain` flips on. */
 export function toCanonicalRows(session: CopilotSession, filePath: string): CanonicalRow[] {
   const all = [...session.events, ...session.subagents.flatMap((s) => s.events)];
   return all.map((e) => {
     if (e.type === 'system') {
-      // The synthetic compaction marker: a `compactions` cache row, not an event.
       return compactionRow({
         file_path: filePath,
         session_id: session.sessionId,

@@ -1,11 +1,3 @@
-/**
- * Session-fingerprint integration tests — the GET /api/sessions/:id/fingerprint
- * contract (data/fingerprint.ts): the probe live-stats the session's files, so
- * transcript growth flips the token with NO reindex; a brand-new subagent file
- * is invisible until a reindex pass records its `files` row (the documented
- * ≤ REINDEX_INTERVAL_MS blind spot), then flips it; unknown sessions 404.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -13,14 +5,12 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-fingerprint-'));
 const projectsDir = join(work, 'projects');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-
 
 const proj = join(projectsDir, 'enc-projF');
 const sessFile = join(proj, 'sessF.jsonl');
@@ -76,9 +66,6 @@ describe('GET /api/sessions/:id/fingerprint', () => {
     const second = await getFingerprint('sessF');
     expect(second.body.fingerprint).toBe(first.body.fingerprint);
 
-    // Append one event — size changes even when mtime lands in the same ms, so
-    // the assertion is timing-proof. Deliberately NO reindex() call here: the
-    // probe must see growth live, straight from disk.
     appendFileSync(
       sessFile,
       jsonl([
@@ -95,9 +82,6 @@ describe('GET /api/sessions/:id/fingerprint', () => {
   it('sees a brand-new subagent file only after a reindex records its files row', async () => {
     const before = await getFingerprint('sessF');
 
-    // A subagent transcript spawned mid-session: a new file the `files` table
-    // doesn't know yet, so the probe can't include it — the documented
-    // ≤ REINDEX_INTERVAL_MS blind spot.
     writeFileSync(
       join(subDir, 'agent-bbbb.jsonl'),
       jsonl([
@@ -107,8 +91,6 @@ describe('GET /api/sessions/:id/fingerprint', () => {
     const unchanged = await getFingerprint('sessF');
     expect(unchanged.body.fingerprint).toBe(before.body.fingerprint);
 
-    // The reindex pass discovers the file and keys it to sessF (via the events'
-    // session_id), which flips the fingerprint through the row-count prefix.
     await reindex();
     const after = await getFingerprint('sessF');
     expect(after.body.fingerprint).not.toBe(before.body.fingerprint);

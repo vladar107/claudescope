@@ -1,5 +1,3 @@
-/** Shared builders for test fixtures. */
-
 import { createHash } from 'node:crypto';
 import { utimesSync } from 'node:fs';
 import type { FakeRequest, FakeS3 } from './fake-s3.js';
@@ -9,7 +7,6 @@ export const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify
 export const ts = (s: number) => `2026-01-01T10:00:${String(s).padStart(2, '0')}.000Z`;
 export const at = (s: number) => `2026-08-01T09:00:${String(s).padStart(2, '0')}.000Z`;
 
-/** A Junie `SessionA2uxEvent` line at 2026-01-01T10:00:`sec`Z. */
 export const a2ux = (agentEvent: unknown, sec: number) => ({
   kind: 'SessionA2uxEvent',
   event: { state: 'IN_PROGRESS', agentEvent },
@@ -17,7 +14,6 @@ export const a2ux = (agentEvent: unknown, sec: number) => ({
 });
 
 let mtimeTick = Math.floor(Date.now() / 1000);
-/** Sets a strictly newer mtime than any earlier bump, so a change is always seen. */
 export const bumpMtime = (path: string): void => {
   mtimeTick += 2;
   utimesSync(path, mtimeTick, mtimeTick);
@@ -30,7 +26,6 @@ export async function until(cond: () => boolean): Promise<void> {
   if (!cond()) throw new Error('condition never held');
 }
 
-/** Hold the first request matching `match` until `release()`. */
 export function hold(fake: FakeS3, match: (r: FakeRequest) => boolean): { held: () => boolean; release: () => void } {
   let release!: () => void;
   const gate = new Promise<void>((r) => (release = r));

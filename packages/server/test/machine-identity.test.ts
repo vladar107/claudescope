@@ -1,10 +1,3 @@
-/**
- * The local identity on a filesystem without hard links: creation links a
- * staged file into place, and when the link is refused (EPERM, ENOTSUP,
- * EXDEV) it must still create the identity exactly once instead of failing
- * every start.
- */
-
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { tmpdir } from 'node:os';

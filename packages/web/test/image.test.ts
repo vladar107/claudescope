@@ -30,8 +30,6 @@ describe('extractImage', () => {
   });
 
   it('rejects a base64 source whose media_type is not an image', () => {
-    // Transcript content is untrusted: the base64 branch used to interpolate
-    // media_type verbatim, so a poisoned block yielded `data:text/html;base64,…`.
     const b64 = (media_type: string) => ({
       type: 'image',
       source: { type: 'base64', media_type, data: 'PHNjcmlwdD4x' },

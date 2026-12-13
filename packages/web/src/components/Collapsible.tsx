@@ -1,26 +1,14 @@
 import { useState, type ReactNode } from 'react';
 import { ChevronRight } from 'lucide-react';
 
-/**
- * Generic collapsible panel used as the shell for tool and thinking blocks.
- * Uncontrolled by default (`defaultOpen`); pass `open` + `onToggle` to control.
- */
 export interface CollapsibleProps {
-  /** Bold title in the header. */
   title: ReactNode;
-  /** Optional secondary text (e.g. tool id), shown muted/mono. */
   subtitle?: ReactNode;
-  /** Optional leading icon/glyph. */
   icon?: ReactNode;
-  /** Extra header content rendered right-aligned (chips, badges, status). */
   headerExtra?: ReactNode;
-  /** Initial open state when uncontrolled. */
   defaultOpen?: boolean;
-  /** Controlled open state. */
   open?: boolean;
-  /** Controlled toggle handler. */
   onToggle?: (open: boolean) => void;
-  /** Extra className(s) on the root (e.g. variant modifiers). */
   className?: string;
   children: ReactNode;
 }

@@ -1,11 +1,3 @@
-/**
- * Test-side reader of a sync bucket held by the fake S3 server: decrypts and
- * parses a machine's manifest, reassembles a file from its segments (checking
- * every segment's and the whole file's sha256), and decrypts every object for
- * leak scans. Independent of the upload code on purpose; only the format and
- * envelope primitives are shared.
- */
-
 import { createHash } from 'node:crypto';
 import { open, type SyncKeys } from '../src/sync/envelope.js';
 import {
@@ -26,7 +18,6 @@ type Objects = Map<string, FakeObject>;
 const objectsOf = (bucket: FakeS3 | Objects): Objects => (bucket instanceof Map ? bucket : bucket.objects);
 const sha256 = (data: Uint8Array): string => createHash('sha256').update(data).digest('hex');
 
-/** `machineId`'s manifest, decrypted and parsed; undefined when there is none. Throws when it does not read. */
 function readManifest(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: string): Manifest | undefined {
   const obj = objectsOf(bucket).get(manifestKey(machineId));
   if (!obj) return undefined;
@@ -35,21 +26,18 @@ function readManifest(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: strin
   return parsed.manifest;
 }
 
-/** Like {@link readManifest}, but a missing manifest throws. */
 export function requireManifest(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: string): Manifest {
   const m = readManifest(bucket, keys, machineId);
   if (!m) throw new Error(`no manifest for ${machineId}`);
   return m;
 }
 
-/** The manifest entry at `relPath` (optionally of one agent); throws when absent. */
 export function fileEntry(manifest: Manifest, relPath: string, agent?: string): ManifestFile {
   const f = manifest.files.find((x) => x.relPath === relPath && (agent === undefined || x.agent === agent));
   if (!f) throw new Error(`no manifest entry ${agent ?? '*'}:${relPath}`);
   return f;
 }
 
-/** A file's bytes, reassembled from its segments; every segment and the whole are hash-checked. */
 export function reassemble(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: string, file: ManifestFile): Buffer {
   const objects = objectsOf(bucket);
   const parts = file.segments.map((seg, index) => {
@@ -70,21 +58,12 @@ export function reassemble(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: 
 
 interface DecryptedObject {
   key: string;
-  /** Plaintext (`bucket.json` as stored); null when the object opens with none of the AADs tried. */
   plaintext: Buffer | null;
-  /** The stored bytes. */
   raw: Buffer;
 }
 
-/** How far to search for the index of a segment no manifest references. */
 const MAX_ORPHAN_INDEX = 1024;
 
-/**
- * Every object in the bucket, decrypted. A referenced segment opens with its
- * manifest index; an unreferenced one is tried against indexes up to
- * {@link MAX_ORPHAN_INDEX}. Objects that open with nothing come back with a
- * null plaintext, so a leak scan can still look at their raw bytes.
- */
 function decryptAll(bucket: FakeS3 | Objects, keys: SyncKeys): DecryptedObject[] {
   const objects = objectsOf(bucket);
   const indexOf = new Map<string, number>();
@@ -95,9 +74,7 @@ function decryptAll(bucket: FakeS3 | Objects, keys: SyncKeys): DecryptedObject[]
       for (const f of readManifest(objects, keys, m[1]!)?.files ?? []) {
         f.segments.forEach((s, i) => indexOf.set(segmentKey(m[1]!, s.id), i));
       }
-    } catch {
-      /* an unreadable manifest is reported as such below */
-    }
+    } catch {}
   }
   const out: DecryptedObject[] = [];
   for (const [key, { body }] of objects) {
@@ -128,13 +105,10 @@ function decryptOne(key: string, body: Buffer, keys: SyncKeys, indexOf: Map<stri
         if (p) return p;
       }
     }
-  } catch {
-    /* a key that is not a valid machine or segment key */
-  }
+  } catch {}
   return null;
 }
 
-/** All decrypted plaintexts (raw bytes for objects that do not open) joined, for substring leak checks. */
 export function bucketText(bucket: FakeS3 | Objects, keys: SyncKeys): string {
   return decryptAll(bucket, keys)
     .map((o) => (o.plaintext ?? o.raw).toString('utf8'))

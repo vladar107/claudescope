@@ -1,20 +1,3 @@
-/**
- * rebuildIndex() integration test — the danger-zone discard-and-rebuild path
- * (data/index.ts) and its POST /api/index/rebuild endpoint.
- *
- * Covers the bug-prone edges: the rebuilt index must contain the SAME sessions
- * (the DuckDB file is a derived cache), ready must flip false→true around the
- * rebuild with dataVersion advanced, pricing must apply PROSPECTIVELY (a rate
- * change re-prices history only on rebuild, never on an incremental pass), a
- * reindex() during the rebuild must coalesce onto it (not race the closed
- * connection), and the endpoint must 409 while a rebuild is in flight.
- *
- * Determinism: rebuildIndex() sets `rebuilding` and clears `ready`
- * synchronously when nothing is in flight, so mid-flight states are asserted
- * without sleeps; pricing rewrites bump mtime explicitly (loadPricing is
- * mtime-cached).
- */
-
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -23,7 +6,6 @@ import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 import { bumpMtime } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-rebuild-'));
 const projectsDir = join(work, 'projects');
 const pricingPath = join(work, 'pricing.json');
@@ -32,36 +14,27 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.PRICING_PATH = pricingPath;
-process.env.FETCHED_PRICING_PATH = join(work, 'pricing.fetched.json'); // absent → base only
+process.env.FETCHED_PRICING_PATH = join(work, 'pricing.fetched.json');
 process.env.PRICING_REFRESH_INTERVAL_MS = '0';
 
-
-/** Exact-id rates so the expected cost is a closed-form number. */
 const RATES_V1 = {
   schemaVersion: 4,
   models: { 'claude-opus-4-8': { input: 10, output: 20, cacheWrite: 0, cacheRead: 0 } },
   default: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 },
 };
-/** 10x the v1 rates — a rebuild must re-price history to these. */
 const RATES_V2 = {
   schemaVersion: 4,
   models: { 'claude-opus-4-8': { input: 100, output: 200, cacheWrite: 0, cacheRead: 0 } },
   default: { input: 0, output: 0, cacheWrite: 0, cacheRead: 0 },
 };
-// sessX: 1000 in + 500 out → v1 (1000*10 + 500*20)/1e6 = 0.02; v2 = 0.2.
 const COST_V1 = 0.02;
 const COST_V2 = 0.2;
 
-/**
- * Force a strictly-increasing mtime so loadPricing's mtime-keyed cache busts
- * even when two rewrites land in the same millisecond (pricing.test.ts idiom).
- */
 const writePricing = (config: unknown): void => {
   writeFileSync(pricingPath, `${JSON.stringify(config, null, 2)}\n`);
   bumpMtime(pricingPath);
 };
 
-/** Two small Claude sessions in one project (session-set snapshot fodder). */
 function writeFixtures(): void {
   const proj = join(projectsDir, 'enc-rebuild');
   mkdirSync(proj, { recursive: true });
@@ -123,18 +96,17 @@ describe('rebuildIndex()', () => {
     expect(idsBefore).toEqual(['sessX', 'sessY']);
 
     const p = data.rebuildIndex();
-    // With nothing in flight, the rebuild flags flip synchronously.
     expect(data.isRebuildInFlight()).toBe(true);
     expect(data.isIndexReady()).toBe(false);
 
     const res = await p;
-    expect(res.reindexed).toBeGreaterThan(0); // an empty files table reloads everything
+    expect(res.reindexed).toBeGreaterThan(0);
     expect(data.isRebuildInFlight()).toBe(false);
 
     const after = (await get('/api/health')).json();
     expect(after.ready).toBe(true);
     expect(after.dataVersion).not.toBe(before.dataVersion);
-    expect(await sessionIds()).toEqual(idsBefore); // derived cache — same content
+    expect(await sessionIds()).toEqual(idsBefore);
   });
 
   it('re-prices history at the current rates on rebuild, but NOT on an incremental pass', async () => {
@@ -142,23 +114,19 @@ describe('rebuildIndex()', () => {
 
     writePricing(RATES_V2);
 
-    // Incremental pass: no file changed, so no event rows are re-stamped —
-    // pricing changes are prospective.
     const re = await app.inject({ method: 'POST', url: '/api/reindex' });
     expect(re.statusCode).toBe(200);
     expect(re.json().reindexed).toBe(0);
     expect(await costOf('sessX')).toBeCloseTo(COST_V1, 6);
 
-    // Rebuild: every event reloads through the cost expression → new rates.
     await data.rebuildIndex();
     expect(await costOf('sessX')).toBeCloseTo(COST_V2, 6);
   });
 
   it('coalesces a reindex() called while the rebuild is in flight', async () => {
-    const p = data.rebuildIndex(); // occupies the shared in-flight slot synchronously
-    const r = data.reindex(); // must join the rebuild, not race the closed connection
+    const p = data.rebuildIndex();
+    const r = data.reindex();
     const [rebuildRes, reindexRes] = await Promise.all([p, r]);
-    // Joining resolves to the SAME response object — proof of coalescing.
     expect(reindexRes).toBe(rebuildRes);
     expect(data.isIndexReady()).toBe(true);
   });
@@ -166,7 +134,7 @@ describe('rebuildIndex()', () => {
 
 describe('POST /api/index/rebuild', () => {
   it('409s while a rebuild is in flight, 202s otherwise, and recovers to ready', async () => {
-    const p = data.rebuildIndex(); // rebuilding=true synchronously
+    const p = data.rebuildIndex();
     const conflict = await app.inject({ method: 'POST', url: '/api/index/rebuild' });
     expect(conflict.statusCode).toBe(409);
     expect(conflict.json()).toMatchObject({ error: expect.stringContaining('progress') });
@@ -176,8 +144,6 @@ describe('POST /api/index/rebuild', () => {
     expect(accepted.statusCode).toBe(202);
     expect(accepted.json()).toEqual({ started: true });
 
-    // The endpoint's rebuild runs in the background — drain it, then the index
-    // must be fully queryable again.
     await vi.waitFor(
       () => {
         expect(data.isRebuildInFlight()).toBe(false);

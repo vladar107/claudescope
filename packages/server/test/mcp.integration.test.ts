@@ -1,14 +1,3 @@
-/**
- * MCP server integration tests.
- *
- * Boots the real Fastify app on an ephemeral port against a synthetic fixture
- * (the same pattern as api.integration.test.ts), then exercises the MCP tools
- * end-to-end through an SDK client over an in-memory transport — covering the
- * agent-facing edges: plain (unescaped) search snippets, windowing + tool-payload
- * truncation flowing through get_session, and the not-ready degradation while
- * the index builds. The SDK itself is not under test.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -18,14 +7,12 @@ import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-mcp-'));
 const projectsDir = join(work, 'projects');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-
 
 function writeFixtures(): void {
   const projA = join(projectsDir, 'enc-projA');
@@ -49,7 +36,6 @@ let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
 let client: Client;
 
-/** Wire an MCP client to a server whose ApiClient targets `baseUrl`. */
 async function connectMcp(baseUrl: string): Promise<Client> {
   const { createMcpServer } = await import('../src/agent/mcp.js');
   const { ApiClient } = await import('../src/agent/api-client.js');
@@ -107,11 +93,9 @@ describe('claudescope mcp tools', () => {
     const text = toolText(res);
     expect(text).toContain('sessM');
     expect(text).toContain('uuid u1');
-    // format=plain: the raw `<here>` survives, no HTML escaping or <mark> wrapping.
     expect(text).toContain('<here>');
     expect(text).not.toContain('<mark>');
     expect(text).not.toContain('&lt;');
-    // hits are framed as recorded, untrusted history (prompt-injection mitigation).
     expect(text.startsWith('Recorded transcript history follows.')).toBe(true);
     expect(text).toContain('----- begin recorded transcript -----');
     expect(text).toContain('----- end recorded transcript -----');
@@ -135,11 +119,9 @@ describe('claudescope mcp tools', () => {
       arguments: { sessionId: 'sessM', maxToolChars: 100 },
     });
     const text = toolText(res);
-    // The 5000-char tool result is capped, with the explicit truncation marker.
     expect(text).toContain('[truncated,');
     expect(text).not.toContain('R'.repeat(200));
     expect(text).toMatch(/Turns 1–\d+ of \d+/u);
-    // get_session is always framed as recorded, untrusted history.
     expect(text.startsWith('Recorded transcript history follows.')).toBe(true);
     expect(text).toContain('----- begin recorded transcript -----');
     expect(text).toContain('----- end recorded transcript -----');
@@ -165,7 +147,7 @@ describe('claudescope mcp tools', () => {
     const c = await connectMcp(`http://127.0.0.1:${port}`);
     try {
       const res = await client.callTool({ name: 'list_projects', arguments: {} });
-      expect(toolText(res)).not.toContain('still building'); // control: ready server answers
+      expect(toolText(res)).not.toContain('still building');
       const notReadyRes = await c.callTool({ name: 'list_projects', arguments: {} });
       expect(toolText(notReadyRes)).toContain('still building');
     } finally {

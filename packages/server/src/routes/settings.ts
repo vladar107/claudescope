@@ -1,10 +1,3 @@
-/**
- * Settings API: read the effective configuration (with per-key provenance)
- * and persist edits to `~/.claudescope/settings.json`. Live-applicable
- * changes take effect immediately — a source-dir change kicks a reindex pass,
- * an interval change re-arms the poller.
- */
-
 import { existsSync } from 'node:fs';
 import type { FastifyInstance } from 'fastify';
 import type {
@@ -36,7 +29,6 @@ import { rearmTimer, requestPass } from '../indexer-lifecycle.js';
 import { rearmSyncTimers } from '../sync/scheduler.js';
 import { contractHome } from '../util/paths.js';
 
-/** Contract the home dir in path values for display; pass others through. */
 function displayValue(kind: SettingDef['kind'], v: SettingValue): SettingValue {
   return kind === 'path' && typeof v === 'string' ? contractHome(v) : v;
 }
@@ -62,7 +54,6 @@ function buildSettingsResponse(): SettingsResponse {
     return row;
   });
 
-  // Infra frozen at boot — shown for transparency, changed via env/CLI only.
   const readOnlyDefs: { key: string; label: string; envVar?: string; value: string | number }[] = [
     { key: 'port', label: 'Port', envVar: 'PORT', value: PORT },
     {
@@ -108,7 +99,6 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
       return;
     }
 
-    // Normalize path strings before validating/saving.
     const patch: Record<string, unknown> = {};
     for (const [key, value] of Object.entries(set)) {
       patch[key] = typeof value === 'string' ? value.trim() : value;
@@ -120,8 +110,6 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
       return;
     }
 
-    // Snapshot the pre-save effective values so we only live-apply on REAL
-    // change (a save that is shadowed by an env var must not kick a reindex).
     const before = new Map(SETTING_DEFS.map((d) => [d.key, resolveSetting(d.key).value]));
     saveSettings(patch as Partial<Record<SettingKey, SettingValue | null>>);
 
@@ -134,7 +122,6 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
       if (!def) continue;
       applied.push({ key, live: def.live });
       if (before.get(def.key) !== resolveSetting(def.key).value) {
-        // A machine rename lands in the `machines` table on the next pass.
         if (def.group === 'sources' || def.group === 'sync') sourcesChanged = true;
         if (def.key === 'reindexIntervalMs') intervalChanged = true;
         if (def.key === 'syncPushIntervalMs' || def.key === 'syncPullIntervalMs' || def.key === 'syncDownload') {
@@ -146,7 +133,6 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
     if (intervalChanged) rearmTimer();
     if (syncTimersChanged) rearmSyncTimers();
     if (sourcesChanged) {
-      // Fire and forget: the pass surfaces through /api/health + dataVersion.
       requestPass().catch((err) => app.log.warn({ err }, 'post-settings reindex failed'));
     }
 

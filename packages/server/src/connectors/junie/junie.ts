@@ -1,16 +1,3 @@
-/**
- * JetBrains Junie connector.
- *
- * Source layout: `~/.junie/sessions/index.jsonl` (one line per session) plus
- * `~/.junie/sessions/session-<id>/events.jsonl` (the transcript). Junie's
- * transcript is an event-sourced UI render stream, not a per-row conversation,
- * so — like the Codex connector — `prepare()` normalizes a session to a
- * canonical NDJSON (in TS, via {@link parseSession}/{@link toCanonicalRows}) and
- * `eventsProjectionSql` reads that 1:1. The indexer/FTS/cost stay shared.
- *
- * STRICTLY READ-ONLY with respect to ~/.junie — files are only ever read.
- */
-
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
@@ -29,11 +16,6 @@ import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('junie');
 
-/**
- * One `DiscoveredFile` per session listed in `index.jsonl`, pointing at that
- * session's `events.jsonl`. Reading from the index (rather than walking dirs)
- * mirrors how Junie itself enumerates sessions and skips stray subdirectories.
- */
 function discover(root: SourceRoot): DiscoveredFile[] {
   const sessionsDir = root.path;
   const indexPath = join(sessionsDir, 'index.jsonl');
@@ -41,7 +23,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
   try {
     raw = readFileSync(indexPath, 'utf8');
   } catch {
-    return []; // Junie not installed / no sessions — nothing to index
+    return [];
   }
   const out: DiscoveredFile[] = [];
   for (const line of raw.split('\n')) {
@@ -53,22 +35,16 @@ function discover(root: SourceRoot): DiscoveredFile[] {
     } catch {
       continue;
     }
-    // sessionId is used to build a filesystem path, so reject anything from a
-    // poisoned index.jsonl that could escape the sessions dir (separators or a
-    // traversal segment). Real Junie ids are a single plain `session-…` segment.
     if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') continue;
     const full = join(sessionsDir, sessionId, 'events.jsonl');
     try {
       const st = statSync(full);
       out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-    } catch {
-      /* session dir without an events.jsonl yet; ignore */
-    }
+    } catch {}
   }
   return out;
 }
 
-/** Normalize a session to canonical NDJSON the projection will read. */
 async function prepare(filePath: string): Promise<void> {
   const session = parseSession(filePath);
   const rows = session ? toCanonicalRows(session, filePath) : [];
@@ -79,7 +55,6 @@ function eventsProjectionSql(filePath: string): string {
   return canonicalProjectionSql(cache.path(filePath), { provider: false });
 }
 
-/** Junie has an explicit session title (taskName); no PR links. */
 function auxProjections(filePath: string): AuxProjections {
   if (!existsSync(cache.path(filePath))) return {};
   return { titles: titlesProjectionSql(cache.path(filePath)) };
@@ -90,18 +65,11 @@ async function loadSession(_sessionId: string, paths: string[]): Promise<Session
   return { mainEvents, subagents: [] };
 }
 
-/**
- * Junie's global, user-authored instruction file: `~/.junie/AGENTS.md`. Junie's
- * per-project memory (`<repo>/.junie/memory/`) is repo-local and intentionally
- * OUT OF SCOPE — surfacing it would require reading arbitrary user project
- * directories, violating the home-dir-only invariant (see plan 0014); hence no
- * `projectMemory`. Returns `[]` when the file is absent.
- */
 function globalMemory(): MemorySource[] {
   const agentsPath = join(junieHome(), 'AGENTS.md');
   try {
     const markdown = readFileSync(agentsPath, 'utf8');
-    if (!markdown.trim()) return []; // empty file → no memory
+    if (!markdown.trim()) return [];
     return [
       {
         provenance: 'user-authored',
@@ -113,17 +81,10 @@ function globalMemory(): MemorySource[] {
       },
     ];
   } catch {
-    return []; // no global instruction file — a normal, first-class empty state
+    return [];
   }
 }
 
-/**
- * A session's `events.jsonl` reads nothing else from its dir (pasted images
- * live under `~/.junie`, outside the sessions root, and are not synced). Its
- * title, `projectDir`, and start time come from the shared `index.jsonl`
- * ({@link discover} enumerates sessions from it too), uploaded filtered to the
- * selected sessions' lines.
- */
 const sync: SyncFiles = {
   companions: () => [],
   sharedFiles: (root) => sharedFileAt(root, 'index.jsonl'),
@@ -141,7 +102,6 @@ const sync: SyncFiles = {
 export const junieConnector: AgentConnector = {
   id: 'junie',
   label: 'Junie',
-  // Resolved per access so a settings.json change applies without a restart.
   get sourceDir() {
     return junieSessionsDir();
   },
@@ -158,7 +118,6 @@ export const junieConnector: AgentConnector = {
   mcpServers: junieMcpServers,
   hooks: junieHooks,
   plugins: juniePlugins,
-  // Junie CLI resumes by id; it has no command-line fork, so resume only.
   harnessConfig: () => [
     g('instructions', join(junieHome(), 'AGENTS.md')),
     p('instructions', '.junie/AGENTS.md'),

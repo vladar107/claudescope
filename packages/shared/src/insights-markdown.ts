@@ -1,10 +1,3 @@
-/**
- * Render per-harness insights (GET /api/analytics/insights) to Markdown,
- * shared by the `claudescope insights` CLI, the MCP tool and the web "Copy as
- * Markdown" button. Session titles and details are masked with `redactText`,
- * since the output usually lands in an agent's context.
- */
-
 import type { InsightFinding, InsightsResponse } from './api.js';
 import { redactText } from './redact.js';
 

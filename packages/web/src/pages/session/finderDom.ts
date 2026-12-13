@@ -1,13 +1,5 @@
-/**
- * DOM layer for the in-session finder: highlight the active match inside a
- * single (already-revealed) block using the CSS Custom Highlight API, and
- * scroll it into view. Scoped to one block, so it stays cheap regardless of how
- * many matches exist across the transcript.
- */
-
 import type { FinderMatch } from './search.js';
 
-// The CSS Custom Highlight API isn't in every TS lib; access it defensively.
 interface HighlightRegistry {
   set(name: string, highlight: unknown): void;
   delete(name: string): void;
@@ -22,7 +14,6 @@ function makeHighlight(ranges: Range[]): unknown {
   return new Ctor(...ranges);
 }
 
-/** Every (case-insensitive) occurrence of `query` within `root`, in order. */
 function collectRanges(root: HTMLElement, query: string): Range[] {
   const q = query.trim().toLowerCase();
   const ranges: Range[] = [];
@@ -52,7 +43,6 @@ function collectRanges(root: HTMLElement, query: string): Range[] {
   return ranges;
 }
 
-/** Remove all finder highlights. */
 export function clearHighlights(): void {
   const reg = registry();
   if (!reg) return;
@@ -60,14 +50,6 @@ export function clearHighlights(): void {
   reg.delete('cs-find-active');
 }
 
-/**
- * Highlight the active match within its block and scroll it into view. Tints
- * all occurrences in that block, emphasizing the active one. Best-effort: any
- * DOM/Range error is swallowed so the finder can never crash the page.
- *
- * Returns true once the match was found and highlighted, so callers can stop
- * retrying (the block may not be in the DOM yet under progressive mounting).
- */
 export function highlightMatchInBlock(
   container: HTMLElement,
   match: FinderMatch,
@@ -89,7 +71,6 @@ export function highlightMatchInBlock(
     active.startContainer.parentElement?.scrollIntoView({ block: 'center', behavior: 'smooth' });
     return true;
   } catch {
-    /* never let the finder crash the reader */
     return false;
   }
 }

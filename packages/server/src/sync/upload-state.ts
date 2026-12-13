@@ -1,16 +1,3 @@
-/**
- * Local, owner-only state of sync pushes: one file per (endpoint, bucket,
- * machine) under `<CLAUDESCOPE_HOME>/sync/`. It caches the last remote
- * manifest this machine read or wrote (plaintext, with its ETag, so a push
- * can fetch the manifest conditionally) and the segment GC map.
- *
- * The file is advisory. A missing or torn file loads as empty state, which
- * only weakens protection: without a cached manifest a 404 reads as a first
- * push instead of a deleted manifest, and without the GC map unreferenced
- * segments wait for the next orphan sweep. Nothing is ever deleted because
- * state was lost.
- */
-
 import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
@@ -19,51 +6,20 @@ import { isSegmentId, parseManifest, type Manifest } from './format.js';
 import type { GcState } from './upload-plan.js';
 
 export interface UploadState {
-  /** ETag of the remote manifest {@link manifest} was read from or written as. */
   etag?: string;
-  /**
-   * Fingerprint of the keys {@link manifest} was verified or sealed with. A
-   * 304 proves only that the bucket still holds those bytes, not that the
-   * current keys open them, so the ETag is sent only under these keys.
-   */
   keyId?: string;
-  /** The last remote manifest this machine verified or committed, as plaintext. */
   manifest?: Manifest;
   gc: GcState;
-  /** When the last orphan sweep listed this machine's `seg/` prefix. */
   lastSweepAt?: number;
-  /**
-   * Set before the first segment PUT and cleared when the manifest commits;
-   * while set, the next pass sweeps for orphans.
-   */
   interrupted?: boolean;
-  /**
-   * The `seq` of a manifest PUT whose outcome this state has not recorded yet.
-   * A remote manifest at this seq is this install's own commit, not a clone's.
-   */
   pendingSeq?: number;
-  /**
-   * The plaintext of each filtered shared file as last uploaded, keyed by
-   * `<agent>/<root>/<relPath>`. Valid only while its sha256 matches the
-   * manifest entry; otherwise the push reads the copy back from the bucket.
-   */
   sharedCache: Record<string, { sha256: string; content: string }>;
-  /**
-   * The highest `seq` this machine reached before a purge. Readers refuse a
-   * manifest below the `seq` they applied, so the next push continues above it.
-   */
   seqFloor?: number;
 }
 
-/** Owner-only dir of sync state: push state, keys, credentials, prefs, and status. */
 export const SYNC_STATE_DIR = join(CLAUDESCOPE_HOME, 'sync');
-/** A temp file of an atomic write of `<file>`: `<file>.<pid>.<8 hex>.tmp`. */
 const TEMP_FILE_RE = /^(.+)\.(\d+)\.[0-9a-f]{8}\.tmp$/;
 
-/**
- * Endpoints differing only by a path, trailing slash, or letter case name one
- * target: they share push state and keys.
- */
 export function normalizeEndpoint(endpoint: string): string {
   try {
     return new URL(endpoint).origin;
@@ -72,7 +28,6 @@ export function normalizeEndpoint(endpoint: string): string {
   }
 }
 
-/** The state file of pushes from `machineId` to `target`. */
 export function uploadStatePath(target: { endpoint: string; bucket: string }, machineId: string): string {
   const id = createHash('sha256')
     .update(`${normalizeEndpoint(target.endpoint)}\n${target.bucket}\n${machineId}`)
@@ -89,12 +44,6 @@ function isNonNegative(v: unknown): v is number {
   return typeof v === 'number' && Number.isFinite(v) && v >= 0;
 }
 
-/**
- * Read the state at `path`. A missing, unreadable, or unparseable file is
- * empty state; fields that fail validation are dropped one by one (a manifest
- * goes through the same strict parser as a downloaded one, and takes its ETag
- * with it).
- */
 export function loadUploadState(path: string): UploadState {
   sweepTempFiles(path);
   let raw: unknown;
@@ -141,11 +90,6 @@ export function loadUploadState(path: string): UploadState {
   return state;
 }
 
-/**
- * Remove temp files an atomic write of `path` (`<path>.<pid>.<8 hex>.tmp`)
- * left behind when its process died mid-write. A temp file of a live process
- * other than this one is left alone unless `anyPid` is set.
- */
 export function sweepTempFiles(path: string, opts: { anyPid?: boolean } = {}): void {
   const dir = dirname(path);
   let names: string[];
@@ -161,9 +105,7 @@ export function sweepTempFiles(path: string, opts: { anyPid?: boolean } = {}): v
     if (!opts.anyPid && pid !== process.pid && isAlive(pid)) continue;
     try {
       unlinkSync(join(dir, name));
-    } catch {
-      /* already gone, or not ours to remove */
-    }
+    } catch {}
   }
 }
 
@@ -176,10 +118,6 @@ function isAlive(pid: number): boolean {
   }
 }
 
-/**
- * Write the state owner-only, through a temp file renamed into place.
- * `state` may be passed already serialized (`JSON.stringify(state)`).
- */
 export function saveUploadState(path: string, state: UploadState | string): void {
   ensureStateDir();
   ensureStateDir(dirname(path));
@@ -191,9 +129,7 @@ export function saveUploadState(path: string, state: UploadState | string): void
   } catch (err) {
     try {
       unlinkSync(tmp);
-    } catch {
-      /* the temp file may never have been created */
-    }
+    } catch {}
     throw err;
   }
 }

@@ -1,15 +1,4 @@
 #!/bin/sh
-# Action `install-keys`: bind the plugin's actions in herdr's config.toml. herdr
-# 0.9.5 lets a plugin declare no keys, so this writes them on the user's
-# request, inside a marked block that a re-run replaces in place. Nothing
-# outside the block is touched. The config is often a symlink into a dotfiles
-# repo, so it is edited through the link, never replaced.
-#
-# `--build` is the manifest's [[build]] hook: it runs once at `herdr plugin
-# install` (and again on every update, which reinstalls) with no herdr runtime
-# env, so the state and config dirs are derived, the outcome is printed (a
-# notification may not be deliverable yet), it always exits 0 so it can never
-# fail an install, and a marker in the state dir keeps updates from rebinding.
 CSH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$CSH_BIN/lib.sh"
@@ -20,8 +9,6 @@ END='# <<< claudescope herdr plugin keys <<<'
 BUILD=0
 [ "${1:-}" = --build ] && BUILD=1
 
-# say <message>: a notification; at build time also stdout, which is what the
-# install shows.
 say() {
   [ "$BUILD" = 1 ] && printf '%s\n' "$1"
   csh_toast "$1"
@@ -50,13 +37,10 @@ fi
 marker=$state/keys-installed
 env_file=$(csh_env_file)
 
-# valid_key <key>: only characters a herdr key name uses; the value ends up
-# inside a TOML string.
 valid_key() {
   printf '%s' "$1" | grep -Eq '^[A-Za-z0-9+_$/?-]+$'
 }
 
-# is_default <key>: herdr's own default bindings.
 is_default() {
   id_k=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
   case $id_k in
@@ -66,8 +50,6 @@ is_default() {
   return 1
 }
 
-# bound_outside <key> <file>: is the key bound by a `key = "…"` line in the file,
-# or listed in <file>.keys (the values of the `[keys]` table: builtin remaps)?
 bound_outside() {
   bo_k=$(printf '%s' "$1" | tr '[:upper:]' '[:lower:]')
   {
@@ -77,14 +59,11 @@ bound_outside() {
   } | tr '[:upper:]' '[:lower:]' | grep -Fxq -- "$bo_k"
 }
 
-# keys_table <file>: the lines of the `[keys]` table, header excluded.
 keys_table() {
   sed -n -e '/^[[:space:]]*\[[[:space:]]*keys[[:space:]]*\][[:space:]]*\(#.*\)\{0,1\}$/,/^[[:space:]]*\[/p' "$1" |
     sed -e '1d' -e '/^[[:space:]]*\[/d'
 }
 
-# keys_table_values <file>: every quoted string value assigned in the `[keys]`
-# table (`action = "key"` or `action = ["k1", "k2"]`), one per line.
 keys_table_values() {
   keys_table "$1" | sed -e '/^[[:space:]]*#/d' -e 's/[[:space:]]#.*$//' -e 's/^[^=]*=//' |
     {
@@ -92,8 +71,6 @@ keys_table_values() {
     } | sed -e 's/^.//' -e 's/.$//'
 }
 
-# defines_keys_command_inline <file>: does the config define keys.command in a
-# way that makes an appended `[[keys.command]]` invalid TOML?
 defines_keys_command_inline() {
   keys_table "$1" | grep -Eq '^[[:space:]]*"?command"?[[:space:]]*=' && return 0
   sed -n -e '/^[[:space:]]*\[/q' -e p "$1" |
@@ -101,7 +78,6 @@ defines_keys_command_inline() {
   grep -Eq '^[[:space:]]*\[[[:space:]]*"?keys"?[[:space:]]*\.[[:space:]]*"?command"?[[:space:]]*\][[:space:]]*(#.*)?$' "$1"
 }
 
-# env_key <ENV_NAME> <default>: the key from the plugin's .env, else the default.
 env_key() {
   ek_v=$(csh_env_value "$1" "$env_file") || ek_v=$2
   if ! valid_key "$ek_v"; then
@@ -132,11 +108,8 @@ if [ -e "$cfg" ]; then
 else
   : >"$tmp/orig"
 fi
-# A CRLF file: every scan reads a copy without the CRs; the bytes written back
-# come from the original.
 tr -d '\r' <"$tmp/orig" >"$tmp/scan"
 
-# Split the config around an existing block.
 begin_n=$(grep -nFx -- "$BEGIN" "$tmp/scan" | head -n 1 | cut -d: -f1)
 end_n=$(grep -nFx -- "$END" "$tmp/scan" | head -n 1 | cut -d: -f1)
 if [ -n "$begin_n" ] && [ -n "$end_n" ] && [ "$begin_n" -lt "$end_n" ]; then
@@ -161,10 +134,8 @@ if defines_keys_command_inline "$tmp/outside"; then
 fi
 keys_table_values "$tmp/outside" >"$tmp/outside.keys"
 
-# Pick the keys that are free; name the others.
 bound='' skipped=''
 : >"$tmp/block"
-# add_key <key> <action> <description>
 add_key() {
   if is_default "$1"; then
     skipped="$skipped${skipped:+, }$1 (herdr default)"
@@ -207,7 +178,7 @@ fi
 
 mkdir -p "$state" "$(dirname -- "$cfg")" || exit 0
 bak=$state/config.toml.bak
-# The first backup is the user's own file: a retry must never replace it.
+# A retry must preserve the user's original backup.
 if [ "$existed" = 1 ] && [ ! -e "$bak" ]; then
   if ! cat "$tmp/orig" >"$bak"; then
     rm -f "$bak"

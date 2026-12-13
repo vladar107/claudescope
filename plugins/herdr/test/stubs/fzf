@@ -1,8 +1,4 @@
 #!/bin/sh
-# Stub fzf (real fzf needs a TTY): logs its argv, then takes the next answer
-# `key|session-id` from $STUB_FZF_ANSWERS and prints what fzf would — the
-# --expect key line (when asked for) and the row whose field 1 is that id.
-# No answers left → exit 130, as for Esc.
 {
   printf 'fzf'
   for a; do printf ' <%s>' "$a"; done

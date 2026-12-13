@@ -4,7 +4,6 @@ import { ClampedText } from './ClampedText.js';
 import { MAX_DIAGRAM_CHARS } from './limits.js';
 
 export interface MermaidBlockProps {
-  /** Mermaid source, already stripped of the markdown fence. */
   code: string;
 }
 
@@ -15,17 +14,11 @@ type RenderState =
 
 let renderSequence = 0;
 
-/** Keep arbitrary parser errors short and single-line in the transcript UI. */
 function readableError(error: unknown): string {
   const raw = error instanceof Error ? error.message : String(error);
   return raw.replace(/\s+/g, ' ').trim().slice(0, 240) || 'Unknown rendering error';
 }
 
-/**
- * Lazy, local Mermaid renderer. Transcript text never leaves the browser;
- * strict mode plus the app CSP keep diagram-authored HTML, scripts, links, and
- * remote resources from becoming an active-content escape hatch.
- */
 export function MermaidBlock({ code }: MermaidBlockProps) {
   const { resolvedTheme } = useTheme();
   const [state, setState] = useState<RenderState>(() =>
@@ -59,8 +52,7 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
           maxTextSize: MAX_DIAGRAM_CHARS,
           theme: resolvedTheme === 'dark' ? 'dark' : 'default',
         });
-        // Mermaid's renderers look up their temporary SVG through `document`,
-        // so the container must be connected while layout is calculated.
+        // Mermaid measures temporary elements in the live document.
         const staging = document.createElement('div');
         staging.setAttribute('aria-hidden', 'true');
         Object.assign(staging.style, {
@@ -113,8 +105,6 @@ export function MermaidBlock({ code }: MermaidBlockProps) {
       className="tv-mermaid tv-mermaid__svg"
       role="img"
       aria-label="Mermaid diagram"
-      // Mermaid generated this SVG under strict mode; raw transcript HTML is
-      // never passed through to this sink.
       dangerouslySetInnerHTML={{ __html: state.svg }}
     />
   );

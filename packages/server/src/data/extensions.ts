@@ -1,15 +1,3 @@
-/**
- * Live extensions collection (MCP servers, hooks, plugins) for the Extensions
- * page.
- *
- * Everything is read live from the agent home dirs (never indexed) via the
- * optional connector `mcpServers()` / `hooks()` / `plugins()` hooks. A kind an
- * agent has no hook for is `null` ("not supported"), distinct from `[]`
- * ("supported, nothing configured") — decided by method presence alone.
- * Connectors return already-redacted values with absolute paths; this module
- * only contracts the home dir and orders the lists.
- */
-
 import type {
   AgentExtensions,
   ExtensionScope,
@@ -22,7 +10,6 @@ import { connectors, detectedConnectors } from '../connectors/registry.js';
 import type { AgentConnector } from '../connectors/types.js';
 import { contractHome } from '../util/paths.js';
 
-/** What one connector listed per kind; `null` where it lacks the hook. */
 export interface ConnectorExtensions {
   connectorId: string;
   mcpServers: InstalledMcpServer[] | null;
@@ -30,7 +17,6 @@ export interface ConnectorExtensions {
   plugins: InstalledPlugin[] | null;
 }
 
-/** The connector facts the rollup needs, so {@link buildExtensionsResponse} stays pure. */
 export interface ExtensionsConnectorInfo {
   id: string;
   label: string;
@@ -40,19 +26,16 @@ const SCOPE_ORDER: Record<ExtensionScope, number> = { user: 0, project: 1, plugi
 
 const cmp = (a: string | undefined, b: string | undefined): number => (a ?? '').localeCompare(b ?? '');
 
-/** Run one connector hook; a throw yields `[]` for that kind only. */
 function safeList<T>(c: AgentConnector, kind: string, read: (() => T[]) | undefined): T[] | null {
   if (!read) return null;
   try {
     return read();
   } catch {
-    // The error is deliberately not logged: config files can hold credentials.
     console.warn(`[extensions] ${c.id} ${kind} failed`);
     return [];
   }
 }
 
-/** Every connector with whatever extensions it currently sees. */
 export function collectInstalledExtensions(): ConnectorExtensions[] {
   return connectors.map((c) => ({
     connectorId: c.id,
@@ -93,11 +76,6 @@ function pluginsSorted(list: InstalledPlugin[]): InstalledPlugin[] {
     .sort((a, b) => cmp(a.name, b.name) || cmp(a.marketplace, b.marketplace));
 }
 
-/**
- * Pure rollup: the detected connectors and what each listed → the response.
- * Agent order: agents with any item first, then supported-but-empty, then fully
- * unsupported; ties broken by label.
- */
 export function buildExtensionsResponse(
   connectorInfos: ExtensionsConnectorInfo[],
   collected: ConnectorExtensions[],
@@ -123,10 +101,8 @@ export function buildExtensionsResponse(
   return { agents };
 }
 
-/** MCP servers, hooks and plugins across every detected agent. */
 export function collectExtensions(): ExtensionsResponse {
   const collected = collectInstalledExtensions();
-  // All three kinds are the agent's own config, so any entry is evidence it is installed.
   const infos = detectedConnectors(
     collected
       .filter((c) => (c.mcpServers?.length ?? 0) + (c.hooks?.length ?? 0) + (c.plugins?.length ?? 0) > 0)

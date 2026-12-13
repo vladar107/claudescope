@@ -4,14 +4,12 @@ import { LineDiff } from '../../components';
 import type { FileChange } from './changeset.js';
 import { fileStats } from './changeset.js';
 
-/** Abbreviate a path to its last two segments (e.g. "…/session/ThreadView.tsx"). */
 function shortPath(path: string): string {
   const parts = path.split('/').filter(Boolean);
   if (parts.length <= 2) return path;
   return `…/${parts.slice(-2).join('/')}`;
 }
 
-/** Directory portion (with trailing slash) of a path, for the muted prefix. */
 function dirOf(path: string): string {
   const i = path.lastIndexOf('/');
   return i >= 0 ? path.slice(0, i + 1) : '';
@@ -21,15 +19,7 @@ function baseOf(path: string): string {
   return i >= 0 ? path.slice(i + 1) : path;
 }
 
-/**
- * "Files changed" view — master/detail: a session diffstat on top, a left rail
- * of changed files (each with per-file +/− counts), and the selected file's diff
- * on the right. Per-file line stats run `lineDiff`, so they're computed only once
- * the tab has actually been opened (`active`).
- */
 export function ChangesetPanel({ changes, active }: { changes: FileChange[]; active: boolean }) {
-  // Defer the (potentially heavy) all-files stat computation until the tab is
-  // first opened, so loading a session never pays for a view it may not see.
   const [everActive, setEverActive] = useState(active);
   useEffect(() => {
     if (active && !everActive) setEverActive(true);
@@ -41,7 +31,6 @@ export function ChangesetPanel({ changes, active }: { changes: FileChange[]; act
   );
 
   const [selected, setSelected] = useState(0);
-  // Reset the selection when the changeset swaps (new session / soft refresh).
   useEffect(() => setSelected(0), [changes]);
 
   if (changes.length === 0) {

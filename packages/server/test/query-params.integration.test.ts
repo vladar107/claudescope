@@ -1,30 +1,3 @@
-/**
- * Query-param validation — the params that used to reach SQL unchecked.
- *
- * Three things are pinned here:
- *
- *  1. **Sort allowlists are prototype-safe.** Both sort gates used `key in TABLE`,
- *     which walks `Object.prototype`, so `?sort=toString` passed the gate and a
- *     `Function` was interpolated into `ORDER BY` — a 500 quoting the generated
- *     SQL. Unknown values must still fall back to the default (real clients rely
- *     on that), so these assert 200 + default ordering, not 400.
- *
- *  2. **Date bounds are validated.** `sqlString` makes them injection-safe but
- *     not castable, so `?from=not-a-date` was a DuckDB conversion error. Every
- *     bounded endpoint now answers 400. The list is exhaustive on purpose:
- *     validation lives in `scopeFilters`, and this is what proves the chokepoint
- *     really covers all of them.
- *
- *  3. **Bound SEMANTICS survived consolidation.** Four routes had their own
- *     hand-rolled bound filters and now share `scopeFilters`. Three of them
- *     filter the EVENT timestamp while the shared default is the SESSION start —
- *     a missed `ts` override would silently change what a date range means, and
- *     no existing test would notice. The fixture makes the two answers differ, so
- *     these assertions fail if the override is dropped.
- *
- * Plus: a 500 must not carry the generated SQL.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -33,7 +6,6 @@ import type { FastifyInstance } from 'fastify';
 import { isoDayParam } from '../src/params.js';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-params-'));
 const projectsDir = join(work, 'projects');
 
@@ -44,13 +16,6 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 const DAY1 = '2026-03-01';
 const DAY2 = '2026-03-02';
 
-/**
- * Two sessions, arranged so "filter by event timestamp" and "filter by session
- * start" give DIFFERENT answers:
- *  - `sOld`  starts on DAY1 and has one event on DAY1 and one on DAY2;
- *  - `sNew`  starts on DAY2 with a single DAY2 event.
- * So `from=DAY2` sees 3 events but only 1 session-started-on-or-after.
- */
 function writeFixtures(): void {
   const proj = join(projectsDir, 'enc-projQ');
   mkdirSync(proj, { recursive: true });
@@ -83,7 +48,6 @@ function writeFixtures(): void {
     isSidechain: false,
     message: { role: 'user', content: 'hello' },
   });
-
 
   writeFileSync(
     join(proj, 'sOld.jsonl'),
@@ -123,13 +87,11 @@ afterAll(async () => {
 const get = (url: string) => app.inject({ method: 'GET', url });
 
 describe('sort allowlists are prototype-safe', () => {
-  // `in` matched every one of these on Object.prototype.
   const protoKeys = ['toString', 'constructor', '__proto__', 'hasOwnProperty', 'valueOf'];
 
   it.each(protoKeys)('GET /api/sessions?sort=%s falls back instead of 500ing', async (key) => {
     const res = await get(`/api/sessions?sort=${key}`);
     expect(res.statusCode).toBe(200);
-    // Same ordering as the default (`recent`), i.e. the key was truly ignored.
     const def = await get('/api/sessions');
     expect(res.json()).toEqual(def.json());
   });
@@ -146,7 +108,6 @@ describe('sort allowlists are prototype-safe', () => {
 });
 
 describe('date bounds are validated at every bounded endpoint', () => {
-  // Exhaustive: proves validating inside scopeFilters really covers them all.
   const bounded = [
     '/api/analytics',
     '/api/analytics/sessions',
@@ -173,8 +134,6 @@ describe('date bounds are validated at every bounded endpoint', () => {
   it.each(['2026-13-45', '2026-02-29', '2026-02-30', '2026-04-31'])(
     'rejects the impossible calendar date %s',
     async (value) => {
-      // These pass or probe beyond a naive shape check; some are normalized by
-      // Date.parse even though DuckDB rejects the original string.
       const res = await get(`/api/analytics?from=${value}`);
       expect(res.statusCode).toBe(400);
     },
@@ -229,19 +188,14 @@ describe('string enum params are validated at the HTTP boundary', () => {
 });
 
 describe('bound semantics survived the scopeFilters consolidation', () => {
-  // The fixture is built so event-level and session-level bounds DISAGREE; each
-  // assertion below fails if a route lost its `ts` override (or gained one).
   it('/api/analytics bounds the EVENT timestamp', async () => {
     const all = await get('/api/analytics?groupBy=day');
     expect(all.statusCode).toBe(200);
-    // Two distinct days of assistant events across both sessions.
     expect(all.json().rows.map((r: { key: string }) => r.key).sort()).toEqual([DAY1, DAY2]);
 
     const day2 = await get(`/api/analytics?groupBy=day&from=${DAY2}&to=${DAY2}`);
     expect(day2.statusCode).toBe(200);
     expect(day2.json().rows.map((r: { key: string }) => r.key)).toEqual([DAY2]);
-    // sOld's DAY2 event is included even though sOld STARTED on DAY1 — that is
-    // the event-level semantics this route must keep.
     expect(day2.json().totals.messageCount).toBe(2);
   });
 
@@ -258,7 +212,6 @@ describe('bound semantics survived the scopeFilters consolidation', () => {
     expect(all.json().rows).toHaveLength(2);
 
     const day2 = await get(`/api/analytics/sessions?from=${DAY2}`);
-    // Only sNew started on DAY2; sOld is excluded despite having a DAY2 event.
     expect(day2.json().rows.map((r: { sessionId: string }) => r.sessionId)).toEqual(['sNew']);
   });
 
@@ -266,20 +219,20 @@ describe('bound semantics survived the scopeFilters consolidation', () => {
     const all = await get('/api/analytics/tools');
     const total = (body: { rows: { count: number }[] }): number =>
       body.rows.reduce((n, r) => n + r.count, 0);
-    expect(total(all.json())).toBe(3); // one Read per assistant event
+    expect(total(all.json())).toBe(3);
 
     const day2 = await get(`/api/analytics/tools?from=${DAY2}`);
-    expect(total(day2.json())).toBe(2); // sOld's DAY2 call + sNew's
+    expect(total(day2.json())).toBe(2);
   });
 
   it('/api/analytics/activity bounds the EVENT timestamp', async () => {
     const all = await get('/api/analytics/activity?tzOffsetMinutes=0');
     const cells = (body: { heatmap: { count: number }[] }): number =>
       body.heatmap.reduce((n, c) => n + c.count, 0);
-    expect(cells(all.json())).toBe(2); // one user prompt per session
+    expect(cells(all.json())).toBe(2);
 
     const day2 = await get(`/api/analytics/activity?tzOffsetMinutes=0&from=${DAY2}`);
-    expect(cells(day2.json())).toBe(1); // only sNew's prompt is on DAY2
+    expect(cells(day2.json())).toBe(1);
   });
 
   it('/api/analytics/digest bounds the SESSION START', async () => {
@@ -296,8 +249,6 @@ describe('the error handler', () => {
   it('collapses an unexpected error to a generic 500 without internals', async () => {
     const Fastify = (await import('fastify')).default;
     const { registerErrorHandler } = await import('../src/routes/index.js');
-    // `logger: false` keeps the deliberate error out of the test output; the
-    // production instance logs it via req.log.error.
     const bare = Fastify({ logger: false });
     registerErrorHandler(bare);
     bare.get('/boom', async () => {

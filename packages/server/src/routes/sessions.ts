@@ -1,17 +1,3 @@
-/**
- * GET /api/sessions — one page of sessions: optional project/agent/branch/surface/machine
- * filters, a sort key, and a lightweight text query (`q`, matching the title,
- * git branch, session id, or model). Paged with `limit` (default 50, max 500)
- * and `offset`; the unpaged match count rides in the `X-Total-Count` header
- * while the body stays `SessionMeta[]`.
- *
- * GET /api/sessions/:id — full session detail: derived meta + the assembled
- * thread (parsed directly from the session's JSONL on disk).
- *
- * GET /api/sessions/:id/fingerprint — live change probe for the session page's
- * auto-refresh poller (stats the session's files; never triggers a reindex).
- */
-
 import type { FastifyInstance } from 'fastify';
 import type {
   SessionDetailResponse,
@@ -42,14 +28,12 @@ import { connectorById } from '../connectors/registry.js';
 import { buildResumeInfo } from '../connectors/resume.js';
 import { resolveWindow, subagentsInWindow, truncateToolChars } from '../data/window.js';
 
-/** Parse a non-negative integer query param; undefined for anything else. */
 function intParam(v: string | undefined): number | undefined {
   if (v === undefined) return undefined;
   const n = Number.parseInt(v, 10);
   return Number.isInteger(n) && n >= 0 ? n : undefined;
 }
 
-/** Parse an int query param and clamp it into range; junk falls back to `dflt`. */
 function clampInt(raw: string | undefined, dflt: number, min: number, max: number): number {
   const n = raw === undefined ? dflt : Number.parseInt(raw, 10);
   if (!Number.isFinite(n)) return dflt;
@@ -58,12 +42,8 @@ function clampInt(raw: string | undefined, dflt: number, min: number, max: numbe
 
 const DEFAULT_SESSIONS_LIMIT = 50;
 const MAX_SESSIONS_LIMIT = 500;
-// A page beyond this is a client bug, not a scroll; keeps OFFSET bounded.
 const MAX_SESSIONS_OFFSET = 1_000_000;
 
-// Every key ends in `, id`: the sort values tie constantly (same-second
-// sessions, identical short runs), and without a total order LIMIT/OFFSET may
-// repeat a row on one page and skip another, so a paging walk loses sessions.
 const SORT_SQL: Record<SessionSort, string> = {
   recent: 'ended_at DESC NULLS LAST, id',
   oldest: 'started_at ASC NULLS LAST, id',
@@ -103,8 +83,6 @@ export function rowToSessionMeta(r: Record<string, unknown>): SessionMeta {
     connectorId,
   };
   if (hasLocalProvider) meta.hasLocalProvider = true;
-  // Context/compactions read "unavailable" (absent) for agents whose format
-  // never records them — a property of the connector, not of this session.
   if (hasPromptSizedUsage(connectorId) && rd.req('context_tokens') != null) {
     meta.contextTokens = rd.num('context_tokens');
     const window = contextWindowFor(rd.str('context_model'), pricing);
@@ -120,7 +98,6 @@ export function rowToSessionMeta(r: Record<string, unknown>): SessionMeta {
     const surface = rd.str('surface');
     if (surface) meta.surface = surface;
   }
-  // The name is looked up, not joined, so a rename shows without a reindex.
   const machineId = rd.str('machine_id');
   if (machineId) {
     meta.machineId = machineId;
@@ -159,23 +136,15 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
     if (surface) {
       where.push(`surface = ${sqlString(surface)}`);
     }
-    // `project` is the slug id; resolution + the unknown-slug sentinel are shared
-    // with /api/search and the analytics routes.
     if (project) where.push(await projectFilter(conn, project));
     const machine = machineFilter(req.query.machine);
     if (machine) where.push(machine);
     if (q && q.trim()) {
-      // The haystack the web list used to filter client-side. COALESCE keeps it
-      // NULL-safe: a session with no recorded branch would otherwise make the
-      // whole OR chain NULL and vanish from its own title match.
       const pattern = sqlString('%' + sqlLikeEscape(q.toLowerCase()) + '%');
       const like = (col: string): string => `lower(COALESCE(${col}, '')) LIKE ${pattern} ESCAPE '\\'`;
       where.push(`(${['title', 'git_branch', 'id', 'models'].map(like).join(' OR ')})`);
     }
 
-    // Object.hasOwn, NOT `in`: `in` walks Object.prototype, so ?sort=toString
-    // passed the gate and interpolated a Function into ORDER BY (a 500 quoting
-    // the generated SQL). Unknown values still fall back to the default.
     const sortKey: SessionSort = Object.hasOwn(SORT_SQL, sort ?? '')
       ? (sort as SessionSort)
       : 'recent';
@@ -191,8 +160,6 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
     return rows.map(rowToSessionMeta);
   });
 
-  // Lightweight live-change probe for the session page's auto-refresh poller.
-  // Stats the session's files per request (read-only; never triggers a reindex).
   app.get<{ Params: { id: string } }>(
     '/api/sessions/:id/fingerprint',
     async (req, reply): Promise<SessionFingerprintResponse | void> => {
@@ -221,10 +188,6 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       const conn = await getConnection();
       const id = req.params.id;
 
-      // Windowing/truncation for token-frugal consumers (MCP/CLI). Parsed and
-      // validated before the session is loaded — a malformed request must not
-      // pay for a full parse. No params → the full session, byte-identical to
-      // the pre-windowing behavior.
       const offset = intParam(req.query.offset);
       const limit = intParam(req.query.limit);
       const radius = intParam(req.query.radius);
@@ -251,10 +214,7 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       let thread = assembleThread(mainEvents, assemble);
       let subagents = buildSubagentRuns(thread, subagentSources, assemble);
 
-      // The starting directory, not project_cwd: the agent finds the transcript
-      // by the directory it started in, and project_cwd folds worktrees away.
       const cwd = readRow(row, 'sessions').str('cwd');
-      // A mirrored session's directory belongs to another machine: nothing to resume here.
       const isLocal = readRow(row, 'sessions').str('machine_id') === localMachine().id;
       const resume = isLocal ? buildResumeInfo(connectorById(meta.connectorId), id, cwd || null) : undefined;
 

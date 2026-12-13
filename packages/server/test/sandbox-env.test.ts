@@ -1,8 +1,3 @@
-/**
- * Rules for the shared test sandbox (`sandbox-env.ts`): it covers every agent
- * source the app can read, and test files don't repeat it.
- */
-
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -12,14 +7,12 @@ import { DERIVED_SOURCE_ENV, SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
 
 const testDir = dirname(fileURLToPath(import.meta.url));
 
-/** Assignments to a source env var whose value, or the const it names, is an `…empty…` path. */
 function placeholderSources(source: string): string[] {
   const consts = new Map([...source.matchAll(/const (\w+) = ([^\n]+);/g)].map((m) => [m[1]!, m[2]!]));
   const found: string[] = [];
   for (const m of source.matchAll(/process\.env(?:\.(\w+)|\[['"]?(\w+)['"]?\]) = ([^\n;]+)/g)) {
     const name = m[1] ?? m[2]!;
     const value = consts.get(m[3]!.trim()) ?? m[3]!;
-    // A lower-case name is a loop variable: `process.env[v] = …` over a list of sources.
     const isSource = name in SANDBOXED_SOURCE_ENV || /^[a-z]/.test(name);
     if (isSource && /empty/.test(value)) found.push(name);
   }

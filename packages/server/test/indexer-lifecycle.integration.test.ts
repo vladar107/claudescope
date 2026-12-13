@@ -1,15 +1,3 @@
-/**
- * Indexer lifecycle integration test — the pause/resume/restart runtime state,
- * its surfacing on /api/health and the POST /api/indexer/* routes, and the
- * requestPass coalescing guarantee (a pass STARTS after the call; joining an
- * in-flight pass is not enough).
- *
- * Determinism notes: reindex() sets its in-flight slot synchronously, so
- * "pass in flight" can be produced without sleeps; and each completed pass
- * resolves to a DISTINCT response object, so "a second pass ran after the
- * joined one" is observable by object identity, not timing.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -17,17 +5,14 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-lifecycle-'));
 const projectsDir = join(work, 'projects');
 
 process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
-process.env.REINDEX_INTERVAL_MS = '0'; // poller disabled — lifecycle only
+process.env.REINDEX_INTERVAL_MS = '0';
 
-
-/** One tiny Claude session, written mid-test to observe the coalesced pass. */
 function writeSessionFixture(): void {
   const proj = join(projectsDir, 'enc-lc');
   mkdirSync(proj, { recursive: true });
@@ -56,7 +41,7 @@ beforeAll(async () => {
 
   app = Fastify();
   await registerRoutes(app);
-  await reindex(); // initial (empty) build → ready
+  await reindex();
   await app.ready();
 });
 
@@ -86,8 +71,6 @@ describe('POST /api/indexer/{stop,start,restart}', () => {
   });
 
   it('start resumes, runs an immediate fresh pass, and reports watching', async () => {
-    // Object identity of lastPass distinguishes "a NEW pass completed" from
-    // "the pre-pause pass is still the latest" without timing assumptions.
     const passBefore = lifecycle.getIndexerStatus().lastPass;
 
     const res = await post('/api/indexer/start');
@@ -114,22 +97,15 @@ describe('POST /api/indexer/{stop,start,restart}', () => {
 
 describe('requestPass coalescing guarantee', () => {
   it('drains an in-flight pass, then runs one MORE pass (never just joins)', async () => {
-    // Start a pass; the in-flight slot is set synchronously, so this is a
-    // deterministic "pass already running" state — no sleeps.
     const p1 = reindex();
     expect(isReindexInFlight()).toBe(true);
 
-    // The "settings changed under a running pass" scenario: new data lands
-    // between the pass start and the requestPass call.
     writeSessionFixture();
     const rp = lifecycle.requestPass();
 
     const [r1, r2] = await Promise.all([p1, rp]);
-    // A joined pass resolves to the SAME response object; requestPass must
-    // resolve to a different one — proof a second pass started after the call.
     expect(r2).not.toBe(r1);
 
-    // And the post-change data is queryable once requestPass resolves.
     const sessions = (await get('/api/sessions')).json() as { id: string }[];
     expect(sessions.map((s) => s.id)).toContain('sess-lc1');
   });
@@ -138,7 +114,7 @@ describe('requestPass coalescing guarantee', () => {
     const [a, b] = await Promise.all([lifecycle.requestPass(), lifecycle.requestPass()]);
     expect(a).toMatchObject({ reindexed: expect.any(Number) });
     expect(b).toMatchObject({ reindexed: expect.any(Number) });
-    expect(b).not.toBe(a); // the second call ran its own pass
+    expect(b).not.toBe(a);
     expect(isReindexInFlight()).toBe(false);
   });
 });

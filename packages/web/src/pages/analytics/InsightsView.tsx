@@ -1,10 +1,3 @@
-/**
- * Per-harness insights (Analytics → Insights): ranked findings for ONE agent
- * over the page's date range (default: the last 30 days), each with its
- * evidence linked into the session, a weekly trend, and the config file the
- * change belongs in. "Copy as Markdown" emits the exact report
- * `claudescope insights` prints (shared renderer).
- */
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router';
 import type { InsightFinding, InsightsResponse, SourcesResponse } from '@claudescope/shared';

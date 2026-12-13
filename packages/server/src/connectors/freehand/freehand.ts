@@ -1,21 +1,3 @@
-/**
- * FreeHand connector (https://github.com/microsoft/FreeHand).
- *
- * Source layout: `~/.freehand/sessions/<YYYYMMDD-HHMMSS-hex6>/` — a directory
- * per session; `log/journal.jsonl` is the transcript, with `session.json`,
- * `task.md`, `log/outputs/` and `images/` around it (see `normalize.ts`). The
- * facts are spread across those files, so `prepare()` normalizes a session to
- * canonical NDJSON and `eventsProjectionSql` reads that 1:1.
- *
- * FreeHand has no subagent tool: a session that delegates runs `freehand -p`
- * through bash, and the child records no parent, so children list as their own
- * sessions (as Junie's do). Global memory is `~/.freehand/AGENTS.md`; MCP
- * servers and hooks come from `config.json` (`extensions.ts`). FreeHand has no
- * plugins or subagent definitions, so neither hook is implemented.
- *
- * STRICTLY READ-ONLY with respect to ~/.freehand — files are only ever read.
- */
-
 import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
@@ -35,14 +17,6 @@ import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('freehand');
 
-/**
- * Fold a session's files into one change signal. The discovery unit is the
- * journal, but the title lands in `session.json` after the first reply, and a
- * headless task in `task.md` — so both count toward mtime/size. A synced
- * output can land after its journal, and its error text is indexed, so the
- * outputs dir's mtime counts too, and so does a synced fork's parent
- * appearing ({@link forkParentsPresent}).
- */
 function foldedStat(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null {
   let mtimeMs = 0;
   let size = 0;
@@ -52,7 +26,7 @@ function foldedStat(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | nu
     mtimeMs = Math.floor(st.mtimeMs);
     size = st.size;
   } catch {
-    return null; // no journal yet — not a session (or it vanished)
+    return null;
   }
   const sessionDir = sessionDirOf(path);
   for (const sibling of ['session.json', 'task.md']) {
@@ -60,26 +34,21 @@ function foldedStat(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | nu
       const st = statSync(join(sessionDir, sibling));
       mtimeMs = Math.max(mtimeMs, Math.floor(st.mtimeMs));
       size += st.size;
-    } catch {
-      /* optional companion */
-    }
+    } catch {}
   }
   try {
     mtimeMs = Math.max(mtimeMs, Math.floor(statSync(join(sessionDir, 'log', 'outputs')).mtimeMs));
-  } catch {
-    /* no outputs yet */
-  }
+  } catch {}
   return { mtimeMs, size: size + forkParentsPresent(path) };
 }
 
-/** Every `<id>/log/journal.jsonl` directly under the sessions dir. */
 function discover(root: SourceRoot): DiscoveredFile[] {
   const out: DiscoveredFile[] = [];
   let dirs: import('node:fs').Dirent[];
   try {
     dirs = readdirSync(root.path, { withFileTypes: true });
   } catch {
-    return out; // no FreeHand install
+    return out;
   }
   for (const dir of dirs) {
     if (!dir.isDirectory()) continue;
@@ -116,15 +85,10 @@ async function loadSession(
   return { mainEvents, subagents: [] };
 }
 
-/** FreeHand's own skills dir; the project dirs it also reads are out of scope by design. */
 function skills(): SkillEntry[] {
   return readSkillDirs([{ dir: join(freehandHome(), 'skills'), origin: 'user' }]);
 }
 
-/**
- * `~/.freehand/AGENTS.md`, the person's instructions for every session. The
- * project's own AGENTS.md lives in the repo and is out of scope.
- */
 function globalMemory(): MemorySource[] {
   const path = join(freehandHome(), 'AGENTS.md');
   try {
@@ -141,14 +105,10 @@ function globalMemory(): MemorySource[] {
       },
     ];
   } catch {
-    return []; // absent
+    return [];
   }
 }
 
-/**
- * The session dir's read set beside the journal. A fork's copied outputs live
- * in its parent's dir, so they sync with the parent, never as the fork's.
- */
 const sync: SyncFiles = {
   companions(path) {
     const sessionDir = sessionDirOf(path);

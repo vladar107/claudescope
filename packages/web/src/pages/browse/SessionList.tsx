@@ -19,27 +19,16 @@ const SORT_OPTIONS: { value: SessionSort; label: string }[] = [
   { value: 'context', label: 'Context' },
 ];
 
-/** Rows per page — matches the server's own default `limit`. */
 const PAGE_SIZE = 50;
-/** The server clamps `limit` here; a wide refetch must not ask for more. */
 const MAX_LIMIT = 500;
 const FILTER_DEBOUNCE_MS = 300;
 
-/** Ignore aborted/offline fetch errors that are not user-actionable. */
 function isBenignError(err: unknown): boolean {
   if (err instanceof DOMException && err.name === 'AbortError') return true;
   if (err instanceof ApiError && err.status === 0) return true;
   return false;
 }
 
-/**
- * The Sessions tab of a project (`/projects/:projectId`). The breadcrumb, name,
- * cwd, and the Sessions | Memory tab bar live in {@link ProjectLayout}; this
- * renders the tab body — sort/filter controls, the agent filter, and the list.
- * Sort, agent filter, and the text filter are all server-driven: the filter is
- * debounced and sent as `q` (matching title / branch / id / model), so it finds
- * sessions beyond the loaded page. The list pages with "Load more".
- */
 export function SessionListPage() {
   const { projectId, project, toolbarSlot, machines } = useProjectContext();
 
@@ -57,15 +46,11 @@ export function SessionListPage() {
   const [moreError, setMoreError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
 
-  // Typing restarts the wait, so the server sees one query per pause.
   useEffect(() => {
     const timer = setTimeout(() => setDebouncedQ(filter.trim()), FILTER_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [filter]);
 
-  // A load-more request in flight when the query changes is stale by then: the
-  // first-page effect below owns the result, so cancel it rather than let it
-  // append rows from the previous sort/filter.
   const moreRef = useRef<AbortController | null>(null);
   useEffect(() => () => moreRef.current?.abort(), []);
 
@@ -125,9 +110,6 @@ export function SessionListPage() {
         controller.signal,
       )
       .then((page) => {
-        // The index moves under us: a row indexed since the first page can
-        // shift a session across the boundary, and a repeated id would collide
-        // as a React key.
         setRows((prev) => {
           const seen = new Set(prev.map((s) => s.id));
           return [...prev, ...page.rows.filter((s) => !seen.has(s.id))];
@@ -142,10 +124,6 @@ export function SessionListPage() {
       });
   }
 
-  // Steady-state freshness: silently refetch (no spinner, keep scroll) when a
-  // reindex pass lands new data — a live session's row updates and new
-  // sessions appear without a manual reload. Refetching the whole loaded
-  // window (not just the first page) keeps the pages already opened.
   useDataVersionRefetch((signal) => {
     api
       .listSessions(
@@ -166,7 +144,6 @@ export function SessionListPage() {
         setTotal(page.total);
       })
       .catch(() => {
-        /* transient — the next change retries */
       });
   });
 
@@ -189,8 +166,6 @@ export function SessionListPage() {
   }, [project, surface, surfaces]);
   const hasMore = rows.length < total;
 
-  // Portalled once, outside the loading/error/empty branches below, so the
-  // search input keeps focus and text while results reload.
   const toolbar = (
     <div className="tv-browse__controls tv-project-toolbar__controls">
       <SearchField
@@ -350,7 +325,6 @@ function SessionRow({
         </div>
       </Link>
       <div className="tv-session-row__side">
-        {/* One tidy meta line: agent + models, then the numbers with cost bold. */}
         <div className="tv-session-row__meta-line">
           <AgentBadge connectorId={session.connectorId} />
           {showMachine && session.machineId ? (
@@ -383,7 +357,6 @@ function SessionRow({
   );
 }
 
-/** `ctx 142K (71%)` — the percent only when pricing knows the model's window. */
 function ContextMeta({ tokens, contextWindow }: { tokens: number; contextWindow?: number }) {
   const level = contextLevel(tokens, contextWindow);
   return (

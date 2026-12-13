@@ -1,19 +1,9 @@
-/**
- * Integration tests for `collectMemory`'s store-first attribution (issue #116).
- * Claude Code keys a project memory dir by the git repo root, so one dir can
- * hold facts whose `originSessionId` belongs to a session that ran in a
- * subdirectory/worktree/submodule of that repo, indexed as a DIFFERENT
- * Claudescope project. Builds a real DuckDB index from synthetic Claude Code
- * session fixtures in a temp dir — never touches ~/.claude.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-memory-attr-'));
 const projectsDir = join(work, 'projects');
 
@@ -21,8 +11,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
-/** A minimal two-turn session transcript recorded at the given cwd. */
 function sessionEvents(sessionId: string, cwd: string): unknown[] {
   const base = { sessionId, cwd, gitBranch: 'main', version: '2.1.0' };
   return [
@@ -31,22 +19,17 @@ function sessionEvents(sessionId: string, cwd: string): unknown[] {
   ];
 }
 
-/** `<projectsDir>/<dirName>/<sessionId>.jsonl` — session discovery walks the whole tree. */
 function writeSession(dirName: string, sessionId: string, cwd: string): void {
   const dir = join(projectsDir, dirName);
   mkdirSync(dir, { recursive: true });
   writeFileSync(join(dir, `${sessionId}.jsonl`), jsonl(sessionEvents(sessionId, cwd)));
 }
 
-/** A fact file as Claude Code writes it: flat frontmatter + markdown body. */
 function factFile(name: string, originSessionId: string): string {
   return `---\nname: ${name}\ntype: project\noriginSessionId: ${originSessionId}\n---\n\n${name} body.\n`;
 }
 
 function writeFixtures(): void {
-  // --- Case 1: parent repo + submodule. The memory dir is keyed by the
-  // parent repo root's slug; one of its facts originates from a session that
-  // ran (and is indexed) in the submodule subdirectory.
   writeSession('proj-parent', 'sess-parent', '/tmp/parentRepo');
   writeSession('proj-sub', 'sess-sub', '/tmp/parentRepo/sub');
   const parentMemory = join(projectsDir, '-tmp-parentRepo', 'memory');
@@ -54,9 +37,6 @@ function writeFixtures(): void {
   writeFileSync(join(parentMemory, 'fact-parent.md'), factFile('fact-parent', 'sess-parent'));
   writeFileSync(join(parentMemory, 'fact-sub.md'), factFile('fact-sub', 'sess-sub'));
 
-  // --- Case 2: the dir's slug matches no indexed project (no session ever ran
-  // exactly at `/tmp/otherRepo`) — two facts originate from module A, one from
-  // module B; the whole dir must go to the majority (module A).
   writeSession('proj-module-a', 'sess-a1', '/tmp/otherRepo/moduleA');
   writeSession('proj-module-b', 'sess-b1', '/tmp/otherRepo/moduleB');
   const otherMemory = join(projectsDir, '-tmp-otherRepo', 'memory');
@@ -65,8 +45,6 @@ function writeFixtures(): void {
   writeFileSync(join(otherMemory, 'fact-a2.md'), factFile('fact-a2', 'sess-a1'));
   writeFileSync(join(otherMemory, 'fact-b1.md'), factFile('fact-b1', 'sess-b1'));
 
-  // --- Case 3: neither the slug nor any fact's origin resolves — the dir is
-  // dropped entirely, as before.
   const unresolvedMemory = join(projectsDir, '-tmp-unresolved', 'memory');
   mkdirSync(unresolvedMemory, { recursive: true });
   writeFileSync(join(unresolvedMemory, 'fact-ghost.md'), factFile('fact-ghost', 'sess-does-not-exist'));
@@ -103,7 +81,6 @@ describe('collectMemory — store-first attribution (issue #116)', () => {
       .sort();
     expect(parentTitles).toEqual(['fact-parent', 'fact-sub']);
 
-    // The submodule project gets nothing from this store — it owns no memory dir.
     const subTitles = items.filter((it) => it.connectorId === 'claude-code' && it.projectId === subId);
     expect(subTitles).toEqual([]);
   });

@@ -1,18 +1,3 @@
-/**
- * Grok CLI extensions (MCP servers, hooks, plugins) — read live from `~/.grok`,
- * never indexed.
- *   - MCP: `[mcp_servers.<name>]` in `config.toml`
- *   - hooks: `hooks/*.json`
- *   - plugins: each dir under `plugins/` (except `marketplaces`, the
- *     marketplace clones) plus `[plugins] paths` entries inside the Grok home
- * Formats: https://docs.x.ai/build/settings , …/features/mcp-servers ,
- * …/features/hooks , …/features/skills-plugins-marketplaces.
- * Grok's compat imports of other agents' configs (~/.claude.json, .mcp.json)
- * are deliberately not read — they belong to those agents.
- *
- * STRICTLY READ-ONLY with respect to ~/.grok — files are only ever read.
- */
-
 import { realpathSync } from 'node:fs';
 import { basename, isAbsolute, join, relative } from 'node:path';
 import { grokHome } from '../../settings.js';

@@ -1,21 +1,3 @@
-/**
- * Fitness function for the tool-error signal contract.
- *
- * `events.tool_error_count` is a three-valued column: a number when the source
- * format can tell a failed tool call from a successful one, NULL when it cannot
- * (so analytics reports "unavailable" instead of a fabricated 0). Two ways to
- * break that are invisible in a connector's own test: a connector that HAS a
- * signal but never sets `is_error` (reporting 0 errors forever), and a new
- * connector nobody classified at all.
- *
- * So this test walks the real registry: every connector id must be declared
- * either with or without a signal, and each TypeScript normalizer is run over a
- * minimal fixture holding ONE failing tool call — the declared ones must count
- * it, the undeclared ones must keep every row NULL. Claude Code derives the
- * column in SQL (`analytics-errors.integration.test.ts` covers it end to end),
- * so only its declaration is checked here.
- */
-
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
 import { connectors } from '../src/connectors/registry.js';
@@ -45,8 +27,6 @@ describe('tool-error signal declaration', () => {
   });
 
   it('declares a signal for Claude Code, whose column is derived in SQL', () => {
-    // The only connector with no TypeScript normalizer — its projection is
-    // covered by analytics-errors.integration.test.ts.
     expect(hasToolErrorSignal('claude-code')).toBe(true);
     expect(Object.keys(SIGNAL_FIXTURES)).not.toContain('claude-code');
   });
@@ -73,7 +53,6 @@ describe('connectors whose format records no tool-error signal', () => {
     expect(hasToolErrorSignal(id)).toBe(false);
     const rows = rowsByConnector.get(id)!;
     expect(rows.length).toBeGreaterThan(0);
-    // NULL, never 0: "no errors" and "can't know" must stay distinguishable.
     expect(rows.every((r) => r.tool_error_count === null)).toBe(true);
     expect(rows.every((r) => r.tool_error_text === null)).toBe(true);
   });

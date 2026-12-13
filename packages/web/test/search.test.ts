@@ -36,8 +36,8 @@ describe('blockText', () => {
 describe('findMatches over a one-shot corpus', () => {
   const thread: ThreadItem[] = [
     turn('t1', 'assistant', [
-      { kind: 'text', type: 'text', text: 'a needle and another needle' }, // 2 occurrences
-      { kind: 'thinking', type: 'thinking', thinking: 'the needle is here' }, // 1
+      { kind: 'text', type: 'text', text: 'a needle and another needle' },
+      { kind: 'thinking', type: 'thinking', thinking: 'the needle is here' },
     ]),
     turn('t2', 'user', [{ kind: 'text', type: 'text', text: 'no match here' }]),
   ];
@@ -118,7 +118,6 @@ describe('buildSearchCorpus / findMatches', () => {
     expect(corpus.map((e) => e.blockId)).toEqual(['t1:0', 't2:0', 'nu1:0', 'ou1:0']);
     expect(corpus[0]).toMatchObject({ role: 'user', text: 'needle one' });
     expect(corpus[2]).toMatchObject({ subagentId: 'n1', text: 'nested needle' });
-    // t1:1 (attachment) has no text and is omitted entirely.
     expect(corpus.some((e) => e.blockId === 't1:1')).toBe(false);
   });
 

@@ -1,28 +1,3 @@
-/**
- * Fitness function for the Extensions page's no-secrets rule.
- *
- * MCP server, hook, and plugin configs routinely carry credentials: `env` and
- * header values, `--token X` args, passwords in connection URLs, bearer tokens
- * in hook command lines, webhook tokens in URL paths. `GET /api/extensions`
- * must never echo one, from ANY agent or ANY source file (a plugin bundle's
- * `.mcp.json` and `hooks/hooks.json` included). The shared redaction helpers
- * have their own unit tests (`extensions-redact.test.ts`); what no unit test
- * can see is a connector that reads a new field, or a new connector that
- * bypasses the shared parsers, and copies a secret straight into the response.
- *
- * So this test builds one throwaway home holding a config for EVERY connector's
- * EVERY supported source, plants a unique secret in every shape the format
- * allows, points every getter at it, and asserts the serialized
- * `collectExtensions()` result contains none of them — while also asserting
- * each supported agent/kind yielded entries, so it cannot pass vacuously.
- *
- * It also walks the real registry: every connector must have a fixture here
- * (adding a connector forces adding one) and the `null` (unsupported) versus
- * array (supported) shape of each kind must match an explicit expectation.
- * Finally: malformed configs and a throwing connector degrade to `[]`, never
- * an exception.
- */
-
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,15 +10,12 @@ type Kind = 'mcpServers' | 'hooks' | 'plugins';
 
 interface Ctx {
   root: string;
-  /** Plant a unique secret; its value must never reach the response. */
   secret: (label: string) => string;
-  /** Write a file (creating parents); non-bundle configs are tracked for the malformed test. */
   file: (path: string, content: string | object, opts?: { bundle?: boolean }) => string;
 }
 
 const ENV_VARS = [...Object.keys(SANDBOXED_SOURCE_ENV), ...DERIVED_SOURCE_ENV];
 
-/** A plugin bundle with a secret in its `.mcp.json` env/args and its hook command. */
 function bundle(ctx: Ctx, dir: string, tag: string): void {
   ctx.file(
     join(dir, '.mcp.json'),
@@ -77,7 +49,6 @@ function bundle(ctx: Ctx, dir: string, tag: string): void {
   );
 }
 
-/** MCP server map entries (Claude-shaped) covering every JSON secret shape. */
 function jsonServers(ctx: Ctx, tag: string): Record<string, unknown> {
   return {
     stdio: {
@@ -103,7 +74,6 @@ function jsonServers(ctx: Ctx, tag: string): Record<string, unknown> {
   };
 }
 
-/** Claude-shaped hook events covering command-line secret shapes and an http hook. */
 function claudeHooks(ctx: Ctx, tag: string): Record<string, unknown> {
   return {
     PreToolUse: [
@@ -139,7 +109,6 @@ X-Api-Key = "${ctx.secret(`${tag}tomlheader`)}"
 
 interface AgentFixture {
   supports: Record<Kind, boolean>;
-  /** Env vars pointing this agent's home (and sources) into `root`. */
   env: (root: string) => Record<string, string>;
   build: (ctx: Ctx) => void;
 }

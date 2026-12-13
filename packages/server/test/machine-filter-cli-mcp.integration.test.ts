@@ -1,12 +1,3 @@
-/**
- * `--machine` on the CLI query functions and `machine` on the MCP tools, over
- * a real daemon API with a local machine and one mirror. The resolution rules
- * are pinned in machine-resolve.test.ts; this file checks the wiring: a name
- * reaches the API as an id on every call path (sessions, analytics, tool
- * usage, digest, and the MCP tools, which call the client directly), and MCP
- * session rows name their machine once there are two.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -19,7 +10,6 @@ import { jsonl } from './helpers.js';
 import { mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
 
 const box = sandboxEnv('claudescope-machine-cli-');
-// The env var outranks settings.json and would shadow the local name below.
 delete process.env.CLAUDESCOPE_MACHINE_NAME;
 
 const { reindex } = await import('../src/data/index.js');
@@ -33,7 +23,6 @@ const query = await import('../src/agent/query.js');
 const REMOTE = randomUUID();
 const CWD = '/tmp/machcli';
 
-/** A one-response Claude Code session on `model` that calls `tool`. */
 function writeSession(root: string, id: string, model: string, tool: string): void {
   const dir = join(root, CWD.replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(dir, { recursive: true });
@@ -66,7 +55,6 @@ let client: InstanceType<typeof ApiClient>;
 let mcp: Client;
 let baseUrl: string;
 
-/** An MCP client over its own server, reaching the daemon through `api`. */
 async function connectMcp(api: InstanceType<typeof ApiClient>): Promise<Client> {
   const server = createMcpServer({ resolveClient: async () => api });
   const [ct, st] = InMemoryTransport.createLinkedPair();
@@ -187,7 +175,6 @@ describe('MCP machine', () => {
       expect(plain.text).toContain('rem-a');
       expect(plain.text).not.toContain(' · on ');
       expect((await callTool('list_sessions', { machine: 'desk' }, broken)).isError).toBe(true);
-      // A daemon failure is an operational error, not recorded data.
       const analytics = await callTool('get_analytics', { machine: 'desk' }, broken);
       expect(analytics.isError).toBe(true);
       expect(analytics.text).not.toContain('begin recorded transcript');

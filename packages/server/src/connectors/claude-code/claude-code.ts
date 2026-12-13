@@ -1,15 +1,3 @@
-/**
- * Claude Code connector — the reference {@link AgentConnector}.
- *
- * Source layout: `~/.claude/projects/<encoded-cwd>/<session>.jsonl`, with
- * sidechain/subagent transcripts in a `<session>/subagents/agent-*.jsonl`
- * subtree (each with a sibling `agent-*.meta.json`). All Claude-format knowledge
- * — the JSONL record shape, the content-block model, the subagent layout — lives
- * here; the indexer and session route stay format-agnostic.
- *
- * STRICTLY READ-ONLY with respect to ~/.claude — files are only ever read.
- */
-
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { RawEvent } from '@claudescope/shared';
@@ -33,22 +21,8 @@ import { claudeCodeSkills } from './skills.js';
 import { claudeCodeSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
-/**
- * Shared `read_ndjson` options for the line-delimited Claude transcripts.
- * `ignore_errors=true` makes DuckDB skip a malformed/partial line (e.g. a
- * transcript written mid-flush, or one with an unescaped control character)
- * instead of failing the whole file read — which would otherwise abort the
- * entire reindex. The JS session-detail parser tolerates such lines too.
- */
 const READ_OPTS = `union_by_name=true, format='newline_delimited', maximum_object_size=268435456, ignore_errors=true`;
 
-/**
- * One failed tool_result's body. `content` is either a plain string or an array
- * of blocks (a tool returning an image alongside its message), and DuckDB
- * reports those as json_type 'VARCHAR' and 'ARRAY' respectively; the array form
- * keeps its text items only. Any other shape yields NULL, which `string_agg`
- * then skips.
- */
 const ERROR_BODY = `
         CASE json_type(b.value, '$.content')
           WHEN 'VARCHAR' THEN json_extract_string(b.value, '$.content')
@@ -63,18 +37,6 @@ const ERROR_BODY = `
             ), chr(10))
         END`;
 
-/**
- * One shared pass over a message's content blocks, as a LATERAL join: plain
- * text (text/thinking bodies for FTS), tool_use count + names, the skill
- * argument of `Skill` calls, the `subagent_type` of `Task`/`Agent` spawns, and
- * the count and bodies of tool_results flagged `is_error` — seven aggregates
- * from a single `json_each` scan per row
- * (correlated subqueries would re-scan the array per aggregate, which
- * measurably slows cold indexing). For a plain-string `content` the scan yields
- * scalar rows no block filter matches, so every aggregate comes back empty and
- * the CASEs in the SELECT keep the original per-shape semantics (string
- * content → its text, zero tools).
- */
 const BLOCK_AGG_LATERAL = `
   LEFT JOIN LATERAL (
     SELECT
@@ -118,13 +80,8 @@ const BLOCK_AGG_LATERAL = `
     FROM json_each(message, '$.content') AS b
   ) blocks ON TRUE`;
 
-/** True when the message's `content` is a plain string rather than blocks. */
 const STRING_CONTENT = `json_type(message -> '$.content') = 'VARCHAR'`;
 
-/**
- * FTS-searchable plain text: the string content itself, or the concatenated
- * text/thinking block bodies (NULL when there are none).
- */
 const TEXT_CONTENT_EXPR = `
   CASE
     WHEN message IS NULL THEN NULL
@@ -132,65 +89,42 @@ const TEXT_CONTENT_EXPR = `
     ELSE blocks.block_text
   END`;
 
-/** Count of `tool_use` blocks (0 for strings). */
 const TOOL_USE_COUNT_EXPR = `
   CASE
     WHEN message IS NULL OR ${STRING_CONTENT} THEN 0
     ELSE COALESCE(blocks.tool_use_count, 0)
   END`;
 
-/**
- * Count of `tool_result` blocks flagged `is_error` (0 for strings/no errors).
- * Claude Code records the flag natively, so the count is always known — never
- * NULL (unlike Junie/Antigravity).
- */
 const TOOL_ERROR_COUNT_EXPR = `
   CASE
     WHEN message IS NULL OR ${STRING_CONTENT} THEN 0
     ELSE COALESCE(blocks.tool_error_count, 0)
   END`;
 
-/** Comma-joined `$.name` of `tool_use` blocks ('' when there are none). */
 const TOOL_NAMES_EXPR = `
   CASE
     WHEN message IS NULL OR ${STRING_CONTENT} THEN ''
     ELSE COALESCE(blocks.tool_names, '')
   END`;
 
-/**
- * Newline-joined bodies of the failed tool_results, capped per event so a single
- * multi-megabyte failure (a truncated build log) can't bloat the index. NULL
- * when the row has no failed result — this is search material, not a count.
- */
 const TOOL_ERROR_TEXT_EXPR = `
   CASE
     WHEN message IS NULL OR ${STRING_CONTENT} THEN NULL
     ELSE left(blocks.tool_error_text, ${MAX_TOOL_ERROR_TEXT})
   END`;
 
-/** Comma-joined `$.input.skill` of `Skill` tool_use blocks ('' when none). */
 const SKILL_NAMES_EXPR = `
   CASE
     WHEN message IS NULL OR ${STRING_CONTENT} THEN ''
     ELSE COALESCE(blocks.skill_names, '')
   END`;
 
-/**
- * Comma-joined `$.input.subagent_type` of `Task`/`Agent` tool_use blocks ('' when
- * none). A spawn without a type (the implicit general-purpose agent) records
- * nothing.
- */
 const SUBAGENT_NAMES_EXPR = `
   CASE
     WHEN message IS NULL OR ${STRING_CONTENT} THEN ''
     ELSE COALESCE(blocks.subagent_names, '')
   END`;
 
-/**
- * Recursively collect every `*.jsonl` file under the projects directory. The
- * top level holds `<encoded-cwd>/<session>.jsonl`; sidechain events live in a
- * `<session-uuid>/` subdirectory beside the file, so we recurse.
- */
 function discover(root: SourceRoot): DiscoveredFile[] {
   const out: DiscoveredFile[] = [];
 
@@ -209,9 +143,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
         try {
           const st = statSync(full);
           out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-        } catch {
-          /* file vanished between readdir and stat; ignore */
-        }
+        } catch {}
       }
     }
   };
@@ -220,23 +152,6 @@ function discover(root: SourceRoot): DiscoveredFile[] {
   return out;
 }
 
-/**
- * Project a Claude transcript file into the canonical `events` columns.
- *
- * `cache_write_1h_tokens` is the subset of `cache_write_tokens` billed at the
- * 1-hour cache-TTL rate, reported since `usage.cache_creation` started carrying
- * an `ephemeral_1h_input_tokens` / `ephemeral_5m_input_tokens` split; absent on
- * older rows, which fall back to the flat 5-minute rate (see `data/index.ts:
- * buildCostExpr`).
- *
- * `speed` is `'fast'` iff `usage.speed = 'fast'` (premium fast-mode pricing,
- * currently Opus-only); any other value, including `'standard'`, normalizes to
- * NULL.
- *
- * `entrypoint` is the client the row was written from (`cli`, `claude-desktop`,
- * `claude-vscode`, `sdk-*`); `rebuildSessions` derives `sessions.surface` from
- * it. Read here rather than in an aux projection so the file is read once.
- */
 function eventsProjectionSql(filePath: string): string {
   const path = sqlString(filePath);
   const readPath = sqlPath(filePath);
@@ -285,7 +200,6 @@ function eventsProjectionSql(filePath: string): string {
     WHERE type IN ('user', 'assistant')`;
 }
 
-/** Title (custom-title / ai-title) and pr-link projections (session-keyed) plus compactions (file-keyed). */
 function auxProjections(filePath: string): AuxProjections {
   const path = sqlString(filePath);
   const readPath = sqlPath(filePath);
@@ -293,17 +207,12 @@ function auxProjections(filePath: string): AuxProjections {
     type:'VARCHAR', sessionId:'VARCHAR', aiTitle:'VARCHAR', customTitle:'VARCHAR',
     prNumber:'BIGINT', prRepository:'VARCHAR', prUrl:'VARCHAR'
   })`;
-  // Compaction markers live on records the events projection filters out
-  // (`system`) or on a flagged user turn, so they need their own column map.
   const compactionReadFn = `read_ndjson(${readPath}, ${READ_OPTS}, columns={
     type:'VARCHAR', subtype:'VARCHAR', isCompactSummary:'BOOLEAN', uuid:'VARCHAR',
     sessionId:'VARCHAR', timestamp:'VARCHAR', isSidechain:'BOOLEAN',
     compactMetadata:'JSON'
   })`;
   return {
-    // The latest non-empty custom-title (a user rename) wins over the latest
-    // ai-title; an empty custom-title means the name was cleared, so the
-    // ai-title applies. Latest = file order, as for ai-title.
     titles: `
       SELECT sessionId,
              COALESCE(
@@ -314,12 +223,6 @@ function auxProjections(filePath: string): AuxProjections {
       WHERE type IN ('ai-title', 'custom-title') AND sessionId IS NOT NULL
       GROUP BY sessionId
       HAVING title IS NOT NULL`,
-    // pr-link: one PR per session, picked deterministically. pr-link records
-    // carry no timestamp, and three independent last() aggregates could both flip
-    // across reindexes and stitch fields from different rows. Keying all three on
-    // the same max(prUrl) row (prUrl is always present per the WHERE) is a stable
-    // total order, so the fields always come from one record and never drop a link.
-    // The web UI renders pr_url verbatim as an `<a href>`, so only http(s) is admitted.
     prLinks: `
       SELECT sessionId,
              arg_max(prNumber, prUrl) AS pr_number,
@@ -329,13 +232,7 @@ function auxProjections(filePath: string): AuxProjections {
       WHERE type = 'pr-link' AND sessionId IS NOT NULL AND prUrl IS NOT NULL
         AND regexp_matches(prUrl, '^https?://')
       GROUP BY sessionId`,
-    // One row per compaction. Current Claude Code writes a `compact_boundary`
-    // system record; the 2025 format instead flagged the summary user turn with
-    // `isCompactSummary`, and files from the transition carry BOTH for a single
-    // compaction. So flagged summaries only count in a file with no boundary at
-    // all — the conservative direction, where a wrong guess under-counts rather
-    // than doubling. `MATERIALIZED` keeps the NOT EXISTS check from reading the
-    // transcript a second time.
+    // Some transcripts record both a boundary and a summary for one compaction.
     compactions: `
       WITH marks AS MATERIALIZED (
         SELECT type, uuid, sessionId, timestamp, isSidechain, compactMetadata
@@ -358,9 +255,6 @@ function auxProjections(filePath: string): AuxProjections {
   };
 }
 
-// --- session detail loading -------------------------------------------------
-
-/** Parse a JSONL file into RawEvent[], skipping blank/corrupt lines. */
 function parseJsonl(path: string): RawEvent[] {
   const out: RawEvent[] = [];
   let raw: string;
@@ -374,9 +268,7 @@ function parseJsonl(path: string): RawEvent[] {
     if (!trimmed) continue;
     try {
       out.push(JSON.parse(trimmed) as RawEvent);
-    } catch {
-      /* tolerate a corrupt/partial trailing line */
-    }
+    } catch {}
   }
   return out;
 }
@@ -385,20 +277,10 @@ function timestampOf(e: RawEvent): string {
   return 'timestamp' in e && typeof e.timestamp === 'string' ? e.timestamp : '';
 }
 
-/** Derive the agent id from a `…/agent-<agentId>.jsonl` path. */
 function agentIdFromPath(path: string): string {
   return basename(path).replace(/^agent-/, '').replace(/\.jsonl$/, '');
 }
 
-/**
- * Read the sibling `agent-<id>.meta.json`. Current Claude Code writes
- * `{agentType, description, toolUseId, spawnDepth}`, plus `parentAgentId` when
- * a SUBAGENT made the call — a depth-2 run is a sibling file in the same
- * `subagents/` dir, and its `toolUseId` names an `Agent` call inside the
- * depth-1 transcript. Older metadata has only `agentType`, so every field is
- * optional and the description/prompt fallback stays. `spawnDepth` is not read:
- * depth follows from the parent chain.
- */
 function readSubagentMeta(jsonlPath: string): {
   agentType: string;
   description: string;
@@ -426,7 +308,6 @@ function readSubagentMeta(jsonlPath: string): {
   }
 }
 
-/** First non-empty `slug` found on the subagent's events, if any. */
 function firstSlug(events: RawEvent[]): string | undefined {
   for (const e of events) {
     const slug = (e as unknown as Record<string, unknown>).slug;
@@ -435,13 +316,11 @@ function firstSlug(events: RawEvent[]): string | undefined {
   return undefined;
 }
 
-/** Workflow run id from a `…/subagents/workflows/<wfId>/agent-*.jsonl` path. */
 function workflowIdFromPath(path: string): string | undefined {
   const m = path.match(/[/\\]workflows[/\\]([^/\\]+)[/\\]/);
   return m ? m[1] : undefined;
 }
 
-/** Full text of the first non-empty user message, if one is available. */
 function firstUserPrompt(events: RawEvent[]): string | undefined {
   for (const e of events) {
     if (e.type !== 'user') continue;
@@ -460,21 +339,15 @@ function firstUserPrompt(events: RawEvent[]): string | undefined {
   return undefined;
 }
 
-/** A concise display label derived from a subagent's full first prompt. */
 function deriveLabel(prompt: string): string {
   const line = prompt.trim().split('\n')[0]?.trim() ?? '';
   return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
-/**
- * Load a session's events from disk, split into the main transcript and a list
- * of subagent runs. `paths` are all files recorded for the session.
- */
 async function loadSession(sessionId: string, paths: string[]): Promise<SessionData> {
   const present = paths.filter((p) => existsSync(p));
   if (present.length === 0) return { mainEvents: [], subagents: [] };
 
-  // Subagent files live under `<sessionId>/subagents`; everything else is main.
   const marker = `${join(sessionId, 'subagents')}`;
   const mainFiles = present.filter((p) => !p.includes(marker)).sort();
   const subFiles = present.filter((p) => p.includes(marker)).sort();
@@ -490,7 +363,6 @@ async function loadSession(sessionId: string, paths: string[]): Promise<SessionD
     const slug = firstSlug(events);
     const workflowId = workflowIdFromPath(p);
     const prompt = firstUserPrompt(events);
-    // Workflow agents have no meta description; fall back to their first prompt.
     const description = meta.description || (prompt ? deriveLabel(prompt) : '');
     subagents.push({
       agentId: agentIdFromPath(p),
@@ -508,11 +380,6 @@ async function loadSession(sessionId: string, paths: string[]): Promise<SessionD
   return { mainEvents, subagents };
 }
 
-/**
- * A subagent transcript travels with the `agent-<id>.meta.json` sidecar that
- * {@link readSubagentMeta} reads; a main transcript reads nothing beside it.
- * Claude Code keeps no cross-project file under the projects dir.
- */
 const sync: SyncFiles = {
   companions(filePath, root) {
     if (!segmentsUnder(root.path, filePath)?.includes('subagents')) return [];
@@ -525,7 +392,6 @@ const sync: SyncFiles = {
 export const claudeCodeConnector: AgentConnector = {
   id: 'claude-code',
   label: 'Claude Code',
-  // Resolved per access so a settings.json change applies without a restart.
   get sourceDir() {
     return claudeProjectsDir();
   },

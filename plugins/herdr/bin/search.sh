@@ -1,7 +1,4 @@
 #!/bin/sh
-# Popup `search`: find a past session (this project first; Tab or `/` for all
-# projects) and resume or fork it in a split to the right of the source pane,
-# or open it in the browser. fzf when installed, a numbered list otherwise.
 CSH_BIN=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
 # shellcheck source=lib.sh source-path=SCRIPTDIR
 . "$CSH_BIN/lib.sh"
@@ -24,7 +21,6 @@ CSH_PROJECT_NAME=${project_cwd##*/}
 export CSH_BIN CSH_PROJECT CSH_PROJECT_NAME
 printf 'project\n' >"$CSH_TMP/scope"
 
-# act <key> <row>: 0 when the popup is done, non-zero to pick again.
 act() {
   act_id=$(csh_row_id "$2")
   [ -n "$act_id" ] || return 1
@@ -37,8 +33,6 @@ act() {
 
 search_fzf() {
   while :; do
-    # The bind/preview strings are fixed: $CSH_BIN is expanded by fzf's shell
-    # (forced to sh) from the environment, and {q}/{1} are quoted by fzf.
     # shellcheck disable=SC2016
     out=$(csh_rows "" | SHELL=/bin/sh fzf --delimiter='\t' --with-nth=2.. --disabled \
       --prompt="$(csh_prompt)" \
@@ -95,8 +89,6 @@ search_list() {
   done
 }
 
-# The Tab binding uses transform-prompt (fzf 0.36); an older fzf rejects the
-# action and exits 2, which would close the popup silently.
 fzf_ok() {
   command -v fzf >/dev/null 2>&1 || return 1
   fo_ver=$(fzf --version 2>/dev/null | sed -n '1s/^\([0-9][0-9]*\)\.\([0-9][0-9]*\).*/\1 \2/p')

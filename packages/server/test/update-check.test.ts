@@ -1,13 +1,3 @@
-/**
- * Unit tests for update-check.ts: the x.y.z comparison that gates both the CLI
- * update notice and the daemon's `updateAvailable` nudge (pinning its
- * coercion of short/garbage/prerelease inputs), the 24h file-cache behavior of
- * the registry lookup, and the daemon-side cache exposed on /api/health.
- *
- * CLAUDESCOPE_HOME is set before importing the module (config.ts reads env at
- * import time). fetch is always stubbed — no test touches the network.
- */
-
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -35,11 +25,8 @@ describe('isNewer', () => {
   });
 
   it('coerces short, garbage, and prerelease segments to numbers (pinned)', () => {
-    // Missing segments read as 0 …
     expect(uc.isNewer('0.12', '0.11.5')).toBe(true);
-    // … garbage reads as 0.0.0 (never "newer" than a real release) …
     expect(uc.isNewer('abc', '0.0.1')).toBe(false);
-    // … and a prerelease tail is ignored: parseInt('0-beta') === 0.
     expect(uc.isNewer('0.12.0-beta.2', '0.12.0')).toBe(false);
     expect(uc.isNewer('9.9.9', '0.0.0-dev')).toBe(true);
   });
@@ -95,7 +82,6 @@ describe('getLatestVersion', () => {
   });
 });
 
-// These run in order on purpose: cachedLatest is module-level daemon state.
 describe('updateAvailable / refreshLatestVersion', () => {
   it('is null before any refresh', () => {
     expect(uc.updateAvailable()).toBeNull();
@@ -104,13 +90,10 @@ describe('updateAvailable / refreshLatestVersion', () => {
   it('reports a newer published version after a refresh', async () => {
     writeFileSync(CACHE, JSON.stringify({ lastCheck: Date.now(), latest: '9.9.9' }));
     await uc.refreshLatestVersion();
-    // APP_VERSION is 0.0.0-dev under vitest, so 9.9.9 is newer.
     expect(uc.updateAvailable()).toBe('9.9.9');
   });
 
   it('keeps the last-known value when the registry is unreachable', async () => {
-    // No cache file and fetch rejecting — refresh must neither throw nor
-    // clear the previously seen version.
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => {

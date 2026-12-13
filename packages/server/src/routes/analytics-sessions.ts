@@ -1,16 +1,3 @@
-/**
- * GET /api/analytics/sessions — per-session efficiency ratios.
- *
- * Same aggregation semantics as /api/analytics (assistant events,
- * usage_canonical dedup, the shared cache-hit denominator) but GROUP BY
- * session_id, joined to the derived `sessions` table for identity. Returns the
- * Top-N rows by the chosen sort plus a median summary over the FULL filtered set.
- *
- * Date bounds filter on the session START — a session is atomic here, so
- * per-event windowing would half-count a session straddling the boundary. The
- * minResponses floor (clamped ≥1) guarantees every returned row has D ≥ 1, so the
- * per-response ratios are always finite numbers.
- */
 import type { FastifyInstance } from 'fastify';
 import type {
   SessionEfficiencyResponse,
@@ -30,7 +17,6 @@ import { readRow } from '../db/row.js';
 import { projectIdFromCwd, displayNameFromCwd } from '../data/project-id.js';
 import { toIso } from './projects.js';
 
-// Whitelist: sort key -> ORDER BY column. Never interpolate the raw param.
 const SORT_EXPR: Record<SessionEfficiencySort, string> = {
   title: 'title',
   cost: 'cost_usd',
@@ -46,7 +32,6 @@ const SORT_EXPR: Record<SessionEfficiencySort, string> = {
   compactionCount: 'compaction_count',
 };
 
-/** `'a', 'b'` for an `IN (...)` list; `''` never happens (both sets are non-empty). */
 const sqlList = (ids: string[]): string => ids.map(sqlString).join(', ');
 
 function clampInt(raw: string | undefined, dflt: number, min: number, max: number): number {
@@ -71,16 +56,12 @@ export async function registerSessionEfficiencyRoute(app: FastifyInstance): Prom
   }>('/api/analytics/sessions', async (req): Promise<SessionEfficiencyResponse> => {
     const conn = await getConnection();
 
-    // Object.hasOwn, NOT `in`: `in` walks Object.prototype, so ?sort=constructor
-    // reached ORDER BY as a Function. Unknown values fall back to the default.
     const sort: SessionEfficiencySort = Object.hasOwn(SORT_EXPR, req.query.sort ?? '')
       ? (req.query.sort as SessionEfficiencySort)
       : 'cost';
-    // Whitelisted direction (never interpolate the raw param); default desc.
     const dir = req.query.dir === 'asc' ? 'ASC' : 'DESC';
     const limit = clampInt(req.query.limit, 50, 1, 500);
     const minResponses = clampInt(req.query.minResponses, 1, 1, 1_000_000);
-    // Optional project + inclusive date bounds (shared resolution/semantics).
     const scoped = await scopeFilters(conn, req.query, {
       cwd: 's.project_cwd',
       ts: 's.started_at',
@@ -88,15 +69,10 @@ export async function registerSessionEfficiencyRoute(app: FastifyInstance): Prom
     });
     const scopeClause = scoped.map((f) => `AND ${f}`).join('\n          ');
 
-    // Context/compactions are NULL (not 0) for agents whose format never records
-    // them, so they sort last and stay out of the quantiles.
-    // COALESCE mirrors rowToSessionMeta's default so both routes agree on a
-    // (theoretical) NULL connector_id.
     const connector = `COALESCE(s.connector_id, ${sqlString(DEFAULT_CONNECTOR_ID)})`;
     const withContext = sqlList(connectorsWithPromptSizedUsage());
     const withCompactions = sqlList(connectorsWithCompactionSignal());
 
-    // Shared CTE: per-session deduped sums -> derived ratios, filtered.
     const cte = `
       WITH agg AS (
         SELECT
@@ -189,10 +165,6 @@ export async function registerSessionEfficiencyRoute(app: FastifyInstance): Prom
       };
     });
 
-    // Per-column median + quartiles over the FULL filtered set — drives the UI's
-    // median reference row and the IQR outlier fences (lo = q1 − 1.5·IQR,
-    // hi = q3 + 1.5·IQR). quantile_cont over an empty set returns NULL, which
-    // readRow turns into 0.
     const statCols = [
       'responses',
       'cost_usd',
@@ -200,7 +172,6 @@ export async function registerSessionEfficiencyRoute(app: FastifyInstance): Prom
       'tool_call_count',
       'tool_calls_per_response',
       'cache_hit_ratio',
-      // quantile_cont skips NULLs: these two cover only sessions with a value.
       'context_tokens',
       'compaction_count',
     ];

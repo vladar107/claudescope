@@ -1,10 +1,3 @@
-/**
- * The signal fixtures of every connector whose canonical rows come from a
- * TypeScript normalizer (Claude Code's are derived in SQL). A new connector
- * adds its module beside this one and an entry here; the signal rule tests
- * fail until it does.
- */
-
 import { antigravityFixtures } from './antigravity.js';
 import { codexFixtures } from './codex.js';
 import { copilotFixtures } from './copilot.js';

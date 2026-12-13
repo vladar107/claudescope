@@ -1,13 +1,3 @@
-/**
- * End-to-end API integration tests.
- *
- * Builds a DuckDB index from a synthetic fixtures directory (a miniature
- * ~/.claude/projects) into a throwaway temp database, then exercises every
- * route through Fastify's `.inject()`. These are the tests we rely on: they
- * cover the indexer, the SQL, the thread/subagent assembly, and the routes
- * together against realistic on-disk data.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -15,7 +5,6 @@ import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-it-'));
 const projectsDir = join(work, 'projects');
 const dbPath = join(work, 'index.duckdb');
@@ -24,8 +13,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = dbPath;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-
-/** Write the fixture transcripts (two projects; sessA has subagents). */
 function writeFixtures(): string[] {
   const projA = join(projectsDir, 'enc-projA');
   const projB = join(projectsDir, 'enc-projB');
@@ -47,18 +34,11 @@ function writeFixtures(): string[] {
       { ...baseA, type: 'assistant', uuid: 'a3', parentUuid: 'u2', timestamp: '2026-01-01T10:00:35.000Z', isSidechain: false, message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'tool_use', id: 'tu_wf', name: 'Workflow', input: { script: '...' } }], usage: { input_tokens: 30, output_tokens: 15 } } },
       { ...baseA, type: 'user', uuid: 'u3', parentUuid: 'a3', timestamp: '2026-01-01T10:02:00.000Z', isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_wf', content: 'Workflow launched. Run ID: wf_int1 — done.' }] } },
       { type: 'pr-link', sessionId: 'sessA', prNumber: 7, prRepository: 'me/repo', prUrl: 'https://example/pr/7' },
-      // A second pr-link for the SAME session, lower number, listed AFTER the
-      // first. The old last()-by-file-order picked whatever came last (#3); the
-      // deterministic arg_max/max(prUrl) must still resolve to #7 — verified by the
-      // prUrl assertion in the project listing test below.
       { type: 'pr-link', sessionId: 'sessA', prNumber: 3, prRepository: 'me/repo', prUrl: 'https://example/pr/3' },
-      // A non-http(s) URL that lexicographically outranks both ('j' > 'h'), so
-      // max(prUrl) would pick it over #7 unless the scheme filter excludes it.
       { type: 'pr-link', sessionId: 'sessA', prNumber: 9, prRepository: 'me/repo', prUrl: 'javascript:alert(1)' },
     ]),
   );
 
-  // Agent-spawned subagent (correlates by description).
   const subBase = { sessionId: 'sessA', cwd: '/tmp/projA', isSidechain: true };
   const agentA = join(subA, 'agent-aaaa.jsonl');
   writeFileSync(agentA, jsonl([
@@ -67,14 +47,12 @@ function writeFixtures(): string[] {
   ]));
   writeFileSync(join(subA, 'agent-aaaa.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'Explore the code' }));
 
-  // Missing metadata: correlates by its complete first prompt instead.
   const agentP = join(subA, 'agent-pppp.jsonl');
   writeFileSync(agentP, jsonl([
     { ...subBase, type: 'user', uuid: 'sp-u1', parentUuid: null, agentId: 'pppp', timestamp: '2026-01-01T10:00:13.000Z', message: { role: 'user', content: 'inspect through exact prompt\nwith full details' } },
     { ...subBase, type: 'assistant', uuid: 'sp-a1', parentUuid: 'sp-u1', agentId: 'pppp', timestamp: '2026-01-01T10:00:21.000Z', message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'text', text: 'inspected' }], usage: { input_tokens: 15, output_tokens: 5 } } },
   ]));
 
-  // Workflow-spawned subagent (correlates by run id, no meta description).
   const agentW = join(wfA, 'agent-wwww.jsonl');
   writeFileSync(agentW, jsonl([
     { ...subBase, type: 'user', uuid: 'sw-u1', parentUuid: null, agentId: 'wwww', timestamp: '2026-01-01T10:00:40.000Z', message: { role: 'user', content: 'Build the dashboard component' } },
@@ -82,11 +60,6 @@ function writeFixtures(): string[] {
   ]));
   writeFileSync(join(wfA, 'agent-wwww.meta.json'), JSON.stringify({ agentType: 'workflow-subagent' }));
 
-  // Second project / session — deliberately includes a MALFORMED line mid-file:
-  // a string with an invalid JSON backslash escape (`\p`, as in an un-doubled
-  // path or a `\p{…}` regex). DuckDB's strict reader rejects it at the `p`;
-  // `ignore_errors=true` must skip just that line and still index the surrounding
-  // valid events. Without the fix, the whole reindex throws and the suite fails.
   const sessB = join(projB, 'sessB.jsonl');
   const sessBLines = [
     JSON.stringify({ type: 'ai-title', sessionId: 'sessB', aiTitle: 'Session B' }),
@@ -168,7 +141,6 @@ describe('GET /api/sessions', () => {
     expect(feat.map((s: { id: string }) => s.id)).toEqual(['sessB']);
     const main = (await get('/api/sessions?branch=main')).json();
     expect(main.map((s: { id: string }) => s.id)).toEqual(['sessA']);
-    // Exact, not a prefix or substring match.
     expect((await get('/api/sessions?branch=feat')).json()).toHaveLength(0);
     expect((await get('/api/sessions?branch=nope')).json()).toHaveLength(0);
   });
@@ -178,13 +150,9 @@ describe('GET /api/sessions', () => {
     expect((await get('/api/sessions?limit=bogus')).json()).toHaveLength(2);
   });
 
-  // Regression: sessB's transcript contains a malformed JSON line (invalid `\p`
-  // escape). The indexer must skip just that line, not abort the whole reindex.
   it('indexes a session despite a malformed line in its transcript', async () => {
     const detail = (await get('/api/sessions/sessB')).json();
     expect(detail.meta.id).toBe('sessB');
-    // The two valid turns around the corrupt line are present; the bad line is
-    // dropped (not surfaced as a phantom turn).
     expect(detail.thread.map((t: { role: string }) => t.role)).toEqual(['user', 'assistant']);
   });
 });
@@ -210,10 +178,8 @@ describe('GET /api/sessions/:id', () => {
 
     const wf = detail.subagents.find((s: { agentType: string }) => s.agentType === 'workflow-subagent');
     expect(wf.toolUseId).toBe('tu_wf');
-    // Label derived from the first prompt since workflow agents have no meta description.
     expect(wf.description).toBe('Build the dashboard component');
 
-    // Every linked spawnUuid must exist in the main thread.
     const uuids = new Set(detail.thread.map((t: { uuid: string }) => t.uuid));
     for (const s of detail.subagents) expect(uuids.has(s.spawnUuid)).toBe(true);
   });
@@ -244,7 +210,6 @@ describe('GET /api/sessions/:id — windowing (agent/CLI consumers)', () => {
     const detail = (await get('/api/sessions/sessA?around=a3&radius=0')).json();
     expect(detail.window).toEqual({ offset: expect.any(Number), limit: 1, total: full.thread.length, anchorFound: true });
     expect(detail.thread.map((t: { uuid: string }) => t.uuid)).toEqual(['a3']);
-    // Only the workflow run (spawned at a3) is visible; the Explore run (a2) is not.
     expect(detail.subagents.map((s: { toolUseId: string }) => s.toolUseId)).toEqual(['tu_wf']);
   });
 
@@ -282,7 +247,6 @@ describe('GET /api/sessions/:id — windowing (agent/CLI consumers)', () => {
     expect((await get('/api/sessions/sessA?tail=1&offset=0')).statusCode).toBe(400);
     expect((await get('/api/sessions/sessA?tail=1&limit=2')).statusCode).toBe(400);
     expect((await get('/api/sessions/sessA?tail=1&around=a1')).statusCode).toBe(400);
-    // Rejected before the session is resolved, so an unknown id is still a 400.
     expect((await get('/api/sessions/does-not-exist?tail=1&offset=0')).statusCode).toBe(400);
   });
 
@@ -335,10 +299,6 @@ describe('GET /api/analytics', () => {
 });
 
 describe('DTO completeness (alias-drift guard)', () => {
-  // If a SELECT alias or schema column drifts, the typed row reader throws (→ a
-  // failed request) or a field lands on its default. These assert each route's
-  // DTO is fully populated for a known fixture, so a renamed/dropped column fails
-  // loudly here instead of silently shipping 0 / '' values.
   it('/api/sessions populates every SessionMeta field for sessA', async () => {
     const sessions = (await get('/api/sessions')).json();
     const a = sessions.find((s: { id: string }) => s.id === 'sessA');
@@ -412,9 +372,6 @@ describe('POST /api/reindex', () => {
     expect(res.json().reindexed).toBe(0);
   });
 
-  // dataVersion is the only signal an idle client can observe (an incremental
-  // pass is transient), so its semantics matter: a no-op pass must NOT bump it
-  // (or clients would refetch every 15s for nothing), a changed pass must.
   it('bumps health dataVersion only when a pass changed data', async () => {
     const v0 = (await get('/api/health')).json().dataVersion;
     expect(typeof v0).toBe('number');
@@ -422,8 +379,6 @@ describe('POST /api/reindex', () => {
     await app.inject({ method: 'POST', url: '/api/reindex' });
     expect((await get('/api/health')).json().dataVersion).toBe(v0);
 
-    // Touch a fixture so the (mtime,size) check reloads it (a trailing blank
-    // line is skipped by the parser but changes the size).
     appendFileSync(fixtureFiles[0]!, '\n');
     await app.inject({ method: 'POST', url: '/api/reindex' });
     expect((await get('/api/health')).json().dataVersion).not.toBe(v0);
@@ -431,13 +386,9 @@ describe('POST /api/reindex', () => {
 });
 
 describe('stale aux row cleanup', () => {
-  // Regression: if an ai-title line is removed from a transcript, the stale
-  // titles row must not survive the reload and be picked up via LEFT JOIN in
-  // rebuildSessions — the session title must fall back to the first user message.
   it('clears a stale ai-title when the line is removed from the transcript', async () => {
     const { reindex } = await import('../src/data/index.js');
 
-    // Write a fresh session fixture with an ai-title line.
     const projC = join(projectsDir, 'enc-projC');
     mkdirSync(projC, { recursive: true });
     const sessC = join(projC, 'sessC.jsonl');
@@ -452,13 +403,10 @@ describe('stale aux row cleanup', () => {
 
     await reindex();
 
-    // Confirm the ai-title is picked up on first index (a real title, not derived).
     const before = (await get('/api/sessions/sessC')).json();
     expect(before.meta.title).toBe('AI Generated Title');
     expect(before.meta.titleDerived).toBeFalsy();
 
-    // Rewrite the file WITHOUT the ai-title line. Change the content slightly
-    // so mtime+size differ and the (mtime,size) check triggers a reload.
     writeFileSync(
       sessC,
       jsonl([
@@ -469,8 +417,6 @@ describe('stale aux row cleanup', () => {
 
     await reindex();
 
-    // The stale ai-title must be gone; title should fall back to the first user
-    // message and now be flagged derived.
     const after = (await get('/api/sessions/sessC')).json();
     expect(after.meta.title).not.toBe('AI Generated Title');
     expect(after.meta.title).toContain('first user message for sessC');

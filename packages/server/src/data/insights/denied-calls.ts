@@ -1,18 +1,3 @@
-/**
- * `denied-calls`: tool calls the user or the harness refused, grouped by who
- * refused (the connector's `refusalKindSql`) and the tool that was refused
- * (the tool calls of the row the refused result answers: its parent, which
- * a subagent running alongside can't stand in for, unlike "the session's
- * previous call"). A call refused again
- * and again is either something the agent should stop trying (an
- * instructions rule) or something the user always allows anyway (an allow
- * rule, so the prompt goes away).
- *
- * Per-row count rules: fork copies excluded, never the usage election. A
- * refusal the user follows with an interrupt counts here only; `interrupts`
- * leaves those markers out.
- */
-
 import type { InsightEvidence, InsightFinding } from '@claudescope/shared';
 import { queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
@@ -38,10 +23,6 @@ const MIN_REFUSALS = 3;
 const MIN_SESSIONS = 2;
 const MAX_FINDINGS = 6;
 
-/**
- * A condition true for a failed result that is really a refusal, for the
- * detectors that must leave refusals out; null when the harness records none.
- */
 export function denialSql(connector: AgentConnector, textExpr: string): string | null {
   return connector.refusalKindSql ? `(${connector.refusalKindSql(textExpr)}) IS NOT NULL` : null;
 }

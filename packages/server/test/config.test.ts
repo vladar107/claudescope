@@ -1,10 +1,3 @@
-/**
- * Unit tests for resolveIntervalMs (config.ts): the shared validator behind
- * PRICING_REFRESH_INTERVAL_MS and SELF_RESTART_INTERVAL_MS. A typo used to
- * silently disable the feature (NaN) or, for a tiny value, fire the timer on
- * every millisecond — both fall back to the default with a warning instead.
- */
-
 import { describe, expect, it, vi } from 'vitest';
 import { resolveIntervalMs } from '../src/config.js';
 

@@ -1,16 +1,5 @@
-/* Session reader — threaded conversation view. Relies on global tokens. */
-
-/* The session fills the shared, capped, left-aligned content box
-   (.tv-main__inner) — no separate cap/centering, so its left edge lines up with
-   every other page and the header full-bleeds cleanly to that box's edges. */
-
-/* Sticky header: offsets the .tv-main__inner padding via negative margins so it
-   spans the full content width and pins to the top while scrolling. */
 .tv-session__header {
   position: sticky;
-  /* Pin flush to the scroll container top. (The page padding now lives on
-     .tv-main__inner, not the scroll container, so a negative offset would lift
-     the header above the viewport and clip the top breadcrumb row.) */
   top: 0;
   z-index: 5;
   background: var(--tv-bg);
@@ -27,8 +16,6 @@
   margin-bottom: var(--tv-space-2);
   font-size: var(--tv-fs-sm);
 }
-/* Breadcrumb back-link to the project's sessions — set off from the action
-   buttons that share this row. */
 .tv-session__trail {
   display: flex;
   align-items: center;
@@ -43,12 +30,10 @@
   text-decoration: none;
 }
 
-/* Per-block wrapper used as the in-session-search highlight scope. */
 .tv-block {
   min-width: 0;
 }
 
-/* Refresh + (matches the menu summaries) — a quiet accent action in the top bar. */
 .tv-session__action {
   display: inline-flex;
   align-items: center;
@@ -68,7 +53,6 @@
   opacity: 0.7;
 }
 
-/* Tier one: title row, with the PR action promoted to the right. */
 .tv-session__titlebar {
   display: flex;
   align-items: flex-start;
@@ -89,12 +73,10 @@
   line-height: 1.3;
   word-break: break-word;
 }
-/* "untitled · from first message" — an honest, quiet marker, not a real title. */
 .tv-session__derived {
   font-weight: 400;
   color: var(--tv-fg-faint);
 }
-/* PR as a real bordered action, not a chip lost in the meta row. */
 .tv-session__pr-btn {
   display: inline-flex;
   align-items: center;
@@ -113,7 +95,6 @@
   text-decoration: none;
 }
 
-/* Tier one stats: cost is the boldest figure; models + tokens + duration follow. */
 .tv-session__primary {
   display: flex;
   flex-wrap: wrap;
@@ -135,10 +116,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Tier two: counts, branch, timestamps, size — muted, below a divider. The
-   divider is full-bleed (negative side margins cancel the header padding) so it
-   matches the header's full-width bottom border; a padded divider read as a
-   shorter "middle" line sandwiched between two full-width ones. */
 .tv-session__meta {
   display: flex;
   flex-wrap: wrap;
@@ -155,7 +132,6 @@
   gap: var(--tv-space-1);
 }
 
-/* Thread */
 .tv-session__thread {
   display: flex;
   flex-direction: column;
@@ -163,7 +139,6 @@
   padding-bottom: var(--tv-space-6);
 }
 
-/* Token legend — explains the per-turn token chips once, above the thread. */
 .tv-token-legend {
   display: flex;
   flex-wrap: wrap;
@@ -204,12 +179,8 @@
   grid-template-columns: 24px 1fr;
   gap: var(--tv-space-3);
   scroll-margin-top: 120px;
-  /* Containment "virtualization": the browser skips layout & paint for turns
-     that are off-screen (keeping them in the DOM, so anchors, the finder, and
-     jump-to still work). `auto` caches each turn's real height once measured. */
   content-visibility: auto;
-  /* Closer to the median rendered turn height — a low estimate makes the
-     scrollbar jump as real heights replace it during fast scrolling. */
+  /* Underestimating turn height makes the scrollbar jump as turns render. */
   contain-intrinsic-size: auto 280px;
 }
 
@@ -296,14 +267,12 @@
   gap: var(--tv-space-2);
 }
 
-/* Deep-link target flash */
 .tv-turn.is-targeted .tv-turn__body {
   outline: 2px solid var(--tv-accent);
   outline-offset: 2px;
   transition: outline-color 0.4s ease;
 }
 
-/* Attachments */
 .tv-attachment {
   border: 1px solid var(--tv-border);
   border-radius: var(--tv-radius);
@@ -320,9 +289,6 @@
   margin-top: var(--tv-space-1);
 }
 
-/* ── Subagents ─────────────────────────────────────────────────────────── */
-
-/* Nested subagent run: indented with an accent rail to convey hierarchy. */
 .tv-subagent {
   margin: var(--tv-space-2) 0 var(--tv-space-2) var(--tv-space-3);
   border-left: 2px solid var(--tv-accent-muted);
@@ -342,7 +308,6 @@
   font-size: var(--tv-fs-sm);
 }
 
-/* The subagent's own thread, slightly inset from the panel chrome. */
 .tv-subagent__thread {
   display: flex;
   flex-direction: column;
@@ -350,7 +315,6 @@
   padding: var(--tv-space-2) 0;
 }
 
-/* Flash the subagent panel when targeted by a jump/deep-link. */
 .tv-subagent.is-targeted .tv-collapsible--subagent {
   outline: 2px solid var(--tv-accent);
   outline-offset: 2px;
@@ -365,8 +329,6 @@
   font-size: var(--tv-fs-md);
   margin: 0 0 var(--tv-space-3);
 }
-
-/* ── Subagent jump menu (dropdown in the header crumbs) ────────────────── */
 
 .tv-subagent-menu {
   position: relative;
@@ -415,8 +377,6 @@
   align-items: baseline;
   gap: var(--tv-space-2);
   padding: var(--tv-space-2);
-  /* Runs are listed depth-first; `--tv-menu-depth` (set per item) indents a
-     run spawned by another run under it. */
   padding-left: calc(var(--tv-space-2) + var(--tv-menu-depth, 0) * var(--tv-space-4));
   border-radius: var(--tv-radius-sm);
   text-decoration: none;
@@ -450,14 +410,9 @@
   font-style: italic;
 }
 
-/* ── Tabs (Conversation / Files changed) ──────────────────────────────── */
-
 .tv-session__tabs {
   display: flex;
   gap: var(--tv-space-1);
-  /* Full-bleed border (negative side margins cancel the page padding, padding
-     re-insets the tab labels) so this line aligns with the header's full-width
-     dividers above it rather than stopping short at the content edge. */
   margin: 0 calc(-1 * var(--tv-space-5)) var(--tv-space-4);
   padding: 0 var(--tv-space-5);
   border-bottom: 1px solid var(--tv-border);
@@ -488,15 +443,12 @@
   font-size: var(--tv-fs-sm);
 }
 
-/* ── Changeset (files changed) ────────────────────────────────────────── */
-
 .tv-diff-add {
   color: #3fb950;
 }
 .tv-diff-del {
   color: var(--tv-danger);
 }
-/* Top bar: the session diffstat. */
 .tv-changeset__bar {
   display: flex;
   align-items: center;
@@ -512,7 +464,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Master/detail: file rail on the left, the selected file's diff on the right. */
 .tv-changeset__panes {
   display: grid;
   grid-template-columns: 270px minmax(0, 1fr);
@@ -564,7 +515,6 @@
   font-size: var(--tv-fs-sm);
   font-variant-numeric: tabular-nums;
 }
-/* Per-file count of edit operations (pencil + N). */
 .tv-changeset__edits {
   display: inline-flex;
   align-items: center;
@@ -596,8 +546,6 @@
   flex-direction: column;
   gap: var(--tv-space-2);
 }
-
-/* ── Export menu ──────────────────────────────────────────────────────── */
 
 .tv-export {
   position: relative;
@@ -640,7 +588,6 @@
   margin-left: auto;
   color: var(--tv-fg-muted);
 }
-/* Redact option: a switch + label, then an explanation and a truthful example. */
 .tv-export__redact {
   display: flex;
   flex-direction: column;
@@ -680,14 +627,9 @@
   padding-top: var(--tv-space-3);
   border-top: 1px solid var(--tv-border);
 }
-/* Download (primary) stretches; Copy (secondary) sits beside it. */
 .tv-export__download {
   flex: 1 1 auto;
 }
-
-/* The redact toggle uses the shared `.tv-switch` component (see global.css). */
-
-/* ── Continue (resume / fork) dropdown ────────────────────────────────── */
 
 .tv-continue {
   position: relative;
@@ -738,7 +680,6 @@
   padding-bottom: var(--tv-space-3);
   border-bottom: 1px solid var(--tv-border);
 }
-/* Each option (Resume / Fork) reads as its own block, explained in a line. */
 .tv-continue__opt {
   padding-top: var(--tv-space-3);
 }
@@ -758,7 +699,6 @@
   align-items: flex-start;
   gap: var(--tv-space-2);
 }
-/* Full command — wraps, never truncated. */
 .tv-continue__cmd-text {
   flex: 1;
   min-width: 0;
@@ -775,16 +715,14 @@
   flex: 0 0 auto;
 }
 
-/* ── In-session finder ────────────────────────────────────────────────── */
-
 .tv-finder {
   display: inline-flex;
   align-items: center;
   gap: var(--tv-space-1);
-  margin-left: auto; /* pin to the right edge of the crumbs row */
+  margin-left: auto;
   background: var(--tv-bg-inset);
   border: 1px solid var(--tv-border);
-  border-radius: var(--tv-radius); /* match the shared search field, not a pill */
+  border-radius: var(--tv-radius);
   padding: 3px 6px 3px 10px;
   transition: border-color 0.12s ease, box-shadow 0.12s ease;
 }
@@ -844,7 +782,6 @@
   background: var(--tv-bg-elevated);
 }
 
-/* CSS Custom Highlight API styles for finder matches. */
 ::highlight(cs-find) {
   background-color: var(--tv-finder-highlight);
 }
@@ -853,10 +790,6 @@
   color: var(--tv-finder-active-fg);
 }
 
-/* ── Compaction divider ────────────────────────────────────────────────── */
-
-/* Where the agent compacted its context: a rule across the thread with a
-   centered label, so the sawtooth is visible while reading. */
 .tv-compaction {
   display: flex;
   flex-direction: column;
@@ -902,8 +835,6 @@
   background: var(--tv-bg-elevated);
 }
 
-/* ── System / harness turns (collapsed by default) ────────────────────── */
-
 .tv-turn--system .tv-turn__role-dot {
   background: var(--tv-fg-muted);
   opacity: 0.5;
@@ -930,7 +861,6 @@
   font-style: italic;
 }
 
-/* Parsed command turns (slash / bash) rendered as clean prompt + output. */
 .tv-cmd {
   padding: var(--tv-space-2) var(--tv-space-3);
 }

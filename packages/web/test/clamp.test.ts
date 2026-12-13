@@ -5,7 +5,6 @@ import { CHUNK_TURNS, mountCountFor } from '../src/pages/session/useProgressiveM
 describe('clampCut', () => {
   it('cuts at the last line boundary before the limit', () => {
     const text = 'aaaa\nbbbb\ncccc\ndddd';
-    // limit 12 → last \n at or before index 12 is index 9
     expect(clampCut(text, 12)).toBe(9);
   });
 
@@ -16,7 +15,6 @@ describe('clampCut', () => {
 
   it('ignores a pathologically early newline', () => {
     const text = 'ab\n' + 'x'.repeat(200);
-    // only newline is at index 2, below limit/2 → cut at the limit instead
     expect(clampCut(text, 100)).toBe(100);
   });
 });

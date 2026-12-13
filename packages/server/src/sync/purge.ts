@@ -1,11 +1,3 @@
-/**
- * Delete everything this machine uploaded: every object under its
- * `v1/machines/<id>/` prefix, manifest first (see
- * docs/plans/0113-sync-purge-uploads.md). Callers go through `purgeUploads`
- * in `upload.ts`, which keeps a purge from overlapping a push and resets the
- * push state once the prefix is empty.
- */
-
 import { machinePrefix, manifestKey } from './format.js';
 import type { S3Client, S3Object } from './s3.js';
 
@@ -14,7 +6,6 @@ export interface PurgeResult {
   bytesDeleted: number;
 }
 
-/** The prefix still held objects after every list-and-delete round. */
 export class PurgeIncompleteError extends Error {
   constructor(readonly remaining: number) {
     super(`${remaining} uploaded object(s) are still in the bucket after the purge; run it again`);
@@ -22,18 +13,9 @@ export class PurgeIncompleteError extends Error {
   }
 }
 
-/** Deletes in flight at once. */
 const DELETE_CONCURRENCY = 8;
-/** List-and-delete rounds before a final list that must come back empty. */
 const PURGE_ROUNDS = 3;
 
-/**
- * Delete every object under `machineId`'s prefix and confirm with a final
- * list that none is left. The manifest goes first, so a reader stops seeing
- * the machine's files before their segments disappear, and a push refuses to
- * run (`ManifestMissingError`) until a purge cut short is run again. The
- * signal is checked before every S3 call.
- */
 export async function purgeMachinePrefix(
   client: S3Client,
   machineId: string,
@@ -63,7 +45,6 @@ export async function purgeMachinePrefix(
   }
 }
 
-/** Delete `objects`, {@link DELETE_CONCURRENCY} at a time; the first failure stops new deletes and is rethrown. */
 async function deleteAll(
   client: S3Client,
   objects: S3Object[],

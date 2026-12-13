@@ -1,17 +1,3 @@
-/**
- * /api/analytics/digest integration tests — composition edges, per the repo
- * doctrine:
- *
- *  1. Totals with a no-usage agent in range — Junie-with-tokens and Claude
- *     sessions sum, while the digest never NaNs or zeroes out because one
- *     agent's metrics are unavailable; the reliability rollup lists Junie as
- *     "no signal" instead of counting it.
- *  2. Empty range → a coherent empty digest (zero totals, empty lists, null
- *     biggest session — no NaN anywhere).
- *  3. Code impact comes from canonical `file_edits` joined to the scoped
- *     sessions (an edit inside the range's session counts).
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -32,7 +18,6 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const CWD = '/tmp/digestproj';
 
-/** Claude session: one costed response, one Edit (2 adds / 1 del), one interrupt. */
 function writeClaudeFixture(): void {
   const dir = join(projectsDir, '-tmp-digestproj');
   mkdirSync(dir, { recursive: true });
@@ -69,8 +54,6 @@ function writeClaudeFixture(): void {
   );
 }
 
-
-/** Junie session with real token usage but no error signal. */
 function writeJunieFixture(): void {
   const id = 'session-260101-100000-digest';
   const dir = join(junieDir, id);
@@ -146,8 +129,6 @@ describe('/api/analytics/digest', () => {
     expect(d.totals.totalTokens).toBeGreaterThan(0);
     expect(d.totals.costUsd).toBeGreaterThan(0);
     expect(d.agents.map((a) => a.key).sort()).toEqual(['claude-code', 'junie']);
-    // Reliability: Claude reports (0 errors of 1 call), Junie is listed as
-    // no-signal — not zero-counted.
     expect(d.errors).not.toBeNull();
     expect(d.errors!.toolErrors).toBe(0);
     expect(d.errors!.toolCalls).toBe(1);
@@ -178,7 +159,6 @@ describe('/api/analytics/digest', () => {
     expect(d.errors).toBeNull();
     expect(d.interrupts).toBeNull();
     expect(d.impact.edits).toBe(0);
-    // JSON round-trip would have turned a NaN into null — assert numbers stayed numbers.
     expect(Number.isFinite(d.totals.totalTokens)).toBe(true);
     expect(Number.isFinite(d.impact.additions)).toBe(true);
   });

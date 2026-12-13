@@ -1,15 +1,3 @@
-/**
- * `model-fit`: the harness's most expensive model spent on sessions that
- * changed no files (research, questions, reviews). Those sessions are where a
- * cheaper model is most often enough, so the finding re-prices their tokens
- * at the cheapest model this harness already uses and reports the gap.
- *
- * "Changed no files" reads canonical `file_edits`, which every connector maps
- * its edits into, so the split is the same for every harness. Token sums go
- * through the usage election (THE RULE), and a subagent's rows count under
- * its root session with their own model.
- */
-
 import type { InsightFinding } from '@claudescope/shared';
 import { isZeroRated } from '@claudescope/shared';
 import { queryRows } from '../../db/duckdb.js';
@@ -31,10 +19,8 @@ import {
   type InsightContext,
 } from './context.js';
 
-/** Spend floor before the finding is worth a reader's time. */
 const MIN_COST_USD = 5;
 const MIN_SESSIONS = 3;
-/** Sessions a cheaper model needs in the window to be offered as the alternative. */
 const MIN_ALT_SESSIONS = 3;
 
 interface ModelUsage {
@@ -85,7 +71,6 @@ async function usageByModel(ctx: InsightContext): Promise<ModelUsage[]> {
   });
 }
 
-/** What `rows` would have cost at `model`'s standard rates. */
 function repriced(ctx: InsightContext, rows: ModelUsage[], model: string): number {
   const r = ratesFor(model, ctx.pricing);
   return rows.reduce(

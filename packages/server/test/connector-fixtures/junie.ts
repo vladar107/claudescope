@@ -10,7 +10,6 @@ const a2ux = (agentEvent: unknown, sec: number) => ({
   timestampMs: Date.UTC(2026, 7, 1, 9, 0, sec),
 });
 
-/** One session: its `index.jsonl` entry, then a prompt followed by these agent events. */
 async function session(
   sessionId: string,
   projectDir: string,
@@ -32,7 +31,6 @@ async function session(
 }
 
 export const junieFixtures: SignalFixtures = {
-  /** A terminal step whose details read like a failure — no error signal. */
   toolError: () =>
     session('session-260801-090000-err', '/tmp/errproj', 'Build it', 'build it', [
       a2ux({ kind: 'TerminalBlockUpdatedEvent', stepId: 'step-A', status: 'IN_PROGRESS', command: 'npm run build' }, 2),
@@ -40,7 +38,6 @@ export const junieFixtures: SignalFixtures = {
       a2ux({ kind: 'ResultBlockUpdatedEvent', stepId: 'step-R', cancelled: false, result: 'the build failed', changes: [] }, 4),
     ]),
 
-  /** A `toolType: 'Skill'` ToolBlockUpdatedEvent carries the skill structurally. */
   skillLoad: () =>
     session('session-260801-090000-skill', '/tmp/skillproj', 'Use a skill', 'what time is it', [
       a2ux({ kind: 'ToolBlockUpdatedEvent', stepId: 'step-S', status: 'COMPLETED', text: 'Read skill', details: SKILL, toolType: 'Skill', skillName: SKILL, skillPath: `/root/.junie/skills/${SKILL}/SKILL.md` }, 1),
@@ -50,10 +47,6 @@ export const junieFixtures: SignalFixtures = {
     ]),
   skillLoadShape: 'native-call',
 
-  /**
-   * Delegation is a plain `junie …` terminal command — its `spawn_subagent`
-   * never reaches events.jsonl, so nothing may name an agent.
-   */
   subagentSpawn: () =>
     session('session-260801-090000-subagent', '/tmp/subproj', 'Delegate', 'map the caves', [
       a2ux({ kind: 'TerminalBlockUpdatedEvent', stepId: 'step-A', status: 'IN_PROGRESS', command: `junie --agent ${AGENT} "Map the caves."` }, 1),

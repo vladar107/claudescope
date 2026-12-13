@@ -1,30 +1,3 @@
-/**
- * Sync scheduler: runs `pushOnce` and `pullAll` on their own intervals, and
- * owns Push now / Pull now, Purge my uploads, Forget machine, and Delete
- * downloaded data.
- *
- * - Push runs only on its timer or Push now, never per index pass. A tick
- *   that finds a run of its direction going is skipped, and Push now / Pull
- *   now during a run join it, so runs never queue back to back. A pull that
- *   was aborted (Forget, Delete, download turned off) is not joined: the
- *   next pull queues behind it.
- * - A purge switches every project off first. A push requested while it
- *   runs queues behind it in `pushOnce` with no projects, and with the push
- *   state reset it writes no manifest back into the bucket.
- * - Pull, forget, and delete share one serial mirror lock, so a mirror dir
- *   is never removed under a pull that writes into it. Removal renames the
- *   dir into `sync/trash/` first (the index never sees a half-deleted
- *   machine) and deletes it there; a rename that fails is retried by the
- *   next sweep.
- * - Each run snapshots its client, target, keys, and prefs once at its
- *   start, so a settings edit mid-run never mixes two buckets.
- * - Stop aborts every run through one controller each run's signal chains
- *   to. After stop, a run neither kicks a reindex pass nor writes status, and
- *   an aborted run is never recorded as an error. A run checks the stop
- *   signal it captured at its start, never the current one, so a fresh start
- *   does not revive a run from before the stop.
- */
-
 import { randomBytes } from 'node:crypto';
 import { existsSync, readdirSync } from 'node:fs';
 import { readdir, rename, rm } from 'node:fs/promises';
@@ -66,7 +39,6 @@ import {
 import { PurgeIncompleteError, PushCancelledError, pushOnce, purgeUploads, type PurgeResult } from './upload.js';
 import { loadUploadState, uploadStatePath } from './upload-state.js';
 
-/** Where mirror dirs are renamed before they are deleted. */
 export const SYNC_TRASH_DIR = join(SYNC_STATE_DIR, 'trash');
 
 type Log = FastifyBaseLogger | Console;
@@ -77,25 +49,17 @@ type Snapshot =
   | { kind: 'ready'; client: S3Client; target: SyncTarget; keys: SyncKeys; prefs: SyncPrefs };
 
 export type ForgetResult =
-  /** `done` settles once the mirror dir is gone and a reindex pass ran; it never rejects. */
   | { ok: true; done: Promise<void> }
   | { ok: false; error: 'invalid-id' | 'local-machine' };
 
 export type PurgeOutcome =
   | { ok: true; result: PurgeResult }
-  /** Sync can't reach the bucket yet; nothing was changed. */
   | { ok: false; error: 'not-configured' }
-  /** Objects kept reappearing; running the purge again finishes it. */
   | { ok: false; error: 'incomplete' }
   | { ok: false; error: 'failed'; syncError: SyncError };
 
 export type DeleteDownloadedResult =
   | { ok: true }
-  /**
-   * `download-on` / `download-forced-by-env`: the next pull would bring it
-   * all back. `mirror-busy`: the mirror could not be moved aside (a file is
-   * held open on Windows); nothing was removed.
-   */
   | { ok: false; error: 'download-on' | 'download-forced-by-env' | 'mirror-busy' };
 
 let log: Log = console;
@@ -107,7 +71,6 @@ let pullTimer: NodeJS.Timeout | null = null;
 let runningPush: Promise<void> | null = null;
 let runningPull: Promise<void> | null = null;
 let runningPurge: Promise<PurgeOutcome> | null = null;
-/** The running (or lock-queued) pull's own controller: Forget aborts this one only. */
 let pullController: AbortController | null = null;
 let mirrorLock: Promise<unknown> = Promise.resolve();
 
@@ -132,18 +95,11 @@ function armTimer(intervalMs: number, tick: () => void): NodeJS.Timeout | null {
   return timer;
 }
 
-/**
- * (Re-)arm both timers from the CURRENT settings: 0 disables a timer, and
- * the pull timer runs only while download is on (turning it off aborts a
- * running pull). Re-arming is a no-op before
- * {@link startSyncScheduler} and after {@link stopSyncScheduler}.
- */
 export function rearmSyncTimers(): void {
   if (!syncDownload()) pullController?.abort();
   disarmTimers();
   if (!started || stopped) return;
   pushTimer = armTimer(syncPushIntervalMs(), () => {
-    // With download off no pull sweeps, so a failed trash move is retried here.
     if (!syncDownload()) void sweepIfNeeded(stopController.signal);
     if (!runningPush) void pushNow();
   });
@@ -154,7 +110,6 @@ export function rearmSyncTimers(): void {
   }
 }
 
-/** Boot: sweep the trash and forgotten mirror dirs, then arm both timers. */
 export function startSyncScheduler(logger: Log): void {
   log = logger;
   started = true;
@@ -167,14 +122,12 @@ export function startSyncScheduler(logger: Log): void {
   rearmSyncTimers();
 }
 
-/** Shutdown: disarm the timers and abort every run; nothing is waited for. */
 export function stopSyncScheduler(): void {
   stopped = true;
   disarmTimers();
   stopController.abort();
 }
 
-/** The persisted status of the current target, plus the in-memory `running` flags. */
 export function getSyncStatus(): SyncStatus {
   const target = syncTarget();
   return {
@@ -201,18 +154,13 @@ function pulledMachineIds(status: PersistedSyncStatus): string[] {
   return (status.lastPull?.machines ?? []).filter((m) => m.status !== 'absent').map((m) => m.machineId);
 }
 
-/**
- * Apply `change` to the target's status with a fresh bucket size. The size
- * is computed before the synchronous read-change-write, so a push and a pull
- * finishing together never drop each other's fields.
- */
 async function record(
   target: SyncTarget,
   stop: AbortSignal,
   change: (s: PersistedSyncStatus) => PersistedSyncStatus,
 ): Promise<void> {
   const hash = targetHash(target);
-  // A run that outlived a target change must not replace the new target's status.
+  // A run can finish after the user switches buckets.
   const current = (): boolean => {
     const now = syncTarget();
     return !stop.aborted && now !== null && targetHash(now) === hash;
@@ -236,13 +184,6 @@ function without(
   return copy;
 }
 
-/**
- * Start a reindex pass after an in-flight one drains (like `requestPass`),
- * unless `stop` (the caller's run's) aborted or indexing is paused (resume
- * runs a pass). The stop is checked again after the drain: shutdown drains
- * that same pass and then closes DuckDB, so a pass started here would run
- * under the close. Never rejects.
- */
 async function kickPass(stop: AbortSignal): Promise<void> {
   if (stop.aborted || getIndexerStatus().paused) return;
   try {
@@ -254,11 +195,7 @@ async function kickPass(stop: AbortSignal): Promise<void> {
   }
 }
 
-/**
- * Log a push or pull failure by its mapped code: an S3 error's text can carry
- * the endpoint or key id. Only an `unknown` error (never an S3 error) adds its
- * name, errno code, and stack, so it can be diagnosed.
- */
+// S3 error messages may contain credentials.
 function logFailure(what: 'push' | 'pull' | 'purge', error: SyncError, err: unknown): void {
   const fields: Record<string, unknown> = { code: error.code };
   if (error.s3Code !== undefined) fields.s3Code = error.s3Code;
@@ -272,10 +209,6 @@ function logFailure(what: 'push' | 'pull' | 'purge', error: SyncError, err: unkn
   log.warn(fields, `sync: ${what} failed`);
 }
 
-/**
- * Push now, or join the push already running. Settles when the push ends;
- * never rejects (the outcome lands in the status).
- */
 export function pushNow(): Promise<void> {
   if (runningPush) return runningPush;
   if (stopped) return Promise.resolve();
@@ -288,7 +221,6 @@ export function pushNow(): Promise<void> {
 }
 
 async function runPush(): Promise<void> {
-  // Only a stop aborts a push: Forget aborts the pull alone.
   const signal = stopController.signal;
   const snap = snapshot(new Date());
   if (snap.kind === 'off') return;
@@ -310,7 +242,6 @@ async function runPush(): Promise<void> {
     const summary = pushSummary(result, new Date());
     await record(target, signal, (s) => ({ ...without(s, 'lastPushError'), lastPush: summary }));
   } catch (err) {
-    // A purge started while this push waited: the tick is skipped, not failed.
     if (signal.aborted || err instanceof PushCancelledError) return;
     const error = toSyncError(err, new Date());
     logFailure('push', error, err);
@@ -318,12 +249,6 @@ async function runPush(): Promise<void> {
   }
 }
 
-/**
- * Switch every project off, then delete everything this machine uploaded and
- * reset its push state (`purgeUploads`, which runs after a push in flight).
- * A call while a purge runs joins it. The projects stay off when the purge
- * fails; calling it again finishes the job. Never rejects.
- */
 export function purgeNow(): Promise<PurgeOutcome> {
   if (runningPurge) return runningPurge;
   if (stopped) {
@@ -332,7 +257,6 @@ export function purgeNow(): Promise<PurgeOutcome> {
   const snap = snapshot(new Date());
   if (snap.kind !== 'ready') return Promise.resolve({ ok: false, error: 'not-configured' });
   const stop = stopController.signal;
-  // Synchronous up to purgeUploads, which queues itself at once: no push can snapshot the old projects in between.
   const run = (async (): Promise<PurgeOutcome> => {
     try {
       saveProjects([]);
@@ -349,7 +273,6 @@ export function purgeNow(): Promise<PurgeOutcome> {
     } catch (err) {
       if (err instanceof PurgeIncompleteError) return { ok: false, error: 'incomplete' };
       const syncError = toSyncError(err, new Date());
-      // A stop cut it short: that is not a failure worth a stack in the log.
       if (!stop.aborted) logFailure('purge', syncError, err);
       return { ok: false, error: 'failed', syncError };
     }
@@ -360,21 +283,14 @@ export function purgeNow(): Promise<PurgeOutcome> {
   return runningPurge;
 }
 
-/** Whether a purge is running: the projects must not change under it. */
 export function isPurging(): boolean {
   return runningPurge !== null;
 }
 
-/** The running pull, unless it was aborted (an aborted pull records nothing, so it is not joined). */
 function livePull(): Promise<void> | null {
   return runningPull && pullController && !pullController.signal.aborted ? runningPull : null;
 }
 
-/**
- * Pull now, or join the live pull already running; after an aborted one, a
- * fresh pull queues behind it. Does nothing while download is off. Settles
- * when the pull ends; never rejects.
- */
 export function pullNow(): Promise<void> {
   const live = livePull();
   if (live) return live;
@@ -392,7 +308,6 @@ export function pullNow(): Promise<void> {
   return run;
 }
 
-/** Runs under the mirror lock; `stop` is the stop signal when the pull was requested. */
 async function runPull(stop: AbortSignal, own: AbortController): Promise<void> {
   const signal = AbortSignal.any([stop, own.signal]);
   if (signal.aborted || !syncDownload()) return;
@@ -428,18 +343,12 @@ async function runPull(stop: AbortSignal, own: AbortController): Promise<void> {
   if (swept || changed) void kickPass(stop);
 }
 
-/**
- * `mirror/<id>`, or null when the path would leave the mirror dir. Ids are
- * validated as UUIDs before they get here; the containment check is the
- * guard path-injection analysis recognises.
- */
 function machineMirrorDir(id: string): string | null {
   const root = resolve(MIRROR_DIR);
   const dir = resolve(root, id);
   return dir.startsWith(root + sep) ? dir : null;
 }
 
-/** Rename `path` to a unique name in the trash. False when it is absent or the rename failed. */
 async function moveToTrash(path: string): Promise<boolean> {
   ensureStateDir(SYNC_STATE_DIR);
   ensureStateDir(SYNC_TRASH_DIR);
@@ -448,7 +357,6 @@ async function moveToTrash(path: string): Promise<boolean> {
     await rename(path, dest);
     return true;
   } catch (err) {
-    // EPERM/EBUSY on Windows while a pass holds a file open: the next sweep retries.
     if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log.warn({ err }, 'sync: could not move a mirror dir to the trash');
     return false;
   }
@@ -470,11 +378,6 @@ async function emptyTrash(): Promise<void> {
   }
 }
 
-/**
- * Move the mirror dir of every forgotten machine to the trash, then empty
- * it. Runs under the mirror lock; true when a mirror dir was moved (a pass
- * must prune its rows).
- */
 async function sweep(): Promise<boolean> {
   let moved = false;
   for (const id of loadSyncPrefs().forgotten) {
@@ -485,7 +388,6 @@ async function sweep(): Promise<boolean> {
   return moved;
 }
 
-/** Whether a sweep has anything to do: a forgotten machine's mirror dir, or anything in the trash. */
 function sweepNeeded(): boolean {
   if (
     loadSyncPrefs().forgotten.some((id) => {
@@ -502,7 +404,6 @@ function sweepNeeded(): boolean {
   }
 }
 
-/** Sweep under the mirror lock when there is something to sweep; kick a pass if a dir moved. Never rejects. */
 async function sweepIfNeeded(stop: AbortSignal): Promise<void> {
   if (stop.aborted || !sweepNeeded()) return;
   try {
@@ -512,12 +413,6 @@ async function sweepIfNeeded(stop: AbortSignal): Promise<void> {
   }
 }
 
-/**
- * Forget another machine: persist the id (it is never pulled again until
- * unforgotten), abort the running pull (never a push), and return at once.
- * Under the mirror lock its mirror dir goes to the trash and is removed; a
- * reindex pass then prunes its rows.
- */
 export function forgetMachine(id: string): ForgetResult {
   if (!isMachineId(id)) return { ok: false, error: 'invalid-id' };
   if (id === localMachine().id) return { ok: false, error: 'local-machine' };
@@ -532,8 +427,6 @@ export function forgetMachine(id: string): ForgetResult {
   })
     .then(async () => {
       if (!existsSync(dir)) return kickPass(stop);
-      // The move failed (Windows EPERM/EBUSY while a pass holds a file open):
-      // retry once the in-flight pass is done; later sweeps retry after that.
       if (isReindexInFlight()) await reindex().catch(() => {});
       await sweepIfNeeded(stop);
     })
@@ -541,7 +434,6 @@ export function forgetMachine(id: string): ForgetResult {
   return { ok: true, done };
 }
 
-/** Remove a machine from the forgotten list; the next pull fetches it again. */
 export function unforgetMachine(id: string): void {
   removeForgotten(id);
 }
@@ -550,12 +442,6 @@ function downloadOnError(): 'download-on' | 'download-forced-by-env' {
   return resolveSetting('syncDownload').source === 'env' ? 'download-forced-by-env' : 'download-on';
 }
 
-/**
- * Remove every downloaded machine (`mirror/`). Refused while download is on,
- * since the next pull would bring it all back; checked again under the
- * mirror lock. A running pull is aborted rather than waited for. Settles once
- * the mirror is gone; the reindex pass that prunes its rows runs after.
- */
 export async function deleteDownloadedData(): Promise<DeleteDownloadedResult> {
   if (syncDownload()) return { ok: false, error: downloadOnError() };
   pullController?.abort();
@@ -581,7 +467,6 @@ async function mirrorExists(): Promise<boolean> {
   }
 }
 
-/** Test seam: disarm, forget every run and flag, and drop the logger. */
 export function resetSyncSchedulerForTests(): void {
   disarmTimers();
   started = false;

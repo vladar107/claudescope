@@ -1,14 +1,3 @@
-/**
- * Unit tests for the daemon-lifecycle primitives in cli.ts — the project's first
- * CLI test. Covers the helpers that decide whether to reuse, clear, or replace a
- * recorded daemon, including the alive-but-unhealthy ("wedged") case that used to
- * fall through and spawn a conflicting server.
- *
- * CLAUDESCOPE_HOME is set before importing cli.js (config.ts reads env at import
- * time, and DAEMON_FILE/LOG_FILE derive from it). No real server is ever spawned;
- * process.kill and fetch are mocked.
- */
-
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { spawn } from 'node:child_process';
 import type { ChildProcess } from 'node:child_process';
@@ -16,24 +5,17 @@ import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } f
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
-// `spawn` and `spawnSync` are faked (spawnDaemon must not launch a real server,
-// and `update` must never shell out to a real `npm install -g`); the rest of
-// the module stays real — daemonOwnsPid's execFileSync probe is under test too.
 vi.mock('node:child_process', async (importOriginal) => ({
   ...(await importOriginal<typeof import('node:child_process')>()),
   spawn: vi.fn(),
   spawnSync: vi.fn(() => ({ status: 0 }) as unknown as ReturnType<typeof import('node:child_process').spawnSync>),
 }));
 
-// getLatestVersion rejects on a network error (it only returns null for a
-// non-OK registry response) — faked here so the `update` offline test never
-// touches the real npm registry.
 vi.mock('../src/update-check.js', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../src/update-check.js')>()),
   getLatestVersion: vi.fn(() => Promise.reject(new Error('offline'))),
 }));
 
-// --- temp state dir (decided before importing the module under test) ---------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-cli-'));
 const home = join(work, 'home');
 mkdirSync(home, { recursive: true });
@@ -53,7 +35,6 @@ const record = (over: Partial<import('../src/daemon.js').DaemonRecord> = {}) => 
   ...over,
 });
 
-/** A terminate probe that reports the daemon was ours and is gone. */
 const terminateProbe = () =>
   vi.fn(async (): Promise<import('../src/daemon.js').WedgeAction> => ({ kind: 'replace' }));
 
@@ -84,8 +65,6 @@ describe('classifyExisting', () => {
   });
 
   it("returns 'wedged' when the process is alive but the endpoint is unresponsive", async () => {
-    // The regression guard: this case must be distinguishable from 'stale' so
-    // start() replaces the wedged process instead of spawning a conflicting one.
     expect(await daemon.classifyExisting(record(), alive, unhealthy)).toBe('wedged');
   });
 });
@@ -211,8 +190,6 @@ describe('fetchDaemonHealth', () => {
 });
 
 describe('ensureDaemon version healing', () => {
-  // Probes replace every process/network touch (classifyExisting precedent):
-  // these tests never spawn or kill anything.
   const probes = (over: Partial<import('../src/daemon.js').DaemonProbes> = {}) => ({
     alive: () => true,
     owns: () => true as boolean | 'unknown',
@@ -250,8 +227,6 @@ describe('ensureDaemon version healing', () => {
   });
 
   it('a skew heal respawns on the daemon’s original port, not the default', async () => {
-    // A user-chosen --port must survive an MCP/query heal — relocating the
-    // daemon to 4317 would strand the record and the user's bookmarks.
     writeFileSync(
       DAEMON_FILE,
       JSON.stringify(record({ port: 5000, url: 'http://localhost:5000' })),
@@ -280,8 +255,6 @@ describe('ensureDaemon version healing', () => {
   });
 
   it('adopts a skewed daemon when its PID cannot be verified, rather than failing', async () => {
-    // Only killing needs certainty: the daemon just answered /api/health, and a
-    // machine without `ps` must not lose every MCP/query call over a version gap.
     writeFileSync(DAEMON_FILE, JSON.stringify(record()));
     const logs: string[] = [];
     const p = probes({
@@ -296,8 +269,6 @@ describe('ensureDaemon version healing', () => {
   });
 
   it('a health probe failure (null) is treated as no-skew and adopts', async () => {
-    // The daemon was healthy a moment ago; a race on the second fetch must not
-    // trigger a restart of a perfectly good process.
     writeFileSync(DAEMON_FILE, JSON.stringify(record()));
     const p = probes({ health: async () => null });
     const d = await daemon.ensureDaemon(() => {}, p);
@@ -307,9 +278,6 @@ describe('ensureDaemon version healing', () => {
 });
 
 describe('wedged-daemon ownership (never SIGTERM a PID we do not own)', () => {
-  // A crash leaves daemon.json behind; if the OS reuses that PID, "alive but the
-  // port is silent" describes an UNRELATED process just as well as our hung
-  // daemon. planWedgeAction is the gate — these pin each verdict's action.
   it('replaces the daemon when the PID is confirmed ours', () => {
     expect(daemon.planWedgeAction(record(), true)).toEqual({ kind: 'replace' });
   });
@@ -323,31 +291,22 @@ describe('wedged-daemon ownership (never SIGTERM a PID we do not own)', () => {
   it('refuses to signal when ownership cannot be determined', () => {
     const action = daemon.planWedgeAction(record(), 'unknown');
     expect(action.kind).toBe('refuse');
-    // The message has to tell the user what to do, since we deliberately did nothing.
     expect(action.kind !== 'replace' && action.message).toMatch(/kill 4242/);
   });
 
   it('never claims a non-daemon process, even one run from a claudescope checkout', () => {
-    // The invariant that matters. This very vitest process runs under node from a
-    // directory called `claudescope`, so a `claudescope`-only match claimed it —
-    // which is why the probe also requires the server bundle's filename.
     expect(daemon.daemonOwnsPid(process.pid)).not.toBe(true);
   });
 
   it('daemonOwnsPid returns unknown for a PID that cannot be inspected', () => {
-    // 2^22 is above every platform's default pid_max, so the probe fails.
     expect(daemon.daemonOwnsPid(4_194_304)).toBe('unknown');
   });
 });
 
 describe('terminateDaemon ownership gate', () => {
-  // Every SIGTERM of a recorded PID funnels through terminateDaemon, so the gate
-  // has to live INSIDE it: `stop`/`restart`/`update` never see the verdict
-  // themselves, and a PID recycled after a crash belongs to the user's own
-  // unrelated process.
   const killSpy = () =>
     vi.spyOn(process, 'kill').mockImplementation((_pid: number, signal?: string | number) => {
-      if (signal === 0) throw new Error('ESRCH'); // waitForExit: already exited
+      if (signal === 0) throw new Error('ESRCH');
       return true;
     });
   const sigterms = (kill: ReturnType<typeof killSpy>) =>
@@ -368,8 +327,6 @@ describe('terminateDaemon ownership gate', () => {
     const action = await daemon.terminateDaemon(record(), () => 'unknown');
     expect(action.kind).toBe('refuse');
     expect(action.kind !== 'replace' && action.message).toMatch(/kill 4242/);
-    // The record survives: we could not prove it stale, so dropping it would
-    // orphan a daemon that may well still be serving.
     expect(existsSync(DAEMON_FILE)).toBe(true);
     expect(sigterms(kill)).toEqual([]);
   });
@@ -401,9 +358,6 @@ describe('daemon.json is written by the process that holds the port', () => {
   });
 
   it('spawnDaemon writes no record — a spawn that loses the port race must not', () => {
-    // Two CLIs racing (Claude Code and Codex both starting `claudescope mcp`)
-    // both spawn; the loser dies with EADDRINUSE, and its record used to
-    // overwrite the winner's — leaving `stop` reporting "not running".
     vi.mocked(spawn).mockReturnValue({ pid: 12345, unref: () => {} } as unknown as ChildProcess);
     daemon.spawnDaemon(4317);
     expect(existsSync(DAEMON_FILE)).toBe(false);
@@ -417,7 +371,7 @@ describe('ensureDaemon on a wedged record', () => {
   const base = (over: Partial<import('../src/daemon.js').DaemonProbes> = {}) => ({
     alive: () => true,
     owns: () => true as boolean | 'unknown',
-    healthy: async () => false, // wedged: alive but not answering
+    healthy: async () => false,
     health: async () => null,
     terminate: terminateProbe(),
     spawn: vi.fn(),
@@ -459,19 +413,12 @@ describe('parsePort', () => {
     expect(cli.parsePort(v, 4317)).toBe(Number(v));
   });
 
-  // Each of these used to reach spawnDaemon: the daemon died instantly with
-  // ERR_SOCKET_BAD_PORT (or bound a random port for 0) while the CLI polled the
-  // recorded value for 20s. `0` is legal to listen on but unusable here, because
-  // the OS picks the port and the recorded one can never answer.
   it.each(['abc', '0', '-1', '99999', '80.5', '', ' '])('rejects %s', (v) => {
     expect(() => cli.parsePort(v, 4317)).toThrow(/between 1 and 65535/);
   });
 });
 
 describe('update — offline registry lookup', () => {
-  // getLatestVersion (mocked above) rejects instead of resolving null, the way
-  // a real network failure does; `update` must fall into the same "could not
-  // reach the registry" branch a non-OK response takes, not crash with a stack.
   it('prints the friendly notice instead of throwing', async () => {
     const logs: string[] = [];
     vi.spyOn(console, 'log').mockImplementation((msg: string) => void logs.push(msg));
@@ -481,8 +428,6 @@ describe('update — offline registry lookup', () => {
 });
 
 describe('main — live never starts the daemon', () => {
-  // A 5 s poller runs `claudescope live`; going through ensureDaemon would
-  // respawn a daemon the user just stopped, or SIGTERM a wedged one.
   const runMain = async (...args: string[]) => {
     const originalArgv = process.argv;
     const errors: string[] = [];
@@ -528,8 +473,6 @@ describe('main — live never starts the daemon', () => {
     expect(existsSync(DAEMON_FILE)).toBe(recorded);
   });
 
-  // A busy daemon misses the health probe. Reporting it as stopped would have a
-  // poller offer "start", and `start` terminates an alive-but-unhealthy daemon.
   it('exits 4, not 3, when the daemon process is alive but does not answer', async () => {
     writeFileSync(DAEMON_FILE, JSON.stringify(record()));
     vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new Error('ETIMEDOUT'))));
@@ -546,9 +489,6 @@ describe('main — live never starts the daemon', () => {
 });
 
 describe('main — unknown flag', () => {
-  // parseArgs is strict, so an unrecognized flag throws ERR_PARSE_ARGS_UNKNOWN_OPTION;
-  // that must surface as a UsageError (message only, no stack) like every other
-  // usage mistake, not escape as a raw exception.
   it('surfaces as a UsageError rather than a raw parseArgs exception', async () => {
     const originalArgv = process.argv;
     process.argv = [process.execPath, 'cli.js', '--bogus'];

@@ -6,7 +6,6 @@ import { AGENT, MCP_SERVER, MCP_TOOL, SKILL, sourceDir, type SignalFixtures } fr
 
 type Ev = (type: string, data: unknown) => Record<string, unknown>;
 
-/** One `events.jsonl` built from `events(ev)`; `ev` numbers and times each event. */
 export async function session(name: string, events: (ev: Ev) => unknown[]): Promise<CanonicalRow[]> {
   const dir = join(sourceDir('COPILOT_SESSIONS_DIR'), name);
   mkdirSync(dir, { recursive: true });
@@ -19,7 +18,6 @@ export async function session(name: string, events: (ev: Ev) => unknown[]): Prom
 }
 
 export const copilotFixtures: SignalFixtures = {
-  /** A `tool.execution_complete` with `success: false`. */
   toolError: () =>
     session('error', (ev) => [
       ev('session.start', { sessionId: 'copilot-fail-1', context: { cwd: '/tmp/errproj', branch: 'main' } }),
@@ -32,7 +30,6 @@ export const copilotFixtures: SignalFixtures = {
       ev('tool.execution_complete', { toolCallId: 'call-bash', success: false, result: { content: 'sh: vitest: command not found' } }),
     ]),
 
-  /** Loads a skill by viewing its SKILL.md — an ordinary `view` call names it. */
   skillLoad: () =>
     session('skill', (ev) => [
       ev('session.start', { sessionId: 'copilot-skill-1', context: { cwd: '/tmp/skillproj', branch: 'main' } }),
@@ -46,7 +43,6 @@ export const copilotFixtures: SignalFixtures = {
     ]),
   skillLoadShape: 'file-read',
 
-  /** A `task` call becomes `Task` only for a linked run; `subagent.started` names the agent. */
   subagentSpawn: () =>
     session('sub', (ev) => {
       const sub = (e: Record<string, unknown>) => ({ ...e, agentId: 'call-task' });
@@ -64,7 +60,6 @@ export const copilotFixtures: SignalFixtures = {
       ];
     }),
 
-  /** A legacy-shaped MCP call: `mcpServerName` is the display name, `mcpConfigServerName` the configured key. */
   mcpCall: () =>
     session('mcp', (ev) => [
       ev('session.start', { sessionId: 'copilot-mcp-1', context: { cwd: '/tmp/mcpproj', branch: 'main' } }),

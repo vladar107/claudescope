@@ -1,22 +1,3 @@
-/**
- * Fitness function for the sync-files hook (`AgentConnector.sync`).
- *
- * The sync upload copies, per selected transcript, the files the connector
- * reads beside it (companions) plus a FILTERED copy of each cross-project
- * file (Junie's `index.jsonl`, Antigravity's `history.jsonl`) into another
- * machine's mirror. Two ways to break it stay invisible elsewhere: a filter
- * that lets an unselected session's entry through (a privacy leak), and a
- * companion list that misses a file the connector reads (the mirror then
- * indexes differently from the native root: wrong cwd, lost subagent link,
- * missing usage or screenshots).
- *
- * So, for every synced connector, a source root holds two sessions A and B
- * with every side file the format has. A's upload must name exactly A's side
- * files, its filtered shared files must carry no entry of B, and a mirror
- * built from that upload alone must load A exactly like the source root does
- * and index A — with the right cwd — and nothing of B.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -46,19 +27,16 @@ type AgentConnector = import('../src/connectors/types.js').AgentConnector;
 const MACHINE = randomUUID();
 const PNG = Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex');
 
-/** One fixture session: its discovered transcripts and the side files it owns. */
 interface Fixture {
   id: string;
   cwd: string;
   transcripts: string[];
-  /** Expected companions per transcript (absent key → none). */
   companions: Map<string, string[]>;
 }
 
 const idOf = (agent: SyncedAgent, which: 'a' | 'b'): string => `${which}${which}${which}-${agent}-session`;
 const cwdOf = (agent: SyncedAgent, which: 'a' | 'b'): string => `/tmp/proj-${which}-${agent}`;
 
-/** Write session `which` of `agent` under `root`, with every side file its format has. */
 function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixture {
   const id = idOf(agent, which);
   const cwd = cwdOf(agent, which);
@@ -77,7 +55,6 @@ function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixtu
       );
       const meta = join(subDir, `agent-${which}1.meta.json`);
       writeFileSync(meta, JSON.stringify({ agentType: 'Explore', description: `scan ${which}` }));
-      // Not read by the connector, so never uploaded.
       mkdirSync(join(dirname(main), id, 'tool-results'), { recursive: true });
       writeFileSync(join(dirname(main), id, 'tool-results', 'out.txt'), 'raw tool output');
       companions.set(sub, [meta]);
@@ -126,7 +103,6 @@ function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixtu
       mkdirSync(join(dir, 'files'), { recursive: true });
       const shot = join(dir, 'files', `shot-${which}.png`);
       writeFileSync(shot, PNG);
-      // Session-scoped memory beside the screenshots: never read, never uploaded.
       writeFileSync(join(dir, 'files', 'notes.md'), 'private notes');
       companions.set(file, [join(dir, 'workspace.yaml'), shot]);
       return { id, cwd, transcripts: [file], companions };
@@ -200,7 +176,6 @@ function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixtu
         },
       );
       const dir = dirname(dirname(journal));
-      // The model's own trimmed copy of its context: never read, never uploaded.
       writeFileSync(join(dir, 'transcript.json'), '{}');
       companions.set(journal, [
         join(dir, 'session.json'),
@@ -228,8 +203,6 @@ beforeAll(() => {
     const b = writeFixture(agent, root.path, 'b');
     fixtures.set(agent, { a, b });
   }
-  // Shared files also hold lines no filter may pass on: torn, non-object, and
-  // entries that name no session.
   for (const shared of [join(sourceRoots.get('junie')!.path, 'index.jsonl'), join(sourceRoots.get('antigravity')!.path, 'history.jsonl')]) {
     appendFileSync(shared, `{"sessionId": "${idOf('junie', 'a')}", "torn\n[1,2]\n"just a string"\n{"projectDir": "/tmp/orphan"}\n{"sessionId": 7, "conversationId": 7}\n`);
   }
@@ -279,7 +252,6 @@ describe.each(SYNCED_AGENTS)('%s sync files', (agent) => {
       const lines = out.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
       expect(lines.length).toBe(1);
       expect(lines[0]!.sessionId ?? lines[0]!.conversationId).toBe(a.id);
-      // Nothing selected, a transcript of another root, or another file: nothing out.
       expect(hook().filterShared(path, content, [], root())).toBe('');
       expect(hook().filterShared(path, content, b.transcripts.map((t) => t.replace(root().path, join(box.work, 'elsewhere'))), root())).toBe('');
       expect(hook().filterShared(join(root().path, 'other.jsonl'), content, a.transcripts, root())).toBe('');
@@ -310,7 +282,6 @@ describe('companion containment', () => {
 });
 
 describe.skipIf(process.platform === 'win32')('antigravity companion containment', () => {
-  /** A transcript outside every indexed root whose one USER_INPUT lists `name` under `.user_uploaded/`. */
   function conversation(name: string): { transcript: string; uploads: string } {
     const id = randomUUID();
     const convDir = join(box.work, 'containment', 'antigravity', 'brain', id);
@@ -381,7 +352,6 @@ describe('a mirror built from the upload', () => {
     const mirror = await connector.loadSession(a.id, mirrored.get(agent)!, { resolveImages: true });
     expect(mirror).toEqual(native);
     expect(JSON.stringify(mirror)).not.toContain(fixtures.get(agent)!.b.id);
-    // FreeHand's bash output and image live only in companions.
     if (agent === 'freehand') {
       expect(JSON.stringify(mirror)).toContain('listing a');
       expect(JSON.stringify(mirror)).toContain(PNG.toString('base64').slice(0, 16));
@@ -397,7 +367,6 @@ describe('a mirror built from the upload', () => {
     expect(rows.map((r) => r.id)).toEqual([a.id]);
     expect(rows[0]!.cwd).toBe(a.cwd);
     expect(rows[0]!.machine_id).toBe(MACHINE);
-    // Grok's only usage lives in the `updates.jsonl` companion.
     if (agent === 'grok') expect(Number(rows[0]!.total_tokens)).toBe(150);
   });
 });

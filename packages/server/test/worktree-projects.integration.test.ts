@@ -1,18 +1,3 @@
-/**
- * Claude Code worktrees group under their repo, and resume runs from the
- * directory a session started in.
- *
- *  1. Parity: the TS fold and the SQL fold (DuckDB's RE2) agree on every path
- *     shape, including Windows separators and look-alikes that must not fold.
- *  2. A root session whose `isolation: "worktree"` subagent rows outnumber its
- *     main thread still belongs to the repo and resumes at the repo.
- *  3. A session started inside a worktree belongs to the repo but resumes in
- *     the worktree — Claude Code files the transcript under that directory.
- *  4. A session that starts at the repo and moves into a worktree resumes at
- *     the repo, even though most of its rows are in the worktree.
- *  5. `--cwd <worktree>` and `resolve` from inside a worktree reach the repo.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -31,7 +16,6 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 const REPO = '/tmp/wtrepo';
 const AGENT_WT = `${REPO}/.claude/worktrees/agent-x`;
 const FEAT_WT = `${REPO}/.claude/worktrees/feat`;
-
 
 function row(opts: {
   uuid: string;
@@ -82,7 +66,6 @@ function writeFixtures(): void {
     row({ uuid: 'm-a2', sessionId: 'movesIn', minute: 23, cwd: FEAT_WT }),
   ]));
 
-  // A sidechain row with an earlier ts than the main thread's first cwd.
   mkdirSync(join(repoDir, 'sideFirst', 'subagents'), { recursive: true });
   writeFileSync(join(repoDir, 'sideFirst.jsonl'), jsonl([
     row({ uuid: 'f-u1', sessionId: 'sideFirst', minute: 30 }),
@@ -92,7 +75,6 @@ function writeFixtures(): void {
     row({ uuid: 'f-su1', sessionId: 'sideFirst', minute: 31, cwd: AGENT_WT, sidechain: true }),
   ]));
 
-  // Only sidechain rows carry a cwd.
   mkdirSync(join(repoDir, 'sideOnly', 'subagents'), { recursive: true });
   writeFileSync(join(repoDir, 'sideOnly.jsonl'), jsonl([
     row({ uuid: 'o-u1', sessionId: 'sideOnly', minute: 40 }),
@@ -105,7 +87,6 @@ function writeFixtures(): void {
 
 type ProjectIdModule = typeof import('../src/data/project-id.js');
 
-// Imported after the env above is set: the db module reads it on load.
 let projectCwdFromCwd: ProjectIdModule['projectCwdFromCwd'];
 let projectCwdSql: ProjectIdModule['projectCwdSql'];
 let projectIdFromCwd: ProjectIdModule['projectIdFromCwd'];

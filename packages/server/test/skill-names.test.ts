@@ -1,12 +1,3 @@
-/**
- * `skillNamesCsv` — the read-based half of the skill-load signal. The regex is
- * the whole contract for Codex, pi, Copilot and Antigravity, so its edges are
- * what can silently fabricate or lose a load: nested pi layouts, JSON-escaped
- * Windows paths, files that merely look like SKILL.md, glob and traversal
- * segments (which would break the CSV or invent a skill), and calls that name
- * the path without loading it.
- */
-
 import { describe, expect, it } from 'vitest';
 import { skillNamesCsv } from '../src/connectors/skill-names.js';
 
@@ -18,7 +9,6 @@ describe('skillNamesCsv — SKILL.md reads', () => {
     expect(skillNamesCsv([use('Bash', { command: 'cat ~/.codex/skills/now/SKILL.md' })])).toBe('now');
     expect(skillNamesCsv([use('exec', { script: 'read("C:\\\\Users\\\\me\\\\.codex\\\\skills\\\\win\\\\SKILL.md")' })])).toBe('win');
     expect(skillNamesCsv([use('view_file', { AbsolutePath: '/h/skills/my-skill.v2/SKILL.md' })])).toBe('my-skill.v2');
-    // Relative paths in a shell command, with and without a plugin layout.
     expect(skillNamesCsv([use('exec', { cmd: 'sed -n 1,80p plugins/claudescope/skills/history/SKILL.md' })])).toBe('claudescope:history');
     expect(skillNamesCsv([use('Bash', { command: 'cat skills/foo/SKILL.md' })])).toBe('foo');
     expect(skillNamesCsv([use('Bash', { command: 'cat myskills/foo/SKILL.md' })])).toBe('');
@@ -28,10 +18,8 @@ describe('skillNamesCsv — SKILL.md reads', () => {
     expect(skillNamesCsv([use('Read', { path: '/h/.codex/plugins/cache/claudescope/claudescope/1.1.0/skills/history/SKILL.md' })])).toBe('claudescope:history');
     expect(skillNamesCsv([use('Bash', { command: 'cat /h/.claude/plugins/cache/revdiff/revdiff/0.8.23/.claude-plugin/skills/revdiff/SKILL.md' })])).toBe('revdiff:revdiff');
     expect(skillNamesCsv([use('Read', { path: 'C:\\Users\\me\\.codex\\plugins\\cache\\mkt\\tool\\1.0.0\\skills\\win\\SKILL.md' })])).toBe('tool:win');
-    // A plugin under development in a marketplace repo is the same plugin.
     expect(skillNamesCsv([use('Read', { path: '/repo/plugins/claudescope/skills/history/SKILL.md' })])).toBe('claudescope:history');
     expect(skillNamesCsv([use('Read', { path: '/repo/plugins/revdiff/.claude-plugin/skills/revdiff/SKILL.md' })])).toBe('revdiff:revdiff');
-    // No plugin layout in front: a plain skill.
     expect(skillNamesCsv([use('Read', { path: '/repo/.claude/skills/history/SKILL.md' })])).toBe('history');
   });
 

@@ -1,14 +1,3 @@
-/**
- * The sync status that survives a restart: the last push and pull, the last
- * error per direction, and the approximate bucket size, in an owner-only
- * `<CLAUDESCOPE_HOME>/sync/status.json` stamped with the target hash. A status
- * written for another target, or a torn file, reads as empty. The `running`
- * flags live in memory only and are never written.
- *
- * Errors reach the status only as a code with a fixed message: a raw error
- * text can carry the endpoint or the access key id, so none is ever copied.
- */
-
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type {
@@ -34,7 +23,6 @@ import {
 } from './upload.js';
 import { loadUploadState } from './upload-state.js';
 
-/** The part of {@link SyncStatus} kept on disk. */
 export type PersistedSyncStatus = Omit<SyncStatus, 'running'>;
 
 const STATUS_SCHEMA = 1;
@@ -76,7 +64,6 @@ const NETWORK_ERRNO = new Set([
   'ENETDOWN',
   'EPIPE',
 ]);
-/** How many `cause` links {@link isNetworkError} follows. */
 const MAX_CAUSE_DEPTH = 5;
 
 function syncError(code: SyncErrorCode, now: Date): SyncError {
@@ -91,10 +78,6 @@ export function passphraseNeededError(now: Date): SyncError {
   return syncError('passphrase-needed', now);
 }
 
-/**
- * A failed transport: undici's `fetch failed` TypeError, a timeout, or an
- * errno-style socket/DNS code, on the error or anywhere along its causes.
- */
 function isNetworkError(err: unknown): boolean {
   let cur: unknown = err;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH && typeof cur === 'object' && cur !== null; depth++) {
@@ -107,7 +90,6 @@ function isNetworkError(err: unknown): boolean {
   return false;
 }
 
-/** Map a push or pull failure to a code with a fixed message; the error's own text is never used. */
 export function toSyncError(err: unknown, now: Date): SyncError {
   if (err instanceof ClonedStateDirError) return syncError('cloned-state-dir', now);
   if (err instanceof ManifestMissingError) return syncError('manifest-missing', now);
@@ -116,7 +98,6 @@ export function toSyncError(err: unknown, now: Date): SyncError {
   if (err instanceof PreviousSharedFileError) return syncError('previous-shared-file', now);
   if (err instanceof ClockSkewError) return syncError('clock-skew', now);
   if (err instanceof S3Error) {
-    // The client wraps every transport failure as status 0 / `NetworkError`.
     if (err.status === 0 || err.code === 'NetworkError') return syncError('network', now);
     const out = syncError('s3', now);
     if (S3_CODE_RE.test(err.code)) out.s3Code = err.code;
@@ -159,12 +140,6 @@ export function pullSummary(result: PullResult, at: Date): SyncPullStatus {
   return summary;
 }
 
-/**
- * Approximate stored bytes, with no S3 call: the plaintext segment sizes in
- * this machine's last manifest (push state) plus the file sizes each given
- * machine's mirror last applied. The caller passes only machines the last
- * pull reported from the current target (not `absent`).
- */
 export async function bucketBytes(opts: {
   pushStatePath: string;
   mirrorDir: string;
@@ -185,12 +160,6 @@ export async function bucketBytes(opts: {
 
 const emptyStatus = (): PersistedSyncStatus => ({ bucketBytes: 0 });
 
-/**
- * The persisted status for `targetHash`. A missing, torn, or other-schema
- * file, one written for another target, or a `null` target reads as empty;
- * fields that fail validation are dropped one by one. Error messages are
- * rebuilt from their codes, so the file never supplies text.
- */
 export function readStatus(targetHash: string | null): PersistedSyncStatus {
   if (targetHash === null) return emptyStatus();
   let raw: unknown;
@@ -213,7 +182,6 @@ export function readStatus(targetHash: string | null): PersistedSyncStatus {
   return status;
 }
 
-/** Write the status owner-only, atomically. Only the persisted fields are written. */
 export function writeStatus(targetHash: string, status: PersistedSyncStatus): void {
   const doc = {
     schema: STATUS_SCHEMA,
@@ -227,11 +195,6 @@ export function writeStatus(targetHash: string, status: PersistedSyncStatus): vo
   writeJsonFile(STATUS_PATH, doc);
 }
 
-/**
- * Read, change, and write the status in one synchronous step, so a push and
- * a pull finishing together never drop each other's fields. Compute anything
- * async (such as {@link bucketBytes}) before calling.
- */
 export function updateStatus(
   targetHash: string,
   change: (status: PersistedSyncStatus) => PersistedSyncStatus,

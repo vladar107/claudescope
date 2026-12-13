@@ -1,44 +1,4 @@
 #!/usr/bin/env node
-/**
- * Write a synthetic MULTI-AGENT dataset for screenshots/demos — one source per
- * supported agent, all fabricated (no real names/paths/content). Everything is
- * laid out under a single base dir (default ./.demo) so the screenshot pipeline
- * and a manual `npm start` can point every connector at the same demo tree:
- *
- *   node scripts/demo-seed.mjs [baseDir]      # defaults to ./.demo
- *
- * Each agent gets its OWN home subdir under <base> — mirroring the real separate
- * ~/.claude, ~/.codex, ~/.junie homes — so every connector's memory file resolves
- * to a distinct location (a connector's home is the PARENT of its sessions dir):
- *   claude/projects/                 CLAUDE_PROJECTS_DIR    (CLAUDE_HOME  = <base>/claude)
- *   claude/CLAUDE.md                 Claude global memory
- *   claude/projects/-home-dev-acme-web/memory/*.md  Claude per-project facts
- *   codex/sessions/                  CODEX_SESSIONS_DIR     (CODEX_HOME   = <base>/codex)
- *   codex/AGENTS.md                  Codex global memory
- *   junie/sessions/                  JUNIE_SESSIONS_DIR     (JUNIE_HOME   = <base>/junie)
- *   junie/AGENTS.md                  Junie global memory
- *   pi/sessions/                     PI_SESSIONS_DIR        (pi has no memory)
- *   opencode/opencode.db             OPENCODE_DATA_DIR      (SQLite; no memory)
- *   copilot/session-state/           COPILOT_SESSIONS_DIR   (COPILOT_HOME = <base>/copilot)
- *   copilot/copilot-instructions.md  Copilot global memory
- *   gemini/antigravity-cli/          ANTIGRAVITY_CLI_DIR    (memory: gemini/config/agents/AGENTS.md)
- *   gemini/antigravity/              ANTIGRAVITY_DIR        (desktop app dir; left empty)
- *   grok/sessions/                   GROK_SESSIONS_DIR      (no memory)
- *
- * Run the app against it (all eight sources; memory homes derive from the dirs):
- *   base=.demo \
- *   CLAUDE_PROJECTS_DIR=$base/claude/projects CODEX_SESSIONS_DIR=$base/codex/sessions \
- *   JUNIE_SESSIONS_DIR=$base/junie/sessions PI_SESSIONS_DIR=$base/pi/sessions \
- *   OPENCODE_DATA_DIR=$base/opencode COPILOT_SESSIONS_DIR=$base/copilot/session-state \
- *   ANTIGRAVITY_CLI_DIR=$base/gemini/antigravity-cli ANTIGRAVITY_DIR=$base/gemini/antigravity \
- *   GROK_SESSIONS_DIR=$base/grok/sessions FREEHAND_SESSIONS_DIR=$base/freehand-empty \
- *   npm start
- *
- * `acme-web` is deliberately shared by ALL EIGHT agents (same cwd) so its project
- * card shows every agent tag and the agent filter; the other projects are
- * single-agent. The per-source layout below is kept IN SYNC with
- * scripts/screenshots.mjs, which seeds into a temp <base> and sets these vars.
- */
 
 import { DatabaseSync } from 'node:sqlite';
 import { mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
@@ -49,33 +9,25 @@ import { seedLive } from './demo-seed-live.mjs';
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const baseDir = process.argv[2] ?? join(root, '.demo');
 
-// Per-agent home subdirs under <base>. KEEP IN SYNC with scripts/screenshots.mjs.
-// A connector's home is the PARENT of its sessions dir, so the sessions dir is
-// nested one level inside each agent's home (where its memory file lives).
 const claudeHome = join(baseDir, 'claude');
 const codexHome = join(baseDir, 'codex');
 const junieHome = join(baseDir, 'junie');
 const copilotHome = join(baseDir, 'copilot');
-const outDir = join(claudeHome, 'projects'); //  CLAUDE_PROJECTS_DIR
-const codexDir = join(codexHome, 'sessions'); //  CODEX_SESSIONS_DIR
-const junieDir = join(junieHome, 'sessions'); //  JUNIE_SESSIONS_DIR
-const piDir = join(baseDir, 'pi', 'sessions'); // PI_SESSIONS_DIR
-const opencodeDir = join(baseDir, 'opencode'); // OPENCODE_DATA_DIR (db at /opencode.db)
-const copilotSessionsDir = join(copilotHome, 'session-state'); // COPILOT_SESSIONS_DIR
+const outDir = join(claudeHome, 'projects');
+const codexDir = join(codexHome, 'sessions');
+const junieDir = join(junieHome, 'sessions');
+const piDir = join(baseDir, 'pi', 'sessions');
+const opencodeDir = join(baseDir, 'opencode');
+const copilotSessionsDir = join(copilotHome, 'session-state');
 const geminiHome = join(baseDir, 'gemini');
-const antigravityCliDir = join(geminiHome, 'antigravity-cli'); // ANTIGRAVITY_CLI_DIR
+const antigravityCliDir = join(geminiHome, 'antigravity-cli');
 const grokHome = join(baseDir, 'grok');
-const grokDir = join(grokHome, 'sessions'); // GROK_SESSIONS_DIR
+const grokDir = join(grokHome, 'sessions');
 
-// Wipe prior output (each agent's whole home) so reseeding is deterministic.
 for (const dir of [claudeHome, codexHome, junieHome, join(baseDir, 'pi'), opencodeDir, copilotHome, geminiHome, grokHome]) {
   rmSync(dir, { recursive: true, force: true });
 }
 
-// The dataset is authored on fixed dates (2026-05-15 .. 2026-06-17) and shifted at
-// seed time so it always ends a couple of days before today. Days are stretched
-// (x1.5) onto a ~7-week span; the time of day is kept, so a session's own shape
-// (gaps between turns) is untouched.
 const DAY = 86_400_000;
 const ORIG0 = Date.parse('2026-05-15T00:00:00.000Z');
 const ORIG_SPAN_DAYS = 34;
@@ -109,7 +61,6 @@ const OPUS = 'claude-opus-4-8';
 const SONNET = 'claude-sonnet-4-6';
 const HAIKU = 'claude-haiku-4-5-20251001';
 
-// Usage helper with healthy cache numbers so analytics looks realistic.
 const usage = (input, output, read, write_) => ({
   input_tokens: input,
   output_tokens: output,
@@ -149,7 +100,6 @@ function asst(sid, ts, content, model, u, extra = {}) {
   };
 }
 
-// ── Project A: acme-web ────────────────────────────────────────────────────
 const A = { cwd: '/home/dev/acme-web', gitBranch: 'feat/dark-mode' };
 
 const OLD_SETTINGS = `export function Settings() {
@@ -207,7 +157,6 @@ write('home-dev-acme-web/sess-darkmode.jsonl', [
   { type: 'pr-link', sessionId: 'sess-darkmode', prNumber: 142, prRepository: 'acme/acme-web', prUrl: 'https://example.com/acme/acme-web/pull/142' },
 ]);
 
-// Subagent transcript for the Explore agent above.
 const SUB = { cwd: '/home/dev/acme-web', isSidechain: true, agentId: 'theme1' };
 write('home-dev-acme-web/sess-darkmode/subagents/agent-theme1.jsonl', [
   user('sess-darkmode', '2026-05-26T09:01:15.000Z', 'Map the theme system: where is the theme stored and how is it applied?', SUB),
@@ -235,7 +184,6 @@ write('home-dev-acme-web/sess-checkout.jsonl', [
   ], SONNET, usage(2200, 360, 88000, 9000), { cwd: '/home/dev/acme-web', gitBranch: 'main' }),
 ]);
 
-// ── Project B: data-pipeline ───────────────────────────────────────────────
 const B = { cwd: '/home/dev/data-pipeline', gitBranch: 'main' };
 write('home-dev-data-pipeline/sess-etl.jsonl', [
   { type: 'ai-title', sessionId: 'sess-etl', aiTitle: 'Speed up the nightly ETL' },
@@ -252,9 +200,6 @@ write('home-dev-data-pipeline/sess-etl.jsonl', [
   ], OPUS, usage(900, 220, 178000, 1200), B),
 ]);
 
-// ── Bulk sessions to populate the analytics charts ─────────────────────────
-// Deterministic (seeded) so screenshots are reproducible. These are intentionally
-// terse (generic titles, short content) so they don't pollute Browse/Search.
 function rng(seed) {
   return () => {
     seed = (seed + 0x6d2b79f5) | 0;
@@ -311,10 +256,6 @@ for (let d = 0; d < 52; d++) {
   }
 }
 
-// ── Codex sessions (separate source dir; pointed at by CODEX_SESSIONS_DIR) ──
-// Codex spreads a session across record types under YYYY/MM/DD/rollout-*.jsonl.
-// `acme-web` deliberately shares a cwd with the Claude project above so its card
-// shows BOTH agent tags and the agent filter; `infra-scripts` is Codex-only.
 function writeCodex(datePath, fileName, lines) {
   const full = join(codexDir, datePath, fileName);
   mkdirSync(dirname(full), { recursive: true });
@@ -333,8 +274,6 @@ const cxCall = (name, args, callId, ts) =>
   cx('response_item', { type: 'function_call', name, arguments: args, call_id: callId }, ts);
 const cxOut = (callId, output, ts) =>
   cx('response_item', { type: 'function_call_output', call_id: callId, output }, ts);
-// token_count attributes to the currently-open assistant turn, so emit it after
-// the assistant's items and before the next user/tool-output flips the side.
 const cxTok = (input, cached, output, ts) =>
   cx('event_msg', {
     type: 'token_count',
@@ -350,7 +289,6 @@ const cxTok = (input, cached, output, ts) =>
     rate_limits: {},
   }, ts);
 
-// Codex session in the shared acme-web project (makes it multi-agent).
 writeCodex('2026/06/03', 'rollout-2026-06-03T11-20-00-019ec000-0000-7000-a000-000000000001.jsonl', [
   cxMeta('codex-acme-tokens', '/home/dev/acme-web', 'feat/dark-mode', '2026-06-03T11:20:00.000Z'),
   cxModel('gpt-5.5', '/home/dev/acme-web', '2026-06-03T11:20:01.000Z'),
@@ -372,7 +310,6 @@ writeCodex('2026/06/04', 'rollout-2026-06-04T09-05-00-019ec000-0000-7000-a000-00
   cxTok(6200, 4000, 520, '2026-06-04T09:05:08.000Z'),
 ]);
 
-// Codex-only project.
 writeCodex('2026/06/05', 'rollout-2026-06-05T16-40-00-019ec000-0000-7000-a000-000000000003.jsonl', [
   cxMeta('codex-infra-tf', '/home/dev/infra-scripts', 'main', '2026-06-05T16:40:00.000Z'),
   cxModel('gpt-5.5', '/home/dev/infra-scripts', '2026-06-05T16:40:01.000Z'),
@@ -394,8 +331,6 @@ writeCodex('2026/06/06', 'rollout-2026-06-06T13-12-00-019ec000-0000-7000-a000-00
   cxTok(4800, 3100, 610, '2026-06-06T13:12:10.000Z'),
 ]);
 
-// ── Agent memory (read LIVE from each agent's home dir; never indexed) ──────
-// Each home is the parent of that agent's sessions dir (see layout above).
 mkdirSync(claudeHome, { recursive: true });
 writeFileSync(
   join(claudeHome, 'CLAUDE.md'),
@@ -417,9 +352,6 @@ and add a test when fixing a bug. Ask before introducing a new dependency.
 `,
 );
 
-// Claude per-project distilled facts. Attributed to the acme-web project via
-// \`originSessionId\`; the dir uses Claude's dash-per-char cwd slug so the slug
-// fallback resolves too. \`MEMORY.md\` is the index and is intentionally skipped.
 const claudeMemDir = join(outDir, '-home-dev-acme-web', 'memory');
 mkdirSync(claudeMemDir, { recursive: true });
 const fact = (name, description, type, body) =>
@@ -461,7 +393,6 @@ writeFileSync(
 `,
 );
 
-// Copilot global memory lives one level above the sessions dir (COPILOT_HOME).
 mkdirSync(copilotHome, { recursive: true });
 writeFileSync(
   join(copilotHome, 'copilot-instructions.md'),
@@ -472,13 +403,9 @@ project's existing utilities over introducing new helpers.
 `,
 );
 
-// ── JetBrains Junie session (shares acme-web) ───────────────────────────────
-// Event-sourced UI stream. index.jsonl gatekeeps discovery and the session dir
-// name MUST equal sessionId. Timestamps here are epoch MILLISECONDS.
 const JUNIE_SID = 'session-260607-100000-acme';
 const junieSessionDir = join(junieDir, JUNIE_SID);
 mkdirSync(junieSessionDir, { recursive: true });
-// Junie global memory: JUNIE_HOME/AGENTS.md (JUNIE_HOME = parent of sessions dir).
 writeFileSync(
   join(junieHome, 'AGENTS.md'),
   `# Junie guide
@@ -494,11 +421,10 @@ writeFileSync(
     sessionId: JUNIE_SID,
     createdAt: jms(0),
     updatedAt: jms(9),
-    projectDir: '/home/dev/acme-web', // → cwd; display name "acme-web"
+    projectDir: '/home/dev/acme-web',
     taskName: 'Default to the OS color scheme',
   }) + '\n',
 );
-// Wrap a nested agentEvent in the SessionA2uxEvent envelope at epoch-ms `sec`.
 const a2ux = (agentEvent, sec) => ({
   kind: 'SessionA2uxEvent',
   event: { state: 'IN_PROGRESS', agentEvent },
@@ -509,9 +435,6 @@ writeFileSync(
   jsonl([
     { kind: 'UserPromptEvent', prompt: 'When the OS is in dark mode and the user has not chosen a theme, default the app to dark.' },
     { kind: 'SendToAgentEvent' },
-    // Per-turn token usage (drives cost). Field names map exactly:
-    // inputTokens→input, outputTokens→output, cacheInputTokens→cache_read,
-    // cacheCreateTokens→cache_write. The `cost` field is ignored (recomputed).
     a2ux(
       {
         kind: 'LlmResponseMetadataEvent',
@@ -521,7 +444,6 @@ writeFileSync(
       },
       2,
     ),
-    // A file view → canonical `view` (label + files coalesced by stepId).
     a2ux({ kind: 'ToolBlockUpdatedEvent', stepId: 's1', text: 'Open the theme provider', status: 'IN_PROGRESS' }, 3),
     a2ux(
       {
@@ -533,10 +455,8 @@ writeFileSync(
       },
       4,
     ),
-    // A terminal step → canonical `Bash` (the command renders highlighted).
     a2ux({ kind: 'TerminalBlockUpdatedEvent', stepId: 's2', status: 'IN_PROGRESS', command: 'npm test -- theme' }, 5),
     a2ux({ kind: 'TerminalBlockUpdatedEvent', stepId: 's2', status: 'COMPLETED', details: 'PASS  3 passed, 3 total' }, 6),
-    // A file change → canonical `Edit` (Files-changed tab).
     a2ux(
       {
         kind: 'FileChangesBlockUpdatedEvent',
@@ -553,20 +473,17 @@ writeFileSync(
       },
       7,
     ),
-    a2ux({ kind: 'AgentCurrentStatusUpdatedEvent', status: 'Wrapping up' }, 7), // ignored
+    a2ux({ kind: 'AgentCurrentStatusUpdatedEvent', status: 'Wrapping up' }, 7),
     a2ux({ kind: 'ResultBlockUpdatedEvent', stepId: 'sr', cancelled: false, result: 'Done — the app now follows the OS appearance when no choice is stored.', changes: [] }, 8),
     { kind: 'TaskState', state: 'COMPLETED', timestampMs: jms(9) },
   ]),
 );
 
-// ── pi session (shares acme-web; cwd lives on the `session` line) ───────────
-// JSONL like Claude/Codex but tool results are separate `toolResult` records,
-// thinking is PLAINTEXT, and the title falls back to the first user message.
 const PI_CWD = '/home/dev/acme-web';
-const piCwdDir = join(piDir, PI_CWD.replace(/\//g, '-')); // folder name is cosmetic
+const piCwdDir = join(piDir, PI_CWD.replace(/\//g, '-'));
 mkdirSync(piCwdDir, { recursive: true });
 const pts = (s) => `2026-06-08T10:00:${String(s).padStart(2, '0')}.000Z`;
-const PI_BASH = 'call_pa|fc_pa'; //  composite ids must match on call + result
+const PI_BASH = 'call_pa|fc_pa';
 const PI_EDIT = 'call_pb|fc_pb';
 writeFileSync(
   join(piCwdDir, '2026-06-08T10-00-00-000Z_019eca90-pi-acme-demo.jsonl'),
@@ -584,14 +501,11 @@ writeFileSync(
         role: 'assistant',
         model: 'claude-sonnet-4-6',
         provider: 'anthropic',
-        // pi keeps PLAINTEXT thinking (the signature stays opaque).
         content: [
           { type: 'thinking', thinking: 'Grep for hex literals, then swap the straggler for a --tv-* token.', thinkingSignature: '{"id":"rs_enc"}' },
           { type: 'toolCall', id: PI_BASH, name: 'bash', arguments: { command: 'grep -rn "#0e" src/styles', timeout: 10 } },
-          // pi `edit` → canonical MultiEdit ({file_path, edits:[{old_string,new_string}]}).
           { type: 'toolCall', id: PI_EDIT, name: 'edit', arguments: { path: `${PI_CWD}/src/styles/button.css`, edits: [{ oldText: 'color: #0e1116;', newText: 'color: var(--tv-fg);' }] } },
         ],
-        // pi usage: `input` is cache-EXCLUSIVE; cacheRead/cacheWrite separate.
         usage: { input: 3800, output: 540, cacheRead: 22000, cacheWrite: 900, totalTokens: 27240 },
       },
     },
@@ -613,9 +527,6 @@ writeFileSync(
   ]),
 );
 
-// ── opencode session (shares acme-web; SQLite opencode.db) ──────────────────
-// The only SQLite-backed source. Column order is load-bearing (positional
-// inserts). File edits arrive via apply_patch unified diffs → canonical edits.
 mkdirSync(opencodeDir, { recursive: true });
 const OC_PATCH = [
   'Index: /home/dev/acme-web/src/styles/global.css',
@@ -635,7 +546,7 @@ ocDb.exec(`
   CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
   CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
 `);
-const OC_SID = 'ses_acmedemo01'; // ids never contain '#'
+const OC_SID = 'ses_acmedemo01';
 const ocT = (s) => shift(Date.UTC(2026, 5, 9, 10, 0, s));
 ocDb.prepare('INSERT INTO session VALUES (?,?,?,?,?,NULL)').run(OC_SID, '/home/dev/acme-web', 'Add an accent color token', ocT(0), ocT(9));
 const ocMsg = ocDb.prepare('INSERT INTO message VALUES (?,?,?,?,?)');
@@ -650,16 +561,13 @@ ocMsg.run(
     modelID: 'gpt-5.4-mini',
     providerID: 'openai',
     time: { created: ocT(2) },
-    // reasoning folds into output at cost time; cache.read/write map across.
     tokens: { total: 25690, input: 5200, output: 430, reasoning: 260, cache: { write: 800, read: 19000 } },
   }),
 );
 const ocPart = ocDb.prepare('INSERT INTO part VALUES (?,?,?,?,?,?)');
 ocPart.run('ocp1', 'ocu1', OC_SID, ocT(0), ocT(0), JSON.stringify({ type: 'text', text: 'Add a --tv-accent token to the palette and use it for links.' }));
-// opencode reasoning is PLAINTEXT (renders in full).
 ocPart.run('ocp2', 'oca1', OC_SID, ocT(2), ocT(2), JSON.stringify({ type: 'reasoning', text: 'Add the token to :root, typecheck, then re-read the file to confirm.' }));
 ocPart.run('ocp3', 'oca1', OC_SID, ocT(3), ocT(3), JSON.stringify({ type: 'text', text: 'Added `--tv-accent`, ran the typecheck, and re-read the file.' }));
-// apply_patch with per-file metadata → canonical MultiEdit (Files-changed tab).
 ocPart.run(
   'ocp4',
   'oca1',
@@ -686,7 +594,6 @@ ocPart.run(
   ocT(5),
   JSON.stringify({ type: 'tool', tool: 'bash', callID: 'oc_bash', state: { status: 'completed', input: { command: 'npm run typecheck', description: 'Typecheck after the edit' }, output: 'tsc -b — no errors' } }),
 );
-// read output is wrapped <path>/<type>/<content>; only the body survives.
 ocPart.run(
   'ocp6',
   'oca1',
@@ -706,9 +613,6 @@ ocPart.run(
 );
 ocDb.close();
 
-// ── GitHub Copilot CLI session (shares acme-web; event-sourced) ─────────────
-// Tokens live ONLY in session.shutdown; without it the session costs zero. An
-// edit reaches Files-changed only when its tool.execution_complete succeeds.
 const CP_UUID = 'cp-acme-uuid-1';
 const CP_SID = 'copilot-acme-1';
 const CP_CWD = '/home/dev/acme-web';
@@ -728,7 +632,7 @@ writeFileSync(
       messageId: 'cm1',
       model: CP_MODEL,
       content: "I'll read the toggle component, add the aria-label, then run the tests.",
-      reasoningOpaque: 'ENCRYPTED_REASONING_BLOB', // → empty thinking block (Codex-style)
+      reasoningOpaque: 'ENCRYPTED_REASONING_BLOB',
       toolRequests: [
         { toolCallId: 'cp-read', name: 'view', arguments: { path: join(CP_CWD, 'src/ThemeToggle.tsx'), offset: 1, limit: 30 } },
         { toolCallId: 'cp-edit', name: 'edit', arguments: { path: join(CP_CWD, 'src/ThemeToggle.tsx'), old_str: '<button onClick={onToggle}>', new_str: '<button aria-label="Toggle theme" onClick={onToggle}>' } },
@@ -739,21 +643,15 @@ writeFileSync(
     cev('tool.execution_start', { toolCallId: 'cp-edit', toolName: 'edit', arguments: { path: join(CP_CWD, 'src/ThemeToggle.tsx') }, model: CP_MODEL }),
     cev('tool.execution_complete', { toolCallId: 'cp-edit', toolName: 'edit', success: true, result: { content: 'File src/ThemeToggle.tsx updated with changes.' } }),
     cev('tool.execution_complete', { toolCallId: 'cp-bash', toolName: 'bash', success: true, result: { content: 'PASS  src/ThemeToggle.test.tsx (2 passed)' } }),
-    cev('session.context_changed', { reason: 'compaction' }), // unknown type, tolerated
-    // The ONLY token source. tokenDetails buckets are {tokenCount}; reasoning is
-    // already folded into output (OpenAI semantics) — no separate bucket.
+    cev('session.context_changed', { reason: 'compaction' }),
     cev('session.shutdown', { tokenDetails: { input: { tokenCount: 5400 }, cache_read: { tokenCount: 16000 }, output: { tokenCount: 620 } }, codeChanges: { linesAdded: 1, linesRemoved: 1, filesModified: [join(CP_CWD, 'src/ThemeToggle.tsx')] } }),
   ]),
 );
-// workspace.yaml: flat scalars; `name` becomes the session title.
 writeFileSync(
   join(cpDir, 'workspace.yaml'),
   `id: ${CP_UUID}\ncwd: ${CP_CWD}\ngit_root: ${CP_CWD}\nrepository: acme/acme-web\nbranch: feat/dark-mode\nname: Add an aria-label to the theme toggle\nuser_named: false\n`,
 );
 
-
-// ── Google Antigravity CLI session (shares acme-web) ────────────────────────
-// cwd lives out-of-band in history.jsonl; tokens are never recorded (zero cost).
 const AG_ID = 'a1a1a1a1-0000-4000-8000-00000000a001';
 const agTs = (s) => `2026-06-11T10:${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}Z`;
 const agStep = (i, source, type, extra = {}) => ({ step_index: i, source, type, status: 'DONE', created_at: agTs(i * 9), ...extra });
@@ -789,9 +687,6 @@ writeFileSync(
 );
 mkdirSync(join(geminiHome, 'antigravity'), { recursive: true });
 
-// ── xAI Grok CLI session (shares acme-web) ──────────────────────────────────
-// Facts are split across chat_history.jsonl (spine), updates.jsonl (timestamps +
-// per-turn usage) and summary.json (cwd, title).
 const GK_ID = 'grok-acme-0001';
 const gkDir = join(grokDir, encodeURIComponent('/home/dev/acme-web'), GK_ID);
 mkdirSync(gkDir, { recursive: true });
@@ -841,8 +736,6 @@ writeFileSync(
   ]),
 );
 
-
-// ── Session that edits several files (Files-changed tab) ────────────────────
 const F = { cwd: '/home/dev/acme-web', gitBranch: 'feat/dark-mode' };
 const TOKENS_TS = `export const lightTokens = {
   bg: '#ffffff',
@@ -914,8 +807,6 @@ write('home-dev-acme-web/sess-files.jsonl', [
   ], OPUS, usage(500, 130, 117000, 900), F),
 ]);
 
-// Skill and subagent invocations spread over a few sessions so the Extensions
-// usage counts are non-zero. A Skill call's `input.skill` is what is counted.
 const skillCall = (id, skill) => ({ type: 'tool_use', id, name: 'Skill', input: { skill } });
 const agentCall = (id, description, subagentType) => ({
   type: 'tool_use',
@@ -951,9 +842,6 @@ for (const [sid, day, title, skills, agents] of [
   write(`home-dev-acme-web/${sid}.jsonl`, events);
 }
 
-// ── Extensions: skills, subagents, MCP servers, hooks, plugins ──────────────
-// Read LIVE from each agent home (never indexed). Every value is a placeholder;
-// env/header values are reduced to their NAMES by the server anyway.
 const put = (file, body) => {
   mkdirSync(dirname(file), { recursive: true });
   writeFileSync(file, typeof body === 'string' ? body : JSON.stringify(body, null, 2));
@@ -962,7 +850,6 @@ const skillMd = (name, description) => `---\nname: ${name}\ndescription: ${descr
 const agentMd = (name, description, model) =>
   `---\nname: ${name}\ndescription: ${description}\nmodel: ${model}\n---\n\nYou are the ${name} agent. ${description}\n`;
 
-// Claude Code.
 for (const [name, description] of [
   ['commit', 'Write a Conventional Commits message from the staged diff and commit.'],
   ['review-pr', 'Review a pull request for bugs, missing tests, and style drift.'],
@@ -1019,7 +906,6 @@ put(join(claudeHome, 'settings.json'), {
   },
 });
 
-// Codex (the shared ~/.agents/skills dir sits beside the codex home).
 for (const [name, description] of [
   ['db-migrations', 'Write reversible SQL migrations and check them against the schema.'],
   ['terraform-style', 'Format and structure Terraform modules the way the team does.'],
@@ -1050,9 +936,6 @@ put(
   put(join(root, 'skills', 'release-notes', 'SKILL.md'), skillMd('release-notes', 'Draft release notes from merged pull requests since the last tag.'));
 }
 
-// Shift the fixed ISO timestamps written above (ms-based sources already use
-// shift() directly), then age every file so only the sessions seeded by
-// seedLive() fall inside the Live tab's activity window.
 const OLD = new Date(Date.now() - 2 * DAY);
 (function finish(dir) {
   for (const entry of readdirSync(dir)) {

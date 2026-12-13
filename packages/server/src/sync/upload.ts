@@ -1,28 +1,3 @@
-/**
- * One sync push: upload the transcripts of the opted-in projects recorded on
- * this machine as sealed, immutable segments, then commit them with one
- * sealed manifest (see docs/plans/0104-sync-upload.md).
- *
- * Order matters for safety:
- *   1. Fetch and verify this machine's own remote manifest. Any doubt — a read
- *      failure, a manifest that doesn't open or parse or needs a newer reader,
- *      another install's nonce, a manifest this state never committed (a
- *      copied state dir), a 404 after this machine pushed before — aborts
- *      before anything is written or deleted.
- *   2. Select, diff, and build the complete next manifest (size-checked and
- *      parsed) before the first segment PUT.
- *   3. PUT segments with `If-None-Match: *`, then the manifest last. A push
- *      that dies in between leaves the previous manifest and every segment it
- *      references intact. When a segment PUT fails for good, the files whose
- *      segments all landed are still committed, so a slow link makes progress.
- *   4. Collect segments no manifest references any more, after a grace period.
- *
- * The manifest is sticky: entries of the previous manifest are carried as
- * they are, and only the currently selected files replace theirs. A filtered
- * shared file follows the same rule per line: turned-off sessions keep the
- * lines last uploaded for them, and only selected sessions are read anew.
- */
-
 import { createHash, type Hash } from 'node:crypto';
 import { open as openFile, stat, type FileHandle } from 'node:fs/promises';
 import { homedir } from 'node:os';
@@ -68,23 +43,10 @@ export { PurgeIncompleteError, type PurgeResult } from './purge.js';
 export interface PushOptions {
   client: S3Client;
   keys: SyncKeys;
-  /** Identifies the local state file; the client already points at the same bucket. */
   target: { endpoint: string; bucket: string };
-  /** Opted-in projects, as `sessions.project_cwd` values. */
   projects: readonly string[];
   now?: () => number;
-  /**
-   * Checked before every S3 call and between files, so a request already in
-   * flight runs to the client's timeout. An abort before the manifest PUT
-   * commits nothing and rejects with the signal's reason; once the manifest
-   * is committed the push completes (skipping segment collection). Calls
-   * joined into one queued push share it: any one of their signals aborts it.
-   */
   signal?: AbortSignal;
-  /**
-   * Test seam: the sealed manifest size limit. Defaults to, and is capped at,
-   * {@link MAX_MANIFEST_BYTES}, the limit every reader fetches with.
-   */
   maxManifestBytes?: number;
 }
 
@@ -103,19 +65,14 @@ export interface SkippedFile {
 
 export interface PushResult {
   status: 'pushed' | 'unchanged';
-  /** The `seq` of the manifest now in the bucket (0 when there is none). */
   seq: number;
-  /** Files whose content was uploaded (new segments), not counting mtime-only refreshes. */
   filesUploaded: number;
   segmentsUploaded: number;
-  /** Sealed bytes PUT, segments and manifest. */
   bytesUploaded: number;
   segmentsDeleted: number;
-  /** Selected files left out of this push; a previously uploaded copy stays in the manifest. */
   skipped: SkippedFile[];
 }
 
-/** The remote manifest under this machine id carries another install's nonce: a copied state dir. */
 export class ClonedStateDirError extends Error {
   constructor() {
     super(
@@ -126,7 +83,6 @@ export class ClonedStateDirError extends Error {
   }
 }
 
-/** This machine pushed before, yet its manifest is gone: wrong bucket, or the manifest was deleted. */
 export class ManifestMissingError extends Error {
   constructor() {
     super(
@@ -137,7 +93,6 @@ export class ManifestMissingError extends Error {
   }
 }
 
-/** The remote manifest does not open (`auth`), does not parse (`invalid`), or needs a newer reader (`too-new`). */
 export class ManifestUnreadableError extends Error {
   constructor(readonly reason: 'invalid' | 'too-new' | 'auth') {
     super(
@@ -151,7 +106,6 @@ export class ManifestUnreadableError extends Error {
   }
 }
 
-/** A push that was waiting when a purge of its target was requested; it never ran. */
 export class PushCancelledError extends Error {
   constructor() {
     super("The sync push was cancelled because this machine's uploads are being purged");
@@ -159,7 +113,6 @@ export class PushCancelledError extends Error {
   }
 }
 
-/** The next manifest would exceed what a reader accepts; nothing was uploaded. */
 export class ManifestTooLargeError extends Error {
   constructor(
     readonly bytes: number,
@@ -170,38 +123,22 @@ export class ManifestTooLargeError extends Error {
   }
 }
 
-/** Uploads per push in flight at once (each one file, read in order). */
 const UPLOAD_CONCURRENCY = 4;
-/** Fresh segment ids tried when one is already taken. */
 const SEGMENT_ID_ATTEMPTS = 5;
-/** Tries per segment PUT before the push gives up on that file. */
 const SEGMENT_PUT_ATTEMPTS = 2;
-/** A sealed segment is up to 8 MiB: allow a slow link far longer than the client's default. */
 const SEGMENT_PUT_TIMEOUT_MS = 5 * 60 * 1000;
 const HASH_CHUNK_BYTES = 1024 * 1024;
-/** Stands in for a digest until the bytes are read; the same length, so the size check is exact. */
 const PLACEHOLDER_SHA256 = '0'.repeat(64);
 
 interface QueuedPush {
   opts: PushOptions;
-  /** The signals of every caller joined into this push. */
   signals: AbortSignal[];
   promise: Promise<PushResult>;
-  /** Set by a purge requested while this push waited: it rejects instead of running. */
   cancelled?: boolean;
 }
 
-/** The running push or purge and the waiting push per target, keyed by push state path. */
 const queues = new Map<string, { running?: Promise<unknown>; waiting?: QueuedPush }>();
 
-/**
- * Run one push. Pushes to one target never overlap: a call made while one
- * runs waits for it, and at most one call waits. A call made while another
- * already waits joins it: it replaces the waiting push's projects (and its
- * client and keys, which reach the same target), its signal is added so any
- * joined caller's abort aborts the shared push, and every joined caller gets
- * that push's result. Pushes to different targets run independently.
- */
 export function pushOnce(opts: PushOptions): Promise<PushResult> {
   const key = uploadStatePath(opts.target, localMachine().id);
   let queue = queues.get(key);
@@ -232,7 +169,6 @@ function start(key: string, opts: PushOptions): Promise<PushResult> {
   return occupy(key, runPush(opts));
 }
 
-/** Record `run` as the target's running push or purge until it settles. */
 function occupy<T>(key: string, run: Promise<T>): Promise<T> {
   const queue = queues.get(key)!;
   queue.running = run;
@@ -247,30 +183,11 @@ function occupy<T>(key: string, run: Promise<T>): Promise<T> {
 
 export interface PurgeOptions {
   client: S3Client;
-  /** Read the remote manifest's `seq`, which the next push continues above. */
   keys: SyncKeys;
-  /** Identifies the local state file; the client already points at the same bucket. */
   target: { endpoint: string; bucket: string };
-  /** Checked before every S3 call. An abort leaves the purge partial; running it again finishes it. */
   signal?: AbortSignal;
 }
 
-/**
- * Delete everything this machine uploaded to `target` and reset its push
- * state, so the next push uploads from scratch. Only the highest `seq`
- * reached survives, as {@link UploadState.seqFloor}: the next manifest
- * continues above it, so readers accept it and prune the purged files from
- * their mirrors. A purge does not change which projects are opted in; a push
- * made afterwards uploads them again.
- *
- * A purge never overlaps a push to the same target: it runs after the running
- * one, and a push waiting when the purge is requested is rejected with
- * {@link PushCancelledError}, because its projects were chosen before the
- * purge. A push requested later runs after it. The state is reset only once
- * the prefix lists empty; a purge cut short keeps it, so the next push
- * refuses with {@link ManifestMissingError} instead of uploading next to the
- * remains.
- */
 export function purgeUploads(opts: PurgeOptions): Promise<PurgeResult> {
   const machineId = localMachine().id;
   const key = uploadStatePath(opts.target, machineId);
@@ -293,7 +210,6 @@ export function purgeUploads(opts: PurgeOptions): Promise<PurgeResult> {
   return occupy(key, run);
 }
 
-/** The `seq` of this machine's remote manifest, or undefined when there is none or it does not read. */
 async function remoteSeq(client: S3Client, keys: SyncKeys, machineId: string): Promise<number | undefined> {
   const res = await client.getObject(manifestKey(machineId), { maxBytes: MAX_MANIFEST_BYTES });
   if (res.status !== 'ok') return undefined;
@@ -310,19 +226,15 @@ interface UploadJob {
   key: string;
   candidate: Candidate;
   prev: ManifestFile | undefined;
-  /** The entry in the next manifest; its digests are filled in once uploaded. */
   entry: ManifestFile;
   size: number;
-  /** The source's own mtime, which may be negative; the entry's is clamped. */
   sourceMtimeMs: number;
-  /** Already fed the carried prefix for an append; fed each uploaded byte in order. */
   hash: Hash;
   base: ManifestSegment[];
   ranges: { index: number; start: number; end: number; id: string }[];
   uploadedIds: string[];
 }
 
-/** A file that vanished, became unreadable, or changed under the read: left out of this push. */
 class SkipFile extends Error {
   constructor(readonly reason: PushSkipReason) {
     super(reason);
@@ -332,7 +244,6 @@ class SkipFile extends Error {
 const manifestSegmentIds = (m: Manifest | undefined): string[] =>
   m?.files.flatMap((f) => f.segments.map((s) => s.id)) ?? [];
 
-/** The push state file, written only when its content changed. */
 class StateStore {
   #saved: string;
 
@@ -351,7 +262,6 @@ class StateStore {
   }
 }
 
-/** What one push carries between its steps. */
 interface Pass {
   opts: PushOptions;
   machineId: string;
@@ -360,7 +270,6 @@ interface Pass {
   result: PushResult;
 }
 
-/** The sealed manifest size limit: the test seam, never above what readers accept. */
 const manifestLimit = (opts: PushOptions): number =>
   Math.min(opts.maxManifestBytes ?? MAX_MANIFEST_BYTES, MAX_MANIFEST_BYTES);
 
@@ -428,10 +337,6 @@ async function runPush(opts: PushOptions): Promise<PushResult> {
 
 const describeParse = (r: ReturnType<typeof parseManifest>): string => (r.status === 'invalid' ? r.reason : r.status);
 
-/**
- * The next manifest's file list — the previous entries, with each candidate's
- * replaced by a carried, kept, or new entry — and an upload job per new one.
- */
 async function planFiles(
   pass: Pass,
   prev: Manifest | undefined,
@@ -489,15 +394,8 @@ async function planFiles(
   return { files: kept, jobs: [...jobs.values()] };
 }
 
-/** A manifest mtime is never negative (a reader refuses it); a file dated before 1970 records 0. */
 const manifestMtime = (mtimeMs: number): number => (isPreEpochMtime(mtimeMs) ? 0 : mtimeMs);
 
-/**
- * Upload the jobs' segments, then commit the manifest. When a segment PUT
- * fails for good, the files whose segments all landed are committed anyway
- * and the error is rethrown. An abort before the manifest PUT commits
- * nothing. A failed manifest PUT leaves the previous manifest in place.
- */
 async function uploadAndCommit(
   pass: Pass,
   prev: Manifest | undefined,
@@ -516,8 +414,7 @@ async function uploadAndCommit(
     if (job.prev) next.files[i] = job.prev;
     else next.files.splice(i, 1);
   }
-  // A PUT that failed may still have landed under an id not recorded here:
-  // the sweep that `interrupted` owes the next pass finds it.
+  // A failed PUT may still have reached the bucket.
   if (failure && opts.signal?.aborted) throw opts.signal.reason;
   if (!differs(next, prev)) {
     state.gc = retireSegments(state.gc, orphans, new Set(manifestSegmentIds(prev)), now);
@@ -552,7 +449,6 @@ async function uploadAndCommit(
   if (failure) throw failure.error;
 }
 
-/** Refresh the shared-file cache, collect segments, and save the state. */
 async function finishPass(
   pass: Pass,
   opts: { sweepOwed: boolean; sharedContent: ReadonlyMap<string, string> },
@@ -563,7 +459,6 @@ async function finishPass(
   if (!pass.opts.signal?.aborted) {
     pass.result.segmentsDeleted = await collectGarbage(pass.opts.client, pass.machineId, state, {
       now,
-      // Reached only after fetchOwnManifest asserted this install's nonce (or found no manifest).
       nonceVerified: true,
       sweep: opts.sweepOwed || state.lastSweepAt === undefined || now - state.lastSweepAt >= GC_GRACE_MS,
       sweepOwed: opts.sweepOwed,
@@ -574,10 +469,6 @@ async function finishPass(
   return pass.result;
 }
 
-/**
- * Whether `next` says anything `prev` does not (ignoring `seq` and
- * `writtenAt`). Without a previous manifest, an empty one is not worth writing.
- */
 function differs(next: Manifest, prev: Manifest | undefined): boolean {
   if (!prev) return next.files.length > 0 || next.projects.length > 0;
   return (
@@ -587,7 +478,6 @@ function differs(next: Manifest, prev: Manifest | undefined): boolean {
   );
 }
 
-/** The cached plaintext of every shared file `manifest` lists whose content is known and matches its entry. */
 function sharedCacheFor(
   manifest: Manifest | undefined,
   old: UploadState['sharedCache'],
@@ -606,18 +496,6 @@ function sharedCacheFor(
   return out;
 }
 
-/**
- * This machine's remote manifest, or undefined on a clean first push. Uses
- * the cached copy when the ETag still matches. Throws on anything that is not
- * a readable manifest of this install or a genuine first push:
- *
- * - a 404 after this state recorded a manifest;
- * - another install's nonce;
- * - a manifest that moved on from the one this state recorded, other than to
- *   this install's own pending commit. `machine.json` (id and nonce) travels
- *   with a copied state dir, so a clone is only told apart by pushes that
- *   this state never made.
- */
 async function fetchOwnManifest(
   client: S3Client,
   keys: SyncKeys,
@@ -664,12 +542,10 @@ async function fetchOwnManifest(
   return remote;
 }
 
-/** Identifies the keys without revealing them: a hash of the encryption key under a fixed label. */
 function keysFingerprint(keys: SyncKeys): string {
   return createHash('sha256').update('claudescope-upload-state-key\0').update(keys.encKey).digest('hex');
 }
 
-/** Throws {@link ClonedStateDirError} unless `manifest` carries this install's nonce. */
 function assertOwnNonce(manifest: Manifest, machine: { installNonce: string }): void {
   if (manifest.machine.installNonce !== machine.installNonce) throw new ClonedStateDirError();
 }
@@ -679,17 +555,12 @@ type Decision =
   | { kind: 'carry'; mtimeMs: number }
   | { kind: 'upload'; plan: FilePlan; size: number; mtimeMs: number; hash: Hash };
 
-/**
- * Decide what to do with a file on disk. Reads only the previously uploaded
- * prefix (to check it still matches); the bytes to upload are read later,
- * up to the size stat'ed here.
- */
 async function diffDisk(path: string, prev: ManifestFile | undefined): Promise<Decision> {
   const fh = await fsStep(() => openFile(path, 'r'));
   try {
     const st = await fsStep(() => fh.stat());
     if (!st.isFile()) throw new SkipFile('unreadable');
-    // A pre-1970 mtime is recorded as 0, so it can't tell an edit apart: read the file.
+    // Clamped timestamps cannot distinguish edits to files dated before 1970.
     if (prev && !isPreEpochMtime(st.mtimeMs) && isUnchanged(prev, st)) return { kind: 'keep' };
     const hash = createHash('sha256');
     let prefixSha256: string | undefined;
@@ -715,20 +586,16 @@ async function diffDisk(path: string, prev: ManifestFile | undefined): Promise<D
   }
 }
 
-/** The same decision for a filtered shared file held in memory. */
 function diffMemory(source: { bytes: Buffer; mtimeMs: number }, prev: ManifestFile | undefined): Decision {
   const { bytes, mtimeMs } = source;
   const prefixSha256 = prev && bytes.length >= prev.size ? sha256Hex(bytes.subarray(0, prev.size)) : undefined;
   const plan = planFile(prev, { size: bytes.length, prefixSha256 });
-  // Same bytes: keep the entry as it is. A new mtime alone would only tell
-  // the bucket when a project that is not uploaded was last active.
   if (plan.kind === 'carry') return { kind: 'keep' };
   const hash = createHash('sha256');
   if (plan.kind === 'append') hash.update(bytes.subarray(0, plan.offset));
   return { kind: 'upload', plan, size: bytes.length, mtimeMs, hash };
 }
 
-/** Run a filesystem step; any failure means the file is skipped this push. */
 async function fsStep<T>(fn: () => Promise<T>): Promise<T> {
   try {
     return await fn();
@@ -747,7 +614,6 @@ async function readExact(fh: FileHandle, position: number, length: number): Prom
   return buf;
 }
 
-/** Skip a file that shrank below what was read, or whose mtime went backwards, meanwhile. */
 async function assertNotRewound(path: string, size: number, mtimeMs: number): Promise<void> {
   const after = await fsStep(() => stat(path));
   if (after.size < size || after.mtimeMs < mtimeMs) throw new SkipFile('changed-while-reading');
@@ -765,13 +631,6 @@ function nextProjects(prev: Manifest | undefined, opted: string[], withEntries: 
   return out;
 }
 
-/**
- * Upload every job's segments, {@link UPLOAD_CONCURRENCY} files at a time.
- * A failure that is not a skipped file stops new uploads and waits for the
- * ones in flight. Returns the jobs whose entries must go back to their
- * previous state (skipped or unfinished), the segments those jobs had
- * already uploaded, and the failure, if any.
- */
 async function uploadAll(
   pass: Pass,
   jobs: UploadJob[],
@@ -831,12 +690,6 @@ async function uploadJob(pass: Pass, job: UploadJob): Promise<void> {
   job.entry.sha256 = job.hash.digest('hex');
 }
 
-/**
- * PUT one sealed segment under a fresh id; a taken id gets a new one and a
- * re-seal. Returns the id used. When an attempt's response was lost and the
- * retry finds the key taken, a HEAD showing the sealed length means the lost
- * attempt landed, so the id is kept instead of orphaning that object.
- */
 async function putSegment(pass: Pass, bytes: Buffer, firstId: string, index: number): Promise<string> {
   const { client, keys, signal } = pass.opts;
   let id = firstId;
@@ -872,12 +725,6 @@ async function putSegment(pass: Pass, bytes: Buffer, firstId: string, index: num
   throw new Error(`No free segment id after ${SEGMENT_ID_ATTEMPTS} attempts`);
 }
 
-/**
- * Delete segments the current manifest no longer references once they are
- * due (two sightings, past the grace period). An orphan sweep lists this
- * machine's own `seg/` prefix when one is owed or a day has passed. A failed
- * list or delete, or an abort, only postpones collection.
- */
 async function collectGarbage(
   client: S3Client,
   machineId: string,
@@ -910,9 +757,7 @@ async function collectGarbage(
     try {
       await client.deleteObject(segmentKey(machineId, id));
       deleted.push(id);
-    } catch {
-      /* left for the next pass */
-    }
+    } catch {}
   }
   state.gc = forgetDeleted(state.gc, deleted);
   return deleted.length;

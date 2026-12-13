@@ -1,23 +1,3 @@
-/**
- * FreeHand connector integration test.
- *
- * Builds the index from synthetic FreeHand session dirs (an isolated temp
- * FREEHAND_SESSIONS_DIR, every other agent empty) and checks the format's hard
- * edges: the journal as the source, one assistant row per `model_call` with
- * reasoning that arrived before it, `input_tokens` that include cached and
- * cache-write tokens, a compaction summary call that is billed but never read
- * as the context, which context edits count as compactions, bash output read
- * from `log/outputs/` with its `$ command` line dropped, exit codes as the
- * tool-error signal, an interrupted partial reply with no `model_call` of its
- * own, the `<context>` preamble kept out of titles and search, a headless run's
- * `task.md`, and a fork whose copied journal neither double-counts usage nor
- * loses the parent's tool output — also on a sync mirror, where the parent's
- * output must come from the mirror, never from a local session of that id.
- * Legacy `apply_patch` calls become canonical file edits only when their
- * result confirms the patch applied, and a fork that copies them counts each
- * edit once although its uuids and call ids carry its own session id.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
@@ -43,7 +23,6 @@ const PATCH = '20260801-090000-gggggg';
 const PATCH_FORK = '20260801-100000-hhhhhh';
 const PATCH_CWD = '/tmp/freehandpatch';
 const CONTEXT = '<context>\n<environment>\ncwd: /tmp/freehandproj\nctx-preamble-marker\n</environment>\n</context>\n\n';
-// 1x1 transparent PNG — stands in for a pasted screenshot.
 const PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 const t = (s: number) => FREEHAND_T0 + s;
@@ -58,26 +37,21 @@ function writeMainSession(): void {
     ...bashCall(4, 1, 'grep needle hay.txt', out('t001_c1.txt')),
     modelCall(5, 2, { input_tokens: 1500, cached_tokens: 1000, cache_write_tokens: 100, output_tokens: 50 }),
     ...bashCall(6, 2, 'npm test', { ...out('t002_c1.txt'), exitCode: 1 }),
-    // Refused before running (invalid arguments): no result record at all.
     { ts: t(7), turn: 2, kind: 'tool_call', tool: 'bash', args: '{"command": ""}' },
     modelCall(8, 3, { input_tokens: 5000, output_tokens: 400, purpose: 'compaction' }),
     { ts: t(9), turn: 3, kind: 'compaction', tokens_before: 3000, estimated_tokens_after: 800, reason: 'threshold' },
-    // The model trimming its own context mid-turn is routine, not a compaction.
     { ts: t(9.5), turn: 3, kind: 'transcript_edit', when: 'mid-turn', tokens_before: 3000, tokens_after_est: 500 },
     modelCall(10, 4, { input_tokens: 900, output_tokens: 20 }),
     { ts: t(10.1), turn: 4, kind: 'assistant', text: 'Found the needle.' },
     { ts: t(12), turn: 4, kind: 'user', text: 'keep digging', images: 0 },
     modelCall(13, 5, { input_tokens: 800, output_tokens: 10 }),
     ...bashCall(13.1, 5, 'sleep 2', out('t005_c1.txt')),
-    // The next request was stopped while streaming: the UI keeps what the
-    // person read of the reply, with no model_call of its own.
     { ts: t(15), turn: 5, kind: 'assistant', text: 'partial freehand reply' },
     { ts: t(15.1), turn: 5, kind: 'interrupt' },
     { ts: t(15.5), turn: 5, kind: 'user', text: 'one more', images: 0 },
     modelCall(15.6, 6, { input_tokens: 1000, output_tokens: 10 }),
     { ts: t(15.7), turn: 6, kind: 'tool_call', tool: 'bash', args: JSON.stringify({ command: 'sleep 100' }) },
     { ts: t(15.8), turn: 6, kind: 'interrupt' },
-    // The person's own /context edit that shrank the context IS a compaction.
     { ts: t(16), turn: 5, kind: 'transcript_edit', when: 'between turns', tokens_before: 4000, tokens_after_est: 1000 },
     { ts: t(16.5), turn: 5, kind: 'user', text: 'last try', images: 0 },
     modelCall(16.6, 7, { input_tokens: 1000, output_tokens: 0 }),
@@ -92,7 +66,6 @@ function writeMainSession(): void {
     },
     images: { '0001.png': Buffer.from(PNG_B64, 'base64') },
   });
-  // A torn trailing line: the journal is appended live.
   writeFileSync(path, `${readFileSync(path, 'utf8')}{"ts": ${t(17)}, "kind": "assi`);
 }
 
@@ -115,7 +88,6 @@ function writeHeadlessSession(): void {
   });
 }
 
-/** `--resume HEADLESS --fork`: the journal is copied, `log/outputs` is not. */
 function writeFork(): void {
   writeFreehandSession(
     sessionsDir,
@@ -130,7 +102,6 @@ function writeFork(): void {
   );
 }
 
-/** A session ending on an interrupt, and a fork whose copied journal includes it. */
 function writeInterruptPair(): void {
   const journal = [
     { ts: t(2410), turn: 0, kind: 'user', text: 'stop me midway', images: 0 },
@@ -148,7 +119,6 @@ function writeInterruptPair(): void {
   );
 }
 
-/** A legacy `apply_patch` call updating each of `files` (absolute paths). */
 function patchCall(s: number, turn: number, body: string): Record<string, unknown> {
   return { ts: t(s), turn, kind: 'tool_call', tool: 'apply_patch', args: JSON.stringify({ patch: body }) };
 }
@@ -178,7 +148,6 @@ function patchJournal(): Record<string, unknown>[] {
       ),
     ),
     result(3.5, { ok: true, files: [`${PATCH_CWD}/added.ts`, `${PATCH_CWD}/edited.ts`, `${PATCH_CWD}/removed.ts`] }),
-    // No `ok` key: FreeHand's own export reads such a result as applied.
     patchCall(4, 1, patch(update('single.ts'))),
     result(4.5, {}),
     modelCall(5, 2),
@@ -190,7 +159,6 @@ function patchJournal(): Record<string, unknown>[] {
     { ts: t(8.5), turn: 2, kind: 'interrupt' },
     { ts: t(9), turn: 3, kind: 'user', text: 'try once more', images: 0 },
     modelCall(10, 3),
-    // Refused or cut off: the conversation moves on without a result.
     patchCall(11, 3, patch(update('unconfirmed.ts'))),
     { ts: t(12), turn: 4, kind: 'user', text: 'stop there', images: 0 },
   ];
@@ -202,7 +170,6 @@ function writePatchSession(): void {
   writeFreehandSession(sessionsDir, PATCH, patchJournal(), { info: { title: 'Legacy patches', ...patchInfo } });
 }
 
-/** A fork of PATCH that goes on to patch one file twice in a single call. */
 function writePatchFork(): void {
   writeFreehandSession(
     sessionsDir,
@@ -229,7 +196,6 @@ beforeAll(async () => {
   writeInterruptPair();
   writePatchSession();
   writePatchFork();
-  // A session dir FreeHand created but never ran: no journal, so not a session.
   mkdirSync(join(sessionsDir, '20260801-093000-dddddd'), { recursive: true });
 
   const Fastify = (await import('fastify')).default;
@@ -271,13 +237,11 @@ describe('freehand session indexing', () => {
     expect(main.connectorId).toBe('freehand');
     expect(main.models).toContain('gpt-5.4');
     expect(main.title).toBe('Needle hunt in the freehand haystack');
-    // No title: task.md is the first message, its <context> preamble stripped.
     expect(sessions.find((s) => s.id === HEADLESS)!.title).toBe('chart the freehand trench');
   });
 
   it('keeps cached and cache-write tokens out of input, and bills the compaction summary call', async () => {
     const main = await sessionById(MAIN);
-    // 1000+200+300, 400+1000+100+50, the compaction call's 5000+400, 900+20, 800+10, 1000+10.
     expect(main.totalTokens).toBe(1500 + 1550 + 5400 + 920 + 810 + 1010 + 1000);
   });
 
@@ -297,9 +261,7 @@ describe('freehand session indexing', () => {
 describe('freehand session detail', () => {
   it('reads context from the last prompt-sized call, and counts only real compactions', async () => {
     const { meta } = await detailOf(MAIN);
-    // The last model_call's prompt — never the bigger compaction summary request.
     expect(meta.contextTokens).toBe(1000);
-    // The `compaction` record and the person's shrinking edit; not the model's own trim.
     expect(meta.compactionCount).toBe(2);
   });
 
@@ -332,14 +294,11 @@ describe('freehand session detail', () => {
     const failed = tools.find((b) => b.input.command === 'npm test')!;
     expect(failed.result!.isError).toBe(true);
     expect(JSON.stringify(failed.result!.content)).toContain('FAIL freehand-boom');
-    // The refused call has no result rather than a made-up one.
     expect(tools.find((b) => b.input.command === '')!.result).toBeUndefined();
-    // The command the person stopped is closed by the interrupt, not counted as failed.
     expect(tools.find((b) => b.input.command === 'sleep 100')!.result!.isError).toBe(false);
 
     expect(all).toContain('Found the needle.');
     expect(all).toContain('partial freehand reply');
-    // How a failed turn ended is shown, not dropped.
     expect(all).toContain('turnfailurereason');
   });
 
@@ -349,7 +308,6 @@ describe('freehand session detail', () => {
     const assistants = session.events.filter((e) => e.type === 'assistant');
     const partial = assistants.find((e) => JSON.stringify(e.message.content).includes('partial freehand reply'))!;
     expect(partial.message.usage).toBeUndefined();
-    // Every row shown has content: the compaction summary call is billed, never an empty turn.
     expect(assistants.every((e) => (e.message.content as unknown[]).length > 0)).toBe(true);
     expect(JSON.stringify(partial.message.content)).not.toContain('sleep 2');
   });
@@ -446,7 +404,6 @@ describe('freehand interrupts', () => {
     const { rows } = (await get('/api/analytics/errors')).json() as {
       rows: { connectorId: string; interrupts: number | null }[];
     };
-    // MAIN has two, PATCH one; INTR has one, and its fork's copy of it is not counted again.
     expect(rows.find((r) => r.connectorId === 'freehand')!.interrupts).toBe(4);
     const agents = (await get('/api/analytics/agents')).json() as {
       rows: { connectorId: string; interrupts: number | null }[];
@@ -475,7 +432,6 @@ describe('freehand forks on a sync mirror', () => {
   const MACHINE = randomUUID();
   const PARENT = '20260801-100000-a1a1a1';
   const PARENT_FORK = '20260801-101000-a2a2a2';
-  // Forks HEADLESS, whose id the local machine also holds with its own output.
   const HEADLESS_FORK = '20260801-092500-c2c2c2';
   let mirror: string;
 
@@ -483,7 +439,6 @@ describe('freehand forks on a sync mirror', () => {
     const home = process.env.CLAUDESCOPE_HOME!;
     writeMirrorMachine(join(home, 'mirror'), MACHINE, { id: MACHINE, name: 'other-box' });
     mirror = mirrorRoot(join(home, 'mirror'), MACHINE, 'freehand');
-    // The recorded output paths name the other machine's home; only the last two names matter.
     const out = (id: string, file: string) => ({ sessionsDir: '/home/someone/.freehand/sessions', id, file });
 
     const parentJournal = [
@@ -545,11 +500,9 @@ describe('freehand forks on a sync mirror', () => {
     const mirrored = JSON.stringify((await detailOf(HEADLESS_FORK)).thread);
     expect(mirrored).toContain('mirror-trench-output');
     expect(mirrored).not.toContain('parent-output-marker');
-    // The local fork still reads the local parent.
     const local = JSON.stringify((await detailOf(FORK)).thread);
     expect(local).toContain('parent-output-marker');
     expect(local).not.toContain('mirror-trench-output');
-    // The local HEADLESS keeps the session; its mirror copy is shadowed.
     expect((await sessionById(HEADLESS)).machineId).not.toBe(MACHINE);
   });
 });
@@ -568,7 +521,6 @@ describe('freehand files that land after the journal reading them', () => {
     await reindex();
     expect(await search()).toEqual([]);
 
-    // A download renames the output in later, touching only the outputs dir.
     const outputs = join(sessionsDir, LATE, 'log', 'outputs');
     writeFileSync(join(outputs, 't001_c1.txt'), '$ false\nlatearrivalfailure\n');
     const later = new Date(Date.now() + 60_000);

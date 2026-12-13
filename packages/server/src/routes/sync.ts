@@ -1,24 +1,3 @@
-/**
- * Sync API: status, setup, and actions for cross-machine sync.
- *
- * - `GET /api/sync` — the {@link SyncResponse}; secrets appear only as booleans.
- * - `POST /api/sync/push`, `POST /api/sync/pull` — 202; the run goes on in the
- *   background and its outcome lands in the status.
- * - `PUT /api/sync/credentials` — save or clear the S3 secret access key.
- * - `POST /api/sync/passphrase` — open the bucket (200) or initialise it (201).
- * - `PUT /api/sync/projects` — replace the opted-in projects.
- * - `POST /api/sync/machines/:id/forget` — 202; the mirror goes in the background.
- * - `DELETE /api/sync/machines/:id/forget` — pull the machine again.
- * - `POST /api/sync/mirror/delete` — remove every downloaded machine.
- * - `POST /api/sync/uploads/purge` — switch every project off, then delete
- *   everything this machine uploaded; answers once the bucket is clean.
- *
- * Every 200/201/202 carrying a body (except push/pull) returns the fresh
- * {@link SyncResponse}. Every error body is `{ error: <fixed code>, ... }`:
- * request bodies carry the passphrase or the S3 secret, so none is ever
- * echoed or logged, and neither is a raw error text.
- */
-
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { SyncApiError, SyncPurgeResponse, SyncResponse, SyncRunStartedResponse } from '@claudescope/shared';
 import { getKnownMachines } from '../data/index.js';
@@ -84,7 +63,6 @@ function fail(reply: FastifyReply, status: number, body: SyncApiError): undefine
   return undefined;
 }
 
-/** 409 when sync can't run yet; null when it can. */
 function notReady(): SyncApiError | null {
   const missing = syncReadiness();
   return missing.length > 0 ? { error: 'not-configured', missing } : null;
@@ -135,7 +113,6 @@ export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
   app.put('/api/sync/projects', async (req, reply): Promise<SyncResponse | undefined> => {
     const body = objectBody(req.body);
     if (!body) return fail(reply, 400, { error: 'invalid-body' });
-    // A project switched on now would be uploaded again right after the purge.
     if (isPurging()) return fail(reply, 409, { error: 'purge-running' });
     const result = setProjects(body.projects);
     if ('error' in result) return fail(reply, 400, { error: result.error });

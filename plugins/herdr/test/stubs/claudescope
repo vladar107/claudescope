@@ -1,13 +1,4 @@
 #!/bin/sh
-# Stub claudescope: logs its argv (one <element> per argument) and answers
-# from the contract fixtures. STUB_MATCH picks the resolve fixture,
-# STUB_LIVE_EXIT the `live` exit code, STUB_UNKNOWN an old CLI without resolve,
-# STUB_DELAY a per-call sleep (seconds) that makes the cost of sequential calls
-# visible, STUB_BARRIER="<dir>:<n>:<cmd> <cmd>…" a rendezvous: a listed command
-# only answers once n listed commands are running at the same time, so a test
-# that expects concurrency fails (exit 99, and a <dir>.failed marker) when the calls run one by one.
-# Without --project, `analytics` and `sessions --sort` answer with the
-# all-projects fixtures.
 line=claudescope
 for a; do line="$line <$a>"; done
 printf '%s\n' "$line" >>"$STUB_LOG"
@@ -18,7 +9,6 @@ for a; do
 done
 [ "$scoped" = 1 ] && all=-all || all=
 
-# bar_count <dir>: how many commands have arrived.
 bar_count() {
   bc_n=0
   for bc_f in "$1"/*; do [ -e "$bc_f" ] && bc_n=$((bc_n + 1)); done

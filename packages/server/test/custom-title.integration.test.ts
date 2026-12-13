@@ -1,10 +1,3 @@
-/**
- * Claude Code title precedence: the latest non-empty `custom-title` (a user
- * rename, from CLI /rename or the desktop app) beats the latest `ai-title`
- * regardless of file order, and an empty custom-title (name cleared) falls
- * back to the ai-title.
- */
-
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';

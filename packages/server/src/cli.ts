@@ -1,22 +1,3 @@
-/**
- * Claudescope lifecycle CLI — the package `bin`.
- *
- * Manages a single long-lived server as a detached background process tracked
- * by a PID file in the state dir (~/.claudescope). No external supervisor: we
- * spawn the server bundle detached, record {pid, port, …} in daemon.json, and
- * the subcommands (start/stop/status/restart/logs/open/update) act on it.
- *
- *   claudescope            # start in the background (default), open the browser
- *   claudescope stop       # stop the background server
- *   claudescope status     # is it running? is an update available?
- *   claudescope logs -f    # follow the server log
- *   claudescope update     # upgrade to the latest published version
- *
- * Read-only query subcommands (search/sessions/session/projects/analytics/insights/resolve)
- * proxy the daemon's HTTP API for terminals and scripts (`--json`); see
- * agent/query.ts. `live` is the one query that never starts the daemon.
- */
-
 import { spawnSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, rmSync } from 'node:fs';
 import { createInterface } from 'node:readline/promises';
@@ -66,16 +47,12 @@ import { PKG, getLatestVersion, isNewer } from './update-check.js';
 import { detectInstallMethod } from './install-method.js';
 import { openBrowser } from './util/open-browser.js';
 
-/** Start the server in the background, idempotently. */
 async function start(port: number, open: boolean): Promise<void> {
   ensureStateDir();
 
   const existing = readDaemon();
   const state = await classifyExisting(existing, isAlive, isHealthy);
   if (state === 'healthy' && existing) {
-    // A healthy daemon left over from a previous install still runs old code
-    // (and an old index schema). Restart it into this CLI's version instead of
-    // adopting it — CLAUDESCOPE_AUTO_RESTART=0 keeps the old warn-and-adopt.
     const runningVersion = (await fetchDaemonHealth(existing.port))?.version;
     const skewed = runningVersion !== undefined && runningVersion !== APP_VERSION;
     if (!skewed || !autoRestartEnabled()) {
@@ -92,28 +69,19 @@ async function start(port: number, open: boolean): Promise<void> {
     try {
       const action = await terminateDaemon(existing);
       if (action.kind === 'refuse') {
-        // Safe to use, not safe to kill (see terminateDaemon): adopt it.
         console.log(`⚠ ${action.message}`);
         announceRunning(existing, open);
         return;
       }
-      // Nothing was signalled: the PID had been recycled. Spawn regardless.
       if (action.kind === 'discard') console.log(`› ${action.message}`);
     } catch (err) {
       console.error(`✗ ${err instanceof Error ? err.message : String(err)}`);
       process.exitCode = 1;
       return;
     }
-    // Fall through to spawn the current version below.
   }
-  // Clear a stale record left by a crashed/killed process.
   if (state === 'stale') rmSync(DAEMON_FILE, { force: true });
-  // Alive but unhealthy: a wedged server still holding the port. Replace it —
-  // SIGTERM and wait for it to exit, rather than spawning a second server that
-  // would fail to bind (EADDRINUSE) and leave the old one orphaned.
   if (state === 'wedged' && existing) {
-    // Only signal a PID we can confirm is ours — after a crash + PID reuse it
-    // belongs to an unrelated process (see planWedgeAction).
     const action = planWedgeAction(existing, daemonOwnsPid(existing.pid));
     if (action.kind === 'refuse') {
       console.error(`✗ ${action.message}`);
@@ -142,9 +110,6 @@ async function start(port: number, open: boolean): Promise<void> {
   const ok = await waitForHealth(port, 20000, () => process.stdout.write('.'));
   if (!ok) {
     console.error(`\n✗ Server did not become healthy on port ${port}.`);
-    // The reason is almost always in the log the daemon just wrote to (a port
-    // already in use, a bad PORT, a corrupt index). Printing the tail turns a
-    // bare timeout into something actionable.
     const tail = logTail(15);
     if (tail) console.error(`\nLast lines of ${LOG_FILE}:\n${tail}`);
     console.error('\nFull log: claudescope logs');
@@ -157,10 +122,6 @@ async function start(port: number, open: boolean): Promise<void> {
   await maybeNotifyUpdate(false);
 }
 
-/** Stop the background server. Signalling goes through {@link terminateDaemon},
- *  which verifies the recorded PID is ours and waits for it to actually exit
- *  before clearing the record. Returns whether the daemon is gone, so a
- *  following `restart`/`update` only spawns once the port is free. */
 async function stop(): Promise<boolean> {
   const d = readDaemon();
   if (!d || !isAlive(d.pid)) {
@@ -185,9 +146,6 @@ async function stop(): Promise<boolean> {
   }
 }
 
-/** Report an adopted daemon and open it. daemon.json is local state but not a
- *  trusted navigation target, so the URL is rebuilt from the recorded port
- *  (same rule as `open`). */
 function announceRunning(existing: DaemonRecord, open: boolean): void {
   const runningUrl = loopbackUrl(existing.port);
   console.log(`✓ claudescope is already running${runningUrl ? ` → ${runningUrl}` : ''}`);
@@ -198,7 +156,6 @@ function announceRunning(existing: DaemonRecord, open: boolean): void {
   }
 }
 
-/** Report whether the server is running and whether an update is available. */
 async function status(): Promise<void> {
   const d = readDaemon();
   if (d && isAlive(d.pid) && (await isHealthy(d.port))) {
@@ -209,8 +166,6 @@ async function status(): Promise<void> {
   await maybeNotifyUpdate(true);
 }
 
-/** Open the app root or an encoded session/message deep link, starting the
- *  daemon first when needed. Flag validation happens before daemon startup. */
 async function openApp(session: string | undefined, around: string | undefined): Promise<void> {
   if (around !== undefined && session === undefined) {
     throw new UsageError('usage: claudescope open [--session id] [--around uuid]');
@@ -233,17 +188,11 @@ async function openApp(session: string | undefined, around: string | undefined):
   openBrowser(url);
 }
 
-/** Loopback URL for a recorded port, or null when the port is unusable. A port
- *  read back from daemon.json is local state but not a trusted navigation
- *  target, so every URL handed to the browser is rebuilt from a validated one. */
 function loopbackUrl(port: number): string | null {
   if (!Number.isInteger(port) || port < 1 || port > 65535) return null;
   return `http://127.0.0.1:${port}`;
 }
 
-/** One-line summary of the agent transcript sources found on this machine, for
- *  the post-start banner. Falls back to the (always-configured) Claude Code
- *  dir when nothing is detected yet, so the line is never empty. */
 async function sourcesLine(): Promise<string> {
   const { detectedConnectors } = await import('./connectors/registry.js');
   const dirs = detectedConnectors().map((c) => contractHome(c.sourceDir));
@@ -251,8 +200,6 @@ async function sourcesLine(): Promise<string> {
   return `Sources: ${shown.join(', ')} (read-only)`;
 }
 
-/** Last `n` lines of the daemon log, or '' when there is nothing to show.
- *  Used to explain a startup failure instead of just reporting the timeout. */
 function logTail(n: number): string {
   try {
     return readFileSync(LOG_FILE, 'utf8').trimEnd().split('\n').slice(-n).join('\n');
@@ -261,7 +208,6 @@ function logTail(n: number): string {
   }
 }
 
-/** Print the server log; with `follow`, tail it (Unix only). */
 function logs(follow: boolean): void {
   if (!existsSync(LOG_FILE)) {
     console.log('No logs yet.');
@@ -274,8 +220,6 @@ function logs(follow: boolean): void {
   }
 }
 
-/** Ask a yes/no question on the terminal. Returns `defaultYes` on a bare Enter
- *  or when stdin isn't interactive (so piped/CI invocations don't hang). */
 async function confirm(question: string, defaultYes: boolean): Promise<boolean> {
   if (!process.stdin.isTTY) return defaultYes;
   const rl = createInterface({ input: process.stdin, output: process.stdout });
@@ -290,22 +234,13 @@ async function confirm(question: string, defaultYes: boolean): Promise<boolean> 
   }
 }
 
-/** Upgrade the global install to the latest published version and restart.
- *  Resolves the target version and confirms before installing; `--yes` (or a
- *  non-interactive stdin) skips the prompt. Installs the hardcoded package only.
- *  For package-manager-managed installs (brew/nix), defers to that manager. */
 export async function update(skipConfirm: boolean): Promise<void> {
-  // getLatestVersion only returns null for a non-OK registry response — a
-  // network failure (offline) rejects instead, which must fall into the same
-  // "could not reach the registry" branch below rather than crash with a stack.
   const latest = await getLatestVersion(true).catch(() => null);
   if (latest && !isNewer(latest, APP_VERSION)) {
     console.log(`✓ Already on the latest version (v${APP_VERSION}).`);
     return;
   }
 
-  // Running `npm install -g` over a brew-/nix-managed install would corrupt it —
-  // defer to the manager's own upgrade command instead.
   const method = detectInstallMethod();
   if (method === 'brew') {
     console.log('claudescope was installed via Homebrew.');
@@ -329,9 +264,6 @@ export async function update(skipConfirm: boolean): Promise<void> {
   }
   console.log(`› Updating ${PKG}…`);
   const npm = process.platform === 'win32' ? 'npm.cmd' : 'npm';
-  // npm's stderr carries every unrelated config warning, deprecation notice and
-  // funding nag, so capture both streams and surface them only when the install
-  // actually failed — the happy path stays the curated output above.
   const res = spawnSync(npm, ['install', '-g', `${PKG}@latest`, '--no-fund', '--no-audit'], {
     stdio: ['inherit', 'pipe', 'pipe'],
     encoding: 'utf8',
@@ -345,9 +277,7 @@ export async function update(skipConfirm: boolean): Promise<void> {
     process.exitCode = 1;
     return;
   }
-  // Stop the old daemon, then start via PATH so the freshly-installed binary
-  // (new code) supervises the new server, not this now-stale process.
-  if (!(await stop())) return; // stop() already reported why and set the exit code
+  if (!(await stop())) return;
   console.log('✓ Updated. Restarting…');
   spawnSync('claudescope', ['start'], {
     stdio: 'inherit',
@@ -355,19 +285,15 @@ export async function update(skipConfirm: boolean): Promise<void> {
   });
 }
 
-/** Print an update notice if a newer version exists. Never throws. */
 async function maybeNotifyUpdate(force: boolean): Promise<void> {
   try {
     const latest = await getLatestVersion(force);
     if (latest && isNewer(latest, APP_VERSION)) {
       console.log(`\n  ⬆ Update available: v${APP_VERSION} → v${latest}.  Run: claudescope update`);
     }
-  } catch {
-    /* offline or registry hiccup — staying quiet is the right call */
-  }
+  } catch {}
 }
 
-/** Run a one-shot pricing refresh and print a concise summary. */
 async function pricingUpdate(): Promise<void> {
   try {
     const { refreshPricing } = await import('./data/pricing-refresh.js');
@@ -381,16 +307,8 @@ async function pricingUpdate(): Promise<void> {
   }
 }
 
-/** A bad flag value or missing argument on a query subcommand. */
 export class UsageError extends Error {}
 
-/**
- * Parse `--port`. Rejects everything the server cannot listen on, because an
- * invalid value used to be recorded in daemon.json (NaN serializes to `null`)
- * and then polled for 20s while the daemon was already dead with
- * ERR_SOCKET_BAD_PORT. Port 0 is rejected too: it IS legal to listen on, but the
- * OS then picks the port, so the recorded one can never answer a health check.
- */
 export function parsePort(raw: string | undefined, dflt: number): number {
   if (raw === undefined) return dflt;
   const n = Number(raw);
@@ -400,7 +318,6 @@ export function parsePort(raw: string | undefined, dflt: number): number {
   return n;
 }
 
-/** Parse a non-negative integer flag; undefined when absent, UsageError when bogus. */
 function intFlag(name: string, v: string | undefined): number | undefined {
   if (v === undefined) return undefined;
   const n = Number.parseInt(v, 10);
@@ -408,7 +325,6 @@ function intFlag(name: string, v: string | undefined): number | undefined {
   return n;
 }
 
-/** Validate an enum-valued flag; undefined when absent, UsageError when bogus. */
 function enumFlag<T extends string>(name: string, v: string | undefined, allowed: readonly T[]): T | undefined {
   if (v === undefined) return undefined;
   if (!(allowed as readonly string[]).includes(v)) {
@@ -417,7 +333,6 @@ function enumFlag<T extends string>(name: string, v: string | undefined, allowed
   return v as T;
 }
 
-/** `--machine`: an id or a name, resolved against the daemon's machines at query time. */
 function machineFlag(value: string | undefined): string | undefined {
   if (value !== undefined && value.trim().length === 0) {
     throw new UsageError('--machine expects a non-empty machine id or name');
@@ -425,11 +340,6 @@ function machineFlag(value: string | undefined): string | undefined {
   return value;
 }
 
-/** Run one read-only query subcommand against the (auto-started) daemon and
- *  print its output. `prepare` validates flags and returns the command — it runs
- *  BEFORE the daemon is (maybe) spawned, so a bad flag never starts anything.
- *  Failures go to stderr with a non-zero exit; empty results are normal output
- *  ("No matches.") with exit 0. */
 async function runQuery(prepare: () => (client: ApiClient) => Promise<string>): Promise<void> {
   try {
     const fn = prepare();
@@ -442,18 +352,9 @@ async function runQuery(prepare: () => (client: ApiClient) => Promise<string>): 
   }
 }
 
-/** Exit code of `live` when no daemon is running, so a poller can tell "stopped" from a failure. */
 const EXIT_NOT_RUNNING = 3;
-/** Exit code of `live` when the daemon's process is alive but does not answer.
- *  Kept apart from {@link EXIT_NOT_RUNNING}: a poller that offered "start" here
- *  would have `start` terminate a daemon that is merely busy. */
 const EXIT_NOT_RESPONDING = 4;
 
-/** `claudescope live`: {@link runQuery} without {@link ensureDaemon}. A 5 s
- *  poller (the Raycast extension) must never spawn a daemon — that would undo
- *  `claudescope stop` — nor replace one on version skew, so a stopped or
- *  stale daemon (exit {@link EXIT_NOT_RUNNING}) and an unresponsive one (exit
- *  {@link EXIT_NOT_RESPONDING}) are reported instead. */
 async function runLive(prepare: () => (client: ApiClient) => Promise<string>): Promise<void> {
   try {
     const fn = prepare();
@@ -476,7 +377,6 @@ async function runLive(prepare: () => (client: ApiClient) => Promise<string>): P
   }
 }
 
-/** Print brief usage for the pricing subcommand. */
 function pricingHelp(): void {
   console.log(`Usage: claudescope pricing <subcommand>
 
@@ -549,12 +449,6 @@ Settings edited in the web UI persist to settings.json in the state dir
 CLAUDESCOPE_AUTO_RESTART=0 disables automatic daemon restarts on version skew.`);
 }
 
-/** Parse process.argv into flags/positionals. A thin wrapper so the inline
- *  `options` literal keeps parseArgs' precise per-flag type inference (a bare
- *  try/catch around the call would widen `values` to the generic fallback
- *  type) while still converting parseArgs' strict-mode throw on an
- *  unknown/malformed flag (ERR_PARSE_ARGS_UNKNOWN_OPTION, a stack) into a
- *  UsageError like every other usage mistake. */
 function parseCliArgs() {
   try {
     return parseArgs({
@@ -565,9 +459,7 @@ function parseCliArgs() {
         help: { type: 'boolean', short: 'h' },
         version: { type: 'boolean', short: 'v' },
         yes: { type: 'boolean', short: 'y' },
-        // parseArgs has no built-in negation, so the flag is literally `no-open`.
         'no-open': { type: 'boolean' },
-        // Query subcommand flags (search/sessions/session/projects/analytics/resolve).
         project: { type: 'string' },
         cwd: { type: 'string' },
         agent: { type: 'string' },
@@ -605,8 +497,6 @@ export async function main(): Promise<void> {
   const { values, positionals } = parseCliArgs();
 
   const port = parsePort(values.port, DEFAULT_PORT);
-  // Flag wins, then the persisted setting (which itself folds settings.json >
-  // default true; the OPEN_BROWSER env var stays the launcher's contract).
   const open = values['no-open'] ? false : openBrowserOnStart();
 
   let command = positionals[0];
@@ -632,8 +522,6 @@ export async function main(): Promise<void> {
       logs(Boolean(values.follow));
       break;
     case 'mcp':
-      // Stdio MCP server: stdout is the protocol channel — nothing else may
-      // print to it. The server ensures the daemon on first tool use.
       const { runMcpServer } = await import('./agent/mcp.js');
       await runMcpServer();
       break;
@@ -792,8 +680,6 @@ export async function main(): Promise<void> {
       break;
     }
     case 'hook': {
-      // The hook itself must stay silent and exit 0 (the harness runs it after
-      // every compaction); a mistyped subcommand is a normal usage error.
       const sub = positionals[1];
       if (sub === 'session-start') {
         await sessionStartHookMain();
@@ -816,9 +702,6 @@ export async function main(): Promise<void> {
   }
 }
 
-/** True only when this module is the process entrypoint (the real CLI launch),
- *  so importing it (e.g. from tests) does not execute a command. realpathSync on
- *  both sides handles the Homebrew bin symlink the same way detectInstallMethod does. */
 function isEntrypoint(): boolean {
   const argv1 = process.argv[1];
   if (!argv1) return false;
@@ -831,8 +714,6 @@ function isEntrypoint(): boolean {
 
 if (isEntrypoint()) {
   main().catch((err) => {
-    // A usage error is the user's typo, not a crash — print the message, not a
-    // stack (matches how the query subcommands report bad flags).
     if (err instanceof UsageError) console.error(`✗ ${err.message}`);
     else console.error(err);
     process.exit(1);

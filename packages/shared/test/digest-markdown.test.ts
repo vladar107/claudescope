@@ -1,8 +1,3 @@
-/**
- * digestToMarkdown edges: n/a rendering for an unknowable error rate, the
- * no-signal agents note, empty-section omission, and the empty-range document.
- */
-
 import { describe, expect, it } from 'vitest';
 import type { DigestResponse } from '../src/api.js';
 import { digestToMarkdown } from '../src/digest-markdown.js';

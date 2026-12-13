@@ -1,13 +1,3 @@
-/**
- * One agent's memory for one project (`/memory/:connectorId/:projectId`) — the
- * facts a single agent has distilled for a single project. Reached by drilling
- * from the per-agent page (`/memory/:connectorId`).
- *
- * Memory is read LIVE from the agent home dirs on the server (never indexed), so
- * this page just fetches and renders. "No memory" is a normal, first-class state
- * here, never an error.
- */
-
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { ProjectMemoryResponse } from '@claudescope/shared';

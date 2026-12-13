@@ -1,43 +1,22 @@
-/**
- * Minimal S3 client for sync: SigV4 signing over `node:crypto` plus the global
- * `fetch`, covering only the five operations sync needs — PutObject (with
- * `If-None-Match: *`), GetObject (with `If-None-Match`), HeadObject,
- * ListObjectsV2, and DeleteObject. Works against AWS S3, Cloudflare R2
- * (region `auto`, path-style), MinIO, and other S3-compatible stores.
- *
- * The payload is always signed (`x-amz-content-sha256` is the body's SHA-256,
- * never `UNSIGNED-PAYLOAD`). Neither the secret key nor the Authorization
- * header ever reaches an error message.
- */
-
 import { createHash, createHmac } from 'node:crypto';
 import { ENVELOPE_OVERHEAD } from './envelope.js';
 import { MAX_SEGMENT_BYTES } from './format.js';
 
-/** Connection settings for one bucket. */
 export interface S3Config {
-  /** Service endpoint, e.g. `https://<account>.r2.cloudflarestorage.com` or `http://127.0.0.1:9000`. */
   endpoint: string;
-  /** Signing region; R2 uses `auto`. */
   region: string;
   bucket: string;
   accessKeyId: string;
   secretAccessKey: string;
-  /** `https://host/<bucket>/<key>` (default) vs `https://<bucket>.host/<key>`. */
   pathStyle?: boolean;
 }
 
-/** Injection points, for tests, and the default per-call timeout. */
 export interface S3ClientOptions {
   fetch?: typeof fetch;
   now?: () => Date;
   timeoutMs?: number;
 }
 
-/**
- * Per-call limits. `timeoutMs` covers the whole exchange, body included;
- * `maxBytes` bounds the response body (an object, a list page, or an error).
- */
 export interface CallOptions {
   timeoutMs?: number;
   maxBytes?: number;
@@ -56,13 +35,11 @@ export interface S3Object {
   etag: string;
 }
 
-/** One ListObjectsV2 page. `commonPrefixes` is only filled when a delimiter was given. */
 export interface ListPage {
   objects: S3Object[];
   commonPrefixes: string[];
 }
 
-/** An S3 request that failed: HTTP status (0 for a network failure) plus the S3 `<Code>`. */
 export class S3Error extends Error {
   constructor(
     readonly status: number,
@@ -75,7 +52,6 @@ export class S3Error extends Error {
   }
 }
 
-/** S3 refused the request because this machine's clock is too far from the server's. */
 export class ClockSkewError extends S3Error {
   constructor(status: number) {
     super(
@@ -91,19 +67,14 @@ export class ClockSkewError extends S3Error {
 const ALGORITHM = 'AWS4-HMAC-SHA256';
 const SERVICE = 's3';
 const DEFAULT_TIMEOUT_MS = 60_000;
-/** Default body bound for list pages and error/PUT/DELETE responses. */
 const DEFAULT_SMALL_MAX_BYTES = 1024 * 1024;
-/** Default body bound for GetObject: one sealed segment. */
 const DEFAULT_OBJECT_MAX_BYTES = MAX_SEGMENT_BYTES + ENVELOPE_OVERHEAD;
-/** S3 rejects requests whose clock is off by more than this. */
 const MAX_CLOCK_SKEW_MS = 15 * 60 * 1000;
 const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 
-/** 3-63 lowercase letters, digits, dots, and hyphens, starting and ending alphanumeric, no `..`. */
 export function isValidBucketName(name: string): boolean {
   return BUCKET_NAME_RE.test(name) && !name.includes('..');
 }
-/** Server-supplied error text copied into an `S3Error` is cut to this length. */
 const MAX_ERROR_TEXT = 300;
 const EMPTY_BODY = new Uint8Array(0);
 
@@ -115,7 +86,6 @@ function hmac(key: Uint8Array | string, data: string): Buffer {
   return createHmac('sha256', key).update(data).digest();
 }
 
-/** RFC 3986 percent-encoding as SigV4 requires: every byte except `A-Z a-z 0-9 - _ . ~`. */
 function uriEncode(value: string): string {
   return encodeURIComponent(value).replace(
     /[!'()*]/g,
@@ -123,12 +93,10 @@ function uriEncode(value: string): string {
   );
 }
 
-/** Encode an object key for the URI path: each segment encoded, `/` kept. */
 export function encodeKeyPath(key: string): string {
   return key.split('/').map(uriEncode).join('/');
 }
 
-/** Canonical query string: names and values encoded, sorted by name then value. */
 function canonicalQuery(query: readonly (readonly [string, string])[]): string {
   return query
     .map(([k, v]) => [uriEncode(k), uriEncode(v)] as const)
@@ -139,15 +107,10 @@ function canonicalQuery(query: readonly (readonly [string, string])[]): string {
 
 export interface SignableRequest {
   method: string;
-  /** Host as sent, including a non-default port. */
   host: string;
-  /** URI path, already encoded (see {@link encodeKeyPath}); S3 does not normalize it. */
   path: string;
-  /** Raw (unencoded) query parameters. */
   query?: readonly (readonly [string, string])[];
-  /** Extra headers to sign and send, e.g. `if-none-match` or `range`. */
   headers?: Record<string, string>;
-  /** Hex SHA-256 of the body. */
   payloadHash: string;
 }
 
@@ -158,15 +121,10 @@ export interface SigningCredentials {
 }
 
 export interface SignedRequest {
-  /**
-   * Headers to send: the extra headers plus `x-amz-date`, `x-amz-content-sha256`,
-   * and `authorization`. `host` is left to `fetch`, which derives it from the URL.
-   */
   headers: Record<string, string>;
   signature: string;
 }
 
-/** Sign a request with AWS Signature Version 4 (service `s3`), signing every header given. */
 export function signRequest(req: SignableRequest, creds: SigningCredentials, now: Date): SignedRequest {
   const amzDate = now.toISOString().replace(/\.\d{3}Z$/, 'Z').replace(/[-:]/g, '');
   const day = amzDate.slice(0, 8);
@@ -206,7 +164,6 @@ export function signRequest(req: SignableRequest, creds: SigningCredentials, now
   return { headers: send, signature };
 }
 
-/** Decode XML entities; a numeric reference outside Unicode is left as written. */
 function decodeXmlEntities(text: string): string {
   return text.replace(/&(#x[0-9a-fA-F]+|#[0-9]+|amp|lt|gt|quot|apos);/g, (whole, entity: string) => {
     switch (entity) {
@@ -228,12 +185,6 @@ function decodeXmlEntities(text: string): string {
   });
 }
 
-/**
- * Raw inner text of each `<tag>…</tag>` element, scanned with `indexOf` so a
- * hostile body (unclosed or repeated tags) costs linear time. S3's elements
- * carry no attributes, and text is entity-escaped, so a literal `<tag>` can't
- * occur inside a value.
- */
 function xmlElements(xml: string, tag: string): string[] {
   const open = `<${tag}>`;
   const close = `</${tag}>`;
@@ -262,7 +213,6 @@ function invalidResponse(detail: string): S3Error {
   return new S3Error(200, 'InvalidResponse', `S3 returned an invalid response: ${detail}`);
 }
 
-/** Parse a ListObjectsV2 `<ListBucketResult>` body; a malformed entry throws `InvalidResponse`. */
 export function parseListResult(xml: string): ListPage & {
   isTruncated: boolean;
   nextContinuationToken: string | undefined;
@@ -299,13 +249,6 @@ interface Exchange {
   body: Uint8Array;
 }
 
-/**
- * An S3 client bound to one bucket.
- *
- * `headObject` can't tell a missing bucket from a missing key (a HEAD error
- * has no body), so it reports both as `not-found`; GET and DELETE tell them
- * apart and throw on `NoSuchBucket`.
- */
 export class S3Client {
   readonly #config: Readonly<S3Config>;
   readonly #endpoint: URL;
@@ -330,7 +273,6 @@ export class S3Client {
     }
     this.#config = { ...config };
     this.#endpoint = endpoint;
-    // A dotted bucket name in the host breaks TLS: the wildcard certificate covers one label only.
     this.#pathStyle =
       (config.pathStyle ?? true) || (endpoint.protocol === 'https:' && config.bucket.includes('.'));
     this.#fetch = options.fetch ?? fetch;
@@ -338,11 +280,6 @@ export class S3Client {
     this.#timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   }
 
-  /**
-   * Upload an object. With `ifNoneMatch: '*'` an existing key is left
-   * untouched and reported as `exists` (412, or 409 for a concurrent
-   * conditional write).
-   */
   async putObject(
     key: string,
     body: Uint8Array,
@@ -356,12 +293,6 @@ export class S3Client {
     return { status: 'ok', etag: ex.headers.get('etag') ?? '' };
   }
 
-  /**
-   * Download an object; `ifNoneMatch` takes an ETag from an earlier read. The
-   * body is bounded by `maxBytes`, by default one sealed segment
-   * (`MAX_SEGMENT_BYTES` plus envelope overhead). Anything larger, such as a
-   * manifest, needs an explicit bound: pass `MAX_MANIFEST_BYTES`.
-   */
   async getObject(key: string, opts: { ifNoneMatch?: string } & CallOptions = {}): Promise<GetObjectResult> {
     const headers: Record<string, string> = {};
     if (opts.ifNoneMatch) headers['if-none-match'] = opts.ifNoneMatch;
@@ -373,7 +304,6 @@ export class S3Client {
     if (ex.status === 304) return { status: 'not-modified' };
     if (ex.status === 404) {
       const err = this.#error(ex, 'GET', key);
-      // A missing bucket is a configuration error, never an absent object.
       if (err.code === 'NoSuchBucket') throw err;
       return { status: 'not-found' };
     }
@@ -381,7 +311,6 @@ export class S3Client {
     return { status: 'ok', body: ex.body, etag: ex.headers.get('etag') ?? '' };
   }
 
-  /** Object metadata; a missing bucket also reads as `not-found` (see the class note). */
   async headObject(key: string, opts: CallOptions = {}): Promise<HeadObjectResult> {
     const ex = await this.#exchange('HEAD', key, opts);
     if (ex.status === 404) return { status: 'not-found' };
@@ -391,7 +320,6 @@ export class S3Client {
     return { status: 'ok', etag: ex.headers.get('etag') ?? '', size: Number(length) };
   }
 
-  /** Delete an object; deleting a missing key is not an error. */
   async deleteObject(key: string, opts: CallOptions = {}): Promise<void> {
     const ex = await this.#exchange('DELETE', key, opts);
     if (ok(ex)) return;
@@ -400,11 +328,6 @@ export class S3Client {
     throw err;
   }
 
-  /**
-   * List keys under `prefix`, one ListObjectsV2 page at a time. With a
-   * `delimiter`, keys sharing the next path level collapse into
-   * `commonPrefixes` (e.g. one entry per machine under `v1/machines/`).
-   */
   async *listObjects(
     prefix: string,
     opts: { delimiter?: string; maxKeys?: number } & CallOptions = {},
@@ -435,7 +358,6 @@ export class S3Client {
     }
   }
 
-  /** Host and encoded path for a key, or for the bucket itself when `key` is undefined. */
   #target(key: string | undefined): { host: string; path: string } {
     const bucket = this.#config.bucket;
     if (this.#pathStyle) {
@@ -445,7 +367,6 @@ export class S3Client {
     return { host: `${bucket}.${this.#endpoint.host}`, path: `/${encodeKeyPath(key ?? '')}` };
   }
 
-  /** Sign, send, and read the bounded body, all under one timeout; any transport failure is a `NetworkError`. */
   async #exchange(method: string, key: string | undefined, opts: RequestOptions): Promise<Exchange> {
     const { host, path } = this.#target(key);
     const query = opts.query ?? [];
@@ -466,7 +387,6 @@ export class S3Client {
         redirect: 'error',
         signal: AbortSignal.timeout(opts.timeoutMs ?? this.#timeoutMs),
       });
-      // The caller's bound is for the payload it asked for; an error body is always small.
       const success = (res.status >= 200 && res.status < 300) || res.status === 304;
       const maxBytes = success ? (opts.maxBytes ?? DEFAULT_SMALL_MAX_BYTES) : DEFAULT_SMALL_MAX_BYTES;
       return { status: res.status, headers: res.headers, body: await readBounded(res, maxBytes, target) };
@@ -482,7 +402,6 @@ export class S3Client {
     const code = capText(xmlText(text, 'Code'));
     const message = capText(xmlText(text, 'Message'));
     if (code === 'RequestTimeTooSkewed') return new ClockSkewError(ex.status);
-    // A HEAD error has no body; the server's Date header is the only clue to a skewed clock.
     if (code === undefined && ex.status === 403) {
       const serverTime = Date.parse(ex.headers.get('date') ?? '');
       if (Math.abs(serverTime - this.#now().getTime()) > MAX_CLOCK_SKEW_MS) return new ClockSkewError(ex.status);
@@ -504,7 +423,6 @@ function ok(ex: Exchange): boolean {
   return ex.status >= 200 && ex.status < 300;
 }
 
-/** Read a response body, refusing one larger than `maxBytes` by header or by count. */
 async function readBounded(res: Response, maxBytes: number, target: string): Promise<Uint8Array> {
   if (!res.body) return EMPTY_BODY;
   const tooLarge = () =>

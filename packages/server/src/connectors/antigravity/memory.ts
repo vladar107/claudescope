@@ -1,19 +1,3 @@
-/**
- * Google Antigravity memory — read live from `~/.gemini`, never indexed.
- *
- * Antigravity's global rules (the analog of `~/.claude/CLAUDE.md`), as both the
- * app and the CLI load them: the standalone `GEMINI.md` / `AGENTS.md` in
- * `~/.gemini/` and in `~/.gemini/config/`, plus the modular rules in
- * `~/.gemini/config/rules/*.md`. A modular rule without a valid `trigger`
- * frontmatter is silently discarded by Antigravity, so it is left out here too.
- *
- * No per-project memory: Antigravity's per-conversation `brain/<id>/` docs
- * (implementation_plan.md, task.md, walkthrough.md) are session artifacts, not a
- * cross-session per-project store, so `projectMemory()` is omitted.
- *
- * STRICTLY READ-ONLY with respect to ~/.gemini — files are only ever read.
- */
-
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
@@ -23,7 +7,6 @@ import { parseFrontmatterFields, resolveReal } from '../skill-md.js';
 
 const RULE_TRIGGERS = new Set(['always_on', 'model_decision', 'glob', 'manual']);
 
-/** The immediate `*.md` children of the global `rules/` dir, sorted; absent → `[]`. */
 function ruleFiles(dir: string): string[] {
   try {
     return readdirSync(dir, { withFileTypes: true })
@@ -35,10 +18,6 @@ function ruleFiles(dir: string): string[] {
   }
 }
 
-/**
- * Antigravity's global, cross-project memory. Absent for most users → `[]`, never
- * an error. Paths that resolve to the same file (symlinks) are listed once.
- */
 export function antigravityGlobalMemory(): MemorySource[] {
   const home = antigravityHome();
   const config = join(home, 'config');
@@ -72,9 +51,7 @@ export function antigravityGlobalMemory(): MemorySource[] {
         sourcePath: contractHome(c.path),
         updatedAt: new Date(statSync(c.path).mtimeMs).toISOString(),
       });
-    } catch {
-      /* absent → skip */
-    }
+    } catch {}
   }
   return out;
 }

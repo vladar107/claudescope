@@ -1,8 +1,3 @@
-/* ===========================================================================
-   Memory area styles. Scoped under .tv-memory; relies on the global theme
-   variables/utilities from styles/global.css.
-   =========================================================================== */
-
 .tv-memory__lede {
   margin: calc(-1 * var(--tv-space-2)) 0 var(--tv-space-5);
   font-size: var(--tv-fs-md);
@@ -24,7 +19,6 @@
   gap: var(--tv-space-5);
 }
 
-/* Agent folder card (landing page) */
 .tv-memory-card__head {
   display: flex;
   align-items: center;
@@ -37,7 +31,6 @@
 .tv-memory-card__counts {
   font-size: var(--tv-fs-sm);
 }
-/* Content preview — a quiet quote rail with a label + the latest item. */
 .tv-memory-card__preview {
   display: flex;
   flex-direction: column;
@@ -64,7 +57,6 @@
   font-size: var(--tv-fs-sm);
   line-height: 1.45;
 }
-/* "No memory store" agents aren't clickable — neutralize the project-card hover. */
 .tv-memory-card--nostore {
   cursor: default;
   opacity: 0.9;
@@ -74,7 +66,6 @@
   background: var(--tv-bg-elevated);
 }
 
-/* Project memory list (top-level / per-agent pages) */
 .tv-memory__project-main {
   display: flex;
   align-items: center;
@@ -97,7 +88,6 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* One connector's memory */
 .tv-memory-connector__head {
   display: flex;
   align-items: center;
@@ -109,7 +99,6 @@
   font-weight: 600;
 }
 
-/* Provenance groups within a connector */
 .tv-memory-group {
   margin-bottom: var(--tv-space-4);
 }
@@ -132,7 +121,6 @@
   gap: var(--tv-space-3);
 }
 
-/* A single memory source card */
 .tv-memory-source__head {
   display: flex;
   align-items: center;
@@ -162,7 +150,6 @@
 .tv-memory-source__wiki {
   color: var(--tv-accent);
 }
-/* Inline markdown fragments around wiki-links shouldn't add block spacing. */
 .tv-memory-source__inline {
   display: inline;
 }
@@ -170,7 +157,6 @@
   display: inline;
 }
 
-/* Provenance / category chips */
 .tv-memory-chip--user {
   border-color: var(--tv-accent);
   color: var(--tv-accent);
@@ -182,7 +168,6 @@
   color: var(--tv-fg);
 }
 
-/* Sessions | Memory tab bar on the project view */
 .tv-memory-tabs {
   display: inline-flex;
   border: 1px solid var(--tv-border);

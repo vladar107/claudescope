@@ -1,34 +1,3 @@
-/**
- * Codex rollout → canonical thread normalizer.
- *
- * A Codex session (`rollout-*.jsonl`) spreads its data across record types:
- * `session_meta` (id, cwd), `turn_context` (model, per turn), `response_item`
- * (the transcript), `event_msg/token_count` (per-turn token usage), and
- * `compacted` (a context compaction → a synthetic `compact_boundary`). This
- * parses one rollout into Claude-shaped `RawEvent[]` — assistant/user turns whose
- * `message.content` carries text / thinking / tool_use / tool_result blocks — so
- * the existing thread assembler and the canonical index row builder both reuse it.
- *
- * Grouping: consecutive assistant-side items (assistant message, reasoning,
- * function_call, custom_tool_call, *_search_call) coalesce into one assistant
- * turn; user-side items (user message, *_call_output) coalesce into one user
- * turn. `developer` messages (the system prompt) are dropped. Tokens from
- * `token_count` are attributed to the most recent assistant turn.
- *
- * Subagents: a `thread_source: "subagent"` rollout is a separate file linked to
- * its parent via `source.subagent.thread_spawn.parent_thread_id`; it is re-keyed
- * to the ROOT thread id (`is_sidechain: true`) so it folds into the parent
- * session, and the parent's `spawn_agent` call becomes a canonical `Task` block
- * the nested run anchors to. Internal approval-review rollouts marked as
- * `source.subagent.other: "guardian"` are omitted from sessions, threads, and
- * search (`parseRollout` returns null for them, same as an unreadable file), but
- * their token usage is still counted: {@link parseGuardianRollout} re-keys their
- * `event_msg/token_count` usage to the top-level `parent_thread_id` (a top-level
- * field here, unlike the subagent's nested `thread_spawn.parent_thread_id`) as
- * content-empty rows, priced at the parent thread's model at review time since
- * their own `codex-auto-review` model has no client-side rate.
- */
-
 import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type {
@@ -56,46 +25,27 @@ interface CodexLine {
   timestamp?: string;
 }
 
-/**
- * One normalized event: a conversational turn, or the synthetic
- * `compact_boundary` marker a top-level `compacted` record becomes.
- */
 export type CodexEvent = UserEvent | AssistantEvent | SystemEvent;
 
 export interface CodexSession {
-  /** Own thread id — the correlation key `loadSession` splits files by. */
   sessionId: string;
-  /** Indexing key: the ROOT thread id (the top-level ancestor, for a subagent). */
   indexSessionId: string;
-  /** True for a `thread_source: "subagent"` rollout (re-parented under the root). */
   isSidechain: boolean;
-  /** `thread_spawn.agent_role` for a subagent rollout (fallback agentType). */
   agentRole?: string;
-  /** Current Codex's canonical task path from `thread_spawn.agent_path`. */
   agentPath?: string;
-  /** `thread_spawn.parent_thread_id` — the thread that made the spawning call.
-   *  Equals the root only at depth 1; deeper, it names another subagent. */
   parentThreadId?: string;
   cwd: string;
   gitBranch?: string;
-  /** `model_provider` from session_meta — session-level, applied to every
-   *  assistant row (e.g. 'openai'). */
   modelProvider?: string;
   events: CodexEvent[];
-  /** Legacy child thread id OR current canonical task path → exact Task
-   *  correlation meta, recovered from this rollout's `spawn_agent` calls. */
   spawnedAgents: Map<string, { description: string; agentType: string; toolUseId: string }>;
-  /** `exec` call id → the `mcp__<server>__<tool>` names of the MCP calls its
-   *  script made (`McpToolCall` items), the row's `nested_tool_names`. */
   nestedMcpCalls: Map<string, string[]>;
 }
 
-/** Mutable per-turn token accumulator (assignable to {@link MessageUsage}). */
 interface CodexUsage {
   input_tokens: number;
   output_tokens: number;
   cache_read_input_tokens: number;
-  /** `'fast'` when accumulated while the tracked service tier was `priority`. */
   speed?: string;
   [k: string]: number | string | undefined;
 }
@@ -105,24 +55,14 @@ const zeroUsage = (): CodexUsage => ({
   cache_read_input_tokens: 0,
 });
 
-
-/** Coerce to a record, else `{}` (arrays are not records). */
-
-// --- rollout discovery + subagent linkage -------------------------------------
-
-/** A discovered rollout file with change-detection stats. */
 export interface RolloutFile {
   path: string;
   mtimeMs: number;
   size: number;
 }
 
-/** The most recent {@link listRollouts} walk of each root in this process,
- *  keyed by root path and reused by {@link getCodexContext} so a pass walks
- *  each root once. */
 const lastRollouts = new Map<string, RolloutFile[]>();
 
-/** Recursively collect every `rollout-*.jsonl` under one sessions root. */
 export function listRollouts(rootPath: string): RolloutFile[] {
   const out: RolloutFile[] = [];
   const walk = (dir: string): void => {
@@ -140,15 +80,11 @@ export function listRollouts(rootPath: string): RolloutFile[] {
         try {
           const st = statSync(full);
           out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-        } catch {
-          /* file vanished between readdir and stat; ignore */
-        }
+        } catch {}
       }
     }
   };
   walk(rootPath);
-  // A root nested in this one, or containing it, is a stale walk (the sessions
-  // dir setting moved) — drop it so it can never shadow the root just walked.
   for (const key of [...lastRollouts.keys()]) {
     if (isWithin(rootPath, key) || isWithin(key, rootPath)) {
       lastRollouts.delete(key);
@@ -161,13 +97,6 @@ export function listRollouts(rootPath: string): RolloutFile[] {
 
 const isWithin = (root: string, path: string): boolean => segmentsUnder(root, path) !== null;
 
-/**
- * The sessions root that holds `filePath`: the deepest root walked in this
- * process or the local sessions dir. A file under neither (a root not yet
- * discovered in this process) falls back to the dir above its Codex
- * `YYYY/MM/DD` path, then to the local sessions dir — never to the file's own
- * dir, which could be any tree.
- */
 function rootOf(filePath: string): string {
   let best: string | null = null;
   for (const root of [...lastRollouts.keys(), codexSessionsDir()]) {
@@ -178,9 +107,6 @@ function rootOf(filePath: string): string {
   return m?.[1] || codexSessionsDir();
 }
 
-/** Read a file's first line (the `session_meta` record) without loading the whole
- *  rollout — the line can be tens of KB (it embeds the base instructions), so read
- *  in chunks up to a 1 MiB cap. */
 function firstLine(path: string): string {
   const CHUNK = 64 * 1024;
   const CAP = 1024 * 1024;
@@ -210,19 +136,13 @@ function firstLine(path: string): string {
   }
 }
 
-/** Cross-file subagent linkage: subagent thread id → parent thread id. */
 interface CodexContext {
   parents: Map<string, string>;
-  /** Every rollout's own thread id → its file path, from the same first-line
-   *  read as {@link parents} — how a guardian row resolves its PARENT's file
-   *  (see {@link parentModelAt}) without a second directory walk. */
   paths: Map<string, string>;
 }
 
-/** Per-root memo of {@link getCodexContext}, keyed by root path. */
 const ctxCache = new Map<string, { fp: string; ctx: CodexContext }>();
 
-/** Cheap fingerprint: every rollout's (path, mtime, size). */
 function fingerprint(files: RolloutFile[]): string {
   return files
     .map((f) => `${f.path}:${f.mtimeMs}:${f.size}`)
@@ -230,14 +150,6 @@ function fingerprint(files: RolloutFile[]): string {
     .join('|');
 }
 
-/**
- * The memoized subagent parent-map (from each rollout's `session_meta` line)
- * for the root that holds `filePath` ({@link rootOf}), so a mirror's
- * subagents link only to parents in the same root. It reuses this pass's walk
- * in {@link lastRollouts} so N subagent rollouts still cost one walk per
- * root; the read path can therefore lag one poll interval behind a newly
- * spawned grandchild, until the next `discover()`.
- */
 export function getCodexContext(filePath: string): CodexContext {
   const root = rootOf(filePath);
   const files = lastRollouts.get(root) ?? listRollouts(root);
@@ -262,15 +174,11 @@ export function getCodexContext(filePath: string): CodexContext {
   }
   const ctx = { parents, paths };
   ctxCache.set(root, { fp, ctx });
-  // The parent-model timeline cache below is keyed by path but has no
-  // fingerprint of its own — tie its lifetime to this one so a rollout list
-  // change (a parent rewritten, a file removed) can't serve a stale timeline.
+  // The timeline has no fingerprint of its own, so it must expire with the rollout list.
   parentModelCache.clear();
   return ctx;
 }
 
-/** Follow the parent chain to the top-level (non-subagent) thread. Mirrors the
- *  antigravity connector's `rootConvId` (cycle-guarded, multi-level nesting). */
 export function rootThreadId(id: string, parents: Map<string, string>): string {
   let cur = id;
   const guard = new Set<string>();
@@ -281,11 +189,7 @@ export function rootThreadId(id: string, parents: Map<string, string>): string {
   return cur;
 }
 
-/**
- * Codex re-emits a `token_count` whose running `total_token_usage` has not moved
- * (no new API call); its `last_token_usage` repeats the previous call's and must
- * not be billed again. A snapshot without a total can't be compared and counts.
- */
+// Codex repeats the previous call's usage when the running total stays flat.
 function repeatsPreviousTotal(info: Record<string, unknown> | null, prev: { total: string | null }): boolean {
   const total = info?.total_token_usage ? JSON.stringify(info.total_token_usage) : null;
   const repeated = total !== null && total === prev.total;
@@ -293,26 +197,13 @@ function repeatsPreviousTotal(info: Record<string, unknown> | null, prev: { tota
   return repeated;
 }
 
-/** One `turn_context` model change in a parent rollout, in file (chronological)
- *  order. */
 interface ParentModelPoint {
   ts: string;
   model: string;
 }
 
-/**
- * Per-process cache of a parent rollout's `turn_context` timeline, keyed by
- * path — guardian rollouts commonly share a parent, and re-reading it per
- * guardian file would cost one extra full-file parse each. Cleared whenever
- * {@link getCodexContext} rebuilds (see there); a parent's PAST `turn_context`
- * records never change once written, so serving a timeline built earlier in a
- * pass can't mis-price a guardian row that pass already read.
- */
 const parentModelCache = new Map<string, ParentModelPoint[]>();
 
-/** The parent rollout's chronological `turn_context.payload.model` timeline.
- *  An unreadable/missing parent yields an empty timeline (cached too, so a
- *  permanently orphaned guardian doesn't retry the read every prepare()). */
 function parentModelTimeline(parentPath: string): ParentModelPoint[] {
   const cached = parentModelCache.get(parentPath);
   if (cached) return cached;
@@ -341,34 +232,17 @@ function parentModelTimeline(parentPath: string): ParentModelPoint[] {
   return points;
 }
 
-/**
- * The parent thread's model at (or immediately before) `ts`: the last
- * `turn_context` record whose timestamp is ≤ `ts`, falling back to the
- * parent's FIRST recorded model when none precede it (a guardian review can
- * start before the parent's own first turn_context is written). Null when the
- * parent rollout is missing or records no model at all — the caller then
- * leaves the row unpriced, falling through to its own model chain.
- */
 function parentModelAt(parentPath: string, ts: string): string | null {
   const points = parentModelTimeline(parentPath);
   if (points.length === 0) return null;
   let best: string | null = null;
   for (const p of points) {
-    if (p.ts > ts) break; // chronological file order — nothing further can precede ts
+    if (p.ts > ts) break;
     best = p.model;
   }
   return best ?? points[0]!.model;
 }
 
-/**
- * Normalize a Codex "guardian" auto-review rollout's token usage — the token
- * usage `parseRollout` intentionally discards by returning null for it (see
- * the module doc). Its `codex-auto-review` model is a backend alias with no
- * client-side rate, so each usage row is priced at the PARENT thread's model
- * at review time instead ({@link parentModelAt}), via the `pricing_model`
- * override. Returns null for a non-guardian or unreadable rollout — the caller
- * (`prepare()`) then falls back to `[]`, same as any other unreadable file.
- */
 export function parseGuardianRollout(path: string): CanonicalRow[] | null {
   let raw: string;
   try {
@@ -382,9 +256,7 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
     if (!t) continue;
     try {
       lines.push(JSON.parse(t) as CodexLine);
-    } catch {
-      /* tolerate a corrupt/partial trailing line */
-    }
+    } catch {}
   }
 
   const meta = lines.find((l) => l.type === 'session_meta')?.payload ?? {};
@@ -393,9 +265,6 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
 
   const sessionId = str(meta.id) || str(meta.session_id) || sessionIdFromPath(path);
   const cwd = str(meta.cwd);
-  // Unlike an ordinary subagent's nested `source.subagent.thread_spawn`, a
-  // guardian names its parent with a TOP-LEVEL `parent_thread_id` and no spawn
-  // call links back from the parent — see the module doc.
   const parentThreadId = str(meta.parent_thread_id) || undefined;
   const ctx = getCodexContext(path);
   const indexSessionId = parentThreadId ? rootThreadId(parentThreadId, ctx.parents) : sessionId;
@@ -438,12 +307,7 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
       cache_write_1h_tokens: 0,
       service_tier: null,
       speed: null,
-      // No thread is ever assembled from these rows (parseRollout stays null
-      // for guardian files, so loadSession never sees this file) — is_sidechain
-      // just keeps them out of main-thread-only aggregates (context, titles).
       is_sidechain: true,
-      // Excludes this row from sessions.message_count/has_sidechain — it's
-      // billed usage, not a turn a reader would ever see.
       usage_only: true,
       tool_use_count: 0,
       tool_names: '',
@@ -457,25 +321,15 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
   return rows;
 }
 
-/** First line of a subagent prompt, truncated — used as the correlation key AND
- *  label (mirrors the antigravity connector's `subagentLabel`). */
 export function subagentLabel(prompt: string): string {
   const line = prompt.trim().split('\n')[0]?.trim() ?? '';
   return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
-/** Strip Codex's redundant `<image …>` / `</image>` placeholder tags. */
 function stripImagePlaceholders(text: string): string {
   return text.replace(/<\/?image\b[^>]*>/gi, '').trim();
 }
 
-/**
- * Build canonical content blocks from a Codex message's content items: text
- * items become text blocks (with the redundant `<image …>` placeholder — which
- * also embeds a local temp path — stripped), and `input_image`/`output_image`
- * items become image blocks rendered from their `image_url` (usually a base64
- * data URL, so self-contained). The existing frontend renders image blocks.
- */
 function messageBlocks(content: unknown): ContentBlock[] {
   if (!Array.isArray(content)) return [];
   const out: ContentBlock[] = [];
@@ -494,13 +348,10 @@ function messageBlocks(content: unknown): ContentBlock[] {
   return out;
 }
 
-/** Coerce a parsed `arguments` value to a record (Codex sends a JSON object). */
 function argsRecord(v: unknown): Record<string, unknown> {
   return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, unknown>) : {};
 }
 
-/** Render one argv element for display, quoting it when it carries whitespace or
- *  quotes so the joined command stays unambiguous (and copy-runnable). */
 function quoteArg(v: unknown): string {
   const s = str(v);
   return s === '' || /[\s'"\\]/.test(s) ? JSON.stringify(s) : s;
@@ -508,26 +359,10 @@ function quoteArg(v: unknown): string {
 
 const SHELL_TOOLS = new Set(['exec_command', 'shell', 'local_shell', 'container.exec']);
 
-/**
- * Map a Codex `function_call` to a canonical `tool_use` block. Codex names its
- * tools its own way — the shell tool is `exec_command` (arg `cmd`, a string) on
- * recent CLIs or `shell` / `local_shell` (arg `command`, usually an argv array,
- * sometimes nested under `action`) on older ones. The web renderer and the
- * Files-changed extractor key off the Claude tool names (`Bash`/`Read`/`Edit`/…),
- * so without this every Codex tool renders as raw JSON with no syntax
- * highlighting. Canonicalize the shell tool to `Bash` (mirrors the
- * pi/copilot/opencode connectors) and `spawn_agent` to `Task` (its
- * `description`/`subagent_type` anchor the child rollout's nested run — see
- * `buildSubagentRuns`); other tools (`update_plan`, `write_stdin`, `wait_agent`,
- * MCP tools, …) — and any shell/spawn call whose payload we can't recover (e.g.
- * unparseable `arguments`) — pass through under their raw name so the payload
- * stays visible rather than collapsing to an empty block.
- */
 function codexToolUse(name: string, input: unknown, id: string): ToolUseBlock {
   if (SHELL_TOOLS.has(name)) {
     const args = argsRecord(input);
     const action = argsRecord(args.action);
-    // `||` (not `??`) so an empty `cmd` falls through to a populated `command`.
     const raw = args.cmd || args.command || action.command;
     const command = Array.isArray(raw) ? raw.map(quoteArg).join(' ') : str(raw);
     if (command) return { type: 'tool_use', id, name: 'Bash', input: { command } };
@@ -552,12 +387,6 @@ function codexToolUse(name: string, input: unknown, id: string): ToolUseBlock {
   return { type: 'tool_use', id, name, input };
 }
 
-/**
- * Decode Codex tool output at the format boundary. Older rollouts store one
- * string; current rollouts store an ordered array of text items. Preserve text
- * bytes exactly, while keeping unfamiliar structured items visible as JSON
- * instead of silently coercing them to an empty string.
- */
 function toolOutputText(output: unknown): string {
   if (typeof output === 'string') return output;
   if (Array.isArray(output)) {
@@ -583,50 +412,29 @@ function toolOutputText(output: unknown): string {
   }
 }
 
-/** The shell tool's exec-output envelope (`Chunk ID: … / Wall time: … / Process
- *  exited with code N / … / Output:`) — group 1 is the exit code, group 2 the
- *  captured stdout. */
 const EXEC_ENVELOPE_RE =
   /^Chunk ID: [^\n]*\nWall time: [^\n]*\nProcess exited with code (-?\d+)\n(?:[^\n]*\n)*?Output:\n?([\s\S]*)$/;
 
-/** The exec envelope's exit code, or null when the output carries no envelope
- *  (nothing to conclude — a failure there is unknowable, not absent). */
 function execExitCode(output: string): number | null {
   const m = output.match(EXEC_ENVELOPE_RE);
   return m ? Number(m[1]) : null;
 }
 
-/**
- * Strip Codex's exec-output envelope down to the captured stdout, so a command's
- * output renders clean — and, for a file read (`cat`/`sed`/…), highlights like a
- * file. A non-zero exit keeps the full envelope (the exit code is then the failure
- * signal), and non-envelope output passes through untouched.
- */
 function stripExecEnvelope(output: string): string {
   const m = output.match(EXEC_ENVELOPE_RE);
   if (!m) return output;
   return Number(m[1]) === 0 ? m[2]! : output;
 }
 
-/** The `apply_patch`-style custom-tool output envelope (`Exit code: N / Wall
- *  time: … / Output:`) — group 1 is the exit code, group 2 the captured output. */
 const CUSTOM_ENVELOPE_RE = /^Exit code: (-?\d+)\nWall time: [^\n]*\n(?:[^\n]*\n)*?Output:\n?([\s\S]*)$/;
 const SCRIPT_ENVELOPE_RE = /^Script (completed|failed)\nWall time:? [^\n]*\nOutput:\n?([\s\S]*)$/;
-/** An `exec` script that yielded and keeps running; group 1 is the cell a later `wait` names. */
 const YIELD_RE = /^Script running with cell ID (\S+)/;
 
-/**
- * Strip the custom-tool output envelope down to the captured output on success —
- * the same rationale as {@link stripExecEnvelope}, which handles the different
- * `Chunk ID:` envelope of the shell tool. A non-zero exit keeps the full envelope.
- */
 function stripCustomEnvelope(output: string): string {
   const m = output.match(CUSTOM_ENVELOPE_RE);
   if (!m) return output;
   return Number(m[1]) === 0 ? m[2]! : output;
 }
-
-// --- apply_patch → canonical edit blocks -------------------------------------
 
 interface JsToken {
   kind: 'identifier' | 'string' | 'punctuation';
@@ -637,7 +445,6 @@ const JS_IDENTIFIER_START = /[A-Za-z_$]/;
 const JS_IDENTIFIER_PART = /[A-Za-z0-9_$]/;
 const HEX = /^[0-9a-f]+$/i;
 
-/** Decode one JavaScript string literal without evaluating rollout code. */
 function readJsString(
   source: string,
   start: number,
@@ -716,17 +523,12 @@ function readJsString(
       }
       continue;
     }
-    // JavaScript treats an unknown escape as the escaped character itself.
     value += escaped;
   }
   return null;
 }
 
-/**
- * Tokenize only the JavaScript subset needed to recognize a static
- * `tools.apply_patch` invocation. Regex literals and malformed strings make the
- * whole program ineligible; falling back to raw `exec` is safer than guessing.
- */
+// Guessing at dynamic JavaScript could report edits that never ran.
 function staticJsTokens(source: string): JsToken[] | null {
   const tokens: JsToken[] = [];
   let i = 0;
@@ -776,18 +578,11 @@ function staticJsTokens(source: string): JsToken[] | null {
   return braceDepth === 0 ? tokens : null;
 }
 
-/**
- * Recover exactly one statically expressed nested patch from the current Codex
- * `exec` wrapper. Only a direct string argument or a preceding top-level
- * `const name = <string>` binding is eligible; arbitrary JavaScript is never
- * evaluated.
- */
 function nestedApplyPatch(source: string): string | null {
   const tokens = staticJsTokens(source);
   if (!tokens) return null;
   const values = tokens.map((token) => token.value);
 
-  // text(await tools.apply_patch("..."));
   if (
     tokens.length === 11 &&
     values.join('\0') ===
@@ -797,7 +592,6 @@ function nestedApplyPatch(source: string): string | null {
     return tokens[7]!.value;
   }
 
-  // const patch = "..."; text(await tools.apply_patch(patch));
   if (
     tokens.length === 16 &&
     tokens[1]!.kind === 'identifier' &&
@@ -815,13 +609,11 @@ function nestedApplyPatch(source: string): string | null {
   return null;
 }
 
-/** Session id from the filename: `rollout-<ts>-<uuid>.jsonl`. */
 function sessionIdFromPath(path: string): string {
   const m = basename(path).match(/rollout-.*-([0-9a-f-]{36})\.jsonl$/i);
   return m?.[1] ?? basename(path).replace(/\.jsonl$/, '');
 }
 
-/** Parse a Codex rollout file into a Claude-shaped session, or null if unreadable. */
 export function parseRollout(path: string): CodexSession | null {
   let raw: string;
   try {
@@ -835,15 +627,11 @@ export function parseRollout(path: string): CodexSession | null {
     if (!t) continue;
     try {
       lines.push(JSON.parse(t) as CodexLine);
-    } catch {
-      /* tolerate a corrupt/partial trailing line */
-    }
+    } catch {}
   }
 
   const meta = lines.find((l) => l.type === 'session_meta')?.payload ?? {};
   const subagentSource = rec(rec(meta.source).subagent);
-  // The structural source marker is stable across Codex's legacy `subagent`
-  // and current `guardian_review` thread-source labels.
   if (str(subagentSource.other) === 'guardian') {
     return null;
   }
@@ -853,9 +641,6 @@ export function parseRollout(path: string): CodexSession | null {
   const gitBranch = git ? str(git.branch) || str(git.ref) || undefined : undefined;
   const modelProvider = str(meta.model_provider) || undefined;
 
-  // A `thread_source: "subagent"` rollout is re-parented under its ROOT thread
-  // (multi-level: walk the cross-file parent map), so it folds into the parent
-  // session in the index instead of surfacing as its own top-level session.
   let indexSessionId = sessionId;
   let isSidechain = false;
   let agentRole: string | undefined;
@@ -878,13 +663,8 @@ export function parseRollout(path: string): CodexSession | null {
   let wsSeq = 0;
   let prevUuid: string | null = null;
   let model = '';
-  // `priority` = fast-mode (OpenAI's premium service tier); tracked across
-  // `turn_context`/`thread_settings_applied` records and applied to every
-  // `token_count` usage delta until it changes again.
   let serviceTier: string | undefined;
 
-  // spawn_agent correlation: call_id → Task meta (set at the call), promoted to
-  // spawnedAgents keyed by the child thread id when the output names it.
   const pendingSpawns = new Map<string, {
     block: ToolUseBlock;
     description: string;
@@ -895,8 +675,6 @@ export function parseRollout(path: string): CodexSession | null {
     agentType: string;
     toolUseId: string;
   }>();
-  // apply_patch fan-out: call_id → live block references plus enough original
-  // call data to demote failed/unconfirmed edits back to raw passthrough.
   const patchFanout = new Map<string, {
     blocks: ToolUseBlock[];
     statuses: string[];
@@ -904,22 +682,15 @@ export function parseRollout(path: string): CodexSession | null {
     passthroughInput: Record<string, unknown>;
     requiresExecSuccess: boolean;
   }>();
-  // `exec` calls still waiting for their output, in call order: an
-  // `McpToolCall` item is written between its script's call and output. A
-  // script that outlives its call yields (`Script running with cell ID <n>`)
-  // and keeps running, its items landing until a `wait` on that cell reports
-  // it finished; those execs stay in `runningExecs` until then.
   const openExecCalls: string[] = [];
   const runningExecs: string[] = [];
   const execByCell = new Map<string, string>();
   const cellByWait = new Map<string, string>();
   const nestedMcpCalls = new Map<string, string[]>();
 
-  // Open turn buffer; flushed when the conversation side flips.
   let side: 'assistant' | 'user' | null = null;
   let blocks: ContentBlock[] = [];
   let turnTs = '';
-  // Holder (not a bare `let`) so reads aren't reset by closure mutation in CFA.
   const usageRef: { current: CodexUsage | null } = { current: null };
   const lastTotal = { total: null as string | null };
 
@@ -991,16 +762,11 @@ export function parseRollout(path: string): CodexSession | null {
       continue;
     }
 
-    // A context compaction. Codex writes it three times over — this top-level
-    // record, an encrypted `compaction` response item, and (current versions) a
-    // `context_compacted` event — so ONLY this one becomes the marker.
     if (line.type === 'compacted') {
       flush();
       const summary = str(pl.message);
       events.push({
         uuid: `${sessionId}-${seq++}`,
-        // Deliberately NOT advancing prevUuid: the boundary sits beside the
-        // conversation, so the next turn still chains to the previous one.
         parentUuid: prevUuid,
         sessionId,
         timestamp: ts,
@@ -1013,9 +779,6 @@ export function parseRollout(path: string): CodexSession | null {
       continue;
     }
 
-    // An MCP call made from an `exec` script. Credited to the latest open exec
-    // call, else the latest script still running after a yield; with neither
-    // it came from a direct (namespaced) call, which its own block names.
     if (line.type === 'event_msg' && pl.type === 'item_completed') {
       const item = rec(pl.item);
       const execId = openExecCalls.at(-1) ?? runningExecs.at(-1);
@@ -1029,19 +792,15 @@ export function parseRollout(path: string): CodexSession | null {
 
     if (line.type !== 'response_item') continue;
     const kind = str(pl.type);
-    // The encrypted twin of the `compacted` record above — bookkeeping, never a
-    // transcript block.
     if (kind === 'compaction') continue;
 
     if (kind === 'message') {
       const role = str(pl.role);
-      if (role === 'developer') continue; // system prompt — not conversation
+      if (role === 'developer') continue;
       open(role === 'assistant' ? 'assistant' : 'user', ts);
       for (const b of messageBlocks(pl.content)) blocks.push(b);
     } else if (kind === 'reasoning') {
       open('assistant', ts);
-      // Codex persists only encrypted reasoning (no plaintext) — mirror Claude's
-      // signature-only thinking block.
       blocks.push({ type: 'thinking', thinking: '', signature: str(pl.encrypted_content) });
     } else if (kind === 'function_call') {
       open('assistant', ts);
@@ -1078,9 +837,6 @@ export function parseRollout(path: string): CodexSession | null {
       }
       const spawn = pendingSpawns.get(callId);
       if (spawn) {
-        // Legacy output names the child thread by `agent_id`; current output
-        // returns the canonical task path as `task_name`, which the child stores
-        // in `thread_spawn.agent_path`.
         try {
           const result = rec(JSON.parse(output));
           const agentId = str(result.agent_id);
@@ -1093,13 +849,8 @@ export function parseRollout(path: string): CodexSession | null {
           const linked = { description, agentType: spawn.agentType, toolUseId: callId };
           if (agentId) spawnedAgents.set(agentId, linked);
           if (taskName) spawnedAgents.set(taskName, linked);
-        } catch {
-          /* unparseable spawn output — the child will render detached */
-        }
+        } catch {}
       }
-      // A failed shell command is the commonest Codex tool failure, and it is
-      // reported ONLY by the envelope's exit code — without this the connector
-      // would report a fabricated zero errors for every session.
       const exitCode = execExitCode(output);
       const isError = pl.is_error === true || (exitCode !== null && exitCode !== 0) || isCodexRefusalOutput(output);
       blocks.push({
@@ -1109,8 +860,6 @@ export function parseRollout(path: string): CodexSession | null {
         ...(isError ? { is_error: true } : {}),
       });
     } else if (kind === 'custom_tool_call') {
-      // Direct apply_patch and the current statically recoverable exec wrapper
-      // fan out to canonical edits; all other custom calls stay raw.
       open('assistant', ts);
       const name = str(pl.name);
       const callId = str(pl.call_id);
@@ -1161,11 +910,7 @@ export function parseRollout(path: string): CodexSession | null {
         ? execFailed || !execSucceeded
         : isError;
       if (fan && shouldDemote) {
-        // The patch was REJECTED — nothing on disk changed. Demote the fanned
-        // canonical blocks back to their original raw passthrough (no `file_path`,
-        // so the Files-changed tab never lists untouched files — the same
-        // failed-edit convention as the copilot connector) and surface the full
-        // error output on each.
+        // Rejected patches must stay out of Files changed.
         for (const b of fan.blocks) {
           b.name = fan.passthroughName;
           b.input = fan.passthroughInput;
@@ -1176,8 +921,6 @@ export function parseRollout(path: string): CodexSession | null {
           blocks.push({ type: 'tool_result', tool_use_id: b.id, content: fan.statuses[i]! }),
         );
       } else if (fan && fan.blocks.length > 1) {
-        // Per-file status, NOT the shared multi-file summary (which would
-        // repeat identically on every fanned-out block).
         fan.blocks.forEach((b, i) =>
           blocks.push({ type: 'tool_result', tool_use_id: b.id, content: fan.statuses[i]! }),
         );
@@ -1201,13 +944,10 @@ export function parseRollout(path: string): CodexSession | null {
         content: JSON.stringify(pl.tools ?? [], null, 1),
       });
     } else if (kind === 'web_search_call') {
-      // No call_id and no paired output record — render the query/action alone.
       open('assistant', ts);
       blocks.push({ type: 'tool_use', id: `${sessionId}-ws-${wsSeq++}`, name: 'web_search', input: rec(pl.action) });
     }
   }
-  // A live/truncated wrapper without a paired result is not confirmed to have
-  // changed disk. Keep it visible as raw exec, but never report its files.
   for (const fan of patchFanout.values()) {
     if (!fan.requiresExecSuccess) continue;
     for (const b of fan.blocks) {
@@ -1233,12 +973,9 @@ export function parseRollout(path: string): CodexSession | null {
   };
 }
 
-
-/** Flatten a parsed session into canonical index rows for one file. */
 export function toCanonicalRows(session: CodexSession, filePath: string): CanonicalRow[] {
   return session.events.map((e) => {
     if (e.type === 'system') {
-      // The synthetic compaction marker: a `compactions` cache row, not an event.
       return compactionRow({
         file_path: filePath,
         session_id: session.indexSessionId,
@@ -1261,7 +998,6 @@ export function toCanonicalRows(session: CodexSession, filePath: string): Canoni
       .join(' ');
     return {
       file_path: filePath,
-      // The ROOT thread id — a subagent rollout indexes under its parent session.
       session_id: session.indexSessionId,
       uuid: e.uuid,
       parent_uuid: e.parentUuid,

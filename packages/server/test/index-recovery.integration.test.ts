@@ -1,24 +1,3 @@
-/**
- * Index self-heal recovery tests — the documented "if the index is corrupt,
- * discard and rebuild" contract (db/duckdb.ts), which was previously untested.
- *
- * Two paths through getConnection()'s recovery:
- *  - (2a) a byte-corrupted .duckdb file fails to open → discarded → rebuilt.
- *  - (2b) a valid DB whose persisted schema signature no longer matches →
- *         isStaleSchema throws → discarded → rebuilt.
- *
- * Plus the boundary of that contract: a failure the index is NOT to blame for
- * must never reach the discard. A second process holding the DuckDB write lock
- * (the real-world case: `npm run dev` next to the installed daemon) used to be
- * read as corruption and deleted the live daemon's database.
- *
- * Each scenario uses its own DUCKDB_PATH and re-imports the db/index modules
- * after vi.resetModules(), because DUCKDB_PATH / SCHEMA_SIGNATURE / the
- * connection singleton are all frozen at module import. closeConnection() fully
- * releases the instance (and its file lock) between phases so a reopen exercises
- * the real recovery path rather than a lock conflict. No real ~/.claude is touched.
- */
-
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
@@ -28,7 +7,6 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { jsonl } from './helpers.js';
 
-// --- temp locations (decided before any server module is imported) ----------
 const work = mkdtempSync(join(tmpdir(), 'claudescope-recovery-'));
 const projectsDir = join(work, 'projects');
 
@@ -36,8 +14,6 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.PRICING_REFRESH_INTERVAL_MS = '0';
 
-
-/** One tiny Claude session, enough to assert "rebuilt to the same sessions". */
 function writeFixture(): void {
   const proj = join(projectsDir, 'enc-projR');
   mkdirSync(proj, { recursive: true });
@@ -54,7 +30,6 @@ function writeFixture(): void {
 
 writeFixture();
 
-/** Re-import the db + index modules against a fresh DUCKDB_PATH. */
 async function loadDbModules(dbPath: string) {
   process.env.DUCKDB_PATH = dbPath;
   vi.resetModules();
@@ -65,7 +40,6 @@ async function loadDbModules(dbPath: string) {
 
 type DbModules = Awaited<ReturnType<typeof loadDbModules>>;
 
-/** The derived output we compare before/after a rebuild. */
 async function snapshot(db: DbModules): Promise<{ ids: unknown[]; events: number }> {
   const conn = await db.getConnection();
   const ids = (await db.queryRows(conn, 'SELECT id FROM sessions ORDER BY id')).map((r) => r.id);
@@ -73,14 +47,10 @@ async function snapshot(db: DbModules): Promise<{ ids: unknown[]; events: number
   return { ids, events: Number(rows[0]?.n ?? 0) };
 }
 
-/** The catch in getConnection logs this when it discards a bad DB. */
 const RECOVERY_LOG = 'discarding and rebuilding';
 
-/** Standalone script that holds the DuckDB write lock from another process —
- *  DuckDB's lock is per-process, so an in-process open can't reproduce it. */
 const LOCK_HOLDER = fileURLToPath(new URL('./duckdb-lock-holder.mjs', import.meta.url));
 
-/** Spawn the lock holder and resolve once it reports the lock is held. */
 async function holdLock(dbPath: string): Promise<ChildProcess> {
   const child = spawn(process.execPath, [LOCK_HOLDER, dbPath], {
     stdio: ['pipe', 'pipe', 'inherit'],
@@ -102,7 +72,6 @@ async function holdLock(dbPath: string): Promise<ChildProcess> {
   return child;
 }
 
-/** Release the lock and wait for the holder to actually be gone. */
 async function releaseLock(child: ChildProcess): Promise<void> {
   const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
   child.stdin?.end();
@@ -116,7 +85,6 @@ describe('byte-corrupted index file', () => {
   it('is discarded and rebuilt to the same sessions on the next open', async () => {
     const dbPath = join(work, 'corrupt.duckdb');
 
-    // Build a valid index, capture the baseline, fully close to release the lock.
     let db = await loadDbModules(dbPath);
     await db.reindex();
     const before = await snapshot(db);
@@ -124,11 +92,9 @@ describe('byte-corrupted index file', () => {
     expect(before.events).toBeGreaterThan(0);
     await db.closeConnection();
 
-    // Corrupt the file: clobber the header with garbage and drop the WAL.
     writeFileSync(dbPath, randomBytes(8192));
     rmSync(`${dbPath}.wal`, { force: true });
 
-    // Reconnect in a fresh module: open fails → discard → clean rebuild.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     db = await loadDbModules(dbPath);
     await expect(db.getConnection()).resolves.toBeTruthy();
@@ -150,7 +116,6 @@ describe('stale schema signature', () => {
     const before = await snapshot(db);
     expect(before.ids).toEqual(['sessR']);
 
-    // Tamper the persisted signature, flush it to disk, then fully close.
     const conn = await db.getConnection();
     await conn.run(
       "INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_signature', 'STALE-DOES-NOT-MATCH')",
@@ -158,7 +123,6 @@ describe('stale schema signature', () => {
     await conn.run('CHECKPOINT');
     await db.closeConnection();
 
-    // Reconnect: isStaleSchema sees the mismatch → discard → clean rebuild.
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     db = await loadDbModules(dbPath);
     await expect(db.getConnection()).resolves.toBeTruthy();
@@ -168,7 +132,6 @@ describe('stale schema signature', () => {
     await db.reindex();
     expect(await snapshot(db)).toEqual(before);
 
-    // The signature was re-stamped to a real sha1, not the tampered sentinel.
     const conn2 = await db.getConnection();
     const rows = await db.queryRows(conn2, "SELECT value FROM meta WHERE key = 'schema_signature'");
     expect(rows[0]?.value).not.toBe('STALE-DOES-NOT-MATCH');
@@ -177,17 +140,10 @@ describe('stale schema signature', () => {
   });
 });
 
-// Windows: DuckDB's Windows build let a second read-write open through in CI
-// (no "Could not set lock" error was raised), so the conflict this scenario
-// provokes never happens there. The classification itself is platform-neutral
-// and covered by duckdb-open.test.ts; this proves the end-to-end behaviour on
-// the POSIX builds that do enforce the single-writer lock.
 describe.skipIf(process.platform === 'win32')('index locked by another process', () => {
   it('reports the conflict and leaves the database on disk', async () => {
     const dbPath = join(work, 'locked.duckdb');
 
-    // Build a valid index, then fully flush + close so the holder sees a
-    // settled file (nothing left for it to replay and rewrite).
     let db = await loadDbModules(dbPath);
     await db.reindex();
     const before = await snapshot(db);
@@ -201,7 +157,6 @@ describe.skipIf(process.platform === 'win32')('index locked by another process',
     try {
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       db = await loadDbModules(dbPath);
-      // The old behaviour: treat this as corruption, delete the daemon's index.
       await expect(db.getConnection()).rejects.toThrow(/lock/i);
       expect(warn).not.toHaveBeenCalledWith(
         expect.stringContaining(RECOVERY_LOG),
@@ -215,8 +170,6 @@ describe.skipIf(process.platform === 'win32')('index locked by another process',
       await releaseLock(holder);
     }
 
-    // `connecting` was reset in the finally, so the next call really retries —
-    // and finds the same index, never rebuilt.
     expect(await snapshot(db)).toEqual(before);
     await db.closeConnection();
   });

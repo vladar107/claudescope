@@ -1,22 +1,3 @@
-/**
- * In-process fake S3 server for sync tests: path-style requests on
- * 127.0.0.1 with an ephemeral port, objects in a Map.
- *
- * Covers what the sync client uses — PUT/GET/HEAD/DELETE with If-None-Match,
- * ListObjectsV2 with prefix, delimiter, max-keys and continuation tokens. Each
- * request's SigV4 signature is checked by a verifier written here, separately
- * from the client's signer: it re-encodes the decoded path and query itself,
- * so a key or query value the client under-encodes fails. It shares the
- * client's reading of the SigV4 spec, so the AWS vectors in sync-s3.test.ts
- * remain the check on the algorithm. The body hash and a 15-minute clock-skew
- * window are checked too.
- *
- * Fault injection: `failNext` answers one request with an S3 error,
- * `stallNext` sends headers and half the body of one GET and then hangs,
- * `ignoreIfNoneMatch` makes conditional PUTs overwrite (a non-conforming
- * provider), and `onRequest` runs before each request is served.
- */
-
 import { createHash, createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -28,7 +9,6 @@ export interface FakeObject {
 
 export interface FakeRequest {
   method: string;
-  /** Decoded object key; undefined for bucket-level requests (list). */
   key: string | undefined;
   query: Record<string, string>;
 }
@@ -40,25 +20,16 @@ interface InjectedError {
 }
 
 export interface FakeS3 {
-  /** Endpoint for `S3Config.endpoint` (path-style). */
   endpoint: string;
   bucket: string;
   region: string;
   accessKeyId: string;
   secretAccessKey: string;
   objects: Map<string, FakeObject>;
-  /** Every request received, in order. */
   requests: FakeRequest[];
-  /** Answer the next request matching `match` (default: any) with this error. */
   failNext(error: InjectedError, match?: (req: FakeRequest) => boolean): void;
-  /** The next GET of an existing object matching `match` sends half its body, then hangs. */
   stallNext(match?: (req: FakeRequest) => boolean): void;
-  /** When true, `If-None-Match: *` on PUT is ignored and the object overwritten. */
   ignoreIfNoneMatch: boolean;
-  /**
-   * Called with each authenticated request before it is served, e.g. to land
-   * a racing write. A returned promise holds the request until it settles.
-   */
   onRequest: ((req: FakeRequest) => void | Promise<void>) | undefined;
   close(): Promise<void>;
 }
@@ -81,7 +52,6 @@ function errorXml(code: string, message: string): string {
   return `<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>${code}</Code><Message>${xmlEscape(message)}</Message><RequestId>FAKE</RequestId></Error>`;
 }
 
-/** RFC 3986 encoding of each UTF-8 byte, written independently of the client's encoder. */
 function strictEncode(segment: string): string {
   let out = '';
   for (const byte of Buffer.from(segment, 'utf8')) {
@@ -117,7 +87,6 @@ export async function startFakeS3(
     res.end(head ? undefined : errorXml(code, message));
   }
 
-  /** Recompute the signature from what actually arrived on the wire. */
   function verifySignature(req: IncomingMessage, rawPath: string, rawQuery: string, now: Date): string | null {
     const auth = req.headers.authorization ?? '';
     const m = /^AWS4-HMAC-SHA256 Credential=([^/]+)\/(\d{8})\/([^/]+)\/s3\/aws4_request, SignedHeaders=([a-z0-9;-]+), Signature=([0-9a-f]{64})$/.exec(

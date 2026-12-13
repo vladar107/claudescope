@@ -1,13 +1,3 @@
-/**
- * One agent's memory (`/memory/:connectorId`) — its global user-authored
- * instruction files and agent-distilled memory, plus the projects where this
- * agent has any memory, each drilling into `/memory/:connectorId/:projectId`.
- *
- * Memory is read LIVE from the agent home dirs on the server (never indexed), so
- * this page just fetches and renders. "No memory" is a normal, first-class state
- * here, never an error.
- */
-
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useParams } from 'react-router';
 import type { MemoryResponse, MemorySource } from '@claudescope/shared';
@@ -17,7 +7,6 @@ import { MemorySourceCard } from './MemorySourceCard.js';
 import { collectNames, isBenignError } from './shared.js';
 import './memory.css';
 
-/** A project where this connector has memory, with its fact count. */
 interface ProjectEntry {
   projectId: string;
   displayName: string;
@@ -58,7 +47,6 @@ export function AgentMemoryPage() {
   );
   const knownNames = useMemo(() => collectNames(globalSources), [globalSources]);
 
-  // Projects where this connector contributes any memory.
   const projects: ProjectEntry[] = useMemo(() => {
     if (!data) return [];
     return data.projects
