@@ -5,7 +5,9 @@
  * status code; Delete downloaded data refuses while download is on and
  * removes the mirror and its rows with it off; Forget answers 202 and an
  * unforgotten machine is pulled again; push and pull answer 409 with what is
- * missing until sync is set up.
+ * missing until sync is set up; Purge my uploads switches every project off,
+ * empties this machine's prefix only, leaves no manifest behind for a push
+ * made during it, and finishes on a second run after one cut short.
  *
  * The app is a bare Fastify around `registerRoutes`, logging to a buffer with
  * request logging off as in production; the scheduler logs to the same logger.
@@ -16,7 +18,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import type { SyncResponse } from '@claudescope/shared';
+import type { SyncPurgeResponse, SyncResponse } from '@claudescope/shared';
 import { hold, sha256, until } from './helpers.js';
 import { startFakeS3, type FakeS3 } from './fake-s3.js';
 import { mirrorRoot, rows, writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
@@ -33,7 +35,7 @@ const h = await uploadHarness({ prefix: 'claudescope-sync-routes-', passphrase: 
 
 const Fastify = (await import('fastify')).default;
 const { registerRoutes } = await import('../src/routes/index.js');
-const { reindex } = await import('../src/data/index.js');
+const { isReindexInFlight, reindex } = await import('../src/data/index.js');
 const { requestPass } = await import('../src/indexer-lifecycle.js');
 const { MIRROR_DIR } = await import('../src/config.js');
 const settings = await import('../src/settings.js');
@@ -367,5 +369,101 @@ describe('push and pull before setup', () => {
     expect(await outcomeOf(call('POST', '/api/sync/push'))).toEqual([202, { started: true }]);
     await scheduler.pushNow();
     expect(await outcomeOf(call('POST', '/api/sync/pull'))).toEqual([409, { error: 'download-off' }]);
+  });
+});
+
+describe('POST /api/sync/uploads/purge', () => {
+  /** A ready target: an initialised bucket, its keys saved, and the secret in the env. */
+  async function readyBucket(): Promise<{ fake: FakeS3; keys: SyncKeys }> {
+    const fake = await connect();
+    process.env[config.SYNC_SECRET_ENV_VAR] = SECRET;
+    const { keys, params } = await seedBucket(fake);
+    config.saveKeys({ endpoint: fake.endpoint, bucket: fake.bucket }, keys, params);
+    return { fake, keys };
+  }
+
+  const ownKeys = (fake: FakeS3): string[] =>
+    [...fake.objects.keys()].filter((k) => k.startsWith(format.machinePrefix(h.machineId)));
+
+  /** Opt a fresh project in and push it. */
+  async function pushProject(label: string): Promise<Pick<SyncResponse['status'], 'lastPush' | 'lastPushError'>> {
+    // The boot sweep may have kicked a pass that started before this session was written: joining it would miss it.
+    while (isReindexInFlight()) await reindex().catch(() => {});
+    const p = h.newClaudeProject(label);
+    await reindex();
+    expect((await call('PUT', '/api/sync/projects', { projects: [p.cwd] })).statusCode).toBe(200);
+    await scheduler.pushNow();
+    const { lastPush, lastPushError } = scheduler.getSyncStatus();
+    return { lastPush, lastPushError };
+  }
+
+  it('switches every project off and deletes only this machine’s uploads', async () => {
+    expect(await outcomeOf(call('POST', '/api/sync/uploads/purge'))).toEqual([
+      409,
+      { error: 'not-configured', missing: ['endpoint', 'bucket', 'accessKeyId', 'secretAccessKey', 'passphrase'] },
+    ]);
+    const { fake, keys } = await readyBucket();
+    const other = seedMachine(fake, keys);
+    expect(await pushProject('purge')).toMatchObject({ lastPush: { outcome: 'pushed' }, lastPushError: undefined });
+    const before = ownKeys(fake);
+    expect(before.length).toBeGreaterThanOrEqual(2);
+    const others = [...fake.objects.keys()].filter((k) => !before.includes(k));
+
+    const res = await call('POST', '/api/sync/uploads/purge');
+    expect(res.statusCode).toBe(200);
+    const body = res.json() as SyncPurgeResponse;
+    expect(body.purged.objectsDeleted).toBe(before.length);
+    expect(body.projects).toEqual([]);
+    expect(body.status.lastPush?.outcome).toBe('pushed');
+    expect(ownKeys(fake)).toEqual([]);
+    expect([...fake.objects.keys()].sort()).toEqual(others.sort());
+    expect(others).toContain(format.manifestKey(other.id));
+
+    await scheduler.pushNow();
+    expect(ownKeys(fake)).toEqual([]);
+  });
+
+  it('holds a push requested during the purge until it ends, so no manifest is written back', async () => {
+    const { fake } = await readyBucket();
+    await pushProject('purge-race');
+    const gate = hold(fake, (r) => r.method === 'DELETE');
+    const purging = call('POST', '/api/sync/uploads/purge');
+    await until(gate.held);
+    expect(scheduler.getSyncStatus().running.purge).toBe(true);
+    expect(await outcomeOf(call('PUT', '/api/sync/projects', { projects: [] }))).toEqual([409, { error: 'purge-running' }]);
+    const joined = call('POST', '/api/sync/uploads/purge');
+
+    expect((await call('POST', '/api/sync/push')).statusCode).toBe(202);
+    const pushed = scheduler.pushNow();
+    gate.release();
+    expect((await purging).statusCode).toBe(200);
+    expect((await joined).statusCode).toBe(200);
+    await pushed;
+
+    expect(ownKeys(fake)).toEqual([]);
+    expect(scheduler.getSyncStatus().lastPushError).toBeUndefined();
+    expect(fake.requests.filter((r) => r.method === 'DELETE' && r.key === format.manifestKey(h.machineId))).toHaveLength(1);
+  });
+
+  it('keeps the projects off when cut short, and a second run finishes and clears the push error', async () => {
+    const { fake } = await readyBucket();
+    await pushProject('purge-partial');
+    const manifest = format.manifestKey(h.machineId);
+    fake.failNext({ status: 403, code: 'AccessDenied' }, (r) => r.method === 'DELETE' && r.key !== manifest);
+
+    const failed = await call('POST', '/api/sync/uploads/purge');
+    expect(failed.statusCode).toBe(502);
+    expect(failed.json()).toMatchObject({ error: 's3', syncError: { code: 's3', s3Code: 'AccessDenied' } });
+    expect(ownKeys(fake).length).toBeGreaterThan(0);
+    expect(((await call('GET', '/api/sync')).json() as SyncResponse).projects).toEqual([]);
+
+    // The manifest is gone but the push state still records it: pushes refuse until a purge completes.
+    await pushProject('purge-partial-again');
+    expect(scheduler.getSyncStatus().lastPushError?.code).toBe('manifest-missing');
+
+    const done = await call('POST', '/api/sync/uploads/purge');
+    expect(done.statusCode).toBe(200);
+    expect((done.json() as SyncPurgeResponse).status.lastPushError).toBeUndefined();
+    expect(ownKeys(fake)).toEqual([]);
   });
 });

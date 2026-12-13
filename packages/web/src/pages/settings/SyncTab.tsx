@@ -3,10 +3,10 @@
  * intervals, the per-project upload list, status, and the sync actions.
  *
  * Registry settings (group `sync`) stay in the page's draft and are saved by
- * Save Changes. Everything else (secret, passphrase, projects, runs, forget,
- * mirror delete) is an immediate call to `/api/sync/*`. Calls that reach the
- * bucket are disabled while a sync row is unsaved, so they never run against
- * a target the user is still editing.
+ * Save Changes. Everything else (secret, passphrase, projects, runs, purge,
+ * forget, mirror delete) is an immediate call to `/api/sync/*`. Calls that
+ * reach the bucket are disabled while a sync row is unsaved, so they never
+ * run against a target the user is still editing.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -49,6 +49,9 @@ const API_ERROR_TEXT: Record<SyncApiErrorCode, string> = {
   'download-on': 'Turn download off and save before deleting downloaded data.',
   'download-forced-by-env': 'Download is forced on by $CLAUDESCOPE_SYNC_DOWNLOAD.',
   'mirror-busy': 'A pull or forget is running. Try again in a moment.',
+  'purge-incomplete': 'Some uploads were still in the bucket after the purge. Run it again.',
+  'purge-failed': 'The purge failed; see the server log. Run it again to finish it.',
+  'purge-running': 'A purge is running. Change projects once it ends.',
 };
 
 const MISSING_LABEL: Record<SyncMissing, string> = {
@@ -66,7 +69,7 @@ const WATCH_MS = 120_000;
 const POLL_ACTIVE_MS = 2_000;
 const POLL_IDLE_MS = 15_000;
 
-type Section = 'run' | 'secret' | 'passphrase' | 'projects' | 'machines' | 'mirror';
+type Section = 'run' | 'secret' | 'passphrase' | 'projects' | 'purge' | 'machines' | 'mirror';
 type Notice = { section: Section; text: string; error: boolean };
 type Direction = 'push' | 'pull';
 type ProjectRow = { cwd: string; name: string; sessions: number; lastActive?: string };
@@ -156,6 +159,7 @@ export function SyncTab({
   const [confirmPassphrase, setConfirmPassphrase] = useState('');
   const [createStep, setCreateStep] = useState(false);
   const [deleteOpen, setDeleteOpen] = useState(false);
+  const [purgeOpen, setPurgeOpen] = useState(false);
   const [projectFilter, setProjectFilter] = useState('');
   const [uploadedOnly, setUploadedOnly] = useState(false);
 
@@ -232,7 +236,7 @@ export function SyncTab({
     return () => controller.abort();
   }, []);
 
-  const running = sync ? sync.status.running.push || sync.status.running.pull : false;
+  const running = sync ? sync.status.running.push || sync.status.running.pull || sync.status.running.purge : false;
   const active = running || watch !== null;
 
   // Self-rescheduling, so a failed or skipped poll never ends the loop; a
@@ -335,11 +339,15 @@ export function SyncTab({
   const downloadRow = row('syncDownload');
   const downloadForced = downloadRow?.source === 'env' && downloadRow.effective === true;
 
-  const chip = running
-    ? { cls: 'indexing', label: status.running.push ? 'PUSHING' : 'PULLING' }
-    : ready
-      ? { cls: 'watching', label: 'READY' }
-      : { cls: 'paused', label: 'NOT CONFIGURED' };
+  // The tab that started a purge never polls during it, so its own request counts too.
+  const purging = busy === 'purge' || status.running.purge;
+  const chip = purging
+    ? { cls: 'indexing', label: 'PURGING' }
+    : running
+      ? { cls: 'indexing', label: status.running.push ? 'PUSHING' : 'PULLING' }
+      : ready
+        ? { cls: 'watching', label: 'READY' }
+        : { cls: 'paused', label: 'NOT CONFIGURED' };
 
   const startRun = async (dir: Direction) => {
     const mark = outcomeMark(sync, dir);
@@ -398,6 +406,19 @@ export function SyncTab({
   const toggleProject = (cwd: string, on: boolean) => {
     const next = on ? [...sync.projects, cwd] : sync.projects.filter((p) => p !== cwd);
     void mutate('projects', 'projects', () => api.setSyncProjects({ projects: next }));
+  };
+
+  const purgeUploads = async () => {
+    let purged = '';
+    const outcome = await mutate('purge', 'purge', async () => {
+      const res = await api.purgeSyncUploads();
+      purged = `Uploads purged: ${res.purged.objectsDeleted} object${res.purged.objectsDeleted === 1 ? '' : 's'}, ${formatBytes(res.purged.bytesDeleted)}. Every project is off.`;
+      return res;
+    });
+    if (purged) setNotice({ section: 'purge', text: purged, error: false });
+    // A failed purge has still switched every project off.
+    if (!outcome.ok) void refresh();
+    setPurgeOpen(false);
   };
 
   const deleteMirror = async () => {
@@ -853,6 +874,27 @@ export function SyncTab({
             ) : null}
           </div>
         )}
+        <div className="tv-settings__danger">
+          <h3 className="tv-settings__danger-title">Purge my uploads</h3>
+          <p className="tv-settings__desc">
+            Switches every project off and deletes everything this machine uploaded from the bucket.
+            Other machines keep what they already downloaded until they forget this machine.
+          </p>
+          <button
+            type="button"
+            className="tv-btn tv-btn--danger"
+            disabled={!ready || syncDirty || busy !== null || purging}
+            onClick={() => setPurgeOpen(true)}
+          >
+            {purging ? 'Purging…' : 'Purge my uploads'}
+          </button>
+          {ready && syncDirty ? (
+            <span className="tv-settings__hint tv-settings__hint--warn">
+              Save changes first: sync settings have unsaved edits.
+            </span>
+          ) : null}
+          <NoticeLine notice={notice} section="purge" />
+        </div>
       </section>
 
       {/* ---- Download + machines + danger --------------------------------- */}
@@ -954,6 +996,22 @@ export function SyncTab({
           </div>
         </div>
       </section>
+
+      {purgeOpen ? (
+        <ConfirmDialog
+          title="Purge my uploads?"
+          confirmLabel="Purge my uploads"
+          danger
+          busy={busy === 'purge'}
+          onConfirm={() => void purgeUploads()}
+          onCancel={() => setPurgeOpen(false)}
+        >
+          This switches every project off and deletes every object this machine uploaded to the
+          bucket. Your sessions on this machine stay. Other machines keep the copies they already
+          downloaded until they forget this machine. Opting a project in again uploads it from
+          scratch.
+        </ConfirmDialog>
+      ) : null}
 
       {deleteOpen ? (
         <ConfirmDialog

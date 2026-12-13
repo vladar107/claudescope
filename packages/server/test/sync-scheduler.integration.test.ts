@@ -707,7 +707,7 @@ describe('a restart', () => {
 
     vi.resetModules();
     const fresh = await import('../src/sync/scheduler.js');
-    expect(fresh.getSyncStatus()).toEqual({ ...done, running: { push: false, pull: false } });
+    expect(fresh.getSyncStatus()).toEqual({ ...done, running: { push: false, pull: false, purge: false } });
 
     gate.release();
     await inFlight;
