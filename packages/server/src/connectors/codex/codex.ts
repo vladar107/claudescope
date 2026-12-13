@@ -22,6 +22,7 @@ import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFi
 import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { mcpToolPrefix } from '../tool-names.js';
 import { codexGlobalMemory } from './memory.js';
 import {
   listRollouts,
@@ -189,6 +190,7 @@ export const codexConnector: AgentConnector = {
   skills: codexSkills,
   subagents: codexSubagents,
   mcpServers: codexMcpServers,
+  mcpToolPrefix,
   hooks: codexHooks,
   plugins: codexPlugins,
   harnessConfig: () => [

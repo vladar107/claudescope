@@ -40,7 +40,7 @@ import type {
   UserEvent,
 } from '@claudescope/shared';
 import { codexSessionsDir } from '../../settings.js';
-import { toolNamesCsv } from '../tool-names.js';
+import { mcpToolName, nestedToolNamesCsv, toolNamesCsv } from '../tool-names.js';
 import { skillNamesCsv } from '../skill-names.js';
 import { subagentNamesCsv } from '../subagent-names.js';
 import { toolErrorCount, toolErrorText } from '../tool-errors.js';
@@ -83,6 +83,9 @@ export interface CodexSession {
   /** Legacy child thread id OR current canonical task path → exact Task
    *  correlation meta, recovered from this rollout's `spawn_agent` calls. */
   spawnedAgents: Map<string, { description: string; agentType: string; toolUseId: string }>;
+  /** `exec` call id → the `mcp__<server>__<tool>` names of the MCP calls its
+   *  script made (`McpToolCall` items), the row's `nested_tool_names`. */
+  nestedMcpCalls: Map<string, string[]>;
 }
 
 /** Mutable per-turn token accumulator (assignable to {@link MessageUsage}). */
@@ -607,6 +610,8 @@ function stripExecEnvelope(output: string): string {
  *  time: … / Output:`) — group 1 is the exit code, group 2 the captured output. */
 const CUSTOM_ENVELOPE_RE = /^Exit code: (-?\d+)\nWall time: [^\n]*\n(?:[^\n]*\n)*?Output:\n?([\s\S]*)$/;
 const SCRIPT_ENVELOPE_RE = /^Script (completed|failed)\nWall time:? [^\n]*\nOutput:\n?([\s\S]*)$/;
+/** An `exec` script that yielded and keeps running; group 1 is the cell a later `wait` names. */
+const YIELD_RE = /^Script running with cell ID (\S+)/;
 
 /**
  * Strip the custom-tool output envelope down to the captured output on success —
@@ -1012,6 +1017,16 @@ export function parseRollout(path: string): CodexSession | null {
     passthroughInput: Record<string, unknown>;
     requiresExecSuccess: boolean;
   }>();
+  // `exec` calls still waiting for their output, in call order: an
+  // `McpToolCall` item is written between its script's call and output. A
+  // script that outlives its call yields (`Script running with cell ID <n>`)
+  // and keeps running, its items landing until a `wait` on that cell reports
+  // it finished; those execs stay in `runningExecs` until then.
+  const openExecCalls: string[] = [];
+  const runningExecs: string[] = [];
+  const execByCell = new Map<string, string>();
+  const cellByWait = new Map<string, string>();
+  const nestedMcpCalls = new Map<string, string[]>();
 
   // Open turn buffer; flushed when the conversation side flips.
   let side: 'assistant' | 'user' | null = null;
@@ -1111,6 +1126,20 @@ export function parseRollout(path: string): CodexSession | null {
       continue;
     }
 
+    // An MCP call made from an `exec` script. Credited to the latest open exec
+    // call, else the latest script still running after a yield; with neither
+    // it came from a direct (namespaced) call, which its own block names.
+    if (line.type === 'event_msg' && pl.type === 'item_completed') {
+      const item = rec(pl.item);
+      const execId = openExecCalls.at(-1) ?? runningExecs.at(-1);
+      if (item.type === 'McpToolCall' && execId && str(item.server) && str(item.tool)) {
+        const names = nestedMcpCalls.get(execId) ?? [];
+        names.push(mcpToolName(str(item.server), str(item.tool)));
+        nestedMcpCalls.set(execId, names);
+      }
+      continue;
+    }
+
     if (line.type !== 'response_item') continue;
     const kind = str(pl.type);
     // The encrypted twin of the `compacted` record above — bookkeeping, never a
@@ -1135,7 +1164,13 @@ export function parseRollout(path: string): CodexSession | null {
       } catch {
         input = { arguments: str(pl.arguments) };
       }
-      const block = codexToolUse(str(pl.name), input, str(pl.call_id));
+      const namespace = str(pl.namespace);
+      const mcpServer = namespace.startsWith('mcp__') ? namespace.slice(5).replace(/__$/, '') : '';
+      const block: ToolUseBlock = mcpServer
+        ? { type: 'tool_use', id: str(pl.call_id), name: mcpToolName(mcpServer, str(pl.name)), input }
+        : codexToolUse(str(pl.name), input, str(pl.call_id));
+      const waitCell = str(pl.name) === 'wait' ? str(argsRecord(input).cell_id) : '';
+      if (waitCell) cellByWait.set(str(pl.call_id), waitCell);
       if (str(pl.name) === 'spawn_agent' && block.name === 'Task') {
         const taskInput = block.input as { description: string; subagent_type: string };
         pendingSpawns.set(block.id, {
@@ -1149,6 +1184,11 @@ export function parseRollout(path: string): CodexSession | null {
       open('user', ts);
       const callId = str(pl.call_id);
       const output = toolOutputText(pl.output);
+      const waitedCell = cellByWait.get(callId);
+      if (waitedCell !== undefined && !YIELD_RE.test(output)) {
+        const execAt = runningExecs.lastIndexOf(execByCell.get(waitedCell) ?? '');
+        if (execAt >= 0) runningExecs.splice(execAt, 1);
+      }
       const spawn = pendingSpawns.get(callId);
       if (spawn) {
         // Legacy output names the child thread by `agent_id`; current output
@@ -1188,6 +1228,7 @@ export function parseRollout(path: string): CodexSession | null {
       const name = str(pl.name);
       const callId = str(pl.call_id);
       const raw = str(pl.input);
+      if (name === 'exec') openExecCalls.push(callId);
       const nestedPatch = name === 'exec' ? nestedApplyPatch(raw) : null;
       const patch = name === 'apply_patch' ? raw : nestedPatch;
       const patchFiles = patch ? parseApplyPatch(patch) : [];
@@ -1210,6 +1251,15 @@ export function parseRollout(path: string): CodexSession | null {
       open('user', ts);
       const callId = str(pl.call_id);
       const output = toolOutputText(pl.output);
+      const execAt = openExecCalls.lastIndexOf(callId);
+      if (execAt >= 0) {
+        openExecCalls.splice(execAt, 1);
+        const cell = output.match(YIELD_RE)?.[1];
+        if (cell) {
+          runningExecs.push(callId);
+          execByCell.set(cell, callId);
+        }
+      }
       const fan = patchFanout.get(callId);
       const exit = output.match(CUSTOM_ENVELOPE_RE);
       const script = output.match(SCRIPT_ENVELOPE_RE);
@@ -1288,6 +1338,7 @@ export function parseRollout(path: string): CodexSession | null {
     modelProvider,
     events,
     spawnedAgents,
+    nestedMcpCalls,
   };
 }
 
@@ -1340,6 +1391,7 @@ export function toCanonicalRows(session: CodexSession, filePath: string): Canoni
       is_sidechain: session.isSidechain,
       tool_use_count: arr.filter((b) => b.type === 'tool_use').length,
       tool_names: toolNamesCsv(arr),
+      nested_tool_names: nestedToolNamesCsv(arr, (b) => (b.type === 'tool_use' ? session.nestedMcpCalls.get(b.id) : undefined)),
       tool_error_count: toolErrorCount(arr),
       tool_error_text: toolErrorText(arr),
       skill_names: skillNamesCsv(arr),

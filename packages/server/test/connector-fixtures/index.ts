@@ -15,7 +15,7 @@ import { opencodeFixtures } from './opencode.js';
 import { piFixtures } from './pi.js';
 import type { SignalFixtures } from './shared.js';
 
-export { AGENT, SKILL } from './shared.js';
+export { AGENT, MCP_SERVER, MCP_TOOL, SKILL } from './shared.js';
 
 export const SIGNAL_FIXTURES: Record<string, SignalFixtures> = {
   codex: codexFixtures,

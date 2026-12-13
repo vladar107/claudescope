@@ -57,7 +57,7 @@ import type {
   UserEvent,
 } from '@claudescope/shared';
 import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
-import { toolNamesCsv } from '../tool-names.js';
+import { mcpToolName, toolNamesCsv } from '../tool-names.js';
 import { skillNamesCsv } from '../skill-names.js';
 import { subagentNamesCsv } from '../subagent-names.js';
 import { toolErrorCount, toolErrorText } from '../tool-errors.js';
@@ -342,6 +342,11 @@ export function parseCopilotSession(
   // needs that pointer to resolve against the right spawn point.
   const taskDescById = new Map<string, string>();
   const taskOwnerById = new Map<string, string>();
+  // MCP calls by toolCallId: `tool.execution_start` names the configured server
+  // key (`mcpConfigServerName`; legacy events may put the display name in
+  // `mcpServerName`). The request's own `mcpServerName` covers a call that
+  // never started.
+  const mcpServerById = new Map<string, string>();
   for (const ev of lines) {
     const d = rec(ev.data);
     if (str(ev.agentId)) knownAgentIds.add(str(ev.agentId));
@@ -359,6 +364,9 @@ export function parseCopilotSession(
       if (str(d.sessionId)) sessionId = str(d.sessionId);
       if (str(ctx.cwd)) cwd = str(ctx.cwd);
       if (str(ctx.branch)) branch = str(ctx.branch);
+    } else if (ev.type === 'tool.execution_start') {
+      const server = str(d.mcpConfigServerName) || str(d.mcpServerName);
+      if (server && str(d.toolCallId)) mcpServerById.set(str(d.toolCallId), server);
     } else if (ev.type === 'tool.execution_complete') {
       const r = rec(d.result);
       resultById.set(str(d.toolCallId), { content: str(r.content), isError: d.success === false });
@@ -457,6 +465,7 @@ export function parseCopilotSession(
       const id = str(tr.toolCallId);
       const args = rec(tr.arguments);
       const outcome = resultById.get(id);
+      const mcpServer = mcpServerById.get(id) ?? str(tr.mcpServerName);
       // A `task` call that actually ran a subagent → canonical `Task`: the spawn
       // point the nested run anchors to (buildSubagentRuns matches the run by
       // this description + subagent_type). A task with no trace of a run (never
@@ -473,7 +482,9 @@ export function parseCopilotSession(
                 prompt: str(args.prompt),
               },
             }
-          : toolUseBlock(str(tr.name), args, id, !!outcome && !outcome.isError),
+          : mcpServer
+            ? { type: 'tool_use', id, name: mcpToolName(mcpServer, str(tr.mcpToolName) || str(tr.name)), input: args }
+            : toolUseBlock(str(tr.name), args, id, !!outcome && !outcome.isError),
       );
       if (outcome) {
         toolResults.push({

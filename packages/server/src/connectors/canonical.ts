@@ -51,6 +51,7 @@ export const CANONICAL_COLUMNS = {
   skill_names: 'VARCHAR',
   subagent_names: 'VARCHAR',
   text_content: 'VARCHAR',
+  nested_tool_names: 'VARCHAR',
 } as const;
 
 /**
@@ -118,6 +119,11 @@ export interface CanonicalRow {
   /** Comma-joined `subagent_type` of canonical `Task`/`Agent` spawns ('' when none). */
   subagent_names: string;
   text_content: string;
+  /**
+   * Comma-joined `mcp__<server>__<tool>` calls a wrapper call on the row made
+   * (`nestedToolNamesCsv`); omitted reads back ''.
+   */
+  nested_tool_names?: string;
   /**
    * Usage-dedup keys, read only by a projection built with `dedup: true`: the
    * billed call's id, shared by every copy of the row, and on a copy the
@@ -226,6 +232,7 @@ export function canonicalProjectionSql(
   const selected = Object.keys(CANONICAL_COLUMNS).map((n) => {
     if (n === 'provider' && !opts.provider) return 'CAST(NULL AS VARCHAR) AS provider';
     if (n === 'usage_only') return 'COALESCE(usage_only, FALSE) AS usage_only';
+    if (n === 'nested_tool_names') return "COALESCE(nested_tool_names, '') AS nested_tool_names";
     return n;
   });
   // Compaction rows share the file (see compactionRow) but are not events.

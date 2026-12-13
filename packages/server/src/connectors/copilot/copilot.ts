@@ -23,6 +23,7 @@ import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { sqlString } from '../../db/duckdb.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { mcpToolPrefix } from '../tool-names.js';
 import {
   attachmentImagePaths,
   COPILOT_DENIED_TEXT,
@@ -153,6 +154,7 @@ export const copilotConnector: AgentConnector = {
   skills: copilotSkills,
   subagents: copilotSubagents,
   mcpServers: copilotMcpServers,
+  mcpToolPrefix,
   // The projected denial can't tell the user's "no" from a rule's.
   refusalKindSql: (textExpr) => `CASE WHEN ${textExpr} = ${sqlString(COPILOT_DENIED_TEXT)} THEN 'permission' END`,
   hooks: copilotHookEntries,

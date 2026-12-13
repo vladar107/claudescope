@@ -2,12 +2,12 @@ import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../../src/connectors/canonical.js';
 import { at, jsonl } from '../helpers.js';
-import { AGENT, SKILL, sourceDir, type SignalFixtures } from './shared.js';
+import { AGENT, MCP_SERVER, MCP_TOOL, SKILL, sourceDir, type SignalFixtures } from './shared.js';
 
 type Ev = (type: string, data: unknown) => Record<string, unknown>;
 
 /** One `events.jsonl` built from `events(ev)`; `ev` numbers and times each event. */
-async function session(name: string, events: (ev: Ev) => unknown[]): Promise<CanonicalRow[]> {
+export async function session(name: string, events: (ev: Ev) => unknown[]): Promise<CanonicalRow[]> {
   const dir = join(sourceDir('COPILOT_SESSIONS_DIR'), name);
   mkdirSync(dir, { recursive: true });
   const file = join(dir, 'events.jsonl');
@@ -63,4 +63,17 @@ export const copilotFixtures: SignalFixtures = {
         ev('tool.execution_complete', { toolCallId: 'call-task', success: true, result: { content: 'Mapped.' } }),
       ];
     }),
+
+  /** A legacy-shaped MCP call: `mcpServerName` is the display name, `mcpConfigServerName` the configured key. */
+  mcpCall: () =>
+    session('mcp', (ev) => [
+      ev('session.start', { sessionId: 'copilot-mcp-1', context: { cwd: '/tmp/mcpproj', branch: 'main' } }),
+      ev('session.model_change', { newModel: 'gpt-5-mini' }),
+      ev('user.message', { content: 'search the docs' }),
+      ev('assistant.message', { messageId: 'm1', model: 'gpt-5-mini', content: 'Searching.', toolRequests: [
+        { toolCallId: 'call-mcp', name: `team-docs-${MCP_TOOL}`, arguments: { q: 'x' }, mcpServerName: 'Team Docs', mcpToolName: MCP_TOOL },
+      ] }),
+      ev('tool.execution_start', { toolCallId: 'call-mcp', toolName: `team-docs-${MCP_TOOL}`, arguments: { q: 'x' }, mcpServerName: 'Team Docs', mcpConfigServerName: MCP_SERVER, mcpToolName: MCP_TOOL }),
+      ev('tool.execution_complete', { toolCallId: 'call-mcp', success: true, result: { content: 'found' } }),
+    ]),
 };

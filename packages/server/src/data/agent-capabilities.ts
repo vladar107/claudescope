@@ -427,14 +427,15 @@ export function errorAvailabilityNote(connectorId: string): string | undefined {
 /**
  * Agents whose transcripts name the MCP server behind a tool call, in a shape
  * the connector's `mcpToolPrefix` hook can match to a configured server:
- * Claude Code (`mcp__<server>__<tool>`) and opencode (`<server>_<tool>`).
- * Codex, Copilot and FreeHand record the server but their normalizers don't
- * project it yet; Junie records no server; Antigravity has no server list;
- * Grok's tool-name shape is unverified. Those report unused MCP servers as
- * unavailable, never as "all unused" (`connector-mcp-signal.test.ts`).
+ * Claude Code (`mcp__<server>__<tool>`), opencode (`<server>_<tool>`), and
+ * Codex, Copilot and FreeHand, whose normalizers project the server they record
+ * as `mcp__<server>__<tool>` (`mcpToolName`). Junie records no server; pi has
+ * no MCP config; Antigravity's and Grok's call shapes are unverified. Those
+ * report unused MCP servers as unavailable, never as "all unused"
+ * (`connector-mcp-signal.test.ts`).
  */
-const MCP_INVOCATION_SIGNAL = new Set(['claude-code', 'opencode']);
-const NO_MCP_INVOCATION_SIGNAL = new Set(['codex', 'pi', 'copilot', 'antigravity', 'grok', 'junie', 'freehand']);
+const MCP_INVOCATION_SIGNAL = new Set(['claude-code', 'opencode', 'codex', 'copilot', 'freehand']);
+const NO_MCP_INVOCATION_SIGNAL = new Set(['pi', 'antigravity', 'grok', 'junie']);
 
 export function hasMcpInvocationSignal(connectorId: string): boolean {
   return MCP_INVOCATION_SIGNAL.has(connectorId);

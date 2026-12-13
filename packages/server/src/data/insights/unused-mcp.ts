@@ -4,9 +4,10 @@
  * unused one is a fixed cost and widens the model's choice of tools for
  * nothing.
  *
- * Calls are counted per raw tool name (THE RULE for per-row counts) and
- * attributed to a server by the connector's `mcpToolPrefix`, longest prefix
- * first. Disabled servers are skipped, and so is a project server whose
+ * Calls are counted per raw tool name (THE RULE for per-row counts), from
+ * `tool_names` plus the MCP calls wrapper calls made (`nested_tool_names`),
+ * and attributed to a server by the connector's `mcpToolPrefix`, longest
+ * prefix first; servers sharing that prefix are all credited. Disabled servers are skipped, and so is a project server whose
  * project had no session in scope: neither loaded anywhere.
  */
 
@@ -26,10 +27,11 @@ async function toolCalls(ctx: InsightContext): Promise<Map<string, number>> {
     `${scopedCte(ctx)}
      SELECT t.tool, count(*) AS calls
      FROM (
-       SELECT unnest(string_split(e.tool_names, ',')) AS tool
+       SELECT unnest(list_concat(string_split(e.tool_names, ','), string_split(e.nested_tool_names, ','))) AS tool
        FROM events e JOIN scoped sc ON e.session_id = sc.id
-       WHERE e.type = 'assistant' AND ${toolCallRowsSql()} AND e.tool_names <> ''
+       WHERE e.type = 'assistant' AND ${toolCallRowsSql()} AND (e.tool_names <> '' OR e.nested_tool_names <> '')
      ) t
+     WHERE t.tool <> ''
      GROUP BY t.tool`,
   );
   return new Map(rows.map((r) => {
@@ -38,7 +40,12 @@ async function toolCalls(ctx: InsightContext): Promise<Map<string, number>> {
   }));
 }
 
-/** Calls per server, each tool name credited to the server with the longest matching prefix. */
+/**
+ * Calls per server, each tool name credited to the server with the longest
+ * matching prefix. Servers whose prefixes are identical (a user server and a
+ * plugin's of the same name, where the format doesn't tell them apart) are all
+ * credited: the call can't be attributed to one, and none may read as unused.
+ */
 export function callsPerServer(
   servers: McpServerEntry[],
   prefixOf: (s: McpServerEntry) => string,
@@ -50,7 +57,8 @@ export function callsPerServer(
   const out = new Map<McpServerEntry, number>(servers.map((s) => [s, 0]));
   for (const [tool, n] of calls) {
     const hit = byPrefix.find((p) => tool.startsWith(p.prefix));
-    if (hit) out.set(hit.s, (out.get(hit.s) ?? 0) + n);
+    if (!hit) continue;
+    for (const p of byPrefix) if (p.prefix === hit.prefix) out.set(p.s, (out.get(p.s) ?? 0) + n);
   }
   return out;
 }
@@ -95,7 +103,7 @@ export const unusedMcp: Detector = {
         detector: 'unused-mcp',
         severity: unused.length >= 3 ? 'medium' : 'low',
         title: `${plural(unused.length, 'MCP server')} of ${servers.length} never called in the window`,
-        detail: `Enabled, but no tool of theirs was called in ${plural(ctx.sessionCount, 'session')}; their tool schemas still load into every session they are enabled for.`,
+        detail: `Enabled, but no tool of theirs was called in ${plural(ctx.sessionCount, 'session')}; every session they are enabled for still carries them in its context.`,
         suggestion: 'Disable or remove the servers you no longer use, or scope them to the projects that need them.',
         occurrences: unused.length,
         sessions: 0,

@@ -299,7 +299,7 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
     },
   },
   antigravity: {
-    supports: { mcpServers: false, hooks: false, plugins: false },
+    supports: { mcpServers: true, hooks: false, plugins: false },
     env: (r) => ({
       ANTIGRAVITY_CLI_DIR: join(r, 'gemini', 'antigravity-cli'),
       ANTIGRAVITY_DIR: join(r, 'gemini', 'antigravity'),
@@ -307,6 +307,19 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
     build: (ctx) => {
       mkdirSync(join(ctx.root, 'gemini', 'antigravity-cli'), { recursive: true });
       mkdirSync(join(ctx.root, 'gemini', 'antigravity'), { recursive: true });
+      ctx.file(join(ctx.root, 'gemini', 'config', 'mcp_config.json'), {
+        mcpServers: {
+          local: {
+            command: 'npx',
+            args: ['--token', ctx.secret('agflagtoken')],
+            env: { API_KEY: ctx.secret('agenvvalue') },
+          },
+          remote: {
+            serverUrl: `https://user:${ctx.secret('aguserinfo')}@api.test/mcp?key=${ctx.secret('agquery')}`,
+            headers: { Authorization: `Bearer ${ctx.secret('agheaderbearer')}` },
+          },
+        },
+      });
     },
   },
   freehand: {
