@@ -11,10 +11,10 @@
  * Copilot's only-successful-edits rule, Junie's full-file before/after blocks)
  * holds here for free.
  *
- * Fork/resume copies duplicate edit calls across sessions with uuid and
- * tool_use_id preserved; {@link electCanonicalEdits} marks one row per
- * (uuid, tool_use_id, file_path) as the counted one, preferring the original
- * over fork copies — mirroring `electCanonicalUsage`.
+ * Fork/resume copies duplicate edit calls across sessions;
+ * {@link electCanonicalEdits} marks one row per copied call and file as the
+ * counted one, preferring the original over fork copies — mirroring
+ * `electCanonicalUsage`.
  */
 
 import type { DuckDBConnection } from '@duckdb/node-api';
@@ -104,13 +104,21 @@ export async function refreshFileEdits(
 }
 
 /**
- * Mark exactly one `file_edits` row per (uuid, tool_use_id, file_path) as the
- * counted one. Duplicates only arise from fork/resume copies (uuids are
- * session-scoped or globally unique in every connector), and the fork copy's
+ * Mark exactly one `file_edits` row per copied call and file as the counted
+ * one. Duplicates only arise from fork/resume copies, and the fork copy's
  * events carry `forked_from_session_id` — prefer rows whose session events
  * don't, then a deterministic session_id tiebreak. Runs globally each changed
  * pass (cheap at this scale), so it stays correct when the original file is
  * later deleted: the surviving fork copy gets re-elected.
+ *
+ * A copy is recognised by the billed call's `message_id` when the row has one,
+ * because connectors that synthesize uuids and tool_use ids from the session
+ * id (FreeHand) give the copy new ones. Within one billed call, an edit is
+ * told apart by its rank among that call's edits of the same file, ordered by
+ * tool_use_id: a copy repeats the call's records in order and its ids differ
+ * only by the session prefix, so the ranks line up. Rows without a
+ * `message_id` fall back to (uuid, tool_use_id), which Claude Code-style
+ * copies preserve.
  */
 export async function electCanonicalEdits(conn: DuckDBConnection): Promise<void> {
   await conn.run(`UPDATE file_edits SET edit_canonical = TRUE`);
@@ -119,15 +127,24 @@ export async function electCanonicalEdits(conn: DuckDBConnection): Promise<void>
     FROM (
       SELECT session_id, uuid, tool_use_id, file_path,
              row_number() OVER (
-               PARTITION BY uuid, tool_use_id, file_path
+               PARTITION BY message_id, call_rank, call_uuid, call_id, file_path
                ORDER BY forked ASC, session_id
              ) AS rn
       FROM (
-        SELECT fe.session_id, fe.uuid, fe.tool_use_id, fe.file_path,
-               COALESCE(bool_or(e.forked_from_session_id IS NOT NULL), FALSE) AS forked
-        FROM file_edits fe
-        LEFT JOIN events e ON e.session_id = fe.session_id AND e.uuid = fe.uuid
-        GROUP BY fe.session_id, fe.uuid, fe.tool_use_id, fe.file_path
+        SELECT session_id, uuid, tool_use_id, file_path, forked, message_id,
+               CASE WHEN message_id IS NOT NULL THEN row_number() OVER (
+                 PARTITION BY session_id, message_id, file_path ORDER BY tool_use_id, uuid
+               ) END AS call_rank,
+               CASE WHEN message_id IS NULL THEN uuid END AS call_uuid,
+               CASE WHEN message_id IS NULL THEN tool_use_id END AS call_id
+        FROM (
+          SELECT fe.session_id, fe.uuid, fe.tool_use_id, fe.file_path,
+                 COALESCE(bool_or(e.forked_from_session_id IS NOT NULL), FALSE) AS forked,
+                 max(e.message_id) AS message_id
+          FROM file_edits fe
+          LEFT JOIN events e ON e.session_id = fe.session_id AND e.uuid = fe.uuid
+          GROUP BY fe.session_id, fe.uuid, fe.tool_use_id, fe.file_path
+        )
       )
     ) w
     WHERE file_edits.session_id = w.session_id

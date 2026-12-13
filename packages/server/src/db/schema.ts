@@ -80,7 +80,9 @@
 // v36: refusals reach the failed result's text — opencode keeps `state.error`,
 //      Codex flags bare refusal answers and failed `exec` scripts as `is_error`,
 //      and Copilot projects each denial kind to its own text.
-export const SCHEMA_VERSION = 36;
+// v37: file_edits fork dedup keys on the billed call's message_id when present,
+//      so FreeHand fork copies (session-prefixed ids) count once.
+export const SCHEMA_VERSION = 37;
 
 /** All DDL statements, executed in order at startup. Idempotent. */
 export const SCHEMA_DDL: readonly string[] = [
@@ -245,8 +247,8 @@ export const SCHEMA_DDL: readonly string[] = [
   // extracted at index time from the assembled thread (see data/file-edits.ts).
   // Rows are deleted/re-extracted per SESSION (the extraction unit — a session
   // spans its main + subagent files). Fork/resume copies duplicate calls across
-  // sessions; `edit_canonical` marks one row per (uuid, tool_use_id, file_path)
-  // as the counted one (see electCanonicalEdits), mirroring usage_canonical.
+  // sessions; `edit_canonical` marks one row per copied call and file as the
+  // counted one (see electCanonicalEdits), mirroring usage_canonical.
   `CREATE TABLE IF NOT EXISTS file_edits (
      session_id   VARCHAR NOT NULL,
      uuid         VARCHAR,
