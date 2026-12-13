@@ -14,7 +14,8 @@
  * loses the parent's tool output — also on a sync mirror, where the parent's
  * output must come from the mirror, never from a local session of that id.
  * Legacy `apply_patch` calls become canonical file edits only when their
- * result confirms the patch applied.
+ * result confirms the patch applied, and a fork that copies them counts each
+ * edit once although its uuids and call ids carry its own session id.
  */
 
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -39,6 +40,7 @@ const FORK = '20260801-092000-cccccc';
 const INTR = '20260801-094000-eeeeee';
 const INTR_FORK = '20260801-095000-ffffff';
 const PATCH = '20260801-090000-gggggg';
+const PATCH_FORK = '20260801-100000-hhhhhh';
 const PATCH_CWD = '/tmp/freehandpatch';
 const CONTEXT = '<context>\n<environment>\ncwd: /tmp/freehandproj\nctx-preamble-marker\n</environment>\n</context>\n\n';
 // 1x1 transparent PNG — stands in for a pasted screenshot.
@@ -153,47 +155,67 @@ function patchCall(s: number, turn: number, body: string): Record<string, unknow
 const update = (file: string) => `*** Update File: ${PATCH_CWD}/${file}\n@@\n-old ${file}\n+new ${file}\n`;
 const patch = (...sections: string[]) => `*** Begin Patch\n${sections.join('')}*** End Patch`;
 
+const patchResult = (s: number, extra: Record<string, unknown>) => ({
+  ts: t(s),
+  turn: 1,
+  kind: 'tool_result',
+  tool: 'apply_patch',
+  ...extra,
+});
+
+function patchJournal(): Record<string, unknown>[] {
+  const result = patchResult;
+  return [
+    { ts: t(1), turn: 0, kind: 'user', text: 'patch the freehand files', images: 0 },
+    modelCall(2, 1),
+    patchCall(
+      3,
+      1,
+      patch(
+        `*** Add File: ${PATCH_CWD}/added.ts\n+export const added = 1;\n`,
+        update('edited.ts'),
+        `*** Delete File: ${PATCH_CWD}/removed.ts\n`,
+      ),
+    ),
+    result(3.5, { ok: true, files: [`${PATCH_CWD}/added.ts`, `${PATCH_CWD}/edited.ts`, `${PATCH_CWD}/removed.ts`] }),
+    // No `ok` key: FreeHand's own export reads such a result as applied.
+    patchCall(4, 1, patch(update('single.ts'))),
+    result(4.5, {}),
+    modelCall(5, 2),
+    patchCall(6, 2, patch(update('rejected.ts'))),
+    result(6.5, { ok: false, error: 'context not found in rejected.ts' }),
+    patchCall(7, 2, patch(update('errored.ts'))),
+    { ts: t(7.5), turn: 2, kind: 'tool_error', tool: 'apply_patch', error: 'invalid patch' },
+    patchCall(8, 2, patch(update('interrupted.ts'))),
+    { ts: t(8.5), turn: 2, kind: 'interrupt' },
+    { ts: t(9), turn: 3, kind: 'user', text: 'try once more', images: 0 },
+    modelCall(10, 3),
+    // Refused or cut off: the conversation moves on without a result.
+    patchCall(11, 3, patch(update('unconfirmed.ts'))),
+    { ts: t(12), turn: 4, kind: 'user', text: 'stop there', images: 0 },
+  ];
+}
+
+const patchInfo = { cwd: PATCH_CWD, project: PATCH_CWD };
+
 function writePatchSession(): void {
-  const result = (s: number, extra: Record<string, unknown>) => ({
-    ts: t(s),
-    turn: 1,
-    kind: 'tool_result',
-    tool: 'apply_patch',
-    ...extra,
-  });
+  writeFreehandSession(sessionsDir, PATCH, patchJournal(), { info: { title: 'Legacy patches', ...patchInfo } });
+}
+
+/** A fork of PATCH that goes on to patch one file twice in a single call. */
+function writePatchFork(): void {
   writeFreehandSession(
     sessionsDir,
-    PATCH,
+    PATCH_FORK,
     [
-      { ts: t(1), turn: 0, kind: 'user', text: 'patch the freehand files', images: 0 },
-      modelCall(2, 1),
-      patchCall(
-        3,
-        1,
-        patch(
-          `*** Add File: ${PATCH_CWD}/added.ts\n+export const added = 1;\n`,
-          update('edited.ts'),
-          `*** Delete File: ${PATCH_CWD}/removed.ts\n`,
-        ),
-      ),
-      result(3.5, { ok: true, files: [`${PATCH_CWD}/added.ts`, `${PATCH_CWD}/edited.ts`, `${PATCH_CWD}/removed.ts`] }),
-      // No `ok` key: FreeHand's own export reads such a result as applied.
-      patchCall(4, 1, patch(update('single.ts'))),
-      result(4.5, {}),
-      modelCall(5, 2),
-      patchCall(6, 2, patch(update('rejected.ts'))),
-      result(6.5, { ok: false, error: 'context not found in rejected.ts' }),
-      patchCall(7, 2, patch(update('errored.ts'))),
-      { ts: t(7.5), turn: 2, kind: 'tool_error', tool: 'apply_patch', error: 'invalid patch' },
-      patchCall(8, 2, patch(update('interrupted.ts'))),
-      { ts: t(8.5), turn: 2, kind: 'interrupt' },
-      { ts: t(9), turn: 3, kind: 'user', text: 'try once more', images: 0 },
-      modelCall(10, 3),
-      // Refused or cut off: the conversation moves on without a result.
-      patchCall(11, 3, patch(update('unconfirmed.ts'))),
-      { ts: t(12), turn: 4, kind: 'user', text: 'stop there', images: 0 },
+      ...patchJournal(),
+      modelCall(20, 5),
+      patchCall(21, 5, patch(update('forked.ts'))),
+      patchResult(21.5, { ok: true }),
+      patchCall(22, 5, patch(update('forked.ts'))),
+      patchResult(22.5, { ok: true }),
     ],
-    { info: { title: 'Legacy patches', cwd: PATCH_CWD, project: PATCH_CWD } },
+    { info: { title: 'Legacy patches (branch)', ...patchInfo }, created: '2026-08-01T10:00:00+0000' },
   );
 }
 
@@ -206,6 +228,7 @@ beforeAll(async () => {
   writeFork();
   writeInterruptPair();
   writePatchSession();
+  writePatchFork();
   // A session dir FreeHand created but never ran: no journal, so not a session.
   mkdirSync(join(sessionsDir, '20260801-093000-dddddd'), { recursive: true });
 
@@ -243,7 +266,7 @@ const blocksOf = (detail: { thread: { blocks: Record<string, unknown>[] }[] }) =
 describe('freehand session indexing', () => {
   it('lists every session with a journal, titled from session.json or the stripped first prompt', async () => {
     const sessions: Session[] = (await get('/api/sessions')).json();
-    expect(sessions.map((s) => s.id).sort()).toEqual([MAIN, HEADLESS, FORK, INTR, INTR_FORK, PATCH].sort());
+    expect(sessions.map((s) => s.id).sort()).toEqual([MAIN, HEADLESS, FORK, INTR, INTR_FORK, PATCH, PATCH_FORK].sort());
     const main = sessions.find((s) => s.id === MAIN)!;
     expect(main.connectorId).toBe('freehand');
     expect(main.models).toContain('gpt-5.4');
@@ -353,8 +376,27 @@ describe('freehand legacy apply_patch', () => {
     const { projectIdFromCwd } = await import('../src/data/project-id.js');
     const byFile = (await get(`/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(PATCH_CWD)}`)).json();
     expect(byFile.rows.map((r: { key: string }) => r.key).sort()).toEqual(
-      ['added.ts', 'edited.ts', 'removed.ts', 'single.ts'].map((f) => `${PATCH_CWD}/${f}`),
+      ['added.ts', 'edited.ts', 'forked.ts', 'removed.ts', 'single.ts'].map((f) => `${PATCH_CWD}/${f}`),
     );
+  });
+
+  it("counts a fork's copied edits once, and keeps its own edits of one file in one call apart", async () => {
+    const { projectIdFromCwd } = await import('../src/data/project-id.js');
+    const byFile = (await get(`/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(PATCH_CWD)}`)).json();
+    const edits = Object.fromEntries(
+      byFile.rows.map((r: { key: string; edits: number; sessions: number }) => [
+        r.key.replace(`${PATCH_CWD}/`, ''),
+        [r.edits, r.sessions],
+      ]),
+    );
+    expect(edits).toEqual({
+      'added.ts': [1, 1],
+      'edited.ts': [1, 1],
+      'removed.ts': [1, 1],
+      'single.ts': [1, 1],
+      'forked.ts': [2, 1],
+    });
+    expect(byFile.totals.sessions).toBe(2);
   });
 
   it('fans an applied patch out per file and keeps failed or unconfirmed calls raw', async () => {
