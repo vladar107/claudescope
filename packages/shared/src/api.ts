@@ -772,7 +772,7 @@ export interface SyncPullStatus {
 
 export interface SyncStatus {
   /** In memory only: a restart never reports a run as still going. */
-  running: { push: boolean; pull: boolean };
+  running: { push: boolean; pull: boolean; purge: boolean };
   lastPush?: SyncPushStatus;
   lastPull?: SyncPullStatus;
   lastPushError?: SyncError;
@@ -825,6 +825,11 @@ export interface SyncRunStartedResponse {
   started: true;
 }
 
+/** 200 from POST /api/sync/uploads/purge: every project is off and this machine's uploads are gone. */
+export interface SyncPurgeResponse extends SyncResponse {
+  purged: { objectsDeleted: number; bytesDeleted: number };
+}
+
 /** Error codes of the /api/sync routes. */
 export type SyncApiErrorCode =
   | 'invalid-body'
@@ -845,7 +850,10 @@ export type SyncApiErrorCode =
   | 'local-machine'
   | 'download-on'
   | 'download-forced-by-env'
-  | 'mirror-busy';
+  | 'mirror-busy'
+  | 'purge-incomplete'
+  | 'purge-failed'
+  | 'purge-running';
 
 /** Error body of the /api/sync routes: a fixed code, never request or raw error text. */
 export interface SyncApiError {

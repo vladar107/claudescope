@@ -93,7 +93,12 @@ automatic match. Rules are saved in `~/.claudescope/project-map.json`.
 ## Stop syncing
 
 - **Turn a project off** to stop its uploads. What it already uploaded stays
-  in the bucket, and machines that downloaded it keep their copy.
+  in the bucket until you purge, and machines that downloaded it keep their
+  copy.
+- **Purge my uploads**, under the project list, switches every project off and
+  deletes everything this machine uploaded from the bucket. Other machines
+  keep what they already downloaded until they **Forget** this machine. If
+  the purge stops partway, run it again. Pushes refuse until it finishes.
 - **Turn download off** to stop pulling. Downloaded sessions stay until you
   delete them.
 - **Forget** a machine under the download section to drop its sessions from

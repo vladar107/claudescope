@@ -46,6 +46,7 @@ import type {
   SyncCredentialsRequest,
   SyncPassphraseRequest,
   SyncProjectsRequest,
+  SyncPurgeResponse,
   SyncResponse,
   SyncRunStartedResponse,
   SystemInfoResponse,
@@ -548,5 +549,10 @@ export const api = {
   /** POST /api/sync/mirror/delete — remove every downloaded machine. */
   deleteSyncMirror(signal?: AbortSignal): Promise<SyncResponse> {
     return request<SyncResponse>('/sync/mirror/delete', { method: 'POST', body: {}, signal });
+  },
+
+  /** POST /api/sync/uploads/purge — switch every project off and delete this machine's uploads. */
+  purgeSyncUploads(signal?: AbortSignal): Promise<SyncPurgeResponse> {
+    return request<SyncPurgeResponse>('/sync/uploads/purge', { method: 'POST', body: {}, signal });
   },
 };

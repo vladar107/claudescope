@@ -10,6 +10,8 @@
  * - `POST /api/sync/machines/:id/forget` — 202; the mirror goes in the background.
  * - `DELETE /api/sync/machines/:id/forget` — pull the machine again.
  * - `POST /api/sync/mirror/delete` — remove every downloaded machine.
+ * - `POST /api/sync/uploads/purge` — switch every project off, then delete
+ *   everything this machine uploaded; answers once the bucket is clean.
  *
  * Every 200/201/202 carrying a body (except push/pull) returns the fresh
  * {@link SyncResponse}. Every error body is `{ error: <fixed code>, ... }`:
@@ -18,7 +20,7 @@
  */
 
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { SyncApiError, SyncResponse, SyncRunStartedResponse } from '@claudescope/shared';
+import type { SyncApiError, SyncPurgeResponse, SyncResponse, SyncRunStartedResponse } from '@claudescope/shared';
 import { getKnownMachines } from '../data/index.js';
 import { isMachineId, localMachine } from '../machine.js';
 import { syncDownload, syncPullIntervalMs, syncPushIntervalMs } from '../settings.js';
@@ -27,7 +29,9 @@ import {
   deleteDownloadedData,
   forgetMachine,
   getSyncStatus,
+  isPurging,
   pullNow,
+  purgeNow,
   pushNow,
   unforgetMachine,
 } from '../sync/scheduler.js';
@@ -131,6 +135,8 @@ export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
   app.put('/api/sync/projects', async (req, reply): Promise<SyncResponse | undefined> => {
     const body = objectBody(req.body);
     if (!body) return fail(reply, 400, { error: 'invalid-body' });
+    // A project switched on now would be uploaded again right after the purge.
+    if (isPurging()) return fail(reply, 409, { error: 'purge-running' });
     const result = setProjects(body.projects);
     if ('error' in result) return fail(reply, 400, { error: result.error });
     return buildSyncResponse();
@@ -154,6 +160,18 @@ export async function registerSyncRoutes(app: FastifyInstance): Promise<void> {
       return buildSyncResponse();
     },
   );
+
+  app.post('/api/sync/uploads/purge', async (_req, reply): Promise<SyncPurgeResponse | undefined> => {
+    const blocked = notReady();
+    if (blocked) return fail(reply, 409, blocked);
+    const outcome = await purgeNow();
+    if (outcome.ok) return { ...buildSyncResponse(), purged: outcome.result };
+    if (outcome.error === 'not-configured') return fail(reply, 409, { error: 'not-configured', missing: syncReadiness() });
+    if (outcome.error === 'incomplete') return fail(reply, 409, { error: 'purge-incomplete' });
+    const { syncError } = outcome;
+    if (syncError.code === 's3' || syncError.code === 'network') return fail(reply, 502, { error: 's3', syncError });
+    return fail(reply, 500, { error: 'purge-failed' });
+  });
 
   app.post('/api/sync/mirror/delete', async (_req, reply): Promise<SyncResponse | undefined> => {
     const result = await deleteDownloadedData();

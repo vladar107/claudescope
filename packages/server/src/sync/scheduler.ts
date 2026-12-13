@@ -1,12 +1,16 @@
 /**
  * Sync scheduler: runs `pushOnce` and `pullAll` on their own intervals, and
- * owns Push now / Pull now, Forget machine, and Delete downloaded data.
+ * owns Push now / Pull now, Purge my uploads, Forget machine, and Delete
+ * downloaded data.
  *
  * - Push runs only on its timer or Push now, never per index pass. A tick
  *   that finds a run of its direction going is skipped, and Push now / Pull
  *   now during a run join it, so runs never queue back to back. A pull that
  *   was aborted (Forget, Delete, download turned off) is not joined: the
  *   next pull queues behind it.
+ * - A purge switches every project off first. A push requested while it
+ *   runs queues behind it in `pushOnce` with no projects, and with the push
+ *   state reset it writes no manifest back into the bucket.
  * - Pull, forget, and delete share one serial mirror lock, so a mirror dir
  *   is never removed under a pull that writes into it. Removal renames the
  *   dir into `sync/trash/` first (the index never sees a half-deleted
@@ -38,6 +42,7 @@ import {
   loadKeys,
   loadSyncPrefs,
   removeForgotten,
+  saveProjects,
   syncClient,
   syncTarget,
   targetHash,
@@ -58,7 +63,7 @@ import {
   updateStatus,
   type PersistedSyncStatus,
 } from './status.js';
-import { PushCancelledError, pushOnce } from './upload.js';
+import { PurgeIncompleteError, PushCancelledError, pushOnce, purgeUploads, type PurgeResult } from './upload.js';
 import { loadUploadState, uploadStatePath } from './upload-state.js';
 
 /** Where mirror dirs are renamed before they are deleted. */
@@ -75,6 +80,14 @@ export type ForgetResult =
   /** `done` settles once the mirror dir is gone and a reindex pass ran; it never rejects. */
   | { ok: true; done: Promise<void> }
   | { ok: false; error: 'invalid-id' | 'local-machine' };
+
+export type PurgeOutcome =
+  | { ok: true; result: PurgeResult }
+  /** Sync can't reach the bucket yet; nothing was changed. */
+  | { ok: false; error: 'not-configured' }
+  /** Objects kept reappearing; running the purge again finishes it. */
+  | { ok: false; error: 'incomplete' }
+  | { ok: false; error: 'failed'; syncError: SyncError };
 
 export type DeleteDownloadedResult =
   | { ok: true }
@@ -93,6 +106,7 @@ let pushTimer: NodeJS.Timeout | null = null;
 let pullTimer: NodeJS.Timeout | null = null;
 let runningPush: Promise<void> | null = null;
 let runningPull: Promise<void> | null = null;
+let runningPurge: Promise<PurgeOutcome> | null = null;
 /** The running (or lock-queued) pull's own controller: Forget aborts this one only. */
 let pullController: AbortController | null = null;
 let mirrorLock: Promise<unknown> = Promise.resolve();
@@ -165,7 +179,7 @@ export function getSyncStatus(): SyncStatus {
   const target = syncTarget();
   return {
     ...readStatus(target ? targetHash(target) : null),
-    running: { push: runningPush !== null, pull: runningPull !== null },
+    running: { push: runningPush !== null, pull: runningPull !== null, purge: runningPurge !== null },
   };
 }
 
@@ -245,7 +259,7 @@ async function kickPass(stop: AbortSignal): Promise<void> {
  * the endpoint or key id. Only an `unknown` error (never an S3 error) adds its
  * name, errno code, and stack, so it can be diagnosed.
  */
-function logFailure(what: 'push' | 'pull', error: SyncError, err: unknown): void {
+function logFailure(what: 'push' | 'pull' | 'purge', error: SyncError, err: unknown): void {
   const fields: Record<string, unknown> = { code: error.code };
   if (error.s3Code !== undefined) fields.s3Code = error.s3Code;
   if (error.httpStatus !== undefined) fields.httpStatus = error.httpStatus;
@@ -302,6 +316,53 @@ async function runPush(): Promise<void> {
     logFailure('push', error, err);
     await record(target, signal, (s) => ({ ...s, lastPushError: error }));
   }
+}
+
+/**
+ * Switch every project off, then delete everything this machine uploaded and
+ * reset its push state (`purgeUploads`, which runs after a push in flight).
+ * A call while a purge runs joins it. The projects stay off when the purge
+ * fails; calling it again finishes the job. Never rejects.
+ */
+export function purgeNow(): Promise<PurgeOutcome> {
+  if (runningPurge) return runningPurge;
+  if (stopped) {
+    return Promise.resolve({ ok: false, error: 'failed', syncError: toSyncError(stopController.signal.reason, new Date()) });
+  }
+  const snap = snapshot(new Date());
+  if (snap.kind !== 'ready') return Promise.resolve({ ok: false, error: 'not-configured' });
+  const stop = stopController.signal;
+  // Synchronous up to purgeUploads, which queues itself at once: no push can snapshot the old projects in between.
+  const run = (async (): Promise<PurgeOutcome> => {
+    try {
+      saveProjects([]);
+      const result = await purgeUploads({
+        client: snap.client,
+        keys: snap.keys,
+        target: { endpoint: snap.target.endpoint, bucket: snap.target.bucket },
+        signal: stop,
+      });
+      await record(snap.target, stop, (s) => without(s, 'lastPushError')).catch((err) =>
+        log.warn({ err }, 'sync: could not record the purge'),
+      );
+      return { ok: true, result };
+    } catch (err) {
+      if (err instanceof PurgeIncompleteError) return { ok: false, error: 'incomplete' };
+      const syncError = toSyncError(err, new Date());
+      // A stop cut it short: that is not a failure worth a stack in the log.
+      if (!stop.aborted) logFailure('purge', syncError, err);
+      return { ok: false, error: 'failed', syncError };
+    }
+  })();
+  runningPurge = run.finally(() => {
+    runningPurge = null;
+  });
+  return runningPurge;
+}
+
+/** Whether a purge is running: the projects must not change under it. */
+export function isPurging(): boolean {
+  return runningPurge !== null;
 }
 
 /** The running pull, unless it was aborted (an aborted pull records nothing, so it is not joined). */
@@ -528,6 +589,7 @@ export function resetSyncSchedulerForTests(): void {
   stopController = new AbortController();
   runningPush = null;
   runningPull = null;
+  runningPurge = null;
   pullController = null;
   mirrorLock = Promise.resolve();
   log = console;
