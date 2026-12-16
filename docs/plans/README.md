@@ -152,3 +152,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0125 | [Sync: Purge my uploads route and Sync tab button](./0125-sync-purge-route-and-button.md) | done |
 | 0126 | [Fork-copied file edits count once for synthesized-id connectors](./0126-fork-edit-dedup-message-id.md) | done |
 | 0127 | [Trim redundant code comments](./0127-trim-code-comments.md) | done |
+| 0128 | [Fork-copied Codex file edits count once](./0128-codex-fork-edit-dedup.md) | done |
