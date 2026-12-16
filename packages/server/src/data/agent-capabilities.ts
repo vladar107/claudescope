@@ -301,3 +301,11 @@ export function connectorsWithRefusalSignal(): string[] {
 export function connectorsWithoutRefusalSignal(): string[] {
   return [...NO_REFUSAL_SIGNAL];
 }
+
+// Fork copies keep these call ids verbatim and the ids never repeat across sessions,
+// so a copied edit is recognised by its tool_use_id alone.
+const FORK_STABLE_TOOL_USE_IDS = new Set(['codex']);
+
+export function connectorsWithForkStableToolUseIds(): string[] {
+  return [...FORK_STABLE_TOOL_USE_IDS];
+}

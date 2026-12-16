@@ -114,20 +114,55 @@ function writeFixtures(): void {
 
   const dir = join(codexDir, '2026', '01', '01');
   mkdirSync(dir, { recursive: true });
+  const parentRecords: unknown[] = [
+    { type: 'session_meta', timestamp: ts(0), payload: { id: 'codex-fe-1', cwd: '/tmp/codexfe', cli_version: '0.122.0', model_provider: 'openai', git: { branch: 'main' } } },
+    { type: 'turn_context', timestamp: ts(1), payload: { model: 'gpt-5.4', cwd: '/tmp/codexfe' } },
+    { type: 'response_item', timestamp: ts(2), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'patch things' }] } },
+    { type: 'response_item', timestamp: ts(3), payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call_ap1', input: execApplyPatch('*** Begin Patch\n*** Add File: /tmp/codexfe/notes.md\n+hello\n+world\n*** Update File: /tmp/codexfe/src/app.ts\n@@\n context line\n-old value\n+new value\n*** End Patch') } },
+    { type: 'response_item', timestamp: ts(4), payload: { type: 'custom_tool_call_output', call_id: 'call_ap1', is_error: false, output: [
+      { type: 'input_text', text: 'Script completed\nWall time 0.1 seconds\nOutput:\n' },
+      { type: 'input_text', text: '{}' },
+    ] } },
+    { type: 'response_item', timestamp: ts(5), payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'call_ap2', input: '*** Begin Patch\n*** Update File: /tmp/codexfe/single.ts\n@@\n-a\n+b\n*** End Patch' } },
+    { type: 'response_item', timestamp: ts(6), payload: { type: 'custom_tool_call_output', call_id: 'call_ap2', output: 'Done!' } },
+    { type: 'response_item', timestamp: ts(7), payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'patched' }] } },
+  ];
   writeFileSync(
     join(dir, 'rollout-2026-01-01T10-00-00-019db3da-f840-7142-a548-5bd30f5fe572.jsonl'),
+    jsonl(parentRecords),
+  );
+
+  const forkedCopy = (atSec: number): unknown[] =>
+    parentRecords.slice(1).map((r) => ({ ...(r as object), timestamp: ts(atSec) }));
+  writeFileSync(
+    join(dir, 'rollout-2026-01-01T10-00-20-019db3da-f840-7142-a548-5bd30f5fe573.jsonl'),
     jsonl([
-      { type: 'session_meta', timestamp: ts(0), payload: { id: 'codex-fe-1', cwd: '/tmp/codexfe', cli_version: '0.122.0', model_provider: 'openai', git: { branch: 'main' } } },
-      { type: 'turn_context', timestamp: ts(1), payload: { model: 'gpt-5.4', cwd: '/tmp/codexfe' } },
-      { type: 'response_item', timestamp: ts(2), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'patch things' }] } },
-      { type: 'response_item', timestamp: ts(3), payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call_ap1', input: execApplyPatch('*** Begin Patch\n*** Add File: /tmp/codexfe/notes.md\n+hello\n+world\n*** Update File: /tmp/codexfe/src/app.ts\n@@\n context line\n-old value\n+new value\n*** End Patch') } },
-      { type: 'response_item', timestamp: ts(4), payload: { type: 'custom_tool_call_output', call_id: 'call_ap1', is_error: false, output: [
-        { type: 'input_text', text: 'Script completed\nWall time 0.1 seconds\nOutput:\n' },
-        { type: 'input_text', text: '{}' },
-      ] } },
-      { type: 'response_item', timestamp: ts(5), payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'call_ap2', input: '*** Begin Patch\n*** Update File: /tmp/codexfe/single.ts\n@@\n-a\n+b\n*** End Patch' } },
-      { type: 'response_item', timestamp: ts(6), payload: { type: 'custom_tool_call_output', call_id: 'call_ap2', output: 'Done!' } },
-      { type: 'response_item', timestamp: ts(7), payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'patched' }] } },
+      { type: 'session_meta', timestamp: ts(20), payload: { id: 'codex-fe-0-fork', forked_from_id: 'codex-fe-1', cwd: '/tmp/codexfe', model_provider: 'openai' } },
+      { ...(parentRecords[0] as object), timestamp: ts(20) },
+      ...forkedCopy(20),
+      { type: 'response_item', timestamp: ts(21), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'now the fork' }] } },
+      { type: 'response_item', timestamp: ts(22), payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'call_fork1', input: '*** Begin Patch\n*** Update File: /tmp/codexfe/fork-only.ts\n@@\n-a\n+b\n*** End Patch' } },
+      { type: 'response_item', timestamp: ts(23), payload: { type: 'custom_tool_call_output', call_id: 'call_fork1', output: 'Done!' } },
+    ]),
+  );
+  writeFileSync(
+    join(dir, 'rollout-2026-01-01T10-00-30-019db3da-f840-7142-a548-5bd30f5fe574.jsonl'),
+    jsonl([
+      { type: 'session_meta', timestamp: ts(30), payload: { id: 'codex-fe-child', forked_from_id: 'codex-fe-1', cwd: '/tmp/codexfe', thread_source: 'subagent', source: { subagent: { thread_spawn: { parent_thread_id: 'codex-fe-1', depth: 1, agent_role: 'worker' } } } } },
+      { ...(parentRecords[0] as object), timestamp: ts(30) },
+      ...forkedCopy(30),
+      { type: 'response_item', timestamp: ts(31), payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'child done' }] } },
+    ]),
+  );
+
+  writeFileSync(
+    join(dir, 'rollout-2026-01-01T10-00-40-019db3da-f840-7142-a548-5bd30f5fe575.jsonl'),
+    jsonl([
+      { type: 'session_meta', timestamp: ts(40), payload: { id: 'codex-fe-reuse', cwd: '/tmp/codexreuse', model_provider: 'ollama' } },
+      ...[41, 43].flatMap((at) => [
+        { type: 'response_item', timestamp: ts(at), payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'call_0', input: `*** Begin Patch\n*** Update File: /tmp/codexreuse/reuse.ts\n@@\n-v${at}\n+w${at}\n*** End Patch` } },
+        { type: 'response_item', timestamp: ts(at + 1), payload: { type: 'custom_tool_call_output', call_id: 'call_0', output: 'Done!' } },
+      ]),
     ]),
   );
 
@@ -220,7 +255,7 @@ describe('file_edits extraction', () => {
     const rows = await queryRows(
       conn,
       `SELECT file_path, tool_name, additions, deletions FROM file_edits
-       WHERE session_id = 'codex-fe-1' ORDER BY file_path`,
+       WHERE session_id = 'codex-fe-1' AND NOT is_sidechain ORDER BY file_path`,
     );
     expect(
       rows.map((r) => [r.file_path, r.tool_name, Number(r.additions), Number(r.deletions)]),
@@ -241,6 +276,32 @@ describe('file_edits extraction', () => {
     for (const r of rows) {
       expect(Boolean(r.edit_canonical)).toBe(r.session_id === 'sessOrig');
     }
+  });
+
+  it('elects the original of a Codex edit over its codex fork and forked-subagent copies', async () => {
+    const rows = await queryRows(
+      conn,
+      `SELECT session_id, is_sidechain, file_path, edit_canonical FROM file_edits
+       WHERE file_path LIKE '/tmp/codexfe/%' ORDER BY file_path, session_id, is_sidechain`,
+    );
+    const canonical = rows
+      .filter((r) => Boolean(r.edit_canonical))
+      .map((r) => [r.file_path, r.session_id, Boolean(r.is_sidechain)]);
+    expect(canonical).toEqual([
+      ['/tmp/codexfe/fork-only.ts', 'codex-fe-0-fork', false],
+      ['/tmp/codexfe/notes.md', 'codex-fe-1', false],
+      ['/tmp/codexfe/single.ts', 'codex-fe-1', false],
+      ['/tmp/codexfe/src/app.ts', 'codex-fe-1', false],
+    ]);
+    expect(rows.filter((r) => r.file_path === '/tmp/codexfe/single.ts')).toHaveLength(3);
+  });
+
+  it('keeps two Codex edits of one file apart when a provider reuses the call id', async () => {
+    const rows = await queryRows(
+      conn,
+      `SELECT edit_canonical FROM file_edits WHERE session_id = 'codex-fe-reuse'`,
+    );
+    expect(rows.map((r) => Boolean(r.edit_canonical))).toEqual([true, true]);
   });
 
   it('records Junie full-file before/after as the exact diff, not whole-file counts', async () => {
@@ -299,8 +360,8 @@ describe('GET /api/analytics/impact', () => {
     const claude = body.rows.find((r: { key: string }) => r.key === 'claude-code');
     expect(claude).toMatchObject({ additions: 5, deletions: 1, edits: 2, filesTouched: 2, sessions: 1 });
     const codex = body.rows.find((r: { key: string }) => r.key === 'codex');
-    expect(codex).toMatchObject({ additions: 4, deletions: 2, edits: 3, filesTouched: 3, sessions: 1 });
-    expect(body.totals).toMatchObject({ additions: 11, deletions: 5, edits: 7, filesTouched: 7 });
+    expect(codex).toMatchObject({ additions: 7, deletions: 5, edits: 6, filesTouched: 5, sessions: 3 });
+    expect(body.totals).toMatchObject({ additions: 14, deletions: 8, edits: 10, filesTouched: 9 });
   });
 
   it('filters by project and groups by file and day', async () => {
@@ -315,7 +376,7 @@ describe('GET /api/analytics/impact', () => {
 
     const byDay = (await get('/api/analytics/impact?groupBy=day')).json();
     expect(byDay.rows).toHaveLength(1);
-    expect(byDay.rows[0]).toMatchObject({ key: '2026-01-01', additions: 11, deletions: 5 });
+    expect(byDay.rows[0]).toMatchObject({ key: '2026-01-01', additions: 14, deletions: 8 });
   });
 });
 
