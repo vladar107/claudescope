@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
 import { collectExtensions } from '../src/data/extensions.js';
+import { withSecurityChecks } from '../src/data/security/checks.js';
 import type { ProjectRef } from '@claudescope/shared';
 import { ALL_PROJECT_MCP_FILES, PROJECT_LOCATIONS } from './project-locations.js';
 import { DERIVED_SOURCE_ENV, SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
@@ -16,7 +17,7 @@ interface Ctx {
   file: (path: string, content: string | object, opts?: { bundle?: boolean }) => string;
 }
 
-const ENV_VARS = [...Object.keys(SANDBOXED_SOURCE_ENV), ...DERIVED_SOURCE_ENV];
+const ENV_VARS = [...Object.keys(SANDBOXED_SOURCE_ENV), ...DERIVED_SOURCE_ENV, 'CLAUDESCOPE_SECURITY_CHECKS'];
 
 function bundle(ctx: Ctx, dir: string, tag: string): void {
   ctx.file(
@@ -60,6 +61,7 @@ function jsonServers(ctx: Ctx, tag: string): Record<string, unknown> {
         '--token',
         ctx.secret(`${tag}flagtoken`),
         `--api-key=${ctx.secret(`${tag}flagapikey`)}`,
+        `helper==${ctx.secret(`${tag}pinvalue`)}`,
         `postgresql://user:${ctx.secret(`${tag}pgpass`)}@db.test/app`,
       ],
       env: { API_KEY: ctx.secret(`${tag}envvalue`) },
@@ -434,6 +436,19 @@ describe('extensions never leak secrets', () => {
 
     const body = JSON.stringify(res);
     expect(secrets.length).toBeGreaterThan(140);
+    expect(secrets.filter((s) => body.includes(s))).toEqual([]);
+  });
+
+  it('serializes none of them in the security checks either', () => {
+    buildFixture();
+    process.env.CLAUDESCOPE_SECURITY_CHECKS = '1';
+    vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('no network in tests'));
+    const res = withSecurityChecks(collectExtensions(projects()));
+
+    const servers = res.agents.flatMap((a) => a.mcpServers ?? []);
+    expect(servers.length).toBeGreaterThan(0);
+    expect(servers.filter((s) => !s.check)).toEqual([]);
+    const body = JSON.stringify(res);
     expect(secrets.filter((s) => body.includes(s))).toEqual([]);
   });
 });

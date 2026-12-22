@@ -96,6 +96,17 @@ export const PRICING_REFRESH_INTERVAL_MS = resolveIntervalMs(
   24 * 60 * 60 * 1000,
 );
 
+export const SECURITY_CHECKS_PATH =
+  process.env.SECURITY_CHECKS_PATH ?? join(CLAUDESCOPE_HOME, 'security-checks.json');
+
+export const OSV_API_URL = process.env.OSV_API_URL ?? 'https://api.osv.dev';
+
+export const SECURITY_CHECK_INTERVAL_MS = resolveIntervalMs(
+  'SECURITY_CHECK_INTERVAL_MS',
+  process.env.SECURITY_CHECK_INTERVAL_MS,
+  60 * 60 * 1000,
+);
+
 export const SELF_RESTART_INTERVAL_MS = resolveIntervalMs(
   'SELF_RESTART_INTERVAL_MS',
   process.env.SELF_RESTART_INTERVAL_MS,

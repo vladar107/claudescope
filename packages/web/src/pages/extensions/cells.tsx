@@ -1,4 +1,12 @@
-import type { InstalledMcpServer, InstalledSkill, ProjectRef, SkillUsage } from '@claudescope/shared';
+import { Link } from 'react-router';
+import type {
+  ExtensionCheck,
+  InstalledMcpServer,
+  InstalledSkill,
+  ProjectRef,
+  SkillUsage,
+  UncheckableReason,
+} from '@claudescope/shared';
 import { AgentBadge, formatCount } from '../../components';
 import { formatDate, formatDateTime } from '../browse/format.js';
 
@@ -126,6 +134,76 @@ export function McpNameCell({ server }: { server: InstalledMcpServer }) {
 export function McpLaunchCell({ server }: { server: InstalledMcpServer }) {
   const launch = mcpLaunch(server);
   return <td>{launch ? <Clip text={launch} /> : <span className="tv-muted">—</span>}</td>;
+}
+
+const UNCHECKABLE_TEXT: Record<UncheckableReason, string> = {
+  remote: 'remote server',
+  'no-registry': 'no registry source',
+  'custom-registry': 'custom registry',
+  unrecognized: 'launch line not understood',
+};
+
+function CheckVerdict({ check }: { check: ExtensionCheck }) {
+  switch (check.state) {
+    case 'flagged':
+      return (
+        <>
+          <span className="tv-chip tv-ext__verdict--bad">
+            {check.match === 'package'
+              ? check.package?.version
+                ? 'malware in another version'
+                : 'malicious versions exist'
+              : 'malicious'}
+          </span>
+          {check.advisories?.map((a) => (
+            <span key={a.id} className="tv-ext__sub">
+              <a href={a.url} target="_blank" rel="noreferrer noopener" title={a.summary}>
+                OSV · {a.id}
+              </a>
+            </span>
+          ))}
+        </>
+      );
+    case 'clear':
+      return (
+        <>
+          no known malware
+          <span className="tv-ext__sub">
+            {check.package?.version ? '' : 'any version · '}OSV · checked {formatDate(check.checkedAt)}
+          </span>
+        </>
+      );
+    case 'pending':
+      return <span className="tv-muted">not checked yet</span>;
+    case 'uncheckable':
+      return (
+        <>
+          <span className="tv-muted">not checkable</span>
+          {check.reason ? <span className="tv-ext__sub">{UNCHECKABLE_TEXT[check.reason]}</span> : null}
+        </>
+      );
+  }
+}
+
+export function McpCheckCell({ server }: { server: InstalledMcpServer }) {
+  const { check } = server;
+  const pkg = check?.package;
+  return (
+    <td title={pkg ? (pkg.version ? `${pkg.name}@${pkg.version}` : pkg.name) : undefined}>
+      {check ? <CheckVerdict check={check} /> : <span className="tv-muted">—</span>}
+    </td>
+  );
+}
+
+export function SecurityChecksOff() {
+  return (
+    <div className="tv-ext__banner">
+      <span>Security checks are off. Known-malicious packages are not marked.</span>
+      <Link to="/settings#security" className="tv-btn tv-btn--primary tv-btn--sm">
+        Turn on in Settings
+      </Link>
+    </div>
+  );
 }
 
 export function McpKeysCell({ server }: { server: InstalledMcpServer }) {

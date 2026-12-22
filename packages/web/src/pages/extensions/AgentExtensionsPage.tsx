@@ -25,14 +25,17 @@ import {
   DISABLED_CHIP,
   LastUsed,
   LocationCell,
+  McpCheckCell,
   McpKeysCell,
   McpLaunchCell,
   McpNameCell,
   McpSourceCell,
   plural,
+  SecurityChecksOff,
   SkillNameCell,
   UsesCell,
 } from './cells.js';
+import { usePendingChecks } from './usePendingChecks.js';
 import './extensions.css';
 
 type SortKey = 'name' | 'uses' | 'lastUsed';
@@ -130,6 +133,8 @@ export function AgentExtensionsPage() {
     );
 
   const mcpServers = ext?.mcpServers ?? null;
+  const securityChecks = extData?.securityChecks ?? false;
+  usePendingChecks(mcpServers ?? [], setExtData);
   const hooks = ext?.hooks ?? null;
   const plugins = ext?.plugins ?? null;
   const homeSkillCount = agent?.skills.length ?? 0;
@@ -311,8 +316,9 @@ export function AgentExtensionsPage() {
           ) : null}
           {tab === 'mcp' ? (
             <>
+              {!securityChecks && mcpServers && mcpServers.length > 0 ? <SecurityChecksOff /> : null}
               <ExtPanel id="mcp" noun="MCP servers" label={label} items={mcpServers}>
-                {(rows) => <McpTable rows={rows} />}
+                {(rows) => <McpTable rows={rows} securityChecks={securityChecks} />}
               </ExtPanel>
               {mcpServers?.some((m) => m.scope === 'project') ? (
                 <p className="tv-skills__note tv-ext__footnote tv-muted">
@@ -664,15 +670,16 @@ function ScopeChip({
   return null;
 }
 
-function McpTable({ rows }: { rows: InstalledMcpServer[] }) {
+function McpTable({ rows, securityChecks }: { rows: InstalledMcpServer[]; securityChecks: boolean }) {
   return (
-    <table className="tv-skills__table">
+    <table className={securityChecks ? 'tv-skills__table tv-ext__checked' : 'tv-skills__table'}>
       <thead>
         <tr>
           <th>Name</th>
           <th>Scope</th>
           <th>Transport</th>
           <th>Launch</th>
+          {securityChecks ? <th>Check</th> : null}
           <th>Env / headers</th>
           <th>Source</th>
         </tr>
@@ -699,6 +706,7 @@ function McpTable({ rows }: { rows: InstalledMcpServer[] }) {
             </td>
             <td>{m.transport}</td>
             <McpLaunchCell server={m} />
+            {securityChecks ? <McpCheckCell server={m} /> : null}
             <McpKeysCell server={m} />
             <McpSourceCell server={m} />
           </tr>

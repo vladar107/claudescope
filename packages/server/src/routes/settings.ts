@@ -27,6 +27,7 @@ import {
 } from '../settings.js';
 import { rearmTimer, requestPass } from '../indexer-lifecycle.js';
 import { rearmSyncTimers } from '../sync/scheduler.js';
+import { refreshSecurityChecks } from '../data/security/checks.js';
 import { contractHome } from '../util/paths.js';
 
 function displayValue(kind: SettingDef['kind'], v: SettingValue): SettingValue {
@@ -117,6 +118,7 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
     let sourcesChanged = false;
     let intervalChanged = false;
     let syncTimersChanged = false;
+    let securityChanged = false;
     for (const key of Object.keys(patch)) {
       const def = SETTING_DEFS.find((d) => d.key === key);
       if (!def) continue;
@@ -127,7 +129,12 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
         if (def.key === 'syncPushIntervalMs' || def.key === 'syncPullIntervalMs' || def.key === 'syncDownload') {
           syncTimersChanged = true;
         }
+        if (def.key === 'securityChecks') securityChanged = true;
       }
+    }
+
+    if (securityChanged) {
+      refreshSecurityChecks().catch(() => app.log.warn('security check refresh failed'));
     }
 
     if (intervalChanged) rearmTimer();

@@ -132,7 +132,7 @@ export function buildExtensionsResponse(
   const rank = (a: AgentExtensions) => (count(a) > 0 ? 0 : supported(a) ? 1 : 2);
   agents.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
 
-  return { agents };
+  return { agents, securityChecks: false };
 }
 
 export function collectExtensions(projects: ProjectRef[] = []): ExtensionsResponse {

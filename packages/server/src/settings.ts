@@ -51,14 +51,15 @@ export type SettingKey =
   | 'syncAccessKeyId'
   | 'syncDownload'
   | 'syncPushIntervalMs'
-  | 'syncPullIntervalMs';
+  | 'syncPullIntervalMs'
+  | 'securityChecks';
 
 export interface SettingDef {
   key: SettingKey;
   envVar: string | null;
   kind: 'path' | 'number' | 'boolean' | 'string';
   label: string;
-  group: 'sources' | 'indexing' | 'startup' | 'sync';
+  group: 'sources' | 'indexing' | 'startup' | 'sync' | 'security';
   maxLength?: number;
   minValue?: number;
   format?: { test: (v: string) => boolean; message: string };
@@ -290,6 +291,15 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     minValue: MIN_SYNC_INTERVAL_MS,
     live: true,
     defaultValue: () => 300_000,
+  },
+  {
+    key: 'securityChecks',
+    envVar: 'CLAUDESCOPE_SECURITY_CHECKS',
+    kind: 'boolean',
+    label: 'Check MCP server packages for known malware (OSV.dev)',
+    group: 'security',
+    live: true,
+    defaultValue: () => false,
   },
 ] as const;
 
@@ -611,6 +621,10 @@ export function syncBucket(): string {
 export function syncAccessKeyId(): string {
   return resolveSetting('syncAccessKeyId').value as string;
 }
+export function securityChecks(): boolean {
+  return resolveSetting('securityChecks').value as boolean;
+}
+
 export function syncDownload(): boolean {
   return resolveSetting('syncDownload').value as boolean;
 }

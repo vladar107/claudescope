@@ -54,6 +54,12 @@ function redactToken(tok: string): string {
     return SECRET_NAME.test(name) ? `${flag[1]}=${REDACTED}` : `${flag[1]}=${redactToken(flag[2]!)}`;
   }
 
+  // A Python requirement pin (`pkg==1.2.3`) is a package version, not an assignment.
+  const pin = /^([A-Za-z0-9][\w.-]*)(\[[\w,.-]*\])?==\d+(\.\d+)*((a|b|rc)\d+)?(\.post\d+)?(\.dev\d+)?$/.exec(tok);
+  if (pin && !SECRET_NAME.test(pin[1]!) && !looksLikeCredential(pin[1]!) && !(pin[2] ?? '').slice(1, -1).split(',').some(looksLikeCredential)) {
+    return tok;
+  }
+
   const assign = /^([A-Za-z_][\w-]*)=(.*)$/s.exec(tok);
   if (assign) return `${assign[1]}=${REDACTED}`;
 
