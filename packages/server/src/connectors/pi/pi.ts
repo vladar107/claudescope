@@ -6,7 +6,14 @@ import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFi
 import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
-import { parentSessionFile, parsePiSession, subagentRuns, toCanonicalRows } from './normalize.js';
+import {
+  parentSessionFile,
+  parsePiSession,
+  sessionIdOf,
+  subagentRuns,
+  toCanonicalRows,
+  type PiSubagentRun,
+} from './normalize.js';
 import { piSkills } from './skills.js';
 import { piSubagents } from './subagents.js';
 import { piPlugins } from './extensions.js';
@@ -54,34 +61,45 @@ function auxProjections(filePath: string): AuxProjections {
 }
 
 async function loadSession(_sessionId: string, paths: string[]): Promise<SessionData> {
+  const pathSet = new Set(paths);
+  const hasIndexedAncestor = (path: string): boolean => {
+    for (let p = parentSessionFile(path); p; p = parentSessionFile(p)) if (pathSet.has(p)) return true;
+    return false;
+  };
   let mainPaths = paths.filter((p) => parentSessionFile(p) === null);
-  if (mainPaths.length === 0) mainPaths = paths;
+  if (mainPaths.length === 0) mainPaths = paths.filter((p) => !hasIndexedAncestor(p));
   const mainSet = new Set(mainPaths);
   const mainEvents = mainPaths.flatMap((p) => parsePiSession(p)?.events ?? []);
 
-  const subagents: SubagentSource[] = [];
-  const attached = new Set<string>();
-  for (const p of mainPaths) {
+  const runByPath = new Map<string, PiSubagentRun>();
+  const visited = new Set<string>();
+  const collectRuns = (p: string): void => {
+    if (visited.has(p)) return;
+    visited.add(p);
     const childRoot = join(dirname(p), basename(p, '.jsonl'));
     for (const run of subagentRuns(p)) {
       const childPath = join(childRoot, run.runId, `run-${run.runIndex}`, 'session.jsonl');
-      const child = parsePiSession(childPath);
-      if (!child) continue;
-      attached.add(childPath);
-      subagents.push({
-        agentId: child.ownId,
-        agentType: run.agentType,
-        description: run.description,
-        events: child.events,
-      });
+      if (mainSet.has(childPath) || runByPath.has(childPath)) continue;
+      runByPath.set(childPath, run);
+      collectRuns(childPath);
     }
-  }
+  };
+  for (const p of [...mainPaths, ...paths]) collectRuns(p);
 
-  for (const p of paths) {
-    if (mainSet.has(p) || attached.has(p)) continue;
+  const subagents: SubagentSource[] = [];
+  for (const p of new Set([...runByPath.keys(), ...paths])) {
+    if (mainSet.has(p)) continue;
     const child = parsePiSession(p);
     if (!child) continue;
-    subagents.push({ agentId: child.ownId, agentType: '', description: '', events: child.events });
+    const run = runByPath.get(p);
+    const parentFile = parentSessionFile(p);
+    subagents.push({
+      agentId: child.ownId,
+      agentType: run?.agentType ?? '',
+      description: run?.description ?? '',
+      ...(parentFile && !mainSet.has(parentFile) ? { parentAgentId: sessionIdOf(parentFile) } : {}),
+      events: child.events,
+    });
   }
   return { mainEvents, subagents };
 }

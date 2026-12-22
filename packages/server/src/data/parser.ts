@@ -371,6 +371,8 @@ export function buildSubagentRuns(
       run.toolUseId = match.toolUseId;
       run.spawnUuid = match.spawnUuid;
       if (match.owner !== undefined) run.parentAgentId = match.owner;
+    } else if (parent !== undefined) {
+      run.parentAgentId = parent;
     }
     runs.push(run);
   }

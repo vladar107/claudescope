@@ -231,8 +231,10 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   Description/prompt matching is scoped to the named parent's own spawns, or —
   without a parent — to the main thread only, never another run, so a
   same-named call elsewhere can't steal the match. A window carries a run's
-  descendants along with it. pi and Grok still only re-key one hop, so their
-  grandchildren surface as their own top-level sessions (follow-up).
+  descendants along with it. pi (by path: a nested run sits under
+  `run-N/session/<runId>/run-N/`) and Grok (by the `meta.json` chain) re-key
+  every depth to the root session; a Grok link cycle leaves its members
+  standalone.
 - **pi connector** (`connectors/pi/`) — JSONL like Claude/Codex but `cwd` is on
   the `session` line and tool results are separate `toolResult` records, so a
   `prepare()` pass normalizes to canonical NDJSON (Codex pattern). `model` comes

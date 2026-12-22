@@ -107,6 +107,19 @@ export function parentSessionDirOf(path: string): string | null {
   return parent && existsSync(parent) ? parent : null;
 }
 
+export function rootSessionDirOf(path: string): string {
+  const sessionDir = dirname(path);
+  const seen = new Set([sessionDir]);
+  let root = sessionDir;
+  for (;;) {
+    const parent = parentSessionDirOf(join(root, 'chat_history.jsonl'));
+    if (!parent) return root;
+    if (seen.has(parent)) return sessionDir;
+    seen.add(parent);
+    root = parent;
+  }
+}
+
 export interface GrokSubagentMeta {
   childId: string;
   agentType: string;
@@ -332,9 +345,9 @@ export function parseGrokSession(path: string): GrokSession | null {
   const summary = readSummary(sessionDir);
   const ownId = basename(sessionDir) || summary.id || path;
 
-  const parentDir = parentSessionDirOf(path);
-  const sessionId = parentDir ? basename(parentDir) : ownId;
-  const isSidechain = parentDir !== null;
+  const rootDir = rootSessionDirOf(path);
+  const isSidechain = rootDir !== sessionDir;
+  const sessionId = isSidechain ? basename(rootDir) : ownId;
 
   const overlay = parseUpdates(join(sessionDir, 'updates.jsonl'));
   const agentTypeByDescription = new Map<string, string>();

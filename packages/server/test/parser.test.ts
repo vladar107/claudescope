@@ -557,6 +557,25 @@ describe('buildSubagentRuns — nested subagents', () => {
     expect(legacy?.parentAgentId).toBeUndefined();
   });
 
+  it('keeps a named parent without a matching call, but still drops an unknown one and breaks a cycle', () => {
+    const runs = buildSubagentRuns(mainThreadWithSpawns(), [
+      source({ agentId: 'child', parentAgentId: 'parent' }),
+      spawningSource('parent', 'Explore X', 'nested probe'),
+      source({ agentId: 'stray', parentAgentId: 'ghost' }),
+    ]);
+    const byId = new Map(runs.map((r) => [r.agentId, r]));
+    expect(byId.get('child')?.parentAgentId).toBe('parent');
+    expect(byId.get('child')).not.toHaveProperty('toolUseId');
+    expect(byId.get('child')).not.toHaveProperty('spawnUuid');
+    expect(byId.get('stray')).not.toHaveProperty('parentAgentId');
+
+    const cycle = buildSubagentRuns([], [
+      source({ agentId: 'a', parentAgentId: 'b' }),
+      source({ agentId: 'b', parentAgentId: 'a' }),
+    ]);
+    expect(cycle.filter((r) => r.parentAgentId !== undefined)).toHaveLength(1);
+  });
+
   it('ignores an unknown or self-referential parent, and unlinks a parent cycle', () => {
     const unknown = buildSubagentRuns(mainThreadWithSpawns(), [
       source({ agentId: 'a', description: 'Explore X', parentAgentId: 'ghost' }),

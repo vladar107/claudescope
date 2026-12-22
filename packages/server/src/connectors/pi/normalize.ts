@@ -186,7 +186,7 @@ function readLines(path: string): PiLine[] | null {
 
 const sessionIdMemo = new Map<string, { fp: string; id: string }>();
 
-function sessionIdOf(path: string): string {
+export function sessionIdOf(path: string): string {
   let fp = '';
   try {
     const st = statSync(path);
@@ -208,6 +208,12 @@ export function parentSessionFile(path: string): string | null {
   return existsSync(parentFile) ? parentFile : null;
 }
 
+export function rootSessionFile(path: string): string {
+  let root = path;
+  for (let parent = parentSessionFile(root); parent; parent = parentSessionFile(root)) root = parent;
+  return root;
+}
+
 export function parsePiSession(path: string): PiSession | null {
   const lines = readLines(path);
   if (!lines) return null;
@@ -216,9 +222,9 @@ export function parsePiSession(path: string): PiSession | null {
   const ownId = str(session?.id) || path;
   const cwd = str(session?.cwd);
 
-  const parentFile = parentSessionFile(path);
-  const sessionId = parentFile ? sessionIdOf(parentFile) : ownId;
-  const isSidechain = parentFile !== null;
+  const rootFile = rootSessionFile(path);
+  const isSidechain = rootFile !== path;
+  const sessionId = isSidechain ? sessionIdOf(rootFile) : ownId;
 
   const events: PiEvent[] = [];
   let seq = 0;
