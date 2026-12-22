@@ -383,3 +383,149 @@ describe('grok subagent embedding', () => {
     expect(detail.subagents).toEqual([]);
   });
 });
+
+interface NestedSpawn {
+  call: string;
+  description: string;
+  childId: string;
+  unreadableMeta?: boolean;
+}
+
+const NEST_DIR = join(grokDir, '%2Ftmp%2Fgroknest');
+
+function writeNestedGrokSession(id: string, spawns: NestedSpawn[] = []): void {
+  const dir = join(NEST_DIR, id);
+  mkdirSync(dir, { recursive: true });
+  writeSummary(dir, id);
+  writeFileSync(
+    join(dir, 'chat_history.jsonl'),
+    jsonl([
+      { type: 'user', prompt_index: 0, content: [{ type: 'text', text: `<user_query>\nprompt for ${id}\n</user_query>` }] },
+      {
+        type: 'assistant',
+        content: `spoken by ${id}`,
+        model_id: 'grok-4.5',
+        tool_calls: spawns.map((s) => ({ id: s.call, name: 'spawn_subagent', arguments: JSON.stringify({ description: s.description, prompt: `prompt for ${s.childId}` }) })),
+      },
+      ...spawns.map((s) => ({ type: 'tool_result', tool_call_id: s.call, content: 'status: started' })),
+    ]),
+  );
+  writeFileSync(
+    join(dir, 'updates.jsonl'),
+    jsonl([
+      update(BASE_MS + 1000, {
+        sessionUpdate: 'turn_completed',
+        prompt_id: 'p-1',
+        usage: { inputTokens: 1000, outputTokens: 0, totalTokens: 1000, cachedReadTokens: 0 },
+      }),
+    ]),
+  );
+  for (const s of spawns) {
+    const metaDir = join(dir, 'subagents', s.childId);
+    mkdirSync(metaDir, { recursive: true });
+    writeFileSync(
+      join(metaDir, 'meta.json'),
+      s.unreadableMeta
+        ? '{"subagent_id": "gro'
+        : JSON.stringify({ child_session_id: s.childId, parent_session_id: id, subagent_type: 'general-purpose', description: s.description }),
+    );
+  }
+}
+
+type Run = { agentId: string; parentAgentId?: string; toolUseId?: string };
+const linksOf = (runs: Run[]) =>
+  Object.fromEntries(runs.map((r) => [r.agentId, { parent: r.parentAgentId, call: r.toolUseId }]));
+
+describe('grok nested subagents', () => {
+  const LEDGE = 'Survey the ledge';
+
+  beforeAll(async () => {
+    writeNestedGrokSession('nest-root', [
+      { call: 'call-east', description: 'Explore the east wing', childId: 'nest-east' },
+      { call: 'call-west', description: 'Explore the west wing', childId: 'nest-west' },
+      { call: 'call-root-ledge', description: LEDGE, childId: 'nest-root-ledge' },
+    ]);
+    writeNestedGrokSession('nest-east', [{ call: 'call-east-ledge', description: LEDGE, childId: 'nest-east-ledge' }]);
+    writeNestedGrokSession('nest-west', [{ call: 'call-west-ledge', description: LEDGE, childId: 'nest-west-ledge' }]);
+    writeNestedGrokSession('nest-root-ledge');
+    writeNestedGrokSession('nest-west-ledge');
+    writeNestedGrokSession('nest-east-ledge', [{ call: 'call-drop', description: 'Measure the drop', childId: 'nest-drop' }]);
+    writeNestedGrokSession('nest-drop');
+
+    writeNestedGrokSession('crash-root', [{ call: 'call-lost', description: 'Descend first', childId: 'crash-run', unreadableMeta: true }]);
+    writeNestedGrokSession('crash-run', [
+      { call: 'call-rope', description: 'Check the rope', childId: 'crash-nested' },
+      { call: 'call-lost-too', description: 'Check the anchor', childId: 'crash-nested-lost', unreadableMeta: true },
+    ]);
+    writeNestedGrokSession('crash-nested-lost');
+    writeNestedGrokSession('crash-nested');
+
+    writeNestedGrokSession('cycle-a', [{ call: 'call-ab', description: 'Go to b', childId: 'cycle-b' }]);
+    writeNestedGrokSession('cycle-b', [{ call: 'call-ba', description: 'Go to a', childId: 'cycle-a' }]);
+
+    const { reindex } = await import('../src/data/index.js');
+    await reindex();
+  });
+
+  it('indexes runs at every depth under the root session, with their tokens and cost', async () => {
+    const sessions = (await get('/api/sessions')).json();
+    const ids = sessions.map((s: { id: string }) => s.id).filter((id: string) => /^(nest|crash)-/.test(id));
+    expect(ids.sort()).toEqual(['crash-root', 'nest-root']);
+
+    const root = sessions.find((s: { id: string }) => s.id === 'nest-root');
+    expect(root.totalTokens).toBe(7000);
+    expect(root.totalCostUsd).toBeCloseTo(0.014, 6);
+
+    const { getConnection, queryRows } = await import('../src/db/duckdb.js');
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT session_id, is_sidechain, count(DISTINCT file_path) AS files
+         FROM events WHERE regexp_matches(file_path, '[/\\\\]nest-') GROUP BY ALL ORDER BY is_sidechain`,
+    );
+    expect(rows.map((r) => ({ ...r, files: Number(r.files) }))).toEqual([
+      { session_id: 'nest-root', is_sidechain: false, files: 1 },
+      { session_id: 'nest-root', is_sidechain: true, files: 6 },
+    ]);
+  });
+
+  it('links each run to the call in its own parent, even when descriptions repeat', async () => {
+    const detail = (await get('/api/sessions/nest-root')).json();
+    expect(detail.subagents).toHaveLength(6);
+    expect(linksOf(detail.subagents)).toEqual({
+      'nest-east': { parent: undefined, call: 'call-east' },
+      'nest-west': { parent: undefined, call: 'call-west' },
+      'nest-root-ledge': { parent: undefined, call: 'call-root-ledge' },
+      'nest-east-ledge': { parent: 'nest-east', call: 'call-east-ledge' },
+      'nest-west-ledge': { parent: 'nest-west', call: 'call-west-ledge' },
+      'nest-drop': { parent: 'nest-east-ledge', call: 'call-drop' },
+    });
+  });
+
+  it('keeps nested runs under their parent when a meta.json on the way is unreadable', async () => {
+    const detail = (await get('/api/sessions/crash-root')).json();
+    expect(detail.meta.totalTokens).toBe(4000);
+    expect(detail.subagents).toHaveLength(3);
+    expect(linksOf(detail.subagents)).toEqual({
+      'crash-run': { parent: undefined, call: undefined },
+      'crash-nested': { parent: 'crash-run', call: 'call-rope' },
+      'crash-nested-lost': { parent: 'crash-run', call: undefined },
+    });
+  });
+
+  it('keeps every member of a link cycle a standalone session', async () => {
+    const sessions = (await get('/api/sessions')).json();
+    for (const id of ['cycle-a', 'cycle-b']) {
+      const listed = sessions.find((s: { id: string }) => s.id === id);
+      expect(listed).toMatchObject({ totalTokens: 1000, hasSidechain: false });
+      const detail = (await get(`/api/sessions/${id}`)).json();
+      expect(JSON.stringify(detail.thread)).toContain(`spoken by ${id}`);
+    }
+  });
+
+  it('does not embed one cycle member as a run of the other', async () => {
+    for (const id of ['cycle-a', 'cycle-b']) {
+      const detail = (await get(`/api/sessions/${id}`)).json();
+      expect(detail.subagents.map((r: Run) => r.agentId)).toEqual([]);
+    }
+  });
+});

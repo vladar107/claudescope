@@ -1,12 +1,19 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { grokHome, grokSessionsDir } from '../../settings.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
-import { parentSessionDirOf, parseGrokSession, subagentMetas, toCanonicalRows } from './normalize.js';
+import {
+  parentSessionDirOf,
+  parseGrokSession,
+  rootSessionDirOf,
+  subagentMetas,
+  toCanonicalRows,
+  type GrokSubagentMeta,
+} from './normalize.js';
 import { grokSkills } from './skills.js';
 import { grokHookEntries, grokMcpServers, grokPlugins } from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
@@ -76,35 +83,59 @@ function auxProjections(filePath: string): AuxProjections {
   return { titles: titlesProjectionSql(cache.path(filePath)) };
 }
 
+function parentChatPath(chatPath: string): string | null {
+  const parentDir = parentSessionDirOf(chatPath);
+  return parentDir ? join(parentDir, 'chat_history.jsonl') : null;
+}
+
+function isInLinkCycle(chatPath: string): boolean {
+  return parentSessionDirOf(chatPath) !== null && rootSessionDirOf(chatPath) === dirname(chatPath);
+}
+
 async function loadSession(_sessionId: string, paths: string[]): Promise<SessionData> {
-  let mainPaths = paths.filter((p) => parentSessionDirOf(p) === null);
-  if (mainPaths.length === 0) mainPaths = paths;
+  const pathSet = new Set(paths);
+  const hasIndexedAncestor = (path: string): boolean => {
+    const seen = new Set([path]);
+    for (let p = parentChatPath(path); p && !seen.has(p); p = parentChatPath(p)) {
+      if (pathSet.has(p)) return true;
+      seen.add(p);
+    }
+    return false;
+  };
+  let mainPaths = paths.filter((p) => rootSessionDirOf(p) === dirname(p));
+  if (mainPaths.length === 0) mainPaths = paths.filter((p) => !hasIndexedAncestor(p));
   const mainSet = new Set(mainPaths);
   const mainEvents = mainPaths.flatMap((p) => parseGrokSession(p)?.events ?? []);
 
-  const subagents: SubagentSource[] = [];
-  const attached = new Set<string>();
-  for (const p of mainPaths) {
+  const metaByPath = new Map<string, { meta: GrokSubagentMeta; parentPath: string }>();
+  const visited = new Set<string>();
+  const collectMetas = (p: string): void => {
+    if (visited.has(p)) return;
+    visited.add(p);
     const cwdDir = dirname(dirname(p));
     for (const meta of subagentMetas(dirname(p))) {
       const childPath = join(cwdDir, meta.childId, 'chat_history.jsonl');
-      const child = parseGrokSession(childPath);
-      if (!child) continue;
-      attached.add(childPath);
-      subagents.push({
-        agentId: child.ownId,
-        agentType: meta.agentType,
-        description: meta.description,
-        events: child.events,
-      });
+      if (mainSet.has(childPath) || metaByPath.has(childPath) || isInLinkCycle(childPath)) continue;
+      metaByPath.set(childPath, { meta, parentPath: p });
+      collectMetas(childPath);
     }
-  }
+  };
+  for (const p of [...mainPaths, ...paths]) collectMetas(p);
 
-  for (const p of paths) {
-    if (mainSet.has(p) || attached.has(p)) continue;
+  const subagents: SubagentSource[] = [];
+  for (const p of new Set([...metaByPath.keys(), ...paths])) {
+    if (mainSet.has(p)) continue;
     const child = parseGrokSession(p);
     if (!child) continue;
-    subagents.push({ agentId: child.ownId, agentType: '', description: '', events: child.events });
+    const link = metaByPath.get(p);
+    const parentPath = link?.parentPath ?? parentChatPath(p);
+    subagents.push({
+      agentId: child.ownId,
+      agentType: link?.meta.agentType ?? '',
+      description: link?.meta.description ?? '',
+      ...(parentPath && !mainSet.has(parentPath) ? { parentAgentId: basename(dirname(parentPath)) } : {}),
+      events: child.events,
+    });
   }
   return { mainEvents, subagents };
 }

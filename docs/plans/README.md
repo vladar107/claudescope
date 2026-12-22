@@ -153,4 +153,5 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0126 | [Fork-copied file edits count once for synthesized-id connectors](./0126-fork-edit-dedup-message-id.md) | done |
 | 0127 | [Trim redundant code comments](./0127-trim-code-comments.md) | done |
 | 0128 | [Fork-copied Codex file edits count once](./0128-codex-fork-edit-dedup.md) | done |
+| 0129 | [Nested subagents for pi and Grok](./0129-nested-subagents-pi-grok.md) | done |
 | 0130 | [Codex fork copies count usage and tool calls once](./0130-codex-fork-usage-dedup.md) | done |

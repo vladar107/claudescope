@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import { jsonl } from './helpers.js';
 
@@ -16,6 +16,7 @@ const ts = (s: number) => `2026-06-15T10:00:${String(s).padStart(2, '0')}.000Z`;
 const ts2 = (s: number) => `2026-06-15T11:00:${String(s).padStart(2, '0')}.000Z`;
 const ts3 = (s: number) => `2026-06-15T13:00:${String(s).padStart(2, '0')}.000Z`;
 const ts4 = (s: number) => `2026-06-15T14:00:${String(s).padStart(2, '0')}.000Z`;
+const ts5 = (s: number) => `2026-06-15T15:00:${String(s).padStart(2, '0')}.000Z`;
 
 const CALL_A = 'call_AAA|fc_aaa';
 const CALL_B = 'call_BBB|fc_bbb';
@@ -414,5 +415,174 @@ describe('pi compaction markers', () => {
       'assistant',
     ]);
     expect(JSON.stringify(detail.thread)).not.toContain('a branch digest');
+  });
+});
+
+interface NestedSpawn {
+  call: string;
+  task: string;
+  runId?: string;
+}
+
+function writeNestedPiSession(file: string, id: string, prompt: string, spawns: NestedSpawn[] = []): void {
+  mkdirSync(dirname(file), { recursive: true });
+  writeFileSync(
+    file,
+    jsonl([
+      { type: 'session', version: 3, id, timestamp: ts5(0), cwd: '/tmp/piproj' },
+      { type: 'message', id: 'u1', parentId: null, timestamp: ts5(1), message: { role: 'user', content: [{ type: 'text', text: prompt }] } },
+      { type: 'message', id: 'a1', parentId: 'u1', timestamp: ts5(2), message: {
+        role: 'assistant', model: 'gpt-5.4-mini', provider: 'openai-codex',
+        content: [
+          { type: 'text', text: `spoken by ${id}` },
+          ...spawns.map((s) => ({ type: 'toolCall', id: s.call, name: 'subagent', arguments: { agent: 'scout', task: s.task } })),
+        ],
+        usage: { input: 1000, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 1000 },
+      } },
+      ...spawns
+        .filter((s) => s.runId)
+        .map((s, i) => ({ type: 'message', id: `tr${i}`, parentId: 'a1', timestamp: ts5(9), message: { role: 'toolResult', toolCallId: s.call, toolName: 'subagent', content: [{ type: 'text', text: 'done' }], details: { mode: 'single', runId: s.runId, results: [{ agent: 'scout', task: s.task }] } } })),
+    ]),
+  );
+}
+
+type Run = { agentId: string; parentAgentId?: string; toolUseId?: string };
+const linksOf = (runs: Run[]) =>
+  Object.fromEntries(runs.map((r) => [r.agentId, { parent: r.parentAgentId, call: r.toolUseId }]));
+
+describe('pi nested subagents', () => {
+  const NEST = 'nest-root-file';
+  const LEDGE = 'Survey the ledge';
+
+  beforeAll(async () => {
+    const dir = join(piDir, '--tmp-piproj--');
+    const run = (parent: string, runId: string, index = 0) =>
+      join(parent.replace(/\.jsonl$/, ''), runId, `run-${index}`, 'session.jsonl');
+
+    const root = join(dir, `${NEST}.jsonl`);
+    const east = run(root, 'runE');
+    const west = run(root, 'runW');
+    const eastLedge = run(east, 'runEL');
+    writeNestedPiSession(root, 'pi-nest-root', 'explore both wings', [
+      { call: 'call-east', task: 'Explore the east wing', runId: 'runE' },
+      { call: 'call-west', task: 'Explore the west wing', runId: 'runW' },
+      { call: 'call-root-ledge', task: LEDGE, runId: 'runRL' },
+    ]);
+    writeNestedPiSession(east, 'pi-nest-east', 'Explore the east wing', [{ call: 'call-east-ledge', task: LEDGE, runId: 'runEL' }]);
+    writeNestedPiSession(west, 'pi-nest-west', 'Explore the west wing', [{ call: 'call-west-ledge', task: LEDGE, runId: 'runWL' }]);
+    writeNestedPiSession(run(root, 'runRL'), 'pi-nest-root-ledge', LEDGE);
+    writeNestedPiSession(run(west, 'runWL'), 'pi-nest-west-ledge', LEDGE);
+    writeNestedPiSession(eastLedge, 'pi-nest-east-ledge', LEDGE, [{ call: 'call-drop', task: 'Measure the drop', runId: 'runD' }]);
+    writeNestedPiSession(run(eastLedge, 'runD'), 'pi-nest-drop', 'Measure the drop');
+
+    const crashRoot = join(dir, 'crash-root-file.jsonl');
+    const crashRun = run(crashRoot, 'runC');
+    writeNestedPiSession(crashRoot, 'pi-crash-root', 'descend the shaft', [{ call: 'call-lost', task: 'Descend first' }]);
+    writeNestedPiSession(crashRun, 'pi-crash-run', 'Descend first', [{ call: 'call-rope', task: 'Check the rope', runId: 'runR' }]);
+    writeNestedPiSession(run(crashRun, 'runR'), 'pi-crash-nested', 'Check the rope');
+
+    const hollowRoot = join(dir, 'hollow-root-file.jsonl');
+    const hollowRun = run(hollowRoot, 'runH');
+    writeFileSync(hollowRoot, jsonl([{ type: 'session', version: 3, id: 'pi-hollow-root', timestamp: ts5(0), cwd: '/tmp/piproj' }]));
+    writeNestedPiSession(hollowRun, 'pi-hollow-run', 'echo in the hollow', [{ call: 'call-echo', task: 'Trace the echo', runId: 'runT' }]);
+    writeNestedPiSession(run(hollowRun, 'runT'), 'pi-hollow-nested', 'Trace the echo');
+
+    const openRoot = join(dir, 'open-root-file.jsonl');
+    const openMid = run(openRoot, 'runM');
+    writeNestedPiSession(openRoot, 'pi-open-root', 'light the lanterns', [{ call: 'call-mid', task: 'Light them all', runId: 'runM' }]);
+    writeNestedPiSession(openMid, 'pi-open-mid', 'Light them all', [{ call: 'call-pending', task: 'Light the last one' }]);
+    writeNestedPiSession(run(openMid, 'runP'), 'pi-open-nested', 'Light the last one');
+
+    const parRoot = join(dir, 'par-root-file.jsonl');
+    const parMid = run(parRoot, 'runM');
+    const tasks = [{ agent: 'scout', task: 'Sound the north well' }, { agent: 'digger', task: 'Sound the south well' }];
+    writeNestedPiSession(parRoot, 'pi-par-root', 'sound the wells', [{ call: 'call-mid', task: 'Sound both wells', runId: 'runM' }]);
+    writeNestedPiSession(parMid, 'pi-par-mid', 'Sound both wells');
+    appendFileSync(
+      parMid,
+      jsonl([
+        { type: 'message', id: 'a2', parentId: 'a1', timestamp: ts5(10), message: {
+          role: 'assistant', model: 'gpt-5.4-mini', provider: 'openai-codex',
+          content: [{ type: 'toolCall', id: 'call-par', name: 'subagent', arguments: { tasks } }],
+        } },
+        { type: 'message', id: 'tr9', parentId: 'a2', timestamp: ts5(20), message: { role: 'toolResult', toolCallId: 'call-par', toolName: 'subagent', content: [{ type: 'text', text: 'done' }], details: { mode: 'parallel', runId: 'runPar', results: tasks } } },
+      ]),
+    );
+    writeNestedPiSession(run(parMid, 'runPar', 0), 'pi-par-north', 'Sound the north well');
+    writeNestedPiSession(run(parMid, 'runPar', 1), 'pi-par-south', 'Sound the south well');
+
+    const { reindex } = await import('../src/data/index.js');
+    await reindex();
+  });
+
+  it('indexes runs at every depth under the root session, with their tokens and cost', async () => {
+    const sessions = (await get('/api/sessions')).json();
+    const ids = sessions.map((s: { id: string }) => s.id).filter((id: string) => /^pi-(nest|crash|hollow|open|par)-/.test(id));
+    expect(ids.sort()).toEqual(['pi-crash-root', 'pi-hollow-root', 'pi-nest-root', 'pi-open-root', 'pi-par-root']);
+
+    const root = sessions.find((s: { id: string }) => s.id === 'pi-nest-root');
+    expect(root.totalTokens).toBe(7000);
+    expect(root.totalCostUsd).toBeCloseTo(0.00525, 6);
+
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT session_id, is_sidechain, count(DISTINCT file_path) AS files
+         FROM events WHERE file_path LIKE '%${NEST}%' GROUP BY ALL ORDER BY is_sidechain`,
+    );
+    expect(rows.map((r) => ({ ...r, files: Number(r.files) }))).toEqual([
+      { session_id: 'pi-nest-root', is_sidechain: false, files: 1 },
+      { session_id: 'pi-nest-root', is_sidechain: true, files: 6 },
+    ]);
+  });
+
+  it('links each run to the call in its own parent, even when descriptions repeat', async () => {
+    const detail = (await get('/api/sessions/pi-nest-root')).json();
+    expect(detail.subagents).toHaveLength(6);
+    expect(linksOf(detail.subagents)).toEqual({
+      'pi-nest-east': { parent: undefined, call: 'call-east' },
+      'pi-nest-west': { parent: undefined, call: 'call-west' },
+      'pi-nest-root-ledge': { parent: undefined, call: 'call-root-ledge' },
+      'pi-nest-east-ledge': { parent: 'pi-nest-east', call: 'call-east-ledge' },
+      'pi-nest-west-ledge': { parent: 'pi-nest-west', call: 'call-west-ledge' },
+      'pi-nest-drop': { parent: 'pi-nest-east-ledge', call: 'call-drop' },
+    });
+  });
+
+  it('links a nested run whose parent never got its own spawn result', async () => {
+    const detail = (await get('/api/sessions/pi-crash-root')).json();
+    expect(detail.meta.totalTokens).toBe(3000);
+    expect(detail.subagents).toHaveLength(2);
+    expect(linksOf(detail.subagents)).toEqual({
+      'pi-crash-run': { parent: undefined, call: undefined },
+      'pi-crash-nested': { parent: 'pi-crash-run', call: 'call-rope' },
+    });
+  });
+
+  it('keeps the parent of a nested run whose spawning call is still open', async () => {
+    const detail = (await get('/api/sessions/pi-open-root')).json();
+    expect(detail.subagents).toHaveLength(2);
+    expect(linksOf(detail.subagents)).toEqual({
+      'pi-open-mid': { parent: undefined, call: 'call-mid' },
+      'pi-open-nested': { parent: 'pi-open-mid', call: undefined },
+    });
+  });
+
+  it('gives every nested run of a parallel call the parent that made the call', async () => {
+    const detail = (await get('/api/sessions/pi-par-root')).json();
+    expect(detail.subagents).toHaveLength(3);
+    const byId = new Map<string, object>(detail.subagents.map((r: Run) => [r.agentId, r]));
+    expect(byId.get('pi-par-mid')).not.toHaveProperty('parentAgentId');
+    expect(byId.get('pi-par-north')).toMatchObject({ parentAgentId: 'pi-par-mid', agentType: 'scout', description: 'Sound the north well' });
+    expect(byId.get('pi-par-south')).toMatchObject({ parentAgentId: 'pi-par-mid', agentType: 'digger', description: 'Sound the south well' });
+  });
+
+  it('keeps a nested run out of the main thread when its parent stands in for an empty root', async () => {
+    const detail = (await get('/api/sessions/pi-hollow-root')).json();
+    const main = JSON.stringify(detail.thread);
+    expect(main).toContain('spoken by pi-hollow-run');
+    expect(main).not.toContain('spoken by pi-hollow-nested');
+    expect(linksOf(detail.subagents)).toEqual({
+      'pi-hollow-nested': { parent: undefined, call: 'call-echo' },
+    });
   });
 });
