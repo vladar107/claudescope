@@ -1,0 +1,364 @@
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { FastifyInstance } from 'fastify';
+import type { DuckDBConnection } from '@duckdb/node-api';
+import { jsonl } from './helpers.js';
+
+const work = mkdtempSync(join(tmpdir(), 'claudescope-codexforks-'));
+const codexDir = join(work, 'codex');
+
+process.env.CODEX_SESSIONS_DIR = codexDir;
+process.env.DUCKDB_PATH = join(work, 'index.duckdb');
+process.env.CLAUDESCOPE_HOME = join(work, 'home');
+
+type Rec = { type: string; payload: Record<string, unknown> };
+interface Thread {
+  id: string;
+  at: number;
+  cwd: string;
+  history: Rec[];
+  total: { input: number; cached: number; output: number };
+}
+
+const v7 = (n: number): string => `019c0000-${String(n).padStart(4, '0')}-7000-8000-000000000000`;
+const v4 = (n: number): string => `${String(n).padStart(8, '0')}-0000-4000-8000-000000000000`;
+const stamp = (sec: number): string => new Date(Date.UTC(2026, 0, 1, 10, 0, sec)).toISOString();
+
+const item = (payload: Record<string, unknown>): Rec => ({ type: 'response_item', payload });
+const user = (text: string): Rec => item({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] });
+const reply = (text: string): Rec => item({ type: 'message', role: 'assistant', content: [{ type: 'output_text', text }] });
+const shell = (call_id: string): Rec => item({ type: 'function_call', name: 'exec_command', arguments: '{"cmd":"ls"}', call_id });
+const shellOut = (call_id: string, exit: number): Rec =>
+  item({ type: 'function_call_output', call_id, output: `Chunk ID: a1\nWall time: 0.1 seconds\nProcess exited with code ${exit}\nOutput:\nx` });
+const patch = (call_id: string, file: string): Rec =>
+  item({ type: 'custom_tool_call', name: 'apply_patch', call_id, input: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch` });
+const patchOut = (call_id: string): Rec => item({ type: 'custom_tool_call_output', call_id, output: 'Done!' });
+const turnStart = (turn_id: string, cwd: string): Rec[] => [
+  { type: 'event_msg', payload: { type: 'task_started', turn_id } },
+  { type: 'turn_context', payload: { turn_id, model: 'gpt-5.4', cwd } },
+];
+
+const tokens = (...sizes: number[]): number => sizes.reduce((acc, k) => acc + 1010 * k, 0);
+const cost = (...sizes: number[]): number =>
+  sizes.reduce((acc, k) => acc + (900 * k * 2.5 + 100 * k * 0.25 + 10 * k * 15) / 1e6, 0);
+
+const usagePayload = (u: Thread['total']) => ({
+  input_tokens: u.input,
+  cached_input_tokens: u.cached,
+  output_tokens: u.output,
+  total_tokens: u.input + u.output,
+});
+
+function billed(t: Thread, size: number): Rec {
+  const last = { input: 1000 * size, cached: 100 * size, output: 10 * size };
+  t.total = {
+    input: t.total.input + last.input,
+    cached: t.total.cached + last.cached,
+    output: t.total.output + last.output,
+  };
+  return {
+    type: 'event_msg',
+    payload: { type: 'token_count', info: { total_token_usage: usagePayload(t.total), last_token_usage: usagePayload(last) } },
+  };
+}
+
+const meta = (id: string, cwd: string, extra: Record<string, unknown> = {}): Rec => ({
+  type: 'session_meta',
+  payload: { id, cwd, model_provider: 'openai', ...extra },
+});
+
+function thread(id: string, at: number, cwd: string): Thread {
+  return { id, at, cwd, history: [meta(id, cwd)], total: { input: 0, cached: 0, output: 0 } };
+}
+
+const own = new Map<Thread, Rec[]>();
+function add(t: Thread, ...records: Rec[]): void {
+  own.set(t, [...(own.get(t) ?? []), ...records]);
+}
+
+function fork(parent: Thread, id: string, at: number, extra: Record<string, unknown> = {}): Thread {
+  return {
+    id,
+    at,
+    cwd: parent.cwd,
+    history: [meta(id, parent.cwd, { forked_from_id: parent.id, ...extra }), ...parent.history, ...(own.get(parent) ?? [])],
+    total: { ...parent.total },
+  };
+}
+
+// The leading prefix sets the path order: a lower one sorts first.
+function save(t: Thread, prefix: string): void {
+  const dir = join(codexDir, '2026', '01', '01');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(
+    join(dir, `rollout-${prefix}-${t.id}.jsonl`),
+    jsonl([
+      ...t.history.map((r) => ({ timestamp: stamp(t.at), ...r })),
+      ...(own.get(t) ?? []).map((r, i) => ({ timestamp: stamp(t.at + 1 + i), ...r })),
+    ]),
+  );
+}
+
+const MAIN_CWD = '/tmp/cxfork-main';
+const EDITED = `${MAIN_CWD}/app.ts`;
+const root = thread(v7(100), 0, MAIN_CWD);
+add(
+  root,
+  ...turnStart(v7(110), MAIN_CWD),
+  user('first question'),
+  shell('call_ok'), billed(root, 1), shellOut('call_ok', 0),
+  shell('call_bad'), billed(root, 2), shellOut('call_bad', 1),
+  patch('call_edit', EDITED), billed(root, 3), patchOut('call_edit'),
+  reply('first answer'), billed(root, 4),
+  ...turnStart(v7(120), MAIN_CWD),
+  user('second question'),
+  reply('second answer'), billed(root, 5),
+);
+const child = fork(root, v7(200), 100);
+add(
+  child,
+  ...turnStart(v7(210), MAIN_CWD),
+  user('fork question'),
+  shell('call_fork'), billed(child, 6), shellOut('call_fork', 1),
+  reply('fork answer'), billed(child, 7),
+);
+const grandchild = fork(child, v7(300), 200);
+add(grandchild, ...turnStart(v7(310), MAIN_CWD), user('deep question'), reply('deep answer'), billed(grandchild, 8));
+
+const SUB_CWD = '/tmp/cxfork-sub';
+const spawner = thread(v7(400), 0, SUB_CWD);
+add(
+  spawner,
+  ...turnStart(v7(410), SUB_CWD),
+  user('delegate this'),
+  shell('call_sub'), billed(spawner, 1), shellOut('call_sub', 1),
+  reply('spawner answer'), billed(spawner, 2),
+);
+const subagent = fork(spawner, v7(450), 100, {
+  thread_source: 'subagent',
+  source: { subagent: { thread_spawn: { parent_thread_id: spawner.id, depth: 1, agent_role: 'worker' } } },
+});
+add(subagent, ...turnStart(v7(460), SUB_CWD), reply('subagent answer'), billed(subagent, 3));
+
+const missing = thread(v7(500), 0, '/tmp/cxfork-orphan');
+add(
+  missing,
+  ...turnStart(v7(510), missing.cwd),
+  user('lost question'),
+  shell('call_lost'), billed(missing, 1), shellOut('call_lost', 0),
+  reply('lost answer'), billed(missing, 2),
+);
+const orphans = [600, 620].map((n, i) => {
+  const t = fork(missing, v7(n), 100 * (i + 1));
+  add(t, ...turnStart(v7(n + 1), t.cwd), user('orphan question'), reply('orphan answer'), billed(t, 10));
+  return t;
+});
+
+const pending = thread(v7(700), 0, '/tmp/cxfork-boundary');
+add(
+  pending,
+  ...turnStart(v7(710), pending.cwd),
+  user('answered'), reply('parent answer'), billed(pending, 1),
+  ...turnStart(v7(720), pending.cwd),
+  user('unanswered parent question'),
+);
+const boundary = fork(pending, v7(800), 100);
+add(boundary, ...turnStart(v7(810), pending.cwd), user('own question'), reply('own answer'), billed(boundary, 2));
+
+// Forked while a call is running: the copy has the call but not its usage record.
+const running = thread(v7(850), 0, '/tmp/cxfork-midturn');
+add(running, ...turnStart(v7(851), running.cwd), user('edit it'), patch('call_mid', `${running.cwd}/mid.ts`));
+const midTurn = fork(running, v7(860), 100);
+add(midTurn, ...turnStart(v7(861), running.cwd), user('own mid question'), reply('own mid answer'), billed(midTurn, 2));
+add(running, billed(running, 1), patchOut('call_mid'));
+
+const long = thread(v7(900), 0, '/tmp/cxfork-compact');
+add(long, ...turnStart(v7(910), long.cwd), user('long question'), reply('long answer'), billed(long, 1));
+const compacting = fork(long, v7(1000), 100);
+add(
+  compacting,
+  ...turnStart(v7(1010), long.cwd),
+  billed(compacting, 2),
+  { type: 'compacted', payload: { message: 'summary' } },
+  user('question after compaction'), reply('answer after compaction'), billed(compacting, 3),
+);
+
+const legacy = thread(v4(1), 0, '/tmp/cxfork-legacy');
+add(legacy, ...turnStart(v4(2), legacy.cwd), user('legacy question'), shell('call_v4'), billed(legacy, 1), shellOut('call_v4', 0));
+const legacyFork = fork(legacy, v4(3), 100);
+add(legacyFork, ...turnStart(v4(4), legacy.cwd), user('legacy fork question'), reply('legacy fork answer'), billed(legacyFork, 2));
+
+const unrelated = [1100, 1200].map((n) => {
+  const t = thread(v7(n), n, '/tmp/cxfork-unrelated');
+  add(t, ...turnStart('1', t.cwd), user('hello'), reply('hi'), billed(t, 1));
+  return t;
+});
+
+let app: FastifyInstance;
+let conn: DuckDBConnection;
+let closeConnection: () => Promise<void>;
+let reindex: () => Promise<unknown>;
+let queryRows: (c: DuckDBConnection, sql: string) => Promise<Record<string, unknown>[]>;
+let projectIdFromCwd: (cwd: string) => string;
+
+beforeAll(async () => {
+  save(root, '9');
+  save(child, '5');
+  save(grandchild, '1');
+  save(spawner, '9');
+  save(subagent, '1');
+  for (const t of [...orphans, boundary, midTurn, compacting, legacyFork]) save(t, '1');
+  for (const t of [pending, running, long, legacy, ...unrelated]) save(t, '9');
+
+  const Fastify = (await import('fastify')).default;
+  const { registerRoutes } = await import('../src/routes/index.js');
+  const db = await import('../src/db/duckdb.js');
+  ({ reindex } = await import('../src/data/index.js'));
+  ({ projectIdFromCwd } = await import('../src/data/project-id.js'));
+  closeConnection = db.closeConnection;
+  queryRows = db.queryRows as typeof queryRows;
+
+  app = Fastify();
+  await registerRoutes(app);
+  await reindex();
+  await app.ready();
+  conn = await db.getConnection();
+});
+
+afterAll(async () => {
+  await app?.close();
+  await closeConnection?.();
+  rmSync(work, { recursive: true, force: true });
+});
+
+const get = async (url: string) => (await app.inject({ method: 'GET', url })).json();
+
+interface Counts {
+  id: string;
+  totalTokens: number;
+  totalCostUsd: number;
+  toolCallCount: number;
+}
+async function counts(t: Thread): Promise<Counts> {
+  const all = (await get('/api/sessions?limit=500')) as Counts[];
+  return all.find((s) => s.id === t.id)!;
+}
+
+const events = (t: Thread, where = 'TRUE') =>
+  queryRows(
+    conn,
+    `SELECT text_content AS text, is_sidechain, usage_canonical, forked_from_session_id AS origin
+     FROM events WHERE session_id = '${t.id}' AND ${where} ORDER BY is_sidechain, ts, uuid`,
+  );
+
+describe('codex fork and fork of a fork', () => {
+  it('credits copied usage, cost and tool calls to the oldest thread, whose file sorts last', async () => {
+    const [a, b, c] = [await counts(root), await counts(child), await counts(grandchild)];
+    expect([a.totalTokens, b.totalTokens, c.totalTokens]).toEqual([tokens(1, 2, 3, 4, 5), tokens(6, 7), tokens(8)]);
+    expect([a.toolCallCount, b.toolCallCount, c.toolCallCount]).toEqual([3, 1, 0]);
+    expect(a.totalCostUsd).toBeCloseTo(cost(1, 2, 3, 4, 5), 10);
+    expect(b.totalCostUsd).toBeCloseTo(cost(6, 7), 10);
+    expect(c.totalCostUsd).toBeCloseTo(cost(8), 10);
+  });
+
+  it('counts responses, tool calls and tool errors once on every analytics route', async () => {
+    const q = `?project=${projectIdFromCwd(MAIN_CWD)}`;
+    const codex = (rows: { connectorId: string }[]) => rows.find((r) => r.connectorId === 'codex');
+
+    const { totals } = await get(`/api/analytics${q}`);
+    expect(totals).toMatchObject({ totalTokens: tokens(1, 2, 3, 4, 5, 6, 7, 8), messageCount: 8 });
+    expect(codex((await get(`/api/analytics/agents${q}`)).rows)).toMatchObject({ responses: 8, toolCalls: 4, toolErrors: 2 });
+    expect(codex((await get(`/api/analytics/errors${q}`)).rows)).toMatchObject({ toolCalls: 4, toolErrors: 2 });
+
+    const tools = (await get(`/api/analytics/tools${q}`)).rows as { count: number }[];
+    expect(tools.reduce((acc, r) => acc + r.count, 0)).toBe(4);
+
+    const perSession = (await get(`/api/analytics/sessions${q}`)).rows as { sessionId: string; responses: number }[];
+    const responses = new Map(perSession.map((r) => [r.sessionId, r.responses]));
+    expect([root, child, grandchild].map((t) => responses.get(t.id))).toEqual([5, 2, 1]);
+  });
+
+  it('elects the original edit when the copies also carry usage and turn ids', async () => {
+    const rows = await queryRows(conn, `SELECT session_id, edit_canonical FROM file_edits WHERE file_path = '${EDITED}'`);
+    expect(rows).toHaveLength(3);
+    expect(rows.filter((r) => r.edit_canonical).map((r) => r.session_id)).toEqual([root.id]);
+  });
+});
+
+describe('forked-context subagent', () => {
+  it('counts the replayed parent records once inside the root session', async () => {
+    expect(await counts(spawner)).toMatchObject({ totalTokens: tokens(1, 2, 3), toolCallCount: 1 });
+    expect(await counts(subagent)).toBeUndefined();
+    const { rows } = await get(`/api/analytics/agents?project=${projectIdFromCwd(SUB_CWD)}`);
+    expect(rows).toEqual([expect.objectContaining({ connectorId: 'codex', responses: 3, toolCalls: 1, toolErrors: 1 })]);
+  });
+
+  it('keeps its first reply apart from the copied reply before it', async () => {
+    const rows = await events(spawner, `is_sidechain AND text_content != '' AND type = 'assistant'`);
+    expect(rows.map((r) => [r.text, r.origin, r.usage_canonical])).toEqual([
+      ['spawner answer', spawner.id, false],
+      ['subagent answer', null, true],
+    ]);
+  });
+});
+
+describe('copied and own content at the fork point', () => {
+  it('keeps an own question apart from a copied unanswered one', async () => {
+    const rows = await events(boundary, `type = 'user'`);
+    expect(rows.map((r) => [r.text, r.origin])).toEqual([
+      ['answered', pending.id],
+      ['unanswered parent question', pending.id],
+      ['own question', null],
+    ]);
+  });
+
+  it('counts a call copied before its usage was recorded only for the original', async () => {
+    const q = `?project=${projectIdFromCwd(running.cwd)}`;
+    expect((await get(`/api/analytics/agents${q}`)).rows).toEqual([
+      expect.objectContaining({ connectorId: 'codex', responses: 2, toolCalls: 1 }),
+    ]);
+    const edits = await queryRows(
+      conn,
+      `SELECT session_id, edit_canonical FROM file_edits WHERE file_path = '${running.cwd}/mid.ts'`,
+    );
+    expect(edits).toHaveLength(2);
+    expect(edits.filter((r) => r.edit_canonical).map((r) => r.session_id)).toEqual([running.id]);
+  });
+
+  it('counts the usage of a compaction that opens the first own turn', async () => {
+    expect((await counts(long)).totalTokens).toBe(tokens(1));
+    expect((await counts(compacting)).totalTokens).toBe(tokens(2, 3));
+  });
+});
+
+describe('rollouts without UUIDv7 ids', () => {
+  it('counts a fork as normal and marks nothing copied', async () => {
+    expect(await events(legacyFork, 'forked_from_session_id IS NOT NULL')).toEqual([]);
+    expect(await counts(legacy)).toMatchObject({ totalTokens: tokens(1), toolCallCount: 1 });
+    expect(await counts(legacyFork)).toMatchObject({ totalTokens: tokens(1, 2), toolCallCount: 1 });
+  });
+
+  it('counts unrelated sessions that share a turn id and a running total', async () => {
+    for (const t of unrelated) expect((await counts(t)).totalTokens).toBe(tokens(1));
+  });
+});
+
+describe('forks whose original is missing', () => {
+  it('counts the copied usage once across both, then hands it to the original when it appears', async () => {
+    const copied = async () => {
+      const found = await Promise.all(orphans.map(counts));
+      return {
+        tokens: found.map((s) => s.totalTokens - tokens(10)).sort((a, b) => a - b),
+        toolCalls: found.map((s) => s.toolCallCount),
+      };
+    };
+    expect(await copied()).toEqual({ tokens: [0, tokens(1, 2)], toolCalls: [0, 0] });
+
+    save(missing, '9');
+    await reindex();
+    expect(await copied()).toEqual({ tokens: [0, 0], toolCalls: [0, 0] });
+    expect(await counts(missing)).toMatchObject({ totalTokens: tokens(1, 2), toolCallCount: 1 });
+  });
+});

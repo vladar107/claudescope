@@ -40,6 +40,9 @@ export interface CodexSession {
   events: CodexEvent[];
   spawnedAgents: Map<string, { description: string; agentType: string; toolUseId: string }>;
   nestedMcpCalls: Map<string, string[]>;
+  forkedFrom: string | null;
+  copiedUuids: Set<string>;
+  usageIds: Map<unknown, string>;
 }
 
 interface CodexUsage {
@@ -197,6 +200,36 @@ function repeatsPreviousTotal(info: Record<string, unknown> | null, prev: { tota
   return repeated;
 }
 
+const UUID_V7 = /^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+
+function turnIdOf(line: CodexLine): string {
+  const pl = line.payload ?? {};
+  const startsTurn = line.type === 'turn_context' || (line.type === 'event_msg' && pl.type === 'task_started');
+  return startsTurn ? str(pl.turn_id) : '';
+}
+
+// A fork rewrites the copied records' timestamps but keeps their turn ids. Both ids are
+// UUIDv7, so a turn older than the fork's own thread id was copied.
+function copiedPrefixLength(lines: CodexLine[], meta: Record<string, unknown>): number {
+  const threadId = str(meta.id);
+  if (!str(meta.forked_from_id) || !UUID_V7.test(threadId)) return 0;
+  let copiedTurns = false;
+  for (const [i, line] of lines.entries()) {
+    const turnId = turnIdOf(line);
+    if (!UUID_V7.test(turnId)) continue;
+    if (turnId > threadId) return i;
+    copiedTurns = true;
+  }
+  return copiedTurns ? lines.length : 0;
+}
+
+// Copies keep both the turn id and the running total, so they share the original's key.
+// Other id shapes (`rollout-2`) repeat across unrelated sessions.
+function usageId(turnId: string, info: Record<string, unknown> | null): string | null {
+  const total = rec(info?.total_token_usage).total_tokens;
+  return UUID_V7.test(turnId) && typeof total === 'number' ? `${turnId}:${total}` : null;
+}
+
 interface ParentModelPoint {
   ts: string;
   model: string;
@@ -274,8 +307,11 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
   const rows: CanonicalRow[] = [];
   let model = '';
   let seq = 0;
+  let turnId = '';
+  const copiedLength = copiedPrefixLength(lines, meta);
   const lastTotal = { total: null as string | null };
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
+    turnId = turnIdOf(line) || turnId;
     if (line.type === 'turn_context') {
       model = str((line.payload ?? {}).model) || model;
       continue;
@@ -316,6 +352,8 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
       skill_names: '',
       subagent_names: '',
       text_content: '',
+      message_id: usageId(turnId, info),
+      forked_from_session_id: i < copiedLength ? str(meta.forked_from_id) : null,
     });
   }
   return rows;
@@ -687,6 +725,12 @@ export function parseRollout(path: string): CodexSession | null {
   const execByCell = new Map<string, string>();
   const cellByWait = new Map<string, string>();
   const nestedMcpCalls = new Map<string, string[]>();
+  const copiedLength = copiedPrefixLength(lines, meta);
+  const copiedUuids = new Set<string>();
+  const usageIds = new Map<unknown, string>();
+  let copying = copiedLength > 0;
+  let ownUsage: CodexUsage | null = null;
+  let turnId = '';
 
   let side: 'assistant' | 'user' | null = null;
   let blocks: ContentBlock[] = [];
@@ -701,6 +745,7 @@ export function parseRollout(path: string): CodexSession | null {
       return;
     }
     const uuid = `${sessionId}-${seq++}`;
+    if (copying) copiedUuids.add(uuid);
     const base = { uuid, parentUuid: prevUuid, sessionId, timestamp: turnTs, cwd, isSidechain };
     if (side === 'assistant') {
       const usage: MessageUsage = usageRef.current ?? zeroUsage();
@@ -726,11 +771,22 @@ export function parseRollout(path: string): CodexSession | null {
     if (!side) {
       side = next;
       turnTs = ts || turnTs;
-      if (next === 'assistant') usageRef.current = zeroUsage();
+      if (next === 'assistant') {
+        usageRef.current = ownUsage ?? zeroUsage();
+        ownUsage = null;
+      }
     }
   };
 
-  for (const line of lines) {
+  for (const [i, line] of lines.entries()) {
+    if (copying && i === copiedLength) {
+      flush();
+      // Usage recorded before the fork's first own reply belongs to that reply.
+      ownUsage = zeroUsage();
+      usageRef.current = ownUsage;
+      copying = false;
+    }
+    turnId = turnIdOf(line) || turnId;
     const ts = str(line.timestamp);
     const pl = line.payload ?? {};
 
@@ -758,6 +814,8 @@ export function parseRollout(path: string): CodexSession | null {
         acc.output_tokens += num(last.output_tokens);
         acc.cache_read_input_tokens += cached;
         acc.speed = serviceTier === 'priority' ? 'fast' : undefined;
+        const id = usageId(turnId, info);
+        if (id && !usageIds.has(acc)) usageIds.set(acc, id);
       }
       continue;
     }
@@ -970,6 +1028,9 @@ export function parseRollout(path: string): CodexSession | null {
     events,
     spawnedAgents,
     nestedMcpCalls,
+    forkedFrom: str(meta.forked_from_id) || null,
+    copiedUuids,
+    usageIds,
   };
 }
 
@@ -1024,6 +1085,8 @@ export function toCanonicalRows(session: CodexSession, filePath: string): Canoni
       skill_names: skillNamesCsv(arr),
       subagent_names: subagentNamesCsv(arr),
       text_content: text,
+      message_id: session.usageIds.get(usage) ?? null,
+      forked_from_session_id: session.copiedUuids.has(e.uuid) ? session.forkedFrom : null,
     };
   });
 }

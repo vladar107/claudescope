@@ -210,6 +210,13 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   per file. Dynamic/ambiguous wrappers stay raw, and rejected or unconfirmed
   patches demote back to raw calls so Files changed never reports edits that did
   not happen.
+- **Codex forks** — a `codex fork` rollout replays the parent's records under
+  new timestamps with no boundary marker. Turn ids are copied verbatim and are
+  UUIDv7 like the thread id, so records before the first turn id newer than the
+  fork's own thread id are copies (`copiedPrefixLength`): they get
+  `forked_from_session_id`. Usage rows get a `message_id` of turn id + running
+  total. Never tell copies from originals by timestamp. Forks without UUIDv7
+  turn ids stay unmarked. `file_edits` still elects Codex copies by call id.
 - **Claude Code subagent correlation** — prefer direct connector linkage when
   available, then metadata-backed description/type matching. If sibling metadata
   is absent or drifted, the shared parser may fall back to an exact full match

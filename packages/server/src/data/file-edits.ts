@@ -69,9 +69,9 @@ export async function refreshFileEdits(
 }
 
 // Forks can change tool IDs while preserving the billed message ID and edit order.
-// Connectors with fork-stable call ids give copies new uuids and no message ID, so the
-// call id keys them, ranked within the source file in case a provider reuses one; a copy
-// is written after its original, so the earliest wins.
+// Connectors with fork-stable call ids give copies new uuids, so the call id keys them,
+// ranked within the source file in case a provider reuses one; a copy is written after
+// its original, so the earliest wins.
 export async function electCanonicalEdits(conn: DuckDBConnection): Promise<void> {
   const stableIds = connectorsWithForkStableToolUseIds().map(sqlString).join(', ');
   await conn.run(`UPDATE file_edits SET edit_canonical = TRUE`);
@@ -96,7 +96,9 @@ export async function electCanonicalEdits(conn: DuckDBConnection): Promise<void>
         FROM (
           SELECT fe.session_id, fe.uuid, fe.tool_use_id, fe.file_path, fe.ts,
                  COALESCE(bool_or(e.forked_from_session_id IS NOT NULL), FALSE) AS forked,
-                 max(e.message_id) AS message_id,
+                 max(e.message_id) FILTER (
+                   WHERE NOT COALESCE(f.connector_id IN (${stableIds || 'NULL'}), FALSE)
+                 ) AS message_id,
                  max(e.file_path) AS source_file,
                  COALESCE(bool_or(f.connector_id IN (${stableIds || 'NULL'})), FALSE) AS stable_ids
           FROM file_edits fe
