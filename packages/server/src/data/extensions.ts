@@ -5,10 +5,13 @@ import type {
   InstalledHook,
   InstalledMcpServer,
   InstalledPlugin,
+  ProjectRef,
 } from '@claudescope/shared';
+import { existsSync } from 'node:fs';
 import { connectors, detectedConnectors } from '../connectors/registry.js';
 import type { AgentConnector } from '../connectors/types.js';
 import { contractHome } from '../util/paths.js';
+import { projectCwdFromCwd } from './project-id.js';
 
 export interface ConnectorExtensions {
   connectorId: string;
@@ -36,13 +39,44 @@ function safeList<T>(c: AgentConnector, kind: string, read: (() => T[]) | undefi
   }
 }
 
-export function collectInstalledExtensions(): ConnectorExtensions[] {
-  return connectors.map((c) => ({
-    connectorId: c.id,
-    mcpServers: safeList(c, 'mcpServers', c.mcpServers?.bind(c)),
-    hooks: safeList(c, 'hooks', c.hooks?.bind(c)),
-    plugins: safeList(c, 'plugins', c.plugins?.bind(c)),
-  }));
+function mcpWithProjects(
+  c: AgentConnector,
+  home: InstalledMcpServer[] | null,
+  installed: boolean,
+  projects: ProjectRef[],
+): InstalledMcpServer[] | null {
+  const read = c.projectMcpServers?.bind(c);
+  // An agent that is not installed must not appear because a repository holds a file it would read.
+  if (!read || !installed) return home;
+  // With the home directory itself indexed as a project, its "in-repo" file is the agent's home config.
+  const homeFiles = new Set((home ?? []).map((s) => s.sourcePath));
+  const inRepo = projects
+    .flatMap((p) => safeList(c, 'projectMcpServers', () => read(p.cwd)) ?? [])
+    .filter((s) => !homeFiles.has(s.sourcePath));
+  return [...(home ?? []), ...inRepo];
+}
+
+function withProjectRef(server: InstalledMcpServer, byCwd: Map<string, ProjectRef>): InstalledMcpServer {
+  const ref = server.project ? byCwd.get(projectCwdFromCwd(server.project)) : undefined;
+  return ref ? { ...server, projectRef: { ...ref, cwd: contractHome(ref.cwd) } } : server;
+}
+
+export function collectInstalledExtensions(projects: ProjectRef[] = []): ConnectorExtensions[] {
+  const byCwd = new Map(projects.map((p) => [p.cwd, p]));
+  return connectors.map((c) => {
+    const home = safeList(c, 'mcpServers', c.mcpServers?.bind(c));
+    const hooks = safeList(c, 'hooks', c.hooks?.bind(c));
+    const plugins = safeList(c, 'plugins', c.plugins?.bind(c));
+    const installed =
+      existsSync(c.sourceDir) || (home?.length ?? 0) + (hooks?.length ?? 0) + (plugins?.length ?? 0) > 0;
+    return {
+      connectorId: c.id,
+      mcpServers:
+        mcpWithProjects(c, home, installed, projects)?.map((s) => withProjectRef(s, byCwd)) ?? null,
+      hooks,
+      plugins,
+    };
+  });
 }
 
 function mcpSorted(list: InstalledMcpServer[]): InstalledMcpServer[] {
@@ -101,8 +135,8 @@ export function buildExtensionsResponse(
   return { agents };
 }
 
-export function collectExtensions(): ExtensionsResponse {
-  const collected = collectInstalledExtensions();
+export function collectExtensions(projects: ProjectRef[] = []): ExtensionsResponse {
+  const collected = collectInstalledExtensions(projects);
   const infos = detectedConnectors(
     collected
       .filter((c) => (c.mcpServers?.length ?? 0) + (c.hooks?.length ?? 0) + (c.plugins?.length ?? 0) > 0)

@@ -20,6 +20,7 @@ import { copilotSkills } from './skills.js';
 import { copilotSubagents } from './subagents.js';
 import { copilotHookEntries, copilotMcpServers, copilotPlugins } from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
+import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('copilot');
 
@@ -127,8 +128,10 @@ export const copilotConnector: AgentConnector = {
   sync,
   globalMemory: copilotGlobalMemory,
   skills: copilotSkills,
+  projectSkills: (dir) => projectSkillsIn(dir, ['.github/skills', '.agents/skills', '.claude/skills']),
   subagents: copilotSubagents,
   mcpServers: copilotMcpServers,
+  projectMcpServers: (dir) => projectMcpJson(dir, ['.mcp.json', '.github/mcp.json']),
   mcpToolPrefix,
   refusalKindSql: copilotRefusalKindSql,
   hooks: copilotHookEntries,

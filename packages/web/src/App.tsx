@@ -17,6 +17,7 @@ import { AgentProjectMemoryPage } from './pages/memory/AgentProjectMemoryPage.js
 import { ProjectMemoryPage } from './pages/memory/ProjectMemoryPage.js';
 import { ExtensionsPage } from './pages/extensions/ExtensionsPage.js';
 import { AgentExtensionsPage } from './pages/extensions/AgentExtensionsPage.js';
+import { ProjectExtensionsPage } from './pages/extensions/ProjectExtensionsPage.js';
 import { SettingsPage } from './pages/settings/SettingsPage.js';
 
 interface NavItem {
@@ -110,6 +111,7 @@ export function App() {
             <Route path="/projects/:projectId" element={<ProjectLayout />}>
               <Route index element={<SessionListPage />} />
               <Route path="memory" element={<ProjectMemoryPage />} />
+              <Route path="extensions" element={<ProjectExtensionsPage />} />
             </Route>
             <Route path="/sessions/:id" element={<SessionPage />} />
             <Route path="/live" element={<LivePage />} />

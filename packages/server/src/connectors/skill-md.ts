@@ -13,6 +13,8 @@ export interface SkillDirSpec {
   recursive?: boolean;
   rootFiles?: boolean;
   anyRootFile?: boolean;
+  // Limits recursion only: a direct skill dir may still link anywhere.
+  descendInto?: (dir: string) => boolean;
 }
 
 export interface SkillFrontmatter {
@@ -114,7 +116,7 @@ function walk(dir: string, spec: SkillDirSpec, depth: number, out: SkillEntry[])
       if (statOk(skillFile)) {
         const entry = entryFor(path, skillFile, name, spec);
         if (entry) out.push(entry);
-      } else if (spec.recursive && depth < 4) {
+      } else if (spec.recursive && depth < 4 && (spec.descendInto?.(path) ?? true)) {
         walk(path, spec, depth + 1, out);
       }
     } else if (spec.rootFiles && depth === 0 && name.endsWith('.md')) {

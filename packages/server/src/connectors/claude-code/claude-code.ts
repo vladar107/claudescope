@@ -20,6 +20,7 @@ import { claudeInterAgentSignals } from './inter-agent.js';
 import { claudeCodeSkills } from './skills.js';
 import { claudeCodeSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
+import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
 const READ_OPTS = `union_by_name=true, format='newline_delimited', maximum_object_size=268435456, ignore_errors=true`;
 
@@ -406,8 +407,10 @@ export const claudeCodeConnector: AgentConnector = {
   projectMemorySlug: memorySlugForCwd,
   interAgentSignals: claudeInterAgentSignals,
   skills: claudeCodeSkills,
+  projectSkills: (dir) => projectSkillsIn(dir, ['.claude/skills']),
   subagents: claudeCodeSubagents,
   mcpServers: claudeCodeMcpServers,
+  projectMcpServers: (dir) => projectMcpJson(dir, ['.mcp.json']),
   mcpToolPrefix: claudeCodeMcpToolPrefix,
   refusalKindSql: claudeCodeRefusalKindSql,
   hooks: claudeCodeHooks,

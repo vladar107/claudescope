@@ -10,6 +10,7 @@ import type {
   InstalledPlugin,
   InstalledSkill,
   InstalledSubagent,
+  ProjectRef,
   SkillUsage,
   SkillsResponse,
   SubagentsResponse,
@@ -18,6 +19,20 @@ import { api } from '../../api/client.js';
 import { AgentBadge, agentLabel, ErrorBox, formatCount, Spinner } from '../../components';
 import { formatDate, formatDateTime } from '../browse/format.js';
 import { isBenignError } from '../memory/shared.js';
+import {
+  AgentsCell,
+  Clip,
+  DISABLED_CHIP,
+  LastUsed,
+  LocationCell,
+  McpKeysCell,
+  McpLaunchCell,
+  McpNameCell,
+  McpSourceCell,
+  plural,
+  SkillNameCell,
+  UsesCell,
+} from './cells.js';
 import './extensions.css';
 
 type SortKey = 'name' | 'uses' | 'lastUsed';
@@ -105,7 +120,6 @@ export function AgentExtensionsPage() {
     [extData, connectorId],
   );
 
-  const skills = useMemo(() => sortRows(agent?.skills ?? [], sort), [agent, sort]);
   const subagents = useMemo(() => sortRows(subAgent?.subagents ?? [], sort), [subAgent, sort]);
 
   const onSort = (key: SortKey) =>
@@ -115,12 +129,12 @@ export function AgentExtensionsPage() {
         : { key, dir: key === 'name' ? 'asc' : 'desc' },
     );
 
-  const usageSignal = agent?.usageSignal ?? false;
-  const naTitle = agent?.usageNote ?? "This agent's format records no skill invocation";
   const mcpServers = ext?.mcpServers ?? null;
   const hooks = ext?.hooks ?? null;
   const plugins = ext?.plugins ?? null;
-  const skillCount = agent?.skills.length ?? 0;
+  const homeSkillCount = agent?.skills.length ?? 0;
+  const projectSkillCount = agent?.projects.reduce((n, p) => n + p.skills.length, 0) ?? 0;
+  const skillCount = homeSkillCount + projectSkillCount;
   const subagentCount = subAgent?.subagents.length ?? 0;
   const lists = { mcp: mcpServers, hooks, plugins };
 
@@ -194,104 +208,60 @@ export function AgentExtensionsPage() {
               {agent?.usageNote ? <p className="tv-skills__note tv-muted">{agent.usageNote}</p> : null}
               {!agent ? (
                 <p className="tv-muted">{label} loads no skills from its home directory.</p>
-              ) : skills.length > 0 ? (
-                <div className="tv-skills__scroll">
-                  <table className="tv-skills__table">
-                    <thead>
-                      <tr>
-                        <SortHeader label="Skill" sortKey="name" sort={sort} onSort={onSort} />
-                        <th>Origin</th>
-                        <th>Location</th>
-                        <th>Visible to</th>
-                        <SortHeader
-                          label="Uses"
-                          sortKey="uses"
-                          sort={sort}
-                          onSort={onSort}
-                          className="tv-skills__num"
-                        />
-                        <SortHeader
-                          label="Last used"
-                          sortKey="lastUsed"
-                          sort={sort}
-                          onSort={onSort}
-                          className="tv-skills__num"
-                        />
-                      </tr>
-                    </thead>
-                    <tbody>
-                      {skills.map((s) => (
-                        <tr key={`${s.sourcePath}:${s.name}`} className="tv-skills__row">
-                          <td className="tv-skills__skill">
-                            <span className="tv-skills__name">{s.name}</span>
-                            {s.description ? (
-                              <span className="tv-skills__desc tv-muted">{s.description}</span>
-                            ) : null}
-                          </td>
-                          <td>
-                            <OriginChip skill={s} />
-                          </td>
-                          <td className="tv-skills__loc">
-                            <span className="tv-mono" title={s.sourcePath}>
-                              {s.sourcePath}
-                            </span>
-                            {s.realPath ? (
-                              <span
-                                className="tv-mono tv-skills__real tv-muted"
-                                title={`Symlink target: ${s.realPath}`}
-                              >
-                                → {s.realPath}
-                              </span>
-                            ) : null}
-                          </td>
-                          <td className="tv-skills__visible">
-                            {s.visibleTo.length > 0 ? (
-                              s.visibleTo.map((id) => <AgentBadge key={id} connectorId={id} />)
-                            ) : (
-                              <span className="tv-muted">—</span>
-                            )}
-                          </td>
-                          <td className="tv-skills__num">
-                            {!usageSignal ? (
-                              <span className="tv-skills__na" title={naTitle}>
-                                n/a
-                              </span>
-                            ) : s.usage ? (
-                              <>
-                                {formatCount(s.usage.calls)}{' '}
-                                <span className="tv-muted">
-                                  · {formatCount(s.usage.sessions)} session
-                                  {s.usage.sessions === 1 ? '' : 's'}
-                                </span>
-                              </>
-                            ) : (
-                              <span className="tv-muted">never</span>
-                            )}
-                          </td>
-                          <td className="tv-skills__num">
-                            {s.usage?.lastUsedAt ? (
-                              <span title={formatDateTime(s.usage.lastUsedAt)}>
-                                {formatDate(s.usage.lastUsedAt)}
-                              </span>
-                            ) : (
-                              <span className="tv-muted">—</span>
-                            )}
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
               ) : (
-                <p className="tv-muted">No skills installed in this agent&rsquo;s home directory.</p>
+                <>
+                  {projectSkillCount > 0 ? (
+                    <div className="tv-ext__heading">
+                      <h2 className="tv-skills__section-title">Home directory</h2>
+                      {homeSkillCount > 0 ? (
+                        <span className="tv-muted">
+                          {plural(homeSkillCount, 'skill')} · loaded in every project
+                        </span>
+                      ) : null}
+                    </div>
+                  ) : null}
+                  {homeSkillCount > 0 ? (
+                    <SkillsTable agent={agent} rows={agent.skills} sort={sort} onSort={onSort} />
+                  ) : (
+                    <p className="tv-muted">No skills installed in this agent&rsquo;s home directory.</p>
+                  )}
+                </>
               )}
+
+              {agent && projectSkillCount > 0 ? (
+                <section className="tv-skills__section">
+                  <div className="tv-ext__heading">
+                    <h2 className="tv-skills__section-title">Projects</h2>
+                    <span className="tv-muted">
+                      {plural(projectSkillCount, 'skill')} in {plural(agent.projects.length, 'project')}
+                    </span>
+                  </div>
+                  <p className="tv-skills__note tv-muted">
+                    Skills kept inside a repository, found in the projects indexed on this machine. Each loads
+                    only in its own project, and its uses count that project&rsquo;s sessions alone. The agent
+                    may still ask for trust before it loads them.
+                  </p>
+                  {agent.projects.map(({ project, skills }) => (
+                    <div key={project.id} className="tv-ext__project">
+                      <div className="tv-ext__heading">
+                        <h3 className="tv-ext__project-name">
+                          <ProjectLink project={project} />
+                        </h3>
+                        <span className="tv-mono tv-muted tv-ext__project-cwd">{project.cwd}</span>
+                        <span className="tv-muted">· {plural(skills.length, 'skill')}</span>
+                      </div>
+                      <SkillsTable agent={agent} rows={skills} project={project} sort={sort} onSort={onSort} />
+                    </div>
+                  ))}
+                </section>
+              ) : null}
 
               {agent && agent.unlocated.length > 0 ? (
                 <section className="tv-skills__section">
-                  <h2 className="tv-skills__section-title">Used but not installed globally</h2>
+                  <h2 className="tv-skills__section-title">Used but not found</h2>
                   <p className="tv-skills__note tv-muted">
-                    Loaded in transcripts, but not found in this agent&rsquo;s home directory — installed at
-                    repository level, or removed since.
+                    Loaded in transcripts, but in neither the home directory nor the project that used it:
+                    removed since, or used on another machine.
                   </p>
                   <div className="tv-skills__scroll">
                     <table className="tv-skills__table">
@@ -340,9 +310,18 @@ export function AgentExtensionsPage() {
             )
           ) : null}
           {tab === 'mcp' ? (
-            <ExtPanel id="mcp" noun="MCP servers" label={label} items={mcpServers}>
-              {(rows) => <McpTable rows={rows} />}
-            </ExtPanel>
+            <>
+              <ExtPanel id="mcp" noun="MCP servers" label={label} items={mcpServers}>
+                {(rows) => <McpTable rows={rows} />}
+              </ExtPanel>
+              {mcpServers?.some((m) => m.scope === 'project') ? (
+                <p className="tv-skills__note tv-ext__footnote tv-muted">
+                  Project servers come from two places: the agent&rsquo;s own per-project config in the home
+                  directory, and a config file kept in the repository. Both are read for the projects indexed on
+                  this machine.
+                </p>
+              ) : null}
+            </>
           ) : null}
           {tab === 'hooks' ? (
             <ExtPanel id="hooks" noun="hooks" label={label} items={hooks}>
@@ -374,6 +353,67 @@ function OriginChip({ skill }: { skill: Pick<InstalledSkill, 'origin' | 'plugin'
     );
   }
   return <span className="tv-chip tv-skills__origin">{skill.origin}</span>;
+}
+
+function ProjectLink({ project }: { project: ProjectRef }) {
+  return <Link to={`/projects/${encodeURIComponent(project.id)}/extensions`}>{project.displayName}</Link>;
+}
+
+function SkillsTable({
+  agent,
+  rows,
+  project,
+  sort,
+  onSort,
+}: {
+  agent: AgentSkills;
+  rows: InstalledSkill[];
+  project?: ProjectRef;
+  sort: SortState;
+  onSort: (key: SortKey) => void;
+}) {
+  const sorted = useMemo(() => sortRows(rows, sort), [rows, sort]);
+  const naTitle = agent.usageNote ?? "This agent's format records no skill invocation";
+  return (
+    <div className="tv-skills__scroll">
+      <table className={project ? 'tv-skills__table tv-ext__project-skills' : 'tv-skills__table'}>
+        <thead>
+          <tr>
+            <SortHeader label="Skill" sortKey="name" sort={sort} onSort={onSort} />
+            {project ? null : <th>Origin</th>}
+            <th>{project ? 'Location in project' : 'Location'}</th>
+            <th>Visible to</th>
+            <SortHeader label="Uses" sortKey="uses" sort={sort} onSort={onSort} className="tv-skills__num" />
+            <SortHeader
+              label="Last used"
+              sortKey="lastUsed"
+              sort={sort}
+              onSort={onSort}
+              className="tv-skills__num"
+            />
+          </tr>
+        </thead>
+        <tbody>
+          {sorted.map((s) => (
+            <tr key={`${s.sourcePath}:${s.name}`} className="tv-skills__row">
+              <SkillNameCell skill={s} />
+              {project ? null : (
+                <td>
+                  <OriginChip skill={s} />
+                </td>
+              )}
+              <LocationCell skill={s} project={project} />
+              <AgentsCell connectorIds={s.visibleTo} />
+              <UsesCell usage={s.usage} usageSignal={agent.usageSignal} naTitle={naTitle} />
+              <td className="tv-skills__num">
+                <LastUsed iso={s.usage?.lastUsedAt} />
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
 }
 
 function SortHeader({
@@ -449,11 +489,6 @@ function ExtPanel<T>({
       )}
     </section>
   );
-}
-
-function LastUsed({ iso }: { iso?: string }) {
-  if (!iso) return <span className="tv-muted">—</span>;
-  return <span title={formatDateTime(iso)}>{formatDate(iso)}</span>;
 }
 
 function SubagentsPanel({
@@ -607,20 +642,6 @@ function SubagentsPanel({
   );
 }
 
-const DISABLED_CHIP = (
-  <span className="tv-chip tv-ext__chip" title="Disabled in the agent's config">
-    disabled
-  </span>
-);
-
-function Clip({ text }: { text: string }) {
-  return (
-    <span className="tv-mono tv-ext__clip" title={text}>
-      {text}
-    </span>
-  );
-}
-
 function ScopeChip({
   scope,
   project,
@@ -649,6 +670,7 @@ function McpTable({ rows }: { rows: InstalledMcpServer[] }) {
       <thead>
         <tr>
           <th>Name</th>
+          <th>Scope</th>
           <th>Transport</th>
           <th>Launch</th>
           <th>Env / headers</th>
@@ -656,43 +678,31 @@ function McpTable({ rows }: { rows: InstalledMcpServer[] }) {
         </tr>
       </thead>
       <tbody>
-        {rows.map((m, i) => {
-          const launch = m.url ?? [m.command, ...(m.args ?? [])].filter(Boolean).join(' ');
-          const keys = [
-            ...(m.envKeys ?? []).map((k) => `env: ${k}`),
-            ...(m.headerKeys ?? []).map((k) => `header: ${k}`),
-          ];
-          return (
-            <tr
-              key={`${m.sourcePath}:${m.scope}:${m.project ?? ''}:${m.name}:${i}`}
-              className="tv-skills__row"
-            >
-              <td className="tv-ext__name-cell">
-                <span className="tv-skills__name">{m.name}</span>
-                {m.enabled === false ? DISABLED_CHIP : null}
+        {rows.map((m, i) => (
+          <tr
+            key={`${m.sourcePath}:${m.scope}:${m.project ?? ''}:${m.name}:${i}`}
+            className="tv-skills__row"
+          >
+            <McpNameCell server={m} />
+            <td className="tv-ext__scope">
+              {m.scope === 'user' ? (
+                <span className="tv-chip">user</span>
+              ) : (
                 <ScopeChip scope={m.scope} project={m.project} plugin={m.plugin} />
-              </td>
-              <td>{m.transport}</td>
-              <td>{launch ? <Clip text={launch} /> : <span className="tv-muted">—</span>}</td>
-              <td className="tv-ext__chips">
-                {keys.length > 0 ? (
-                  keys.map((k) => (
-                    <span key={k} className="tv-chip tv-ext__chip tv-mono">
-                      {k}
-                    </span>
-                  ))
-                ) : (
-                  <span className="tv-muted">—</span>
-                )}
-              </td>
-              <td className="tv-skills__loc">
-                <span className="tv-mono tv-muted" title={m.sourcePath}>
-                  {m.sourcePath}
-                </span>
-              </td>
-            </tr>
-          );
-        })}
+              )}
+              {m.scope === 'project' && m.projectRef ? (
+                <>
+                  {' '}
+                  <ProjectLink project={m.projectRef} />
+                </>
+              ) : null}
+            </td>
+            <td>{m.transport}</td>
+            <McpLaunchCell server={m} />
+            <McpKeysCell server={m} />
+            <McpSourceCell server={m} />
+          </tr>
+        ))}
       </tbody>
     </table>
   );

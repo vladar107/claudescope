@@ -112,6 +112,13 @@ export function ProjectLayout() {
           >
             Memory
           </NavLink>
+          <NavLink
+            to={`/projects/${encodeURIComponent(projectId)}/extensions`}
+            className={tabClass}
+            role="tab"
+          >
+            Extensions
+          </NavLink>
         </div>
         <div className="tv-project-toolbar__slot" ref={setToolbarSlot} />
       </div>

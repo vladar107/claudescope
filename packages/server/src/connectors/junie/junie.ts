@@ -13,6 +13,7 @@ import { junieHooks, junieMcpServers, juniePlugins } from './extensions.js';
 import { junieSkills } from './skills.js';
 import { junieSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
+import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('junie');
 
@@ -114,8 +115,10 @@ export const junieConnector: AgentConnector = {
   sync,
   globalMemory,
   skills: junieSkills,
+  projectSkills: (dir) => projectSkillsIn(dir, ['.junie/skills', '.agents/skills']),
   subagents: junieSubagents,
   mcpServers: junieMcpServers,
+  projectMcpServers: (dir) => projectMcpJson(dir, ['.junie/mcp/mcp.json']),
   hooks: junieHooks,
   plugins: juniePlugins,
   harnessConfig: () => [

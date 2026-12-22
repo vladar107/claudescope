@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
 import { collectExtensions } from '../src/data/extensions.js';
+import type { ProjectRef } from '@claudescope/shared';
+import { ALL_PROJECT_MCP_FILES, PROJECT_LOCATIONS } from './project-locations.js';
 import { DERIVED_SOURCE_ENV, SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
 
 type Kind = 'mcpServers' | 'hooks' | 'plugins';
@@ -106,6 +108,49 @@ bearer_token_env_var = "REMOTE_TOKEN"
 X-Api-Key = "${ctx.secret(`${tag}tomlheader`)}"
 `;
 }
+
+function opencodeServers(ctx: Ctx, tag: string): Record<string, unknown> {
+  return {
+    local: {
+      type: 'local',
+      command: ['npx', '--token', ctx.secret(`${tag}argtoken`), `--api-key=${ctx.secret(`${tag}apikey`)}`],
+      environment: { API_KEY: ctx.secret(`${tag}env`) },
+    },
+    remote: {
+      type: 'remote',
+      url: `https://api.test/${ctx.secret(`${tag}path`)}?key=${ctx.secret(`${tag}query`)}`,
+      headers: { Authorization: `Bearer ${ctx.secret(`${tag}header`)}` },
+      oauth: { clientId: ctx.secret(`${tag}clientid`), clientSecret: ctx.secret(`${tag}clientsecret`) },
+    },
+  };
+}
+
+function antigravityServers(ctx: Ctx, tag: string): Record<string, unknown> {
+  return {
+    local: {
+      command: 'npx',
+      args: ['--token', ctx.secret(`${tag}flagtoken`)],
+      env: { API_KEY: ctx.secret(`${tag}envvalue`) },
+    },
+    remote: {
+      serverUrl: `https://user:${ctx.secret(`${tag}userinfo`)}@api.test/mcp?key=${ctx.secret(`${tag}query`)}`,
+      headers: { Authorization: `Bearer ${ctx.secret(`${tag}headerbearer`)}` },
+    },
+  };
+}
+
+const PROJECT_MCP_CONTENT: Record<string, (ctx: Ctx, tag: string) => string | object> = {
+  '.mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
+  '.github/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
+  '.junie/mcp/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
+  '.agents/mcp_config.json': (ctx, tag) => ({ mcpServers: antigravityServers(ctx, tag) }),
+  '.codex/config.toml': tomlServers,
+  '.grok/config.toml': tomlServers,
+  'opencode.json': (ctx, tag) => ({ mcp: opencodeServers(ctx, tag) }),
+  'opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify({ mcp: opencodeServers(ctx, tag) })}`,
+  '.opencode/opencode.json': (ctx, tag) => ({ mcp: opencodeServers(ctx, tag) }),
+  '.opencode/opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify({ mcp: opencodeServers(ctx, tag) })}`,
+};
 
 interface AgentFixture {
   supports: Record<Kind, boolean>;
@@ -230,19 +275,7 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
     build: (ctx) => {
       const dir = join(ctx.root, 'opencode-config');
       ctx.file(join(dir, 'opencode.json'), {
-        mcp: {
-          local: {
-            type: 'local',
-            command: ['npx', '--token', ctx.secret('ocargtoken'), `--api-key=${ctx.secret('ocapikey')}`],
-            environment: { API_KEY: ctx.secret('ocenv') },
-          },
-          remote: {
-            type: 'remote',
-            url: `https://api.test/${ctx.secret('ocpath')}?key=${ctx.secret('ocquery')}`,
-            headers: { Authorization: `Bearer ${ctx.secret('ocheader')}` },
-            oauth: { clientId: ctx.secret('occlientid'), clientSecret: ctx.secret('occlientsecret') },
-          },
-        },
+        mcp: opencodeServers(ctx, 'oc'),
         plugin: [
           'some-plugin@1.2.3',
           `git+https://user:${ctx.secret('ocspecpw')}@github.test/o/p.git`,
@@ -277,17 +310,7 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
       mkdirSync(join(ctx.root, 'gemini', 'antigravity-cli'), { recursive: true });
       mkdirSync(join(ctx.root, 'gemini', 'antigravity'), { recursive: true });
       ctx.file(join(ctx.root, 'gemini', 'config', 'mcp_config.json'), {
-        mcpServers: {
-          local: {
-            command: 'npx',
-            args: ['--token', ctx.secret('agflagtoken')],
-            env: { API_KEY: ctx.secret('agenvvalue') },
-          },
-          remote: {
-            serverUrl: `https://user:${ctx.secret('aguserinfo')}@api.test/mcp?key=${ctx.secret('agquery')}`,
-            headers: { Authorization: `Bearer ${ctx.secret('agheaderbearer')}` },
-          },
-        },
+        mcpServers: antigravityServers(ctx, 'ag'),
       });
     },
   },
@@ -350,10 +373,15 @@ function pointEnvAt(root: string): void {
   for (const a of Object.values(AGENTS)) Object.assign(process.env, a.env(root));
 }
 
+const projects = (): ProjectRef[] => [{ id: 'repo', cwd: join(work, 'repo'), displayName: 'repo' }];
+
 function buildFixture(): Ctx {
   const ctx = makeCtx(work);
   pointEnvAt(work);
   for (const a of Object.values(AGENTS)) a.build(ctx);
+  ALL_PROJECT_MCP_FILES.forEach((rel, i) => {
+    ctx.file(join(work, 'repo', rel), PROJECT_MCP_CONTENT[rel]!(ctx, `repo${i}`));
+  });
   return ctx;
 }
 
@@ -382,7 +410,7 @@ afterEach(() => {
 describe('extensions never leak secrets', () => {
   it('serializes none of the planted secrets, and the fixture is not vacuous', () => {
     buildFixture();
-    const res = collectExtensions();
+    const res = collectExtensions(projects());
 
     for (const [id, fx] of Object.entries(AGENTS)) {
       const a = agent(res, id);
@@ -390,8 +418,12 @@ describe('extensions never leak secrets', () => {
         if (fx.supports[kind]) expect(a[kind]?.length, `${id} ${kind}`).toBeGreaterThan(0);
       }
     }
+    for (const [id, { mcpFiles }] of Object.entries(PROJECT_LOCATIONS)) {
+      const sources = new Set((agent(res, id).mcpServers ?? []).map((s) => s.sourcePath));
+      for (const rel of mcpFiles) expect(sources, `${id} ${rel}`).toContain(join(work, 'repo', rel));
+    }
     const cc = agent(res, 'claude-code');
-    expect(cc.mcpServers!.some((s) => s.scope === 'project')).toBe(true);
+    expect(cc.mcpServers!.some((s) => s.scope === 'project' && s.project === '/work/proj')).toBe(true);
     for (const id of ['claude-code', 'codex', 'junie', 'copilot', 'grok']) {
       const a = agent(res, id);
       expect(a.mcpServers!.some((s) => s.scope === 'plugin'), `${id} bundled mcp`).toBe(true);
@@ -401,7 +433,7 @@ describe('extensions never leak secrets', () => {
     expect(agent(res, 'pi').plugins!.some((p) => p.kind === 'package')).toBe(true);
 
     const body = JSON.stringify(res);
-    expect(secrets.length).toBeGreaterThan(80);
+    expect(secrets.length).toBeGreaterThan(140);
     expect(secrets.filter((s) => body.includes(s))).toEqual([]);
   });
 });
@@ -413,7 +445,7 @@ describe('extensions registry conformance', () => {
 
   it('reports each kind as supported (array) or unsupported (null) exactly as expected', () => {
     buildFixture();
-    const res = collectExtensions();
+    const res = collectExtensions(projects());
     for (const c of connectors) {
       const a = agent(res, c.id);
       for (const kind of KINDS) {
@@ -426,29 +458,32 @@ describe('extensions registry conformance', () => {
 });
 
 describe('extensions robustness', () => {
-  it('survives malformed config files, leaving no user-scope entries', () => {
+  it('survives malformed config files, leaving only plugin-scope servers and no user-scope hooks', () => {
     buildFixture();
     for (const f of configFiles) writeFileSync(f, f.endsWith('.toml') ? '= = =' : '{ bad');
 
     let res: ReturnType<typeof collectExtensions> | undefined;
-    expect(() => (res = collectExtensions())).not.toThrow();
+    expect(() => (res = collectExtensions(projects()))).not.toThrow();
     for (const a of res!.agents) {
-      expect(a.mcpServers?.filter((s) => s.scope === 'user') ?? [], `${a.connectorId} mcp`).toEqual([]);
+      expect(a.mcpServers?.filter((s) => s.scope !== 'plugin') ?? [], `${a.connectorId} mcp`).toEqual([]);
       expect(a.hooks?.filter((h) => h.scope === 'user') ?? [], `${a.connectorId} hooks`).toEqual([]);
     }
   });
 
   it('isolates a throwing connector to that kind of that agent', () => {
     buildFixture();
-    const baseline = collectExtensions();
+    const baseline = collectExtensions(projects());
 
     const target = connectors.find((c) => c.id === 'claude-code')!;
     vi.spyOn(target, 'mcpServers').mockImplementation(() => {
       throw new Error('boom');
     });
+    vi.spyOn(target, 'projectMcpServers').mockImplementation(() => {
+      throw new Error('boom');
+    });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
-    const res = collectExtensions();
+    const res = collectExtensions(projects());
     expect(agent(res, 'claude-code').mcpServers).toEqual([]);
     expect(agent(res, 'claude-code').hooks).toEqual(agent(baseline, 'claude-code').hooks);
     expect(agent(res, 'claude-code').plugins).toEqual(agent(baseline, 'claude-code').plugins);

@@ -223,3 +223,57 @@
   display: inline-block;
   margin: 0 var(--tv-space-1) 2px 0;
 }
+
+.tv-ext__heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--tv-space-2);
+  margin-bottom: var(--tv-space-2);
+  font-size: var(--tv-fs-sm);
+}
+.tv-ext__heading .tv-skills__section-title {
+  margin: 0;
+}
+.tv-ext__project {
+  margin-top: var(--tv-space-4);
+}
+.tv-ext__project-name {
+  margin: 0;
+  font-size: var(--tv-fs-md);
+  font-weight: 600;
+}
+.tv-ext__project-cwd {
+  font-size: 11px;
+}
+.tv-ext__project-skills {
+  table-layout: fixed;
+  min-width: 760px;
+}
+.tv-ext__project-skills .tv-skills__skill,
+.tv-ext__project-skills .tv-skills__visible,
+.tv-ext__project-skills .tv-skills__loc {
+  white-space: normal;
+}
+.tv-ext__project-skills .tv-skills__loc > span {
+  overflow-wrap: anywhere;
+}
+.tv-ext__project-skills th:nth-child(1) {
+  width: 32%;
+}
+.tv-ext__project-skills th:nth-child(2),
+.tv-ext__project-skills th:nth-child(3) {
+  width: 21%;
+}
+.tv-ext__project-skills th:nth-child(4) {
+  width: 15%;
+}
+.tv-ext__project-skills th:nth-child(5) {
+  width: 11%;
+}
+.tv-ext__scope .tv-ext__chip {
+  margin-left: 0;
+}
+.tv-ext__footnote {
+  margin: var(--tv-space-4) 0 0;
+}

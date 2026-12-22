@@ -6,6 +6,7 @@ import type { SkillEntry } from '../src/connectors/types.js';
 import type { SkillDirSpec } from '../src/connectors/skill-md.js';
 import type {
   ConnectorSkillEntries,
+  ProjectSkillData,
   SkillNameAliases,
   SkillsConnectorInfo,
   SkillUsageIndex,
@@ -27,6 +28,7 @@ let buildSkillsResponse: (
   infos: SkillsConnectorInfo[],
   collected: ConnectorSkillEntries[],
   usage: SkillUsageIndex,
+  projectData?: ProjectSkillData,
 ) => SkillsResponse;
 
 beforeAll(async () => {
@@ -348,6 +350,47 @@ describe('buildSkillsResponse — usage attribution', () => {
     expect(overview.used).toBe(0);
     expect(overview.neverUsed).toBe(0);
     expect(overview.unlocated).toBe(0);
+  });
+});
+
+describe('buildSkillsResponse — project skills', () => {
+  it('leaves project usage absent for an agent whose format records no invocation', () => {
+    const cwd = join(work, 'repo');
+    const skill = entry({ name: 'now', path: join(cwd, '.agents', 'skills', 'now'), origin: 'project' });
+    const res = buildSkillsResponse([info('future-agent', 'Future')], [], new Map(), {
+      collected: [{ connectorId: 'future-agent', project: { id: 'repo', cwd, displayName: 'repo' }, entries: [skill] }],
+      usage: new Map([['future-agent', new Map([[cwd, usageIndex({ x: { now: { calls: 2, sessions: 1 } } }).get('x')!]])]]),
+      detected: new Set(['future-agent']),
+    });
+    const agent = res.agents[0]!;
+    expect(agent.projects[0]!.skills.map((s) => s.name)).toEqual(['now']);
+    expect(agent.projects[0]!.skills[0]!.usage).toBeUndefined();
+    expect(agent.unlocated).toEqual([]);
+  });
+});
+
+describe('buildSkillsResponse — who else sees a project skill', () => {
+  it('names detected agents with it at home or in that project, never from another project', () => {
+    const skill = entry({ name: 'x', path: join(work, 'repo-a', 'x'), origin: 'project' });
+    const inRepo = (connectorId: string, id: string) => ({
+      connectorId,
+      project: { id, cwd: join(work, id), displayName: id },
+      entries: [skill],
+    });
+    const res = buildSkillsResponse(
+      [info('claude-code')],
+      [
+        { connectorId: 'pi', entries: [{ ...skill, origin: 'shared' }] },
+        { connectorId: 'opencode', entries: [{ ...skill, origin: 'shared' }] },
+      ],
+      new Map(),
+      {
+        collected: [inRepo('claude-code', 'repo-a'), inRepo('grok', 'repo-a'), inRepo('codex', 'repo-b')],
+        usage: new Map(),
+        detected: new Set(['claude-code', 'pi', 'grok', 'codex']),
+      },
+    );
+    expect(res.agents[0]!.projects[0]!.skills[0]!.visibleTo).toEqual(['grok', 'pi']);
   });
 });
 

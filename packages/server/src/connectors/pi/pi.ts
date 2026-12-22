@@ -18,6 +18,7 @@ import { piSkills } from './skills.js';
 import { piSubagents } from './subagents.js';
 import { piPlugins } from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
+import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('pi');
 
@@ -120,6 +121,10 @@ export const piConnector: AgentConnector = {
   loadSession,
   sync,
   skills: piSkills,
+  projectSkills: (dir) => [
+    ...projectSkillsIn(dir, ['.pi/skills'], { recursive: true }),
+    ...projectSkillsIn(dir, ['.agents/skills']),
+  ],
   subagents: piSubagents,
   plugins: piPlugins,
   harnessConfig: () => [
