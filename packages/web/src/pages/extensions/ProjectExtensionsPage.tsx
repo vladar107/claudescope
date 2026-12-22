@@ -15,15 +15,18 @@ import {
   AgentsCell,
   LastUsed,
   LocationCell,
+  McpCheckCell,
   McpKeysCell,
   mcpKeys,
   mcpLaunch,
   McpLaunchCell,
   McpNameCell,
   McpSourceCell,
+  SecurityChecksOff,
   SkillNameCell,
   UsesCell,
 } from './cells.js';
+import { usePendingChecks } from './usePendingChecks.js';
 import './extensions.css';
 
 interface ProjectSkillRow {
@@ -124,6 +127,9 @@ export function ProjectExtensionsPage() {
     [skillData, projectId],
   );
   const servers = useMemo(() => (extData ? projectMcpRows(extData, projectId) : []), [extData, projectId]);
+  const mcpServers = useMemo(() => servers.map((r) => r.server), [servers]);
+  const securityChecks = extData?.securityChecks ?? false;
+  usePendingChecks(mcpServers, setExtData);
 
   if (loading) return <Spinner size="lg" label="Loading extensions…" />;
   if (error) {
@@ -184,14 +190,16 @@ export function ProjectExtensionsPage() {
             <h2 className="tv-skills__section-title">MCP servers</h2>
             <span className="tv-muted">{servers.length}</span>
           </div>
+          {!securityChecks ? <SecurityChecksOff /> : null}
           <div className="tv-skills__scroll">
-            <table className="tv-skills__table">
+            <table className={securityChecks ? 'tv-skills__table tv-ext__checked' : 'tv-skills__table'}>
               <thead>
                 <tr>
                   <th>Name</th>
                   <th>Loaded by</th>
                   <th>Transport</th>
                   <th>Launch</th>
+                  {securityChecks ? <th>Check</th> : null}
                   <th>Env / headers</th>
                   <th>Source</th>
                 </tr>
@@ -203,6 +211,7 @@ export function ProjectExtensionsPage() {
                     <AgentsCell connectorIds={loadedBy} />
                     <td>{server.transport}</td>
                     <McpLaunchCell server={server} />
+                    {securityChecks ? <McpCheckCell server={server} /> : null}
                     <McpKeysCell server={server} />
                     <McpSourceCell server={server} />
                   </tr>

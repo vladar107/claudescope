@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router';
+import { useLocation, useSearchParams } from 'react-router';
 import {
   DollarSign,
   Moon,
@@ -141,6 +141,12 @@ export function SettingsPage() {
       });
     return () => controller.abort();
   }, [seedDraft]);
+
+  const { hash } = useLocation();
+  const loaded = settings !== null;
+  useEffect(() => {
+    if (loaded && hash) document.getElementById(hash.slice(1))?.scrollIntoView();
+  }, [loaded, hash]);
 
   const editable = settings?.editable ?? [];
   const availableVersion =
@@ -285,6 +291,7 @@ export function SettingsPage() {
   const building = state === 'building';
 
   const sources = editable.filter((s) => s.group === 'sources');
+  const security = editable.filter((s) => s.group === 'security');
   const openBrowser = editable.find((s) => s.key === 'openBrowser');
   const interval = editable.find((s) => s.key === 'reindexIntervalMs');
   const port = settings.readOnly.find((r) => r.key === 'port');
@@ -562,6 +569,25 @@ export function SettingsPage() {
                 />
               ))}
             </div>
+          </section>
+
+          <section id="security" className="tv-card tv-settings__card">
+            <h2 className="tv-settings__card-title">Security checks</h2>
+            <p className="tv-settings__desc">
+              Off by default. When on, the name and version of each MCP server package (npm, PyPI) are sent
+              to OSV.dev once a day to look for known malware. Nothing else leaves this machine. A clean
+              answer means only that nobody has flagged the package yet.
+            </p>
+            {security.map((s) => (
+              <SettingRow
+                key={s.key}
+                setting={s}
+                value={draft[s.key] ?? baselineOf(s)}
+                error={fieldErrors[s.key]}
+                dirty={dirtyKeySet.has(s.key)}
+                onChange={(v) => setDraftValue(s.key, v)}
+              />
+            ))}
           </section>
 
           <section className="tv-card tv-settings__card">

@@ -392,6 +392,16 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   every connector; extend its fixture table when adding a connector or source.
   A `null` list means the agent has no such concept (method absent) — Codex's
   `[hooks.state]` is trust state, not hooks.
+- **Security checks are opt-in and send package identity only.** With
+  `securityChecks` off (the default) no request is made. On, the refresh
+  (`data/security/checks.ts`) sends OSV only the ecosystem, name and pinned
+  version parsed from the redacted launch line: an unknown flag makes the
+  row "not checkable" instead of being skipped, since its value would go out
+  as a package name. Only `MAL-` ids flag a row; an incomplete OSV answer
+  keeps the stored one and never writes a clean one; no state is rendered as
+  "safe". Routes read the cache file and never wait for a lookup; a pending
+  row only starts a background refresh, at most once a minute. Failures are
+  logged without the error, which names the user's packages.
 - **Junie transcripts read differently** — Junie stores an event-sourced UI
   stream (`events.jsonl`), not a chat log: no assistant prose and no thinking, so
   a session renders as tool/terminal/file blocks plus a final result. Expected,

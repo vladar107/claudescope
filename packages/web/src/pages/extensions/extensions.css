@@ -277,3 +277,33 @@
 .tv-ext__footnote {
   margin: var(--tv-space-4) 0 0;
 }
+
+.tv-ext__checked .tv-ext__clip {
+  max-width: 34ch;
+}
+.tv-ext__sub {
+  display: block;
+  color: var(--tv-fg-muted);
+  font-size: 11px;
+}
+.tv-chip.tv-ext__verdict--bad {
+  background: var(--tv-danger-bg);
+  border-color: var(--tv-danger);
+  color: var(--tv-danger);
+  font-weight: 600;
+}
+.tv-ext__banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--tv-space-3);
+  margin-bottom: var(--tv-space-4);
+  padding: 10px var(--tv-space-3);
+  background: var(--tv-bg-elevated);
+  border: 1px solid var(--tv-border);
+  border-radius: var(--tv-radius);
+  font-size: var(--tv-fs-sm);
+}
+.tv-ext__banner + .tv-skills__section {
+  margin-top: 0;
+}

@@ -9,6 +9,7 @@ import {
   OPEN_BROWSER,
   PORT,
   PRICING_REFRESH_INTERVAL_MS,
+  SECURITY_CHECK_INTERVAL_MS,
   SELF_RESTART_INTERVAL_MS,
   WEB_DIST_DIR,
   initStateDir,
@@ -20,6 +21,7 @@ import { startIndexer, stopIndexerTimer } from './indexer-lifecycle.js';
 import { seedKnownMachines } from './data/index.js';
 import { seedProjectLinks } from './data/project-links.js';
 import { refreshPricing } from './data/pricing-refresh.js';
+import { refreshSecurityChecks } from './data/security/checks.js';
 import { maybeSelfRestart } from './self-restart.js';
 import { installShutdownHandlers } from './shutdown.js';
 import { startSyncScheduler, stopSyncScheduler } from './sync/scheduler.js';
@@ -84,6 +86,21 @@ async function main(): Promise<void> {
     const pricingTimer = setInterval(runPricingRefresh, PRICING_REFRESH_INTERVAL_MS);
     pricingTimer.unref();
     app.addHook('onClose', async () => clearInterval(pricingTimer));
+  }
+
+  if (SECURITY_CHECK_INTERVAL_MS > 0) {
+    const runSecurityChecks = (): void => {
+      refreshSecurityChecks()
+        .then((res) => {
+          if (res && res.queried > 0) app.log.info(res, 'security checks refreshed');
+        })
+        // The error is not logged: a request body names the user's packages.
+        .catch(() => app.log.warn('security check refresh failed — keeping the last answers'));
+    };
+    runSecurityChecks();
+    const securityTimer = setInterval(runSecurityChecks, SECURITY_CHECK_INTERVAL_MS);
+    securityTimer.unref();
+    app.addHook('onClose', async () => clearInterval(securityTimer));
   }
 
   if (APP_VERSION !== '0.0.0-dev') {

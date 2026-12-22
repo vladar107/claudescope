@@ -57,6 +57,51 @@ describe('redactArgs', () => {
   });
 });
 
+describe('Python requirement pins', () => {
+  it.each(['mcp-server-git==1.2.3', 'pkg[cli]==2.0.0rc1', 'pkg[a,b]==1.0.post2', 'zope.interface==7.0', '"pkg==1.2.3"'])(
+    'keeps %s',
+    (pin) => {
+      expect(redactArgs(['--from', pin, 'bin'])).toEqual(['--from', pin, 'bin']);
+      expect(redactArgs([`--from=${pin}`])).toEqual([`--from=${pin}`]);
+      expect(redactCommandLine(`uvx ${pin} --stdio`)).toBe(`uvx ${pin} --stdio`);
+    },
+  );
+
+  it.each([
+    ['token==48151623', '48151623'],
+    ['api_key==48151623.2', '48151623'],
+    ['API-KEY==48151623', '48151623'],
+    ['password==48151623', '48151623'],
+    ['db_password==48151623', '48151623'],
+    ['FOO=48151623.2.3', '48151623'],
+    ['pkg==sk-live-abcdef123456', 'abcdef123456'],
+    ['pkg==1.2.3;evil', 'evil'],
+    ['pkg==1.2.3-hunter2pw', 'hunter2pw'],
+    ['pkg==1.2.3=hunter2pw', 'hunter2pw'],
+    [`pkg==${SECRET}`, SECRET],
+    [`pkg==1.2.3+${SECRET}`, SECRET],
+    [`9${SECRET}==1`, SECRET],
+    [`pkg[${SECRET}]==1`, SECRET],
+  ])('still redacts %s', (token, secret) => {
+    const outputs = [token, `"${token}"`, `'${token}'`].flatMap((t) => [
+      ...redactArgs(['run', t]),
+      ...redactArgs([`--from=${t}`]),
+      redactCommandLine(`uvx ${t} --stdio`),
+    ]);
+    expect(outputs.filter((o) => o.includes(secret))).toEqual([]);
+  });
+
+  it('redacts a quoted token that only starts like a pin', () => {
+    expect(redactCommandLine('uvx "pkg==1.2.3 hunter2pw"')).not.toContain('hunter2pw');
+    expect(redactArgs(['"pkg==1.2.3 hunter2pw"']).join()).not.toContain('hunter2pw');
+  });
+
+  it('redacts a pin that is the value of a secret flag', () => {
+    expect(redactArgs(['--token', 'pkg==1.2.3'])).toEqual(['--token', '•••']);
+    expect(redactArgs(['--token=pkg==1.2.3'])).toEqual(['--token=•••']);
+  });
+});
+
 describe('redactCommandLine', () => {
   it.each([
     `curl -H "Authorization: Bearer ${SECRET}" https://hooks.example.com/x`,

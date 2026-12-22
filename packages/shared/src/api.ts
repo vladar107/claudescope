@@ -363,7 +363,7 @@ export type SettingValue = string | number | boolean;
 export interface EditableSetting {
   key: string;
   label: string;
-  group: 'sources' | 'indexing' | 'startup' | 'sync';
+  group: 'sources' | 'indexing' | 'startup' | 'sync' | 'security';
   type: 'path' | 'number' | 'boolean' | 'string';
   envVar?: string;
   effective: SettingValue;
@@ -735,6 +735,36 @@ export type ExtensionScope = 'user' | 'project' | 'plugin';
 
 export type McpTransport = 'stdio' | 'http' | 'sse' | 'unknown';
 
+export type PackageEcosystem = 'npm' | 'PyPI';
+
+export interface CheckedPackage {
+  ecosystem: PackageEcosystem;
+  name: string;
+  version?: string;
+}
+
+export interface CheckAdvisory {
+  id: string;
+  url: string;
+  summary?: string;
+}
+
+export type ExtensionCheckState = 'flagged' | 'clear' | 'pending' | 'uncheckable';
+
+export type UncheckableReason = 'remote' | 'no-registry' | 'custom-registry' | 'unrecognized';
+
+/** A verdict from an outside source. `clear` means nobody has flagged it, never that it is safe. */
+export interface ExtensionCheck {
+  state: ExtensionCheckState;
+  source?: 'osv';
+  package?: CheckedPackage;
+  advisories?: CheckAdvisory[];
+  /** `version`: the pinned release is flagged. `package`: some release is, which one runs here is unknown or another. */
+  match?: 'version' | 'package';
+  checkedAt?: string;
+  reason?: UncheckableReason;
+}
+
 export interface InstalledMcpServer {
   name: string;
   transport: McpTransport;
@@ -749,6 +779,8 @@ export interface InstalledMcpServer {
   projectRef?: ProjectRef;
   plugin?: SkillPlugin;
   sourcePath: string;
+  /** Absent while security checks are off. */
+  check?: ExtensionCheck;
 }
 
 export interface InstalledHook {
@@ -793,6 +825,7 @@ export interface AgentExtensions {
 
 export interface ExtensionsResponse {
   agents: AgentExtensions[];
+  securityChecks: boolean;
 }
 
 export interface ActivityCell {
