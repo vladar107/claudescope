@@ -350,11 +350,18 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `connectors/skill-md.ts` reads every `SKILL.md` dir a connector's `skills()`
   hook names, and `connectors/plugin-skills.ts` every skill an installed
   plugin ships (default `skills/`, the manifest `skills` paths, `commands/*.md`,
-  a root `SKILL.md`) — agent home dirs and the shared `~/.agents/skills` only, never
-  the user's project dirs (project-scoped skills are out of scope by design,
-  like Junie's repo-local memory). Installs are deduped across agents by
-  `realPath`, so a symlinked or shared dir shows once per agent with
-  `visibleTo`. Invocation counts join `events.skill_names` by name (plugin
+  a root `SKILL.md`) — agent home dirs and the shared `~/.agents/skills`. Skills
+  and MCP config kept in a repository come through the `projectSkills` /
+  `projectMcpServers` hooks, called only for the local-machine `project_cwd`s
+  the index already knows (`data/local-projects.ts`) and only at the project
+  root — never a directory walk, never a remote machine's project. Those paths
+  are written by whoever wrote the repository: read an in-repo config only
+  after `isReadableRepoConfig` (a committed link to a device or FIFO never
+  returns from a sync read), and never recurse into a dir whose real path
+  leaves the project. A project row appears only for a detected agent. A
+  project skill's usage counts that project's sessions alone. Installs are
+  deduped across agents by `realPath`, so a symlinked or shared dir shows once
+  per agent with `visibleTo`. Invocation counts join `events.skill_names` by name (plugin
   skills are `plugin:skill`). `skillNamesCsv` recognises two deterministic
   shapes of a load: a canonical `Skill` call (Claude Code, Grok, opencode's
   `skill` tool, Junie's `toolType: Skill` block) or any call whose input

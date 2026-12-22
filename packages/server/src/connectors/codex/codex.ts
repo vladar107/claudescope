@@ -20,6 +20,7 @@ import { codexRefusalKindSql } from './refusals.js';
 import { codexSkills } from './skills.js';
 import { codexSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
+import { projectMcpKey, projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('codex');
 
@@ -123,8 +124,10 @@ export const codexConnector: AgentConnector = {
   sync,
   globalMemory: codexGlobalMemory,
   skills: codexSkills,
+  projectSkills: (dir) => projectSkillsIn(dir, ['.agents/skills']),
   subagents: codexSubagents,
   mcpServers: codexMcpServers,
+  projectMcpServers: (dir) => projectMcpKey(dir, ['.codex/config.toml'], 'mcp_servers'),
   mcpToolPrefix,
   refusalKindSql: codexRefusalKindSql,
   hooks: codexHooks,

@@ -88,10 +88,15 @@ export interface AgentConnector {
 
   skills?(): SkillEntry[];
 
+  // Skills kept inside one project directory; entries carry origin 'project'.
+  projectSkills?(projectDir: string): SkillEntry[];
+
   subagents?(): SubagentEntry[];
 
   // Redact at the connector boundary because config values can contain credentials.
   mcpServers?(): McpServerEntry[];
+
+  projectMcpServers?(projectDir: string): McpServerEntry[];
 
   refusalKindSql?(textExpr: string): string;
 

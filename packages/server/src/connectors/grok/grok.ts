@@ -17,6 +17,7 @@ import {
 import { grokSkills } from './skills.js';
 import { grokHookEntries, grokMcpServers, grokPlugins } from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
+import { projectMcpKey, projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('grok');
 
@@ -163,7 +164,9 @@ export const grokConnector: AgentConnector = {
   roots: () => [{ name: 'sessions', path: grokSessionsDir() }],
   discover,
   skills: grokSkills,
+  projectSkills: (dir) => projectSkillsIn(dir, ['.grok/skills', '.agents/skills', '.claude/skills']),
   mcpServers: grokMcpServers,
+  projectMcpServers: (dir) => projectMcpKey(dir, ['.grok/config.toml'], 'mcp_servers'),
   hooks: grokHookEntries,
   plugins: grokPlugins,
   prepare,

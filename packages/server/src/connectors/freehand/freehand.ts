@@ -14,6 +14,7 @@ import { filesIn } from '../extensions/config-files.js';
 import { freehandHookEntries, freehandMcpServers } from './extensions.js';
 import { forkParentsPresent, journalPath, parseFreehandSession, sessionDirOf, toCanonicalRows } from './normalize.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
+import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('freehand');
 
@@ -136,6 +137,7 @@ export const freehandConnector: AgentConnector = {
   auxProjections,
   loadSession,
   skills,
+  projectSkills: (dir) => projectSkillsIn(dir, ['.agents/skills', '.freehand/skills']),
   globalMemory,
   mcpServers: freehandMcpServers,
   mcpToolPrefix,

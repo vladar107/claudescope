@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 
@@ -43,6 +43,18 @@ function dropTrailingCommas(text: string): string {
     }
   }
   return out;
+}
+
+const MAX_REPO_CONFIG_BYTES = 1024 * 1024;
+
+// A repository can commit a config path as a link to a device or a FIFO, where a read never returns.
+export function isReadableRepoConfig(path: string): boolean {
+  try {
+    const st = statSync(path);
+    return st.isFile() && st.size <= MAX_REPO_CONFIG_BYTES;
+  } catch {
+    return false;
+  }
 }
 
 export function readJsonFile(path: string): unknown {

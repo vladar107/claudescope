@@ -84,8 +84,9 @@ export function ExtensionsPage() {
     <div className="tv-skills">
       <h1 className="tv-page-title">Extensions</h1>
       <p className="tv-skills__lede tv-muted">
-        Everything each agent can load from its home directory — skills, subagents, MCP servers, hooks, and
-        plugins — read live. Skills and subagents also show how often they were used.
+        Everything each agent can load from its home directory and from the projects indexed here — skills,
+        subagents, MCP servers, hooks, and plugins — read live. Skills and subagents also show how often
+        they were used.
       </p>
 
       {loading ? (
@@ -149,7 +150,7 @@ function AgentExtensionsCard({ card }: { card: CardData }) {
                   · {c.used} used · {c.neverUsed} never used
                 </>
               ) : null}
-              {c.unlocated > 0 ? <> · {c.unlocated} used but not installed globally</> : null}
+              {c.unlocated > 0 ? <> · {c.unlocated} used but not found</> : null}
             </div>
           ) : null}
           {subagentsSupported && sub ? (

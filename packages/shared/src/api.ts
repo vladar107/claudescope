@@ -619,7 +619,13 @@ export interface MemoryResponse {
 
 export type ProjectMemoryResponse = ProjectMemory;
 
-export type SkillOrigin = 'user' | 'plugin' | 'shared' | 'system';
+export type SkillOrigin = 'user' | 'plugin' | 'shared' | 'system' | 'project';
+
+export interface ProjectRef {
+  id: string;
+  cwd: string;
+  displayName: string;
+}
 
 export interface SkillPlugin {
   name: string;
@@ -656,7 +662,13 @@ export interface AgentSkills {
   usageSignal: boolean;
   usageNote?: string;
   skills: InstalledSkill[];
+  projects: ProjectSkills[];
   unlocated: UnlocatedSkill[];
+}
+
+export interface ProjectSkills {
+  project: ProjectRef;
+  skills: InstalledSkill[];
 }
 
 export interface SkillsConnectorOverview {
@@ -734,6 +746,7 @@ export interface InstalledMcpServer {
   enabled?: boolean;
   scope: ExtensionScope;
   project?: string;
+  projectRef?: ProjectRef;
   plugin?: SkillPlugin;
   sourcePath: string;
 }

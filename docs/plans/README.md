@@ -155,3 +155,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0128 | [Fork-copied Codex file edits count once](./0128-codex-fork-edit-dedup.md) | done |
 | 0129 | [Nested subagents for pi and Grok](./0129-nested-subagents-pi-grok.md) | done |
 | 0130 | [Codex fork copies count usage and tool calls once](./0130-codex-fork-usage-dedup.md) | done |
+| 0131 | [Project-scoped skills and MCP servers](./0131-project-scoped-skills-mcp.md) | done |
