@@ -34,7 +34,7 @@ async function prepare(filePath: string): Promise<void> {
 }
 
 function eventsProjectionSql(filePath: string): string {
-  return canonicalProjectionSql(cache.path(filePath), { provider: true });
+  return canonicalProjectionSql(cache.path(filePath), { provider: true, dedup: true });
 }
 
 function auxProjections(filePath: string): AuxProjections {

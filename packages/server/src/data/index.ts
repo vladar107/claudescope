@@ -567,7 +567,7 @@ async function releaseShadowedCopies(conn: DuckDBConnection, sessionIds: string[
 }
 
 async function electCanonicalUsage(conn: DuckDBConnection): Promise<void> {
-  await conn.run(`UPDATE events SET usage_canonical = (message_id IS NULL)`);
+  await conn.run(`UPDATE events SET usage_canonical = (message_id IS NULL AND forked_from_session_id IS NULL)`);
   await conn.run(`
     UPDATE events SET usage_canonical = TRUE
     FROM (
