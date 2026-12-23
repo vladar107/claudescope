@@ -89,6 +89,23 @@ export function filesIn(dir: string, ext: string): string[] {
   }
 }
 
+// Unlike filesIn, a link to a file counts: a repository can commit one, and the agent follows it.
+export function repoFilesIn(dir: string, ext: string): string[] {
+  try {
+    return readdirSync(dir)
+      .filter((name) => name.endsWith(ext) && !name.startsWith('.'))
+      .map((name) => join(dir, name))
+      .filter((path) => statSync(path, { throwIfNoEntry: false })?.isFile())
+      .sort();
+  } catch {
+    return [];
+  }
+}
+
+export function repoConfigsIn(dir: string, ext: string): string[] {
+  return repoFilesIn(dir, ext).filter(isReadableRepoConfig);
+}
+
 export function subdirsOf(dir: string): string[] {
   try {
     return readdirSync(dir, { withFileTypes: true })

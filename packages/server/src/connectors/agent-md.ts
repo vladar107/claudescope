@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { SkillOrigin, SkillPlugin } from '@claudescope/shared';
+import { isReadableRepoConfig } from './extensions/config-files.js';
 import { isoMtime, parseFrontmatterFields, resolveReal } from './skill-md.js';
 import type { SubagentEntry } from './types.js';
 
@@ -14,6 +15,8 @@ export interface AgentDirSpec {
   plugin?: SkillPlugin;
   namePrefix?: string;
   recursive?: boolean;
+  maxDepth?: number;
+  descendInto?: (dir: string) => boolean;
   namespaceSubdirs?: boolean;
   suffixes?: string[];
   dirFile?: string;
@@ -26,6 +29,7 @@ export function parseAgentFrontmatter(raw: string): AgentFrontmatter {
 }
 
 function entryFor(file: string, id: string, segments: string[], spec: Omit<AgentDirSpec, 'dir'>): SubagentEntry | null {
+  if (!isReadableRepoConfig(file)) return null;
   let fm: AgentFrontmatter;
   let updatedAt: string;
   try {
@@ -100,7 +104,7 @@ function walk(dir: string, segments: string[], spec: AgentDirSpec, out: Subagent
       if (nested && isFile(nested)) {
         const entry = entryFor(nested, name, segments, spec);
         if (entry) out.push(entry);
-      } else if (spec.recursive && segments.length < 4) {
+      } else if (spec.recursive && segments.length < (spec.maxDepth ?? 4) && (spec.descendInto?.(path) ?? true)) {
         walk(path, [...segments, name], spec, out);
       }
       continue;

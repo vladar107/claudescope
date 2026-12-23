@@ -5,6 +5,7 @@ import type {
   AgentSkills,
   AgentSubagents,
   ExtensionsResponse,
+  InstalledPlugin,
   SkillsConnectorOverview,
   SkillsResponse,
   SubagentsConnectorOverview,
@@ -110,6 +111,13 @@ export function ExtensionsPage() {
   );
 }
 
+// A project row is a repository's switch for a plugin, so one plugin can have several rows.
+function countPlugins(plugins: InstalledPlugin[]): number {
+  return new Set(
+    plugins.filter((p) => p.installed !== false).map((p) => `${p.name}@${p.marketplace ?? ''}`),
+  ).size;
+}
+
 function plural(n: number, one: string, many = `${one}s`): string {
   return `${n} ${n === 1 ? one : many}`;
 }
@@ -165,7 +173,7 @@ function AgentExtensionsCard({ card }: { card: CardData }) {
                   · {sub.used} used · {sub.neverUsed} never used
                 </>
               ) : null}
-              {sub.unlocated > 0 ? <> · {sub.unlocated} used but not defined globally</> : null}
+              {sub.unlocated > 0 ? <> · {sub.unlocated} used but not defined</> : null}
               {!sub.usageSignal ? <> · usage unavailable</> : null}
             </div>
           ) : null}
@@ -176,7 +184,7 @@ function AgentExtensionsCard({ card }: { card: CardData }) {
             <div className="tv-skills-card__counts tv-muted">{plural(hooks.length, 'hook')}</div>
           ) : null}
           {plugins ? (
-            <div className="tv-skills-card__counts tv-muted">{plural(plugins.length, 'plugin')}</div>
+            <div className="tv-skills-card__counts tv-muted">{plural(countPlugins(plugins), 'plugin')}</div>
           ) : null}
           {skillsSupported && c && c.installed > 0 && c.preview ? (
             <div className="tv-skills-card__preview">

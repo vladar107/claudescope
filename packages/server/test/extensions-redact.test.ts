@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { claudeStyleHooks, copilotHooks } from '../src/connectors/extensions/hooks.js';
 import { mcpServersFrom } from '../src/connectors/extensions/mcp.js';
 import { stripJsonc } from '../src/connectors/extensions/config-files.js';
@@ -248,5 +251,89 @@ describe('stripJsonc', () => {
   it('drops comments and trailing commas but not URL slashes in strings', () => {
     const text = '{\n  // c\n  "url": "https://a.example.com/x", /* b */\n  "list": [1, 2,],\n}';
     expect(JSON.parse(stripJsonc(text))).toEqual({ url: 'https://a.example.com/x', list: [1, 2] });
+  });
+});
+
+describe('text a repository made very long', () => {
+  // Out of process, so redaction that never returns is a failure and not a hung test run.
+  it('is redacted in linear time, whatever character it repeats', () => {
+    const src = (rel: string) => JSON.stringify(pathToFileURL(join(import.meta.dirname, '../src/connectors/extensions', rel)).href);
+    const script = `
+      import { claudeStyleHooks } from ${src('hooks.ts')};
+      import { mcpServersFrom } from ${src('mcp.ts')};
+      const from = { scope: 'project', sourcePath: '/r/f.json' };
+      const shown = new Set();
+      const read = (text) => {
+        const [hook] = claudeStyleHooks({ Stop: [{ hooks: [{ command: text }, { url: 'https://h.test/' + text }] }] }, from);
+        const [server] = mcpServersFrom({ s: { command: text, args: [text, '--x', text], url: 'https://h.test/' + text } }, from);
+        return [hook.command, server.command, ...server.args.filter((a) => a !== '--x')];
+      };
+      for (const c of ['a', 'A', '1', '-', '_', '.', '=', ':', '/', ' ', '+', '\\\\', 'a:', 'a ', '"', "'", '"a', '--a=']) {
+        for (const text of read(c.repeat(Math.ceil(1024 * 1024 / c.length)))) shown.add(text);
+        // As many words as fit in one file, each short enough to be shown.
+        for (let i = 0; i < 16; i++) read(c.repeat(Math.floor(16 * 1024 / c.length)));
+      }
+      console.log(JSON.stringify([...shown]));
+    `;
+    const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+      cwd: import.meta.dirname,
+      encoding: 'utf8',
+      timeout: 15_000,
+      killSignal: 'SIGKILL',
+    });
+    expect(run.error, run.stderr).toBeUndefined();
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual(['•••']);
+  }, 25_000);
+
+  it.each(['"', "'"])('never throws on a command of nothing but %s, which would drop every other hook of the file', (quote) => {
+    const stop = [{ hooks: [{ command: quote.repeat(16 * 1024) }, { command: './real.sh' }] }];
+    const hooks = claudeStyleHooks({ Stop: stop }, { scope: 'project', sourcePath: '/r/settings.json' });
+    expect(hooks.map((h) => h.command)).toContain('./real.sh');
+    expect(redactArgs([quote.repeat(16 * 1024), 'ok'])).toContain('ok');
+  });
+
+  it.each([90, 101, 120, 5000])('hides the value after a secret name of %i characters', (n) => {
+    for (const name of ['a'.repeat(n), 'a-'.repeat(n / 2)]) {
+      const line = `${name}_token: hunter2pw`;
+      for (const out of [redactCommandLine(line), redactCommandLine(`curl -H "${line}"`), ...redactArgs([line])]) {
+        expect(out).not.toContain('hunter2pw');
+        expect(out).toContain('_token: •••');
+      }
+    }
+  });
+
+  it.each([90, 101, 5000])('hides the value when the secret word is %i characters before the colon', (n) => {
+    expect(redactCommandLine(`token_${'a'.repeat(n)}: hunter2pw`)).not.toContain('hunter2pw');
+  });
+
+  it.each(['1: token: hunter2pw', '5-token: hunter2pw'])('hides the value of %s', (line) => {
+    for (const out of [redactCommandLine(line), ...redactArgs([line])]) expect(out).not.toContain('hunter2pw');
+  });
+
+  it('hides what is nested too deep to look into, and nothing at an ordinary depth', () => {
+    const quoted = (n: number, text: string) => `${`"'`.repeat(n)}${text}${`'"`.repeat(n)}`;
+    for (const secret of ['TOKEN=hunter2pw', '--token=hunter2pw', 'https://u:hunter2pw@h.test/x']) {
+      for (const n of [1, 4, 5, 20, 2000]) expect(redactCommandLine(quoted(n, secret)), `${n}`).not.toContain('hunter2pw');
+      expect(redactCommandLine('--a='.repeat(2000) + secret)).not.toContain('hunter2pw');
+    }
+    expect(redactCommandLine(`sh -c ${quoted(1, './run.sh')}`)).toBe(`sh -c ${quoted(1, './run.sh')}`);
+  });
+
+  it('is replaced whole over 16 KiB and shown up to that', () => {
+    const line = 'run it '.repeat(3000);
+    const limit = 16 * 1024;
+    expect(redactCommandLine(line.slice(0, limit))).toBe(line.slice(0, limit));
+    expect(redactCommandLine(line.slice(0, limit + 1))).toBe('•••');
+    expect(redactArgs([line.slice(0, limit + 1), 'ok'])).toEqual(['•••', 'ok']);
+  });
+
+  it.each([1, 30, 31, 40, 200])('still hides URL credentials behind a glued prefix of %i characters', (n) => {
+    for (const prefix of ['x'.repeat(n), `x${'1'.repeat(n - 1)}`, '1'.repeat(n), `${'x'.repeat(n)}_`, `${'x'.repeat(n)}=`]) {
+      const url = `${prefix}https://user:hunter2pw@h.test/x`;
+      for (const out of [redactCommandLine(`curl ${url}`), ...redactArgs([url, `--from=${url}`])]) {
+        expect(out, prefix).not.toContain('hunter2pw');
+      }
+    }
   });
 });

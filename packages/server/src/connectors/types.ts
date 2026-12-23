@@ -93,6 +93,9 @@ export interface AgentConnector {
 
   subagents?(): SubagentEntry[];
 
+  // Definitions kept inside one project directory; entries carry origin 'project'.
+  projectSubagents?(projectDir: string): SubagentEntry[];
+
   // Redact at the connector boundary because config values can contain credentials.
   mcpServers?(): McpServerEntry[];
 
@@ -108,7 +111,11 @@ export interface AgentConnector {
 
   hooks?(): HookEntry[];
 
+  projectHooks?(projectDir: string): HookEntry[];
+
   plugins?(): PluginEntry[];
+
+  projectPlugins?(projectDir: string): PluginEntry[];
 
   harnessConfig(): HarnessConfigTarget[];
 

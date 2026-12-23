@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { SubagentEntry } from '../src/connectors/types.js';
 import type {
   ConnectorSubagentEntries,
+  ProjectSubagentData,
   SubagentsConnectorInfo,
   SubagentUsageIndex,
 } from '../src/data/subagents.js';
@@ -18,6 +19,7 @@ let buildSubagentsResponse: (
   infos: SubagentsConnectorInfo[],
   collected: ConnectorSubagentEntries[],
   usage: SubagentUsageIndex,
+  projectData?: ProjectSubagentData,
 ) => SubagentsResponse;
 
 beforeAll(async () => {
@@ -152,5 +154,90 @@ describe('buildSubagentsResponse — shared definitions', () => {
     expect(byAgent.get('claude-code')!.realPath).toBe(shared);
     expect(byAgent.get('opencode')!.visibleTo).toEqual(['claude-code']);
     expect(byAgent.get('opencode')!.realPath).toBeUndefined();
+  });
+});
+
+describe('buildSubagentsResponse — definitions kept in a repository', () => {
+  type Usage = Record<string, { calls: number; sessions: number; lastUsedAt?: string }>;
+  const REPO_A = join(work, 'a');
+  const REPO_B = join(work, 'b');
+  const inRepo = (repo: string, name: string, over: Partial<SubagentEntry> = {}) =>
+    entry({ name, origin: 'project', path: join(repo, 'agents', `${name}.md`), ...over });
+
+  function build(
+    home: ConnectorSubagentEntries[],
+    repos: [connectorId: string, cwd: string, entries: SubagentEntry[]][],
+    usage: Record<string, Record<string, Usage>>,
+  ): SubagentsResponse {
+    const ids = [...new Set([...home.map((h) => h.connectorId), ...repos.map(([id]) => id)])];
+    return buildSubagentsResponse(ids.map((id) => info(id)), home, new Map(), {
+      collected: repos.map(([connectorId, cwd, entries]) => ({
+        connectorId,
+        project: { id: cwd, cwd, displayName: cwd.slice(-1) },
+        entries,
+      })),
+      usage: new Map(
+        Object.entries(usage).map(([id, byCwd]) => [
+          id,
+          new Map(Object.entries(byCwd).map(([cwd, names]) => [cwd, new Map(Object.entries(names))])),
+        ]),
+      ),
+      detected: new Set(ids),
+    });
+  }
+
+  it('leaves a name used outside its project unlocated, merged over the projects that lack it', () => {
+    const res = build(
+      [{ connectorId: 'claude-code', entries: [] }],
+      [['claude-code', REPO_A, [inRepo(REPO_A, 'scout')]]],
+      {
+        'claude-code': {
+          [REPO_A]: { scout: { calls: 4, sessions: 2 } },
+          [REPO_B]: { scout: { calls: 1, sessions: 1, lastUsedAt: '2026-01-02T00:00:00.000Z' } },
+          '': { scout: { calls: 2, sessions: 1, lastUsedAt: '2026-01-03T00:00:00.000Z' } },
+        },
+      },
+    );
+    const agent = res.agents[0]!;
+    expect(agent.projects.map((p) => [p.project.displayName, p.subagents[0]!.usage])).toEqual([['a', { calls: 4, sessions: 2 }]]);
+    expect(agent.unlocated).toEqual([{ name: 'scout', usage: { calls: 3, sessions: 2, lastUsedAt: '2026-01-03T00:00:00.000Z' } }]);
+    expect(res.connectors[0]).toMatchObject({ installed: 1, used: 1, neverUsed: 0, unlocated: 1 });
+  });
+
+  it('never lets an alias of a project definition claim the spawns of a home definition', () => {
+    const agent = build(
+      [{ connectorId: 'copilot', entries: [entry({ name: 'review', path: join(work, 'home', 'review.md') })] }],
+      [['copilot', REPO_A, [inRepo(REPO_A, 'team-review', { aliases: ['review'] })]]],
+      { copilot: { [REPO_A]: { review: { calls: 3, sessions: 1 } } } },
+    ).agents[0]!;
+    expect(agent.projects[0]!.subagents[0]!.usage).toBeUndefined();
+    expect(agent.unlocated).toEqual([]);
+  });
+
+  it('lists every agent one file defines, at home and in a repository, but a linked home one only once', () => {
+    const homeFile = join(work, 'home', 'opencode.json');
+    const repoFile = join(REPO_A, 'opencode.json');
+    const many = (file: string, origin: SubagentEntry['origin'], names: string[]) =>
+      names.map((name) => entry({ name, origin, path: file }));
+    const res = build(
+      [{ connectorId: 'opencode', entries: many(homeFile, 'user', ['one', 'two']) }],
+      [
+        ['opencode', REPO_A, [...many(repoFile, 'project', ['three', 'four']), inRepo(REPO_A, 'one', { realPath: homeFile })]],
+        ['opencode', REPO_B, [inRepo(REPO_B, 'two', { realPath: homeFile })]],
+      ],
+      {},
+    );
+    const agent = res.agents[0]!;
+    expect(agent.subagents.map((s) => s.name)).toEqual(['one', 'two']);
+    expect(agent.projects.map((p) => [p.project.displayName, p.subagents.map((s) => s.name)])).toEqual([['a', ['four', 'three']]]);
+    expect(res.connectors[0]).toMatchObject({ installed: 4 });
+  });
+
+  it('gives no usage to a project definition of an agent whose format names no spawn', () => {
+    const agent = build([], [['junie', REPO_A, [inRepo(REPO_A, 'helper')]]], {
+      junie: { [REPO_A]: { helper: { calls: 1, sessions: 1 }, ghost: { calls: 1, sessions: 1 } } },
+    }).agents[0]!;
+    expect(agent.projects[0]!.subagents[0]).not.toHaveProperty('usage');
+    expect(agent.unlocated).toEqual([]);
   });
 });

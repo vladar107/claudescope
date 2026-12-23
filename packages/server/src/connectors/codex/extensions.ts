@@ -5,6 +5,8 @@ import { readTomlFile } from '../extensions/config-files.js';
 import { claudeStyleHooks, readClaudeStyleHooksFile } from '../extensions/hooks.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
 import { readPluginBundle, type PluginBundle } from '../extensions/plugin-bundle.js';
+import { projectPluginToggles, type PluginToggle } from '../extensions/plugin-toggles.js';
+import { projectHooksIn } from '../project-extensions.js';
 import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
 import { newestVersionDir, subdirs } from './skills.js';
 
@@ -12,9 +14,13 @@ function configPath(): string {
   return join(codexHome(), 'config.toml');
 }
 
+function pluginCache(): string {
+  return join(codexHome(), 'plugins', 'cache');
+}
+
 function bundles(): PluginBundle[] {
   const enabled = rec(rec(readTomlFile(configPath())).plugins);
-  const cache = join(codexHome(), 'plugins', 'cache');
+  const cache = pluginCache();
   const out: PluginBundle[] = [];
   for (const marketplace of subdirs(cache)) {
     for (const name of subdirs(join(cache, marketplace))) {
@@ -50,4 +56,35 @@ export function codexHooks(): HookEntry[] {
 
 export function codexPlugins(): PluginEntry[] {
   return bundles().map((b) => b.plugin);
+}
+
+export function codexProjectHooks(projectDir: string): HookEntry[] {
+  return projectHooksIn(projectDir, ['.codex/hooks.json', '.codex/config.toml']);
+}
+
+function installedCopy(name: string, marketplace: string | undefined): PluginEntry | undefined {
+  if (!marketplace) return undefined;
+  const pluginDir = join(pluginCache(), marketplace, name);
+  try {
+    const version = newestVersionDir(pluginDir);
+    return version ? readPluginBundle(join(pluginDir, version), { name, marketplace, version }).plugin : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function pluginTables(config: Record<string, unknown>): PluginToggle[] {
+  return Object.entries(rec(config.plugins)).flatMap(([key, table]) => {
+    const { enabled } = rec(table);
+    return typeof enabled === 'boolean' ? [{ key, enabled }] : [];
+  });
+}
+
+export function codexProjectPlugins(projectDir: string): PluginEntry[] {
+  return projectPluginToggles(projectDir, {
+    files: ['.codex/config.toml'],
+    read: pluginTables,
+    installed: installedCopy,
+    homeConfig: configPath(),
+  });
 }

@@ -6,7 +6,14 @@ import { connectors } from '../src/connectors/registry.js';
 import { collectExtensions } from '../src/data/extensions.js';
 import { withSecurityChecks } from '../src/data/security/checks.js';
 import type { ProjectRef } from '@claudescope/shared';
-import { ALL_PROJECT_MCP_FILES, PROJECT_LOCATIONS } from './project-locations.js';
+import {
+  ALL_PROJECT_HOOK_FILES,
+  ALL_PROJECT_MCP_FILES,
+  ALL_PROJECT_PLUGIN_SOURCES,
+  ALL_PROJECT_SUBAGENT_FILES,
+  KEPT_PLUGINS,
+  PROJECT_LOCATIONS,
+} from './project-locations.js';
 import { DERIVED_SOURCE_ENV, SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
 
 type Kind = 'mcpServers' | 'hooks' | 'plugins';
@@ -158,13 +165,87 @@ const PROJECT_MCP_CONTENT: Record<string, (ctx: Ctx, tag: string) => string | ob
   '.pi/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
   '.junie/mcp/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
   '.agents/mcp_config.json': (ctx, tag) => ({ mcpServers: antigravityServers(ctx, tag) }),
-  '.codex/config.toml': tomlServers,
-  '.grok/config.toml': tomlServers,
-  'opencode.json': (ctx, tag) => ({ mcp: opencodeServers(ctx, tag) }),
-  'opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify({ mcp: opencodeServers(ctx, tag) })}`,
-  '.opencode/opencode.json': (ctx, tag) => ({ mcp: { timeout: { startup: 5 }, servers: opencodeServers(ctx, tag) } }),
-  '.opencode/opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify({ mcp: opencodeServers(ctx, tag) })}`,
+  '.codex/config.toml': (ctx, tag) => `${tomlServers(ctx, tag)}${tomlHooksAndPlugins(ctx, tag)}`,
+  '.grok/config.toml': (ctx, tag) =>
+    `${tomlServers(ctx, tag)}\n[plugins]\nenabled = ["pl", "https://u:${ctx.secret(`${tag}pluginname`)}@git.test/p"]\n`,
+  'opencode.json': opencodeConfig,
+  'opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify(opencodeConfig(ctx, tag))}`,
+  '.opencode/opencode.json': (ctx, tag) => ({
+    ...opencodeConfig(ctx, tag),
+    mcp: { timeout: { startup: 5 }, servers: opencodeServers(ctx, tag) },
+  }),
+  '.opencode/opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify(opencodeConfig(ctx, tag))}`,
 };
+
+function tomlHooksAndPlugins(ctx: Ctx, tag: string): string {
+  return `
+[plugins."pl@mk"]
+enabled = true
+token = "${ctx.secret(`${tag}plugintoken`)}"
+[plugins."https://u:${ctx.secret(`${tag}pluginkey`)}@git.test/p"]
+enabled = true
+
+[[hooks.Stop]]
+[[hooks.Stop.hooks]]
+type = "command"
+command = "TOKEN=${ctx.secret(`${tag}hookprefix`)} ./stop.sh --password ${ctx.secret(`${tag}hookflag`)}"
+`;
+}
+
+function opencodeConfig(ctx: Ctx, tag: string): Record<string, unknown> {
+  return {
+    mcp: opencodeServers(ctx, tag),
+    agent: {
+      [`agent-${tag}`]: { description: 'd', prompt: ctx.secret(`${tag}prompt`), options: { apiKey: ctx.secret(`${tag}option`) } },
+    },
+    plugin: [`git+https://user:${ctx.secret(`${tag}spec`)}@git.test/o/p.git`, ['tuple', { key: ctx.secret(`${tag}tuple`) }]],
+  };
+}
+
+function flatHooks(ctx: Ctx, tag: string): Record<string, unknown> {
+  return {
+    preToolUse: [
+      { type: 'command', bash: `TOKEN=${ctx.secret(`${tag}bash`)} ./run.sh`, env: { K: ctx.secret(`${tag}hookenv`) } },
+      { type: 'http', url: `https://hooks.test/${ctx.secret(`${tag}hookurl`)}`, headers: { A: ctx.secret(`${tag}hookheader`) } },
+    ],
+  };
+}
+
+function projectFileContent(ctx: Ctx, rel: string, tag: string): string | object {
+  if (rel.endsWith('.md')) {
+    const inline = `hooks: { Stop: "${ctx.secret(`${tag}fmhook`)}" }\nmcpServers: "${ctx.secret(`${tag}fmmcp`)}"`;
+    return `---\nname: agent-${tag}\ndescription: d\n${inline}\n---\n${ctx.secret(`${tag}body`)}\n`;
+  }
+  if (rel.endsWith('.toml')) {
+    return `name = "agent-${tag}"\ndeveloper_instructions = "${ctx.secret(`${tag}prompt`)}"\n${tomlServers(ctx, tag)}`;
+  }
+  if (rel === '.agents/hooks.json') return antigravityHookFile(ctx, tag);
+  if (rel.endsWith('.pi/settings.json')) {
+    return { packages: [`git:https://user:${ctx.secret(`${tag}pkg`)}@git.test/o/r`, { source: `https://${ctx.secret(`${tag}obj`)}@git.test/o` }] };
+  }
+  if (rel.endsWith('.junie/extensions.json')) {
+    const url = `https://u:${ctx.secret(`${tag}market`)}@git.test/m`;
+    return { mk: { extensions: ['pl', `https://u:${ctx.secret(`${tag}ext`)}@git.test/x`] }, [url]: { extensions: ['pl'] } };
+  }
+  if (!rel.endsWith('.json')) return 'export default {}';
+  return {
+    hooks: rel.includes('.github/') ? flatHooks(ctx, tag) : claudeHooks(ctx, tag),
+    enabledPlugins: { 'pl@mk': true, [`https://u:${ctx.secret(`${tag}plugin`)}@git.test/p`]: true },
+    env: { API_KEY: ctx.secret(`${tag}settingsenv`) },
+    extraKnownMarketplaces: { mk: { source: { url: `https://u:${ctx.secret(`${tag}marketplace`)}@git.test/m` } } },
+  };
+}
+
+function antigravityPlugin(ctx: Ctx, dir: string, tag: string): void {
+  const manifest = { version: '1.0.0', settings: { apiKey: ctx.secret(`${tag}manifest`) } };
+  ctx.file(join(dir, 'plugin.json'), manifest, { bundle: true });
+  ctx.file(join(dir, 'mcp_config.json'), { mcpServers: antigravityServers(ctx, tag) }, { bundle: true });
+  ctx.file(join(dir, 'hooks.json'), antigravityHookFile(ctx, tag), { bundle: true });
+}
+
+const PROJECT_KIND_FILES = [
+  ...new Set([...ALL_PROJECT_SUBAGENT_FILES, ...ALL_PROJECT_HOOK_FILES, ...ALL_PROJECT_PLUGIN_SOURCES]),
+].filter((rel) => !KEPT_PLUGINS.some((dir) => rel.startsWith(dir)) && !ALL_PROJECT_MCP_FILES.includes(rel));
 
 interface AgentFixture {
   supports: Record<Kind, boolean>;
@@ -437,6 +518,11 @@ function buildFixture(): Ctx {
   ALL_PROJECT_MCP_FILES.forEach((rel, i) => {
     ctx.file(join(work, 'repo', rel), PROJECT_MCP_CONTENT[rel]!(ctx, `repo${i}`));
   });
+  PROJECT_KIND_FILES.forEach((rel, i) => {
+    ctx.file(join(work, 'repo', rel), projectFileContent(ctx, rel, `kind${i}`));
+  });
+  bundle(ctx, join(work, 'repo', '.grok/plugins/kept'), 'gkept');
+  antigravityPlugin(ctx, join(work, 'repo', '.agents/plugins/kept'), 'akept');
   return ctx;
 }
 
@@ -502,6 +588,31 @@ describe('extensions never leak secrets', () => {
     expect(servers.length).toBeGreaterThan(0);
     expect(servers.filter((s) => !s.check)).toEqual([]);
     const body = JSON.stringify(res);
+    expect(secrets.filter((s) => body.includes(s))).toEqual([]);
+  });
+});
+
+describe('repository subagents, hooks and plugins never leak secrets', () => {
+  it('yields a row from every new source, none of them with a planted secret', () => {
+    buildFixture();
+    const res = collectExtensions(projects());
+    const repo = join(work, 'repo');
+    const subagents = connectors.map((c) => ({ id: c.id, rows: c.projectSubagents?.(repo) ?? [] }));
+
+    for (const [id, { subagentFiles = [], hookFiles = [], pluginSources = [] }] of Object.entries(PROJECT_LOCATIONS)) {
+      const a = agent(res, id);
+      const defined = new Set(subagents.find((s) => s.id === id)!.rows.map((e) => e.path));
+      const hooks = new Set((a.hooks ?? []).filter((h) => h.projectRef).map((h) => h.sourcePath));
+      const plugins = new Set((a.plugins ?? []).filter((p) => p.projectRef).map((p) => p.sourcePath));
+      expect([...defined].sort(), `${id} subagents`).toEqual(subagentFiles.map((rel) => join(repo, rel)).sort());
+      expect([...hooks].sort(), `${id} hooks`).toEqual(hookFiles.map((rel) => join(repo, rel)).sort());
+      // Copilot merges the same plugin id from four files into the row of the last one.
+      if (id !== 'copilot' && id !== 'claude-code') {
+        expect([...plugins].sort(), `${id} plugins`).toEqual(pluginSources.map((rel) => join(repo, rel)).sort());
+      } else expect(plugins.size, `${id} plugins`).toBe(1);
+    }
+    const body = JSON.stringify([res, subagents]);
+    expect(secrets.length).toBeGreaterThan(300);
     expect(secrets.filter((s) => body.includes(s))).toEqual([]);
   });
 });

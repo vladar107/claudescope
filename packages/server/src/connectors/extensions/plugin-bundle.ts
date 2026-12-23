@@ -1,10 +1,10 @@
-import { existsSync, realpathSync } from 'node:fs';
+import { realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
 import { rec, str } from '../json.js';
 import { readPluginSkills } from '../plugin-skills.js';
 import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
-import { readJsonFile } from './config-files.js';
+import { isReadableRepoConfig, readJsonFile } from './config-files.js';
 import { claudeStyleHooks, readClaudeStyleHooksFile } from './hooks.js';
 import { mcpServersFrom, readMcpJsonFile } from './mcp.js';
 
@@ -33,13 +33,14 @@ function declaredPaths(root: string, decl: unknown): string[] | undefined {
   const paths = typeof decl === 'string' ? [decl] : Array.isArray(decl) ? decl : undefined;
   return paths
     ?.map((p) => (typeof p === 'string' ? insideRoot(root, p) : undefined))
-    .filter((p): p is string => p !== undefined);
+    .filter((p): p is string => p !== undefined && isReadableRepoConfig(p));
 }
 
 function readManifests(root: string): Array<{ path: string; data: Record<string, unknown> }> {
   const out: Array<{ path: string; data: Record<string, unknown> }> = [];
   for (const name of MANIFESTS) {
     const path = join(root, name);
+    if (!isReadableRepoConfig(path)) continue;
     const data = readJsonFile(path);
     if (data && typeof data === 'object' && !Array.isArray(data)) out.push({ path, data: data as Record<string, unknown> });
   }
@@ -56,7 +57,7 @@ function bundleMcp(root: string, manifests: ReturnType<typeof readManifests>, pl
   }
   for (const name of ['.mcp.json', 'mcp.json']) {
     const path = join(root, name);
-    if (existsSync(path)) return readMcpJsonFile(path, src);
+    if (isReadableRepoConfig(path)) return readMcpJsonFile(path, src);
   }
   return [];
 }
@@ -72,7 +73,8 @@ function bundleHooks(root: string, manifests: ReturnType<typeof readManifests>, 
       return claudeStyleHooks('hooks' in inline ? inline.hooks : inline, { ...src, sourcePath: m.path });
     }
   }
-  return readClaudeStyleHooksFile(join(root, 'hooks', 'hooks.json'), src);
+  const path = join(root, 'hooks', 'hooks.json');
+  return isReadableRepoConfig(path) ? readClaudeStyleHooksFile(path, src) : [];
 }
 
 export function readPluginBundle(root: string, plugin: SkillPlugin, enabled?: boolean): PluginBundle {

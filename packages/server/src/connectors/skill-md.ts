@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { SkillOrigin, SkillPlugin } from '@claudescope/shared';
+import { isReadableRepoConfig } from './extensions/config-files.js';
 import type { SkillEntry } from './types.js';
 
 export const SKILL_FILE = 'SKILL.md';
@@ -119,7 +120,7 @@ function walk(dir: string, spec: SkillDirSpec, depth: number, out: SkillEntry[])
       } else if (spec.recursive && depth < 4 && (spec.descendInto?.(path) ?? true)) {
         walk(path, spec, depth + 1, out);
       }
-    } else if (spec.rootFiles && depth === 0 && name.endsWith('.md')) {
+    } else if (spec.rootFiles && depth === 0 && name.endsWith('.md') && isReadableRepoConfig(path)) {
       const entry = entryFor(path, path, basename(name, '.md'), spec);
       if (entry && (entry.description || spec.anyRootFile)) out.push(entry);
     }

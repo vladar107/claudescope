@@ -7,6 +7,9 @@ import { readJsonFile } from '../extensions/config-files.js';
 import { readClaudeStyleHooksFile } from '../extensions/hooks.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
 import { readPluginBundle, type PluginBundle } from '../extensions/plugin-bundle.js';
+import { enabledPluginsMap, projectPluginToggles } from '../extensions/plugin-toggles.js';
+import { projectHooksIn } from '../project-extensions.js';
+import { resolveReal } from '../skill-md.js';
 import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
 import { readInstalledPlugins } from './skills.js';
 
@@ -44,7 +47,9 @@ function bundles(): PluginBundle[] {
         ...(marketplace ? { marketplace } : {}),
         ...(install.version ? { version: install.version } : {}),
       };
-      out.push(readPluginBundle(install.installPath, plugin, enabledPlugins[key] === false ? false : undefined));
+      const bundle = readPluginBundle(install.installPath, plugin, enabledPlugins[key] === false ? false : undefined);
+      const projectOnly = installs.every((i) => typeof i?.projectPath === 'string');
+      out.push(projectOnly ? { ...bundle, plugin: { ...bundle.plugin, scope: 'project' } } : bundle);
     }
   }
   return out;
@@ -66,6 +71,44 @@ export function claudeCodeHooks(): HookEntry[] {
 
 export function claudeCodePlugins(): PluginEntry[] {
   return bundles().map((b) => b.plugin);
+}
+
+const PROJECT_SETTINGS = ['.claude/settings.json', '.claude/settings.local.json'];
+
+export function claudeCodeProjectHooks(projectDir: string): HookEntry[] {
+  return projectHooksIn(projectDir, PROJECT_SETTINGS);
+}
+
+// An install made for another project does not load in this one.
+function installedFor(
+  installed: ReturnType<typeof readInstalledPlugins>,
+  projectDir: string,
+  name: string,
+  marketplace: string | undefined,
+): PluginEntry | undefined {
+  const installs = installed[marketplace ? `${name}@${marketplace}` : name];
+  if (!Array.isArray(installs)) return undefined;
+  const usable = installs.filter((i) => typeof i?.installPath === 'string' && isAbsolute(i.installPath));
+  const here = resolveReal(projectDir);
+  const install =
+    usable.find((i) => typeof i.projectPath === 'string' && resolveReal(i.projectPath) === here) ??
+    usable.find((i) => i.projectPath === undefined);
+  if (!install) return undefined;
+  return readPluginBundle(install.installPath!, {
+    name,
+    ...(marketplace ? { marketplace } : {}),
+    ...(install.version ? { version: install.version } : {}),
+  }).plugin;
+}
+
+export function claudeCodeProjectPlugins(projectDir: string): PluginEntry[] {
+  const all = readInstalledPlugins();
+  return projectPluginToggles(projectDir, {
+    files: PROJECT_SETTINGS,
+    read: enabledPluginsMap,
+    installed: (name, marketplace) => installedFor(all, projectDir, name, marketplace),
+    homeConfig: settingsPath(),
+  });
 }
 
 const mcpSegment = (name: string): string => name.replace(/[^a-zA-Z0-9_-]/g, '_');
