@@ -33,10 +33,10 @@ function writeCopilot(name: string, resumed: boolean): string {
 }
 
 let registryIds: string[];
-let caps: typeof import('../src/data/agent-capabilities.js');
+let caps: typeof import('../src/data/agents/capabilities.js');
 
 beforeAll(async () => {
-  caps = await import('../src/data/agent-capabilities.js');
+  caps = await import('../src/data/agents/capabilities.js');
   const { connectors } = await import('../src/connectors/registry.js');
   registryIds = connectors.map((c) => c.id);
 });

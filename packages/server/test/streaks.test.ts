@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeStreaks } from '../src/data/analytics-activity.js';
+import { computeStreaks } from '../src/data/analytics/activity.js';
 
 describe('computeStreaks', () => {
   it('counts a run ending today', () => {

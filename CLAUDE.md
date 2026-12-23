@@ -38,6 +38,10 @@ npm-workspaces monorepo (`packages/*`):
   Claude Code projects per-row; Codex spreads a session across record types, so
   its connector normalizes a rollout to canonical NDJSON first (`codex/normalize.ts`).
   Adding an agent = adding a connector; the index/FTS/cost paths stay shared.
+- `packages/server/src/data/` and `packages/shared/src/api/` are grouped by
+  domain (agents, indexing, sessions, projects, analytics, insights, extensions,
+  memory, live, pricing), and no two domains import values from each other.
+  Import the file itself: a barrel would pull DuckDB into `cli.js`.
 - The DuckDB index is a **derived cache** — fully rebuildable from the JSONL. If
   it's corrupt the app discards and rebuilds it.
 - **One DuckDB connection is shared by the indexer AND every HTTP route**
@@ -353,7 +357,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   subagents, MCP config, hooks and plugins kept in a repository come through
   the `projectSkills` / `projectSubagents` / `projectMcpServers` /
   `projectHooks` / `projectPlugins` hooks, called only for the local-machine `project_cwd`s
-  the index already knows (`data/local-projects.ts`) and only at the project
+  the index already knows (`data/projects/local.ts`) and only at the project
   root — never a directory walk, never a remote machine's project. Those paths
   are written by whoever wrote the repository: read an in-repo config only
   after `isReadableRepoConfig` (a committed link to a device or FIFO never
@@ -370,7 +374,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   names a `…/skills/<name>/SKILL.md` path (Codex, pi, Copilot, Antigravity
   load a skill by reading that file) — never map a file read to a `Skill`
   block. A connector must declare `skillInvocation`
-  (`data/agent-capabilities.ts`); an unclassified format gets an absent
+  (`data/agents/capabilities.ts`); an unclassified format gets an absent
   `usage`, never 0. `connector-skill-signal.test.ts` walks the registry.
 - **Subagent definitions follow the skills rules.** Read live through the
   `subagents?()` and `projectSubagents?()` hooks (primary-only/disabled definitions and
@@ -396,7 +400,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `[hooks.state]` is trust state, not hooks.
 - **Security checks are opt-in and send package identity only.** With
   `securityChecks` off (the default) no request is made. On, the refresh
-  (`data/security/checks.ts`) sends OSV only the ecosystem, name and pinned
+  (`data/extensions/security/checks.ts`) sends OSV only the ecosystem, name and pinned
   version parsed from the redacted launch line: an unknown flag makes the
   row "not checkable" instead of being skipped, since its value would go out
   as a package name. Only `MAL-` ids flag a row; an incomplete OSV answer
@@ -405,7 +409,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   row only starts a background refresh, at most once a minute. Failures are
   logged without the error, which names the user's packages.
 - **A skill's identity comes from the `skills` CLI lock files, and a private
-  repository never reaches skills.sh.** `data/security/skill-audits.ts`
+  repository never reaches skills.sh.** `data/extensions/security/skill-audits.ts`
   matches a lock entry to a skill by the real path of its directory, never by
   name; a plugin skill's source is its marketplace's repository, which the
   connector puts on `SkillPlugin.repo`. Only a plain `owner/repo` GitHub source is looked up, and only after
@@ -451,7 +455,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   write) of the LAST main-thread assistant row, and `compaction_count` counts
   main-thread rows of the file-keyed `compactions` aux table. The API reports
   both as *absent* (not 0) for agents whose format never records them — decided
-  in `data/agent-capabilities.ts`, never inferred from the data. Context needs
+  in `data/agents/capabilities.ts`, never inferred from the data. Context needs
   **prompt-sized** rows (Claude Code, Codex, pi, opencode, Antigravity): Junie
   sums every LLM call of a turn into one row and Grok records one total per
   user turn, so a "context" read from them would be a fabrication, not merely
@@ -501,7 +505,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `process.kill` the pid from `daemon.json` directly. The record is written by
   the server after a successful bind (`CLAUDESCOPE_DAEMON=1`), not by the
   spawner, so a losing concurrent spawn can never clobber it.
-- **Two counting rules for `events` aggregates** (`data/analytics-metrics.ts`):
+- **Two counting rules for `events` aggregates** (`db/counting-rules.ts`):
   token/cost SUMs filter on `usage_canonical`; per-row COUNTS
   (`tool_use_count`, the `tool_names`/`skill_names` unnest,
   `tool_error_count`) exclude fork copies only (`toolCallRowsSql`) and never
@@ -509,12 +513,12 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   and the elected row rarely carries the tool blocks. The parser applies the
   same per-`message.id` election to subagent run totals.
 - **Tool-error signal is a declared capability** (`toolError` in
-  `data/agent-capabilities.ts`): a connector either sets `is_error` from its
+  `data/agents/capabilities.ts`): a connector either sets `is_error` from its
   format's failure shape or emits `tool_error_count: null` — a real-looking 0
   is never fabricated. A new connector must be declared there; the conformance
   test walks the registry.
 - **Agent knowledge stays behind the connector seam.** Per-agent facts live in
-  `data/agent-capabilities.ts`; format-specific SQL or encodings (Codex's
+  `data/agents/capabilities.ts`; format-specific SQL or encodings (Codex's
   fallback-title stripping, Claude Code's memory dir slug) go through
   `AgentConnector` hooks (`fallbackTitleCandidateSql`, `projectMemorySlug`).
   `architecture-rules.test.ts` fails on any connector-id literal or
@@ -537,7 +541,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   into `<repo>` — a main-thread-only vote moves root sessions into
   subdirectory projects. Resume uses `sessions.cwd`, the starting directory,
   because Claude Code files a transcript under the slug of the directory it
-  started in. The TS and SQL folds share one pattern (`data/project-id.ts`).
+  started in. The TS and SQL folds share one pattern (`data/projects/id.ts`).
 - **Sessions paging is stable by construction.** `GET /api/sessions` clamps
   `limit` (default 50, max 500), takes `offset`, and every sort order carries
   an `, id` tie-break so pages never overlap or skip on tied values. The
@@ -562,7 +566,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   changed rollout is deliberate: rows depend on cross-record correlation, and
   DuckDB re-reads the whole cache anyway.
 - **Live state comes from the assembled thread, never from SQL rows or a
-  process.** `data/live-state.ts` reads the tail of `assembleThread` output
+  process.** `data/live/state.ts` reads the tail of `assembleThread` output
   (tool-result-only rows are dropped there, so reason over items and blocks).
   A subagent run is active from its own tail and recency, never from the
   spawning call's result: Codex `spawn_agent` and background agents return
@@ -570,7 +574,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `sessionEnd`, `agentMessages`), and inter-agent records go
   through the `interAgentSignals` connector hook. The live routes must not
   query DuckDB per request — candidates, metrics, and cost minutes come from
-  `data/live-snapshot.ts`, refreshed in the background on `dataVersion`; a
+  `data/live/snapshot.ts`, refreshed in the background on `dataVersion`; a
   per-request query queues behind indexer passes (seconds on a real machine).
 - **A mirror machine is deleted only by its absence.** Discovery failures
   are isolated per (connector, machine): a throwing root, an unreadable
@@ -594,7 +598,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   filters on the local `machine_id`, and resume is never offered for a remote
   session.
 - **A remote session's `project_cwd` is rewritten after the rebuild.**
-  `applyProjectLinks` (`data/project-links.ts`) moves remote sessions into the
+  `applyProjectLinks` (`data/projects/links.ts`) moves remote sessions into the
   local project at the same path under home, or the one a manual rule in
   `project-map.json` names. The raw remote cwd then lives only in the
   `project_links` snapshot in `meta`, so read remote project paths from

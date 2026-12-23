@@ -54,7 +54,7 @@ describe('a bracketed project directory name', () => {
 
     const duck = await import('../src/db/duckdb.js');
     ({ getConnection, queryRows, closeConnection } = duck);
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     await reindex();
 
     const conn = await getConnection();

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { MachinesResponse } from '@claudescope/shared';
-import { getKnownMachines } from '../data/index.js';
+import { getKnownMachines } from '../data/projects/machines.js';
 
 export async function registerMachinesRoute(app: FastifyInstance): Promise<void> {
   app.get('/api/machines', async (): Promise<MachinesResponse> =>

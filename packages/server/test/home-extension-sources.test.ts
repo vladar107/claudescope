@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
 import type { AgentConnector, HookEntry, McpServerEntry } from '../src/connectors/types.js';
-import { connectorsWithoutMcpInvocationSignal } from '../src/data/agent-capabilities.js';
+import { connectorsWithoutMcpInvocationSignal } from '../src/data/agents/capabilities.js';
 import { SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
 
 let work: string;

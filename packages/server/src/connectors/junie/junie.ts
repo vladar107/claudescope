@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
 import { junieHome, junieSessionsDir } from '../../settings.js';
 import { contractHome } from '../../util/paths.js';
-import type { SessionData } from '../../data/session-loader.js';
+import type { SessionData } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { filterJsonlEntries, segmentsUnder, sharedFileAt } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';

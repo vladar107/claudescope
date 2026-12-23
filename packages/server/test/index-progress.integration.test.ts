@@ -42,8 +42,8 @@ function writeFixtures(): void {
 const expectedTotal = READABLE_COUNT + (canMakeUnreadable ? 1 : 0);
 
 let app: FastifyInstance;
-let reindex: typeof import('../src/data/index.js').reindex;
-let getIndexProgress: typeof import('../src/data/index.js').getIndexProgress;
+let reindex: typeof import('../src/data/indexing/index.js').reindex;
+let getIndexProgress: typeof import('../src/data/indexing/index.js').getIndexProgress;
 let getConnection: typeof import('../src/db/duckdb.js').getConnection;
 let queryRows: typeof import('../src/db/duckdb.js').queryRows;
 let closeConnection: () => Promise<void>;
@@ -52,7 +52,7 @@ beforeAll(async () => {
   writeFixtures();
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  ({ reindex, getIndexProgress } = await import('../src/data/index.js'));
+  ({ reindex, getIndexProgress } = await import('../src/data/indexing/index.js'));
   ({ getConnection, closeConnection, queryRows } = await import('../src/db/duckdb.js'));
   app = Fastify();
   await registerRoutes(app);

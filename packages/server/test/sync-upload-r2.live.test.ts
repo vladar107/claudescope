@@ -19,7 +19,7 @@ describe.skipIf(!enabled)('sync push against live R2', () => {
   let keys: import('../src/sync/envelope.js').SyncKeys;
   let target: { endpoint: string; bucket: string };
   let mods: {
-    reindex: typeof import('../src/data/index.js').reindex;
+    reindex: typeof import('../src/data/indexing/index.js').reindex;
     closeConnection: typeof import('../src/db/duckdb.js').closeConnection;
     pushOnce: typeof import('../src/sync/upload.js').pushOnce;
     machinePrefix: typeof import('../src/sync/format.js').machinePrefix;
@@ -38,7 +38,7 @@ describe.skipIf(!enabled)('sync push against live R2', () => {
 
   beforeAll(async () => {
     box = sandboxEnv('claudescope-r2-upload-');
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     const { closeConnection } = await import('../src/db/duckdb.js');
     const { pushOnce } = await import('../src/sync/upload.js');
     const { machinePrefix } = await import('../src/sync/format.js');

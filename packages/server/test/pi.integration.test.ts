@@ -202,7 +202,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   ({ getConnection, queryRows, closeConnection } = await import('../src/db/duckdb.js'));
 
   app = Fastify();
@@ -511,7 +511,7 @@ describe('pi nested subagents', () => {
     writeNestedPiSession(run(parMid, 'runPar', 0), 'pi-par-north', 'Sound the north well');
     writeNestedPiSession(run(parMid, 'runPar', 1), 'pi-par-south', 'Sound the south well');
 
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     await reindex();
   });
 

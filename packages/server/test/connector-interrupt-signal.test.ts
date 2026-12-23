@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { connectorsWithInterruptSignal, connectorsWithoutInterruptSignal } from '../src/data/agent-capabilities.js';
+import { connectorsWithInterruptSignal, connectorsWithoutInterruptSignal } from '../src/data/agents/capabilities.js';
 import { connectors } from '../src/connectors/registry.js';
 
 describe('interrupt signal declaration', () => {

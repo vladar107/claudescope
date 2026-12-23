@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import { isReindexInFlight, reindex } from './data/index.js';
+import { isReindexInFlight, reindex } from './data/indexing/index.js';
 import { closeConnection } from './db/duckdb.js';
 import { stopIndexerTimer } from './indexer-lifecycle.js';
 import { stopSyncScheduler } from './sync/scheduler.js';

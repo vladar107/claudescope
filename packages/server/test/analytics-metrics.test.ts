@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
-import { cacheHitRatio, cacheHitRatioSql } from '../src/data/analytics-metrics.js';
+import { cacheHitRatio, cacheHitRatioSql } from '../src/db/counting-rules.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-metrics-'));
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');

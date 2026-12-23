@@ -27,7 +27,7 @@ import {
 } from '../settings.js';
 import { rearmTimer, requestPass } from '../indexer-lifecycle.js';
 import { rearmSyncTimers } from '../sync/scheduler.js';
-import { refreshSecurityChecks } from '../data/security/checks.js';
+import { refreshSecurityChecks } from '../data/extensions/security/checks.js';
 import { contractHome } from '../util/paths.js';
 
 function displayValue(kind: SettingDef['kind'], v: SettingValue): SettingValue {

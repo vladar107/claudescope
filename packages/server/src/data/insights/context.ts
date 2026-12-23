@@ -11,8 +11,8 @@ import type {
 import { sqlString } from '../../db/duckdb.js';
 import type { RowReader } from '../../db/row.js';
 import type { AgentConnector } from '../../connectors/types.js';
-import { DEFAULT_CONNECTOR_ID } from '../agent-capabilities.js';
-import { localTimestampSql } from '../analytics-scope.js';
+import { DEFAULT_CONNECTOR_ID } from '../agents/capabilities.js';
+import { localTimestampSql } from '../analytics/scope.js';
 
 export interface InsightContext {
   conn: DuckDBConnection;

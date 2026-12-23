@@ -20,7 +20,7 @@ const h = await uploadHarness({ prefix: 'claudescope-sync-routes-', passphrase: 
 
 const Fastify = (await import('fastify')).default;
 const { registerRoutes } = await import('../src/routes/index.js');
-const { isReindexInFlight, reindex } = await import('../src/data/index.js');
+const { isReindexInFlight, reindex } = await import('../src/data/indexing/index.js');
 const { requestPass } = await import('../src/indexer-lifecycle.js');
 const { MIRROR_DIR } = await import('../src/config.js');
 const settings = await import('../src/settings.js');

@@ -8,7 +8,7 @@ import {
   connectorsWithRefusalSignal,
   hasMcpInvocationSignal,
   hasRefusalSignal,
-} from '../src/data/agent-capabilities.js';
+} from '../src/data/agents/capabilities.js';
 
 const sandboxHome = dirname(dirname(process.env.CLAUDE_PROJECTS_DIR!));
 const underHome = (path: string): boolean => {

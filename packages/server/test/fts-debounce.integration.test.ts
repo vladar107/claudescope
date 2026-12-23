@@ -54,7 +54,7 @@ let sqlString: typeof import('../src/db/duckdb.js').sqlString;
 let closeConnection: () => Promise<void>;
 
 async function loadServerModules(): Promise<void> {
-  ({ reindex } = await import('../src/data/index.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
   const duck = await import('../src/db/duckdb.js');
   ({ queryRows, sqlString, closeConnection } = duck);
   conn = await duck.getConnection();

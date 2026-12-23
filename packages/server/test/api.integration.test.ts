@@ -83,8 +83,8 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
-  const { projectIdFromCwd } = await import('../src/data/project-id.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
+  const { projectIdFromCwd } = await import('../src/data/projects/id.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
   projAId = projectIdFromCwd('/tmp/projA');
   projBId = projectIdFromCwd('/tmp/projB');
@@ -387,7 +387,7 @@ describe('POST /api/reindex', () => {
 
 describe('stale aux row cleanup', () => {
   it('clears a stale ai-title when the line is removed from the transcript', async () => {
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
 
     const projC = join(projectsDir, 'enc-projC');
     mkdirSync(projC, { recursive: true });

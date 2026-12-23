@@ -231,7 +231,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  ({ reindex } = await import('../src/data/index.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
   const duckdb = await import('../src/db/duckdb.js');
   ({ closeConnection, queryRows } = duckdb);
 
@@ -365,7 +365,7 @@ describe('GET /api/analytics/impact', () => {
   });
 
   it('filters by project and groups by file and day', async () => {
-    const { projectIdFromCwd } = await import('../src/data/project-id.js');
+    const { projectIdFromCwd } = await import('../src/data/projects/id.js');
     const byFile = (
       await get(`/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(CWD)}`)
     ).json();

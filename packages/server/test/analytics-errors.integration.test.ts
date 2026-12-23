@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { ErrorAnalyticsResponse } from '@claudescope/shared';
-import { projectIdFromCwd } from '../src/data/project-id.js';
+import { projectIdFromCwd } from '../src/data/projects/id.js';
 import { jsonl } from './helpers.js';
 import { a2ux, ts } from './helpers.js';
 
@@ -119,7 +119,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
 
   app = Fastify();
   await registerRoutes(app);

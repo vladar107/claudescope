@@ -9,15 +9,15 @@ import type {
   SessionEfficiencyQuery,
   ToolUsageQuery,
 } from '@claudescope/shared';
-import { analyticsBreakdown } from '../data/analytics-breakdown.js';
-import { analyticsActivity } from '../data/analytics-activity.js';
-import { analyticsAgents } from '../data/analytics-agents.js';
-import { analyticsDigest } from '../data/analytics-digest.js';
-import { analyticsErrors } from '../data/analytics-errors.js';
-import { analyticsImpact } from '../data/analytics-impact.js';
-import { analyticsInsights } from '../data/analytics-insights.js';
-import { analyticsSessions } from '../data/analytics-sessions.js';
-import { analyticsTools } from '../data/analytics-tools.js';
+import { analyticsBreakdown } from '../data/analytics/breakdown.js';
+import { analyticsActivity } from '../data/analytics/activity.js';
+import { analyticsAgents } from '../data/analytics/agents.js';
+import { analyticsDigest } from '../data/analytics/digest.js';
+import { analyticsErrors } from '../data/analytics/errors.js';
+import { analyticsImpact } from '../data/analytics/impact.js';
+import { analyticsInsights } from '../data/insights/query.js';
+import { analyticsSessions } from '../data/analytics/sessions.js';
+import { analyticsTools } from '../data/analytics/tools.js';
 import type { RawQuery } from '../params.js';
 
 export async function registerAnalyticsRoutes(app: FastifyInstance): Promise<void> {

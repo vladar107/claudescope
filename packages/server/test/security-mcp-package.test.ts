@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { mcpServersFrom } from '../src/connectors/extensions/mcp.js';
 import { REDACTED } from '../src/connectors/extensions/redact.js';
-import { mcpPackageOf, packageKey } from '../src/data/security/mcp-package.js';
+import { mcpPackageOf, packageKey } from '../src/data/extensions/security/mcp-package.js';
 
 const launch = (line: string, envKeys?: string[]) => {
   const [command, ...args] = line.split(' ');

@@ -7,7 +7,7 @@ const work = mkdtempSync(join(tmpdir(), 'claudescope-pricing-'));
 const fetchedPath = join(work, 'pricing.fetched.json');
 process.env.FETCHED_PRICING_PATH = fetchedPath;
 
-const { mapLiteLLM, validateFetched, refreshPricing } = await import('../src/data/pricing-refresh.js');
+const { mapLiteLLM, validateFetched, refreshPricing } = await import('../src/data/pricing/refresh.js');
 
 const LITELLM = {
   sample_spec: {

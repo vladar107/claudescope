@@ -5,7 +5,7 @@ import { expectGolden, readTable, type Row } from './golden.js';
 
 sandboxUser();
 
-const { reindex, getDataVersion } = await import('../src/data/index.js');
+const { reindex, getDataVersion } = await import('../src/data/indexing/index.js');
 const { closeConnection, getConnection, queryRows } = await import('../src/db/duckdb.js');
 const { SCHEMA_DDL, SCHEMA_VERSION } = await import('../src/db/schema.js');
 

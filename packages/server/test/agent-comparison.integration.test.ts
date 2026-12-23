@@ -168,8 +168,8 @@ beforeAll(async () => {
   writeAntigravityFixtures();
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
-  const { projectIdFromCwd } = await import('../src/data/project-id.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
+  const { projectIdFromCwd } = await import('../src/data/projects/id.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
   claudeProjectId = projectIdFromCwd(CLAUDE_CWD);
   copilotProjectId = projectIdFromCwd('/tmp/agents-cproj');

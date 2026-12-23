@@ -62,7 +62,7 @@ beforeAll(async () => {
   );
 
   ({ getConnection, queryRows, closeConnection } = await import('../src/db/duckdb.js'));
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   await reindex();
 });
 

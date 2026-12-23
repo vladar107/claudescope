@@ -56,7 +56,7 @@ const BASE: PricingConfig = {
 const writeJson = (path: string, value: unknown): void =>
   writeFileSync(path, `${JSON.stringify(value, null, 2)}\n`);
 
-const { loadPricing, contextWindowFor } = await import('../src/data/pricing.js');
+const { loadPricing, contextWindowFor } = await import('../src/data/pricing/rates.js');
 const { reconcilePricingConfig, PRICING_SCHEMA_VERSION } = await import('../src/config.js');
 
 describe('loadPricing — layered merge', () => {
@@ -378,7 +378,7 @@ describe('cost via the pricing join table', () => {
     );
 
     const Fastify = (await import('fastify')).default;
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     ({ getConnection, queryRows } = await import('../src/db/duckdb.js'));
     ({ closeConnection } = await import('../src/db/duckdb.js'));
 

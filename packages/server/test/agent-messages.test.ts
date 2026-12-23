@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import type { RawEvent } from '@claudescope/shared';
-import { assembleThread, buildSubagentRuns } from '../src/data/parser.js';
-import type { SubagentSource } from '../src/data/session-loader.js';
-import { buildAgentMessages } from '../src/data/agent-messages.js';
+import { assembleThread, buildSubagentRuns } from '../src/data/sessions/parser.js';
+import type { SubagentSource } from '../src/data/sessions/loader.js';
+import { buildAgentMessages } from '../src/data/live/agent-messages.js';
 import { claudeCodeConnector } from '../src/connectors/claude-code/claude-code.js';
 import { codexConnector } from '../src/connectors/codex/codex.js';
 

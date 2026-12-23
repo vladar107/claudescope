@@ -1,8 +1,9 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ProjectLinkRequest, ProjectLinkResponse } from '@claudescope/shared';
 import { PROJECT_MAP_PATH } from '../config.js';
-import { getKnownMachines, requestRelink } from '../data/index.js';
-import { projectIdFromCwd } from '../data/project-id.js';
+import { requestRelink } from '../data/indexing/index.js';
+import { getKnownMachines } from '../data/projects/machines.js';
+import { projectIdFromCwd } from '../data/projects/id.js';
 import {
   MAX_PROJECT_LINK_PATH,
   ProjectLinkRuleError,
@@ -12,8 +13,8 @@ import {
   setProjectLinkRule,
   validLinkPath,
   type ProjectLink,
-} from '../data/project-links.js';
-import { isLocalProject } from '../data/projects.js';
+} from '../data/projects/links.js';
+import { isLocalProject } from '../data/projects/list.js';
 import { isMachineId, localMachine } from '../machine.js';
 import { BadRequestError } from '../params.js';
 import { contractHome } from '../util/paths.js';

@@ -1,7 +1,7 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { connectors } from '../../connectors/registry.js';
 import { queryRows, sqlString } from '../../db/duckdb.js';
-import { cleanFallbackTitleCandidate } from '../title.js';
+import { cleanFallbackTitleCandidate } from '../sessions/title.js';
 
 function candidateExpression(): string {
   const branches = connectors

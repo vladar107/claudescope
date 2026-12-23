@@ -127,7 +127,7 @@ beforeAll(async () => {
   writeFileSync(pricingPath, pricingWith(3));
   writeFileSync(keepFile, row('sessKeep', 'k1') + row('sessKeep', 'k2') + row('sessKeep', 'k3'));
 
-  ({ reindex, failNextFinalizeForTests, expireFailedLoadBackoffForTests } = await import('../src/data/index.js'));
+  ({ reindex, failNextFinalizeForTests, expireFailedLoadBackoffForTests } = await import('../src/data/indexing/index.js'));
   const duck = await import('../src/db/duckdb.js');
   ({ queryRows, sqlString, closeConnection } = duck);
   conn = await duck.getConnection();

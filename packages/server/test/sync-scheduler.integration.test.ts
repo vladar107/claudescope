@@ -14,8 +14,8 @@ const heldPass = vi.hoisted(() => ({ held: null as Promise<unknown> | null, join
 const heldBytes = vi.hoisted(() => ({ held: null as Promise<void> | null, reached: 0 }));
 const renameFault = vi.hoisted(() => ({ intoDir: null as string | null, times: Infinity }));
 
-vi.mock('../src/data/index.js', async (importOriginal) => {
-  const mod = await importOriginal<typeof import('../src/data/index.js')>();
+vi.mock('../src/data/indexing/index.js', async (importOriginal) => {
+  const mod = await importOriginal<typeof import('../src/data/indexing/index.js')>();
   return {
     ...mod,
     isReindexInFlight: () => heldPass.held !== null || mod.isReindexInFlight(),
@@ -81,7 +81,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 const PASSPHRASE = 'scheduler passphrase';
 const h = await uploadHarness({ prefix: 'claudescope-sync-scheduler-', passphrase: PASSPHRASE });
 
-const { isReindexInFlight, reindex } = await import('../src/data/index.js');
+const { isReindexInFlight, reindex } = await import('../src/data/indexing/index.js');
 const { getConnection, queryRows } = await import('../src/db/duckdb.js');
 const { MIRROR_DIR } = await import('../src/config.js');
 const { pauseIndexing, requestPass, resetIndexerLifecycle } = await import('../src/indexer-lifecycle.js');

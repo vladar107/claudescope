@@ -57,7 +57,7 @@ function writeFixtures(): void {
 
 let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
-let data: typeof import('../src/data/index.js');
+let data: typeof import('../src/data/indexing/index.js');
 
 beforeAll(async () => {
   writeFixtures();
@@ -65,7 +65,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  data = await import('../src/data/index.js');
+  data = await import('../src/data/indexing/index.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
 
   app = Fastify();

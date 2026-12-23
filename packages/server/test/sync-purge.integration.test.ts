@@ -8,7 +8,7 @@ const { box, keys, machineId, newBucket, newClaudeProject } = await uploadHarnes
   passphrase: 'test passphrase',
 });
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { pullAll } = await import('../src/sync/download.js');
 const { loadUploadState } = await import('../src/sync/upload-state.js');
 const { BUCKET_JSON_KEY, machinePrefix, manifestKey } = await import('../src/sync/format.js');

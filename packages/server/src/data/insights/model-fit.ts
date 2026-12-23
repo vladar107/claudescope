@@ -2,9 +2,9 @@ import type { InsightFinding } from '@claudescope/shared';
 import { isZeroRated } from '@claudescope/shared';
 import { queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
-import { hasSubagentInvocationSignal } from '../agent-capabilities.js';
-import { usageRowsSql } from '../analytics-metrics.js';
-import { ratesFor } from '../pricing.js';
+import { hasSubagentInvocationSignal } from '../agents/capabilities.js';
+import { usageRowsSql } from '../../db/counting-rules.js';
+import { ratesFor } from '../pricing/rates.js';
 import {
   countByWeek,
   EVIDENCE_CAP,

@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { LiveCountResponse, LiveQuery } from '@claudescope/shared';
 import { LIVE_DEFAULT_WINDOW_MINUTES, LIVE_WINDOW_MINUTES } from '@claudescope/shared';
-import { countLiveSessions, listLiveSessions, liveSessionDetail } from '../data/live-sessions.js';
+import { countLiveSessions, listLiveSessions, liveSessionDetail } from '../data/live/sessions.js';
 import type { RawQuery } from '../params.js';
 
 function windowMsFrom(raw: string | undefined): { windowMinutes: number; windowMs: number } {

@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
 import { connectors } from '../src/connectors/registry.js';
 import type { McpServerEntry } from '../src/connectors/types.js';
-import { connectorsWithMcpInvocationSignal } from '../src/data/agent-capabilities.js';
+import { connectorsWithMcpInvocationSignal } from '../src/data/agents/capabilities.js';
 import { callsPerServer } from '../src/data/insights/unused-mcp.js';
 import { at } from './helpers.js';
 import { rollout } from './connector-fixtures/codex.js';

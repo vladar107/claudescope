@@ -5,7 +5,7 @@ import { basename, join, resolve, sep } from 'node:path';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SyncError, SyncStatus } from '@claudescope/shared';
 import { MIRROR_DIR, ensureStateDir } from '../config.js';
-import { isReindexInFlight, reindex } from '../data/index.js';
+import { isReindexInFlight, reindex } from '../data/indexing/index.js';
 import { getIndexerStatus } from '../indexer-lifecycle.js';
 import { isMachineId, localMachine } from '../machine.js';
 import { MAX_TIMER_MS, resolveSetting, syncDownload, syncPullIntervalMs, syncPushIntervalMs } from '../settings.js';

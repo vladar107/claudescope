@@ -1,7 +1,7 @@
 import type { InsightFinding, InstalledSkill, InstalledSubagent } from '@claudescope/shared';
-import { hasSkillInvocationSignal, hasSubagentInvocationSignal } from '../agent-capabilities.js';
-import { buildSkillsResponse, collectInstalledSkills, loadSkillUsage, skillNameAliases } from '../skills.js';
-import { buildSubagentsResponse, collectInstalledSubagents, loadSubagentUsage } from '../subagents.js';
+import { hasSkillInvocationSignal, hasSubagentInvocationSignal } from '../agents/capabilities.js';
+import { buildSkillsResponse, collectInstalledSkills, loadSkillUsage, skillNameAliases } from '../extensions/skills.js';
+import { buildSubagentsResponse, collectInstalledSubagents, loadSubagentUsage } from '../extensions/subagents.js';
 import { inScopeSql, plural, targetsOf, weeklySeries, type Detector, type InsightContext } from './context.js';
 
 const CHARS_PER_TOKEN = 4;

@@ -71,8 +71,8 @@ const codexRoot = join(work, '.codex', 'sessions');
 process.env.CLAUDE_PROJECTS_DIR = claudeRoot;
 process.env.CODEX_SESSIONS_DIR = codexRoot;
 
-const { refreshSecurityChecks, withSkillSecurityChecks } = await import('../src/data/security/checks.js');
-const { skillFolderName } = await import('../src/data/security/skills-lock.js');
+const { refreshSecurityChecks, withSkillSecurityChecks } = await import('../src/data/extensions/security/checks.js');
+const { skillFolderName } = await import('../src/data/extensions/security/skills-lock.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
 
 const HOUR = 60 * 60 * 1000;
@@ -202,7 +202,7 @@ beforeAll(async () => {
   writeAgentSession('claude-code', mirrorRoot(box.mirrorDir, M1, 'claude-code'), { sessionId: 'r1', cwd: REMOTE_ONLY });
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   app = Fastify({ logger: { stream: { write: (line: string) => void (logs += line) } } });
   await registerRoutes(app);
   await reindex();

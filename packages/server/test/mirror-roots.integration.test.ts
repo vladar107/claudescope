@@ -17,7 +17,7 @@ import {
 const box = sandboxEnv();
 process.env.CLAUDESCOPE_MACHINE_NAME = 'local-box';
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
 const { connectors } = await import('../src/connectors/registry.js');
 const { loadMachineIdentity, localMachine, resetLocalMachineForTests } = await import('../src/machine.js');

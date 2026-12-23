@@ -296,7 +296,7 @@ async function maybeNotifyUpdate(force: boolean): Promise<void> {
 
 async function pricingUpdate(): Promise<void> {
   try {
-    const { refreshPricing } = await import('./data/pricing-refresh.js');
+    const { refreshPricing } = await import('./data/pricing/refresh.js');
     const { modelCount, changed, path } = await refreshPricing();
     console.log(`✓ Pricing updated: ${modelCount} models (${changed} changed) → ${path}`);
     console.log('  A running server picks up the new rates automatically (newly indexed events).');

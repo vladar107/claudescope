@@ -16,7 +16,7 @@ import {
 
 const box = sandboxEnv('claudescope-shadow-');
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
 const { localMachine } = await import('../src/machine.js');
 const { MIRROR_DIR } = await import('../src/config.js');

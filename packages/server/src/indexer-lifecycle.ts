@@ -7,7 +7,7 @@ import {
   isRebuildInFlight,
   isReindexInFlight,
   reindex,
-} from './data/index.js';
+} from './data/indexing/index.js';
 import { reindexIntervalMs } from './settings.js';
 
 let timer: NodeJS.Timeout | null = null;

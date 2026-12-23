@@ -69,7 +69,7 @@ interface UploadHarness {
 export async function uploadHarness(opts: { prefix: string; passphrase: string }): Promise<UploadHarness> {
   const box = sandboxEnv(opts.prefix);
   const { closeConnection } = await import('../src/db/duckdb.js');
-  const { isReindexInFlight, reindex } = await import('../src/data/index.js');
+  const { isReindexInFlight, reindex } = await import('../src/data/indexing/index.js');
   const { localMachine } = await import('../src/machine.js');
   const { S3Client } = await import('../src/sync/s3.js');
   const { deriveKeys } = await import('../src/sync/envelope.js');

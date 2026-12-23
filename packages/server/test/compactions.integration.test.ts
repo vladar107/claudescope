@@ -185,7 +185,7 @@ const sessionRow = async (id: string): Promise<Record<string, unknown> | undefin
 
 beforeAll(async () => {
   writeFixtures();
-  ({ reindex } = await import('../src/data/index.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
   const duck = await import('../src/db/duckdb.js');
   ({ queryRows, closeConnection } = duck);
   conn = await duck.getConnection();

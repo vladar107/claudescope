@@ -1,7 +1,7 @@
 import type { InsightEvidence, InsightFinding } from '@claudescope/shared';
 import { queryRows, sqlString } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
-import { hasInterruptSignal, INTERRUPT_PREFIX } from '../agent-capabilities.js';
+import { hasInterruptSignal, INTERRUPT_PREFIX } from '../agents/capabilities.js';
 import {
   countByWeek,
   EVIDENCE_CAP,

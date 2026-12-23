@@ -85,7 +85,7 @@ function writeFixtures(): void {
   ]));
 }
 
-type ProjectIdModule = typeof import('../src/data/project-id.js');
+type ProjectIdModule = typeof import('../src/data/projects/id.js');
 
 let projectCwdFromCwd: ProjectIdModule['projectCwdFromCwd'];
 let projectCwdSql: ProjectIdModule['projectCwdSql'];
@@ -104,10 +104,10 @@ const detail = async (id: string): Promise<SessionDetailResponse> =>
 
 beforeAll(async () => {
   writeFixtures();
-  ({ projectCwdFromCwd, projectCwdSql, projectIdFromCwd, WORKTREE_FOLD_PATTERN } = await import('../src/data/project-id.js'));
+  ({ projectCwdFromCwd, projectCwdSql, projectIdFromCwd, WORKTREE_FOLD_PATTERN } = await import('../src/data/projects/id.js'));
   ({ projectIdForCwd } = await import('../src/agent/shape.js'));
   ({ matchProject } = await import('../src/agent/resolve.js'));
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   const duck = await import('../src/db/duckdb.js');
   ({ queryRows, sqlString, closeConnection } = duck);
   conn = await duck.getConnection();

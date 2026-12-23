@@ -10,8 +10,8 @@ import { sandboxEnv, writeAgentSession } from './mirror-fixture.js';
 
 // Lets a test decide how long each local-projects lookup takes.
 const lookups = vi.hoisted(() => ({ before: undefined as (() => Promise<void>) | undefined }));
-vi.mock('../src/data/local-projects.js', async (importOriginal) => {
-  const real = await importOriginal<typeof import('../src/data/local-projects.js')>();
+vi.mock('../src/data/projects/local.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/data/projects/local.js')>();
   return {
     ...real,
     localProjects: async () => {
@@ -83,7 +83,7 @@ const storePath = join(box.home, 'security-checks.json');
 const settingsPath = join(box.home, 'settings.json');
 delete process.env.SECURITY_CHECKS_PATH;
 
-const { refreshSecurityChecks } = await import('../src/data/security/checks.js');
+const { refreshSecurityChecks } = await import('../src/data/extensions/security/checks.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
 
 const HOUR = 60 * 60 * 1000;
@@ -132,7 +132,7 @@ beforeAll(async () => {
   writeAgentSession('claude-code', box.localRoots['claude-code'], { sessionId: 's1', cwd: PROJECT });
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   app = Fastify({ logger: { stream: { write: (line: string) => void (logs += line) } } });
   await registerRoutes(app);
   await reindex();

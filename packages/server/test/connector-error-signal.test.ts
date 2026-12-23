@@ -5,7 +5,7 @@ import {
   connectorsWithoutToolErrorSignal,
   connectorsWithToolErrorSignal,
   hasToolErrorSignal,
-} from '../src/data/agent-capabilities.js';
+} from '../src/data/agents/capabilities.js';
 import { SIGNAL_FIXTURES } from './connector-fixtures/index.js';
 
 const registryIds = connectors.map((c) => c.id);

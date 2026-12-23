@@ -12,7 +12,7 @@ import { mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js'
 const box = sandboxEnv('claudescope-machine-cli-');
 delete process.env.CLAUDESCOPE_MACHINE_NAME;
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
 const { saveSettings } = await import('../src/settings.js');
 const { localMachine } = await import('../src/machine.js');

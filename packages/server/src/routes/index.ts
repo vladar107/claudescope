@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { HealthResponse, ReindexResponse } from '@claudescope/shared';
 import { APP_VERSION } from '../config.js';
-import { getDataVersion, getIndexProgress, isIndexReady, reindex } from '../data/index.js';
+import { getDataVersion, getIndexProgress, isIndexReady, reindex } from '../data/indexing/index.js';
 import { BadRequestError } from '../params.js';
 import { getIndexerStatus } from '../indexer-lifecycle.js';
 import { updateAvailable } from '../update-check.js';

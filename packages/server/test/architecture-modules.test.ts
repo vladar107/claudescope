@@ -7,7 +7,23 @@ const { connectors } = await import('../src/connectors/registry.js');
 
 const SERVER_SRC = resolve(import.meta.dirname, '../src');
 const WEB_SRC = resolve(import.meta.dirname, '../../web/src');
+const SHARED_SRC = resolve(import.meta.dirname, '../../shared/src');
 const AGENT_IDS = new Set(connectors.map((c) => c.id));
+
+// Every domain folder of data/ and the domains it takes values from. A new entry is a decision, not
+// a formality: it must not close a circle, and one that is no longer used must be deleted.
+const DOMAIN_IMPORTS: Record<string, string[]> = {
+  agents: [],
+  analytics: ['agents', 'extensions', 'pricing', 'projects'],
+  extensions: ['agents', 'projects'],
+  indexing: ['agents', 'pricing', 'projects', 'sessions'],
+  insights: ['agents', 'analytics', 'extensions', 'pricing'],
+  live: ['agents', 'indexing', 'sessions'],
+  memory: ['projects'],
+  pricing: [],
+  projects: [],
+  sessions: ['agents', 'analytics', 'memory', 'pricing', 'projects'],
+};
 
 function filesUnder(dir: string, extensions: RegExp): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' })
@@ -90,9 +106,8 @@ const modules: Module[] = serverFiles.map((file) => {
 
 const inDir = (dir: string): Module[] => modules.filter((m) => m.id.startsWith(`${dir}/`));
 
-/** Each set of modules that reach one another, as one sorted line. */
-function cycles(): string[] {
-  const next = new Map(modules.map((m) => [m.id, m.imports.filter((i) => !i.lazy).map((i) => i.target)]));
+/** Each set of nodes that reach one another, as one sorted line. */
+function cycles(next: Map<string, string[]>): string[] {
   const reach = (from: string): Set<string> => {
     const seen = new Set<string>();
     const queue = [...next.get(from)!];
@@ -103,10 +118,11 @@ function cycles(): string[] {
     }
     return seen;
   };
-  const reachable = new Map(modules.map((m) => [m.id, reach(m.id)]));
-  const groups = modules
-    .filter((m) => reachable.get(m.id)!.has(m.id))
-    .map((m) => [...reachable.get(m.id)!].filter((id) => reachable.get(id)!.has(m.id)).sort().join(' <-> '));
+  const nodes = [...next.keys()];
+  const reachable = new Map(nodes.map((id) => [id, reach(id)]));
+  const groups = nodes
+    .filter((node) => reachable.get(node)!.has(node))
+    .map((node) => [...reachable.get(node)!].filter((id) => reachable.get(id)!.has(node)).sort().join(' <-> '));
   return [...new Set(groups)];
 }
 
@@ -149,7 +165,8 @@ describe('server modules', () => {
 
   // Type-only imports are erased and a lazy import() runs after both modules loaded.
   it('form no value-import cycle', () => {
-    expect(cycles()).toEqual([]);
+    const next = modules.map((m) => [m.id, m.imports.filter((i) => !i.lazy).map((i) => i.target)] as const);
+    expect(cycles(new Map(next))).toEqual([]);
   });
 
   it('under connectors/ take no value from data/ or routes/', () => {
@@ -162,6 +179,31 @@ describe('server modules', () => {
   it('under agent/ and sync/ name no agent', () => {
     const found = [...inDir('agent'), ...inDir('sync')].flatMap((m) => agentIdsIn(m.source).map((hit) => `${m.id}:${hit}`));
     expect(found).toEqual([]);
+  });
+});
+
+const domainOf = (id: string): string | undefined => /^data\/([^/]+)\//.exec(id)?.[1];
+
+describe('domains under data/', () => {
+  it('hold every file, in the listed folders', () => {
+    expect(inDir('data').filter((m) => !domainOf(m.id)).map((m) => m.id)).toEqual([]);
+    expect([...new Set(inDir('data').map((m) => domainOf(m.id)))].sort()).toEqual(Object.keys(DOMAIN_IMPORTS).sort());
+  });
+
+  it('take values only from the domains listed for them', () => {
+    const found = inDir('data').flatMap((m) => {
+      const from = domainOf(m.id);
+      return m.imports
+        .map((i) => domainOf(i.target))
+        .filter((to) => from && to && to !== from)
+        .map((to) => `${from} -> ${to}`);
+    });
+    const listed = Object.entries(DOMAIN_IMPORTS).flatMap(([from, targets]) => targets.map((to) => `${from} -> ${to}`));
+    expect([...new Set(found)].sort()).toEqual(listed.sort());
+  });
+
+  it('are listed without a circle', () => {
+    expect(cycles(new Map(Object.entries(DOMAIN_IMPORTS)))).toEqual([]);
   });
 });
 
@@ -189,6 +231,15 @@ describe('route files', () => {
       .filter((m) => m.id !== 'routes/index.ts')
       .flatMap((m) => m.imports.filter((i) => i.target.startsWith('routes/')).map((i) => `${m.id} -> ${i.target}`));
     expect(found).toEqual([]);
+  });
+});
+
+describe('shared API contract', () => {
+  it('is every file under api/, re-exported whole by an api.ts that holds nothing else', () => {
+    const files = filesUnder(join(SHARED_SRC, 'api'), /\.ts$/).map((f) => relativeTo(SHARED_SRC, f));
+    expect(files.length).toBeGreaterThan(0);
+    const statements = parse(join(SHARED_SRC, 'api.ts')).statements.map((s) => s.getText());
+    expect(statements.sort()).toEqual(files.map((f) => `export * from './${f.replace(/\.ts$/, '.js')}';`).sort());
   });
 });
 

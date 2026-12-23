@@ -9,10 +9,10 @@ import { mirrorRoot, sandboxEnv, writeAgentSession, writeMirrorMachine } from '.
 
 const box = sandboxEnv('claudescope-links-api-');
 
-const { failNextFinalizeForTests, getLastPass, reindex } = await import('../src/data/index.js');
-const { MAX_PROJECT_LINK_PATH, readProjectLinkRules, setProjectLinkRule } = await import('../src/data/project-links.js');
+const { failNextFinalizeForTests, getLastPass, reindex } = await import('../src/data/indexing/index.js');
+const { MAX_PROJECT_LINK_PATH, readProjectLinkRules, setProjectLinkRule } = await import('../src/data/projects/links.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
-const { projectIdFromCwd } = await import('../src/data/project-id.js');
+const { projectIdFromCwd } = await import('../src/data/projects/id.js');
 const { localMachine } = await import('../src/machine.js');
 const { PROJECT_MAP_PATH } = await import('../src/config.js');
 

@@ -8,7 +8,7 @@ import type {
   ToolUsageResponse,
 } from '@claudescope/shared';
 import { orderSubagentRunsDepthFirst, redactText, threadItemsToMarkdown } from '@claudescope/shared';
-import { projectCwdFromCwd, projectIdFromCwd } from '../data/project-id.js';
+import { projectCwdFromCwd, projectIdFromCwd } from '../data/projects/id.js';
 
 export const DEFAULT_LIMIT = 20;
 export const DEFAULT_MAX_TOOL_CHARS = 2000;

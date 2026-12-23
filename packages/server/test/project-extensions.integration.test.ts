@@ -24,9 +24,9 @@ for (const k of HOME_ENV) process.env[k] = work;
 
 const { antigravityHome } = await import('../src/settings.js');
 const { connectors } = await import('../src/connectors/registry.js');
-const { localProjects } = await import('../src/data/local-projects.js');
-const { projectIdFromCwd } = await import('../src/data/project-id.js');
-const { reindex } = await import('../src/data/index.js');
+const { localProjects } = await import('../src/data/projects/local.js');
+const { projectIdFromCwd } = await import('../src/data/projects/id.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
 
 const M1 = randomUUID();

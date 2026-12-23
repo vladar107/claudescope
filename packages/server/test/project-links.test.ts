@@ -13,7 +13,7 @@ import {
   resolveProjectLinks,
   setProjectLinkRule,
   type ProjectLinkRule,
-} from '../src/data/project-links.js';
+} from '../src/data/projects/links.js';
 
 const M = randomUUID();
 const LOCAL_HOME = '/Users/alice';

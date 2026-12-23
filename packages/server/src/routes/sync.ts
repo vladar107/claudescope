@@ -1,6 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { SyncApiError, SyncPurgeResponse, SyncResponse, SyncRunStartedResponse } from '@claudescope/shared';
-import { getKnownMachines } from '../data/index.js';
+import { getKnownMachines } from '../data/projects/machines.js';
 import { isMachineId, localMachine } from '../machine.js';
 import { syncDownload, syncPullIntervalMs, syncPushIntervalMs } from '../settings.js';
 import { loadSyncPrefs, syncReadiness, syncTarget } from '../sync/config.js';

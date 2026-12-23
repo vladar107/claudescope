@@ -221,7 +221,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
 
   app = Fastify();
@@ -463,7 +463,7 @@ describe('grok nested subagents', () => {
     writeNestedGrokSession('cycle-a', [{ call: 'call-ab', description: 'Go to b', childId: 'cycle-b' }]);
     writeNestedGrokSession('cycle-b', [{ call: 'call-ba', description: 'Go to a', childId: 'cycle-a' }]);
 
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     await reindex();
   });
 
