@@ -1,9 +1,10 @@
 import { basename, extname, join } from 'node:path';
 import { opencodeConfigDir } from '../../settings.js';
-import { rec } from '../json.js';
+import { rec, str } from '../json.js';
 import type { McpServerEntry, PluginEntry } from '../types.js';
 import { filesIn, readJsonFile } from '../extensions/config-files.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
+import { projectMcpFrom } from '../project-extensions.js';
 import { sanitizeSource } from '../extensions/redact.js';
 
 const CONFIG_FILES = ['opencode.json', 'opencode.jsonc'];
@@ -22,16 +23,46 @@ function splitSpec(spec: string): { name: string; version?: string } {
   return version && !version.includes('/') ? { name: spec, version } : { name: spec };
 }
 
+// A V1 server may itself be named `servers` or `timeout`; a scalar `type` or `enabled` marks it as one.
+function isServerEntry(value: unknown): boolean {
+  const entry = rec(value);
+  return ['type', 'enabled'].some((k) => k in entry && (entry[k] === null || typeof entry[k] !== 'object'));
+}
+
+// V1 keeps servers directly under `mcp`, V2 under `mcp.servers` beside a `timeout` object, and
+// opencode accepts both in one file with the V2 entry winning.
+function opencodeServerMap(config: Record<string, unknown>): Record<string, unknown> {
+  const { servers, timeout, ...direct } = rec(config.mcp);
+  return {
+    ...direct,
+    ...(isServerEntry(timeout) ? { timeout } : {}),
+    ...(isServerEntry(servers) ? { servers } : rec(servers)),
+  };
+}
+
+export function opencodeProjectMcpServers(projectDir: string): McpServerEntry[] {
+  return projectMcpFrom(
+    projectDir,
+    ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'],
+    opencodeServerMap,
+  );
+}
+
 export function opencodeMcpServers(): McpServerEntry[] {
-  return configs().flatMap(({ path, config }) => mcpServersFrom(config.mcp, { scope: 'user', sourcePath: path }));
+  return configs().flatMap(({ path, config }) => mcpServersFrom(opencodeServerMap(config), { scope: 'user', sourcePath: path }));
+}
+
+// V1 writes `spec` or `[spec, options]`, V2 `spec` or `{ package, options }`. Options can hold secrets.
+function pluginSpec(entry: unknown): string {
+  return str(Array.isArray(entry) ? entry[0] : entry) || str(rec(entry).package);
 }
 
 export function opencodePlugins(): PluginEntry[] {
   const out: PluginEntry[] = [];
   for (const { path, config } of configs()) {
-    if (!Array.isArray(config.plugin)) continue;
-    for (const spec of config.plugin) {
-      if (typeof spec !== 'string') continue;
+    for (const entry of [config.plugin, config.plugins].flatMap((list) => (Array.isArray(list) ? list : []))) {
+      const spec = pluginSpec(entry);
+      if (!spec) continue;
       out.push({ ...splitSpec(sanitizeSource(spec)), kind: 'package', sourcePath: path });
     }
   }

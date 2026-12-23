@@ -7,6 +7,7 @@ import { filesIn, readTomlFile, subdirsOf } from '../extensions/config-files.js'
 import { readClaudeStyleHooksFile } from '../extensions/hooks.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
 import { readPluginBundle, type PluginBundle } from '../extensions/plugin-bundle.js';
+import { projectMcpJson, projectMcpKey } from '../project-extensions.js';
 
 function realpathOrNull(path: string): string | null {
   try {
@@ -47,6 +48,16 @@ export function grokMcpServers(): McpServerEntry[] {
   const path = join(grokHome(), 'config.toml');
   const user = mcpServersFrom(rec(readTomlFile(path)).mcp_servers, { scope: 'user', sourcePath: path });
   return [...user, ...bundles().flatMap((b) => b.mcpServers)];
+}
+
+export function grokProjectMcpServers(projectDir: string): McpServerEntry[] {
+  const compat = rec(rec(readTomlFile(join(grokHome(), 'config.toml'))).compat);
+  const reads = (vendor: string): boolean => rec(compat[vendor]).mcps !== false;
+  return [
+    ...projectMcpKey(projectDir, ['.grok/config.toml'], 'mcp_servers'),
+    ...(reads('claude') ? projectMcpJson(projectDir, ['.mcp.json']) : []),
+    ...(reads('cursor') ? projectMcpJson(projectDir, ['.cursor/mcp.json']) : []),
+  ];
 }
 
 export function grokHookEntries(): HookEntry[] {

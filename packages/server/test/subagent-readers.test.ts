@@ -10,6 +10,7 @@ const opencodeConfig = join(work, 'opencode-config');
 const copilotHome = join(work, 'copilot');
 const piHome = join(work, 'pi', 'agent');
 const geminiHome = join(work, 'gemini');
+const grokHome = join(work, 'grok');
 
 process.env.CLAUDE_PROJECTS_DIR = join(claudeHome, 'projects');
 process.env.CODEX_SESSIONS_DIR = join(codexHome, 'sessions');
@@ -19,6 +20,7 @@ process.env.PI_SESSIONS_DIR = join(piHome, 'sessions');
 process.env.JUNIE_SESSIONS_DIR = join(work, 'junie', 'sessions');
 process.env.ANTIGRAVITY_CLI_DIR = join(geminiHome, 'antigravity-cli');
 process.env.ANTIGRAVITY_DIR = join(geminiHome, 'antigravity');
+process.env.GROK_SESSIONS_DIR = join(grokHome, 'sessions');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const { claudeCodeSubagents } = await import('../src/connectors/claude-code/subagents.js');
@@ -27,6 +29,7 @@ const { opencodeSubagents } = await import('../src/connectors/opencode/subagents
 const { copilotSubagents } = await import('../src/connectors/copilot/subagents.js');
 const { piSubagents } = await import('../src/connectors/pi/subagents.js');
 const { antigravitySubagents } = await import('../src/connectors/antigravity/subagents.js');
+const { grokConnector } = await import('../src/connectors/grok/grok.js');
 
 function write(path: string, content: string): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -166,5 +169,16 @@ describe('Antigravity', () => {
     const entries = antigravitySubagents();
     expect(entries.map((e) => e.name)).toEqual(['boxed', 'flat']);
     expect(entries[0]?.path).toBe(join(dir, 'boxed', 'agent.md'));
+  });
+});
+
+describe('Grok', () => {
+  it('names a definition by its file when the frontmatter has no name', () => {
+    const dir = join(grokHome, 'agents');
+    write(join(dir, 'nameless.md'), md({ description: 'No name key' }));
+    write(join(dir, 'file-stem.md'), md({ name: 'reviewer' }));
+
+    const entries = grokConnector.subagents!();
+    expect(entries.map((e) => [e.name, e.origin]).sort()).toEqual([['nameless', 'user'], ['reviewer', 'user']]);
   });
 });

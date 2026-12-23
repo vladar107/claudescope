@@ -17,7 +17,13 @@ import {
   toCanonicalRows,
   uploadedImagePaths,
 } from './normalize.js';
-import { antigravityMcpConfigPath, antigravityMcpServers } from './extensions.js';
+import {
+  antigravityHookEntries,
+  antigravityHooksPath,
+  antigravityMcpConfigPath,
+  antigravityMcpServers,
+  antigravityPlugins,
+} from './extensions.js';
 import { antigravityGlobalMemory } from './memory.js';
 import { antigravitySkills } from './skills.js';
 import { antigravitySubagents } from './subagents.js';
@@ -147,12 +153,14 @@ export const antigravityConnector: AgentConnector = {
   subagents: antigravitySubagents,
   mcpServers: antigravityMcpServers,
   projectMcpServers: (dir) => projectMcpJson(dir, ['.agents/mcp_config.json']),
+  hooks: antigravityHookEntries,
+  plugins: antigravityPlugins,
   harnessConfig: () => [
     g('instructions', join(antigravityHome(), 'GEMINI.md')),
     g('instructions', join(antigravityHome(), 'config', 'rules')),
     p('instructions', 'AGENTS.md'),
     g('settings', join(antigravityHome(), 'antigravity-cli', 'settings.json'), 'permissions'),
-    g('hooks', join(antigravityHome(), 'config', 'hooks.json')),
+    g('hooks', antigravityHooksPath()),
     p('hooks', '.agents/hooks.json'),
     g('skills', join(antigravityHome(), 'config', 'skills')),
     g('subagents', join(antigravityHome(), 'config', 'agents')),

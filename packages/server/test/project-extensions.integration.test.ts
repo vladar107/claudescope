@@ -304,24 +304,25 @@ describe('the skills overview', () => {
 describe('an agent that is not installed', () => {
   const copilotRoot = box.localRoots.copilot;
   const opencodeRoot = process.env.OPENCODE_DATA_DIR!;
+  const absent = ['copilot', 'opencode', 'grok', 'junie', 'antigravity'];
+  const roots = [copilotRoot, opencodeRoot, box.localRoots.grok, box.localRoots.junie, box.localRoots.antigravity];
   const copilotMcp = join(dirname(copilotRoot), 'mcp-config.json');
 
   beforeEach(() => {
-    for (const root of [copilotRoot, opencodeRoot]) rmSync(root, { recursive: true });
+    for (const root of roots) rmSync(root, { recursive: true });
   });
 
   afterEach(() => {
     rmSync(copilotMcp, { force: true });
-    for (const root of [copilotRoot, opencodeRoot]) mkdirSync(root, { recursive: true });
+    for (const root of roots) mkdirSync(root, { recursive: true });
   });
 
-  it('does not appear because a repository holds something it would read', async () => {
+  it('does not appear because a repository or the shared home skills hold something it would read', async () => {
     const skills = await get<SkillsResponse>('/api/skills');
     const extensions = await get<ExtensionsResponse>('/api/extensions');
     const ids = [...skills.connectors, ...skills.agents, ...extensions.agents].map((a) => a.connectorId);
     expect(ids).toContain('claude-code');
-    expect(ids).not.toContain('copilot');
-    expect(ids).not.toContain('opencode');
+    expect(ids.filter((id) => absent.includes(id))).toEqual([]);
   });
 
   it('is not named in visibleTo of a repo-local skill', async () => {
@@ -334,7 +335,7 @@ describe('an agent that is not installed', () => {
   it('is not named in visibleTo of a project link to the shared home skills', async () => {
     const { visibleTo } = skillIn(await skillsOf('claude-code'), ALPHA, 'common');
     expect(visibleTo).toContain('codex');
-    expect(visibleTo).not.toContain('opencode');
+    expect(visibleTo.filter((id) => absent.includes(id))).toEqual([]);
   });
 
   it('counts as installed on home config alone, without its sessions dir', async () => {
@@ -373,8 +374,8 @@ describe('GET /api/extensions — project MCP servers', () => {
   });
 
   it.each([
-    ['codex', 'CODEX_SESSIONS_DIR', '.codex', 'config.toml', ['betaSrv']],
-    ['grok', 'GROK_SESSIONS_DIR', '.grok', 'config.toml', []],
+    ['codex', 'CODEX_SESSIONS_DIR', '.codex', 'config.toml', [['betaSrv', 'beta/.codex/config.toml']]],
+    ['grok', 'GROK_SESSIONS_DIR', '.grok', 'config.toml', [['alphaSrv', 'alpha/.mcp.json']]],
     ['junie', 'JUNIE_SESSIONS_DIR', '.junie', 'mcp/mcp.json', []],
   ])('lists the %s home config once when the home dir is itself a project', async (id, env, dir, file, inRepo) => {
     const saved = process.env[env];
@@ -385,7 +386,7 @@ describe('GET /api/extensions — project MCP servers', () => {
       const rows = (await extensionsOf(id)).mcpServers!.map((s) => [s.name, s.scope, s.sourcePath]);
       expect(rows).toEqual([
         ['betaSrv', 'user', join('~', dir, file)],
-        ...inRepo.map((name) => [name, 'project', join('~', 'src', 'beta', dir, file)]),
+        ...inRepo.map(([name, path]) => [name, 'project', join('~', 'src', path!)]),
       ]);
     } finally {
       process.env[env] = saved;
@@ -393,8 +394,10 @@ describe('GET /api/extensions — project MCP servers', () => {
     }
   });
 
-  it('stays null for an agent with neither a home nor a project reader', async () => {
-    expect((await extensionsOf('pi')).mcpServers).toBeNull();
+  it('is empty for an agent with readers and no servers, and null for a kind it has no reader for', async () => {
+    const pi = await extensionsOf('pi');
+    expect(pi.mcpServers).toEqual([]);
+    expect(pi.hooks).toBeNull();
   });
 });
 

@@ -1,6 +1,6 @@
 import { readdirSync } from 'node:fs';
 import { join } from 'node:path';
-import { junieHome } from '../../settings.js';
+import { junieHome, sharedSkillsDirBeside } from '../../settings.js';
 import { readSkillDirs, type SkillDirSpec } from '../skill-md.js';
 import type { SkillEntry } from '../types.js';
 
@@ -27,5 +27,9 @@ function bundledSkillsDir(): SkillDirSpec[] {
 }
 
 export function junieSkills(): SkillEntry[] {
-  return readSkillDirs([{ dir: join(junieHome(), 'skills'), origin: 'user' }, ...bundledSkillsDir()]);
+  return readSkillDirs([
+    { dir: join(junieHome(), 'skills'), origin: 'user' },
+    { dir: sharedSkillsDirBeside(junieHome()), origin: 'shared' },
+    ...bundledSkillsDir(),
+  ]);
 }

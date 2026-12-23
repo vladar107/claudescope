@@ -33,15 +33,19 @@ export function projectMcpJson(projectDir: string, relFiles: readonly string[]):
     .flatMap((path) => readMcpJsonFile(path, { scope: 'project', project: projectDir }));
 }
 
-export function projectMcpKey(
+export function projectMcpKey(projectDir: string, relFiles: readonly string[], key: string): McpServerEntry[] {
+  return projectMcpFrom(projectDir, relFiles, (config) => config[key]);
+}
+
+export function projectMcpFrom(
   projectDir: string,
   relFiles: readonly string[],
-  key: string,
+  serversIn: (config: Record<string, unknown>) => unknown,
 ): McpServerEntry[] {
   return relFiles.flatMap((rel) => {
     const path = join(projectDir, rel);
     if (!isReadableRepoConfig(path)) return [];
     const parsed = rec(rel.endsWith('.toml') ? readTomlFile(path) : readJsonFile(path));
-    return mcpServersFrom(parsed[key], { scope: 'project', project: projectDir, sourcePath: path });
+    return mcpServersFrom(serversIn(parsed), { scope: 'project', project: projectDir, sourcePath: path });
   });
 }
