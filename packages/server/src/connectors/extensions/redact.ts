@@ -70,11 +70,18 @@ function redactToken(tok: string): string {
     .replace(/[A-Za-z0-9_\-+=]+/g, (run) => (looksLikeCredential(run) ? REDACTED : run));
 }
 
+// One argument is one value: a secret may hold spaces, so nothing after the name may stay.
+function redactNamedValue(arg: string): string | undefined {
+  if (!/\s/.test(arg)) return undefined;
+  const m = /^(-{0,2}([A-Za-z_][\w-]*)(?:=|\s*:\s*)(?:(?:Bearer|Basic|Token)\s+)?)/i.exec(arg);
+  return m && SECRET_NAME.test(m[2]!) ? `${m[1]}${REDACTED}` : undefined;
+}
+
 export function redactArgs(args: readonly string[]): string[] {
   const out: string[] = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i]!;
-    out.push(i > 0 && isSecretFlag(args[i - 1]!) ? REDACTED : redactCommandLine(arg));
+    out.push(i > 0 && isSecretFlag(args[i - 1]!) ? REDACTED : (redactNamedValue(arg) ?? redactCommandLine(arg)));
   }
   return out;
 }

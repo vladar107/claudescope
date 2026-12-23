@@ -57,6 +57,38 @@ describe('redactArgs', () => {
   });
 });
 
+describe('one argument holding whitespace', () => {
+  it.each([
+    ['--token=hush hush', '--token=•••'],
+    [`--password=it's "hush" hush`, '--password=•••'],
+    ['API_KEY=hush hush', 'API_KEY=•••'],
+    ['API_KEY=hush\nhush', 'API_KEY=•••'],
+    ['X-Api-Key: hush hush', 'X-Api-Key: •••'],
+    ["X-Api-Key: it's hush", 'X-Api-Key: •••'],
+    ['Authorization: Bearer hush hush', 'Authorization: Bearer •••'],
+    ['Authorization: Basic hush hush', 'Authorization: Basic •••'],
+    ['Authorization: Token hush hush', 'Authorization: Token •••'],
+  ])('loses everything after a secret name: %j', (arg, expected) => {
+    expect(redactArgs(['run', arg, 'ok'])).toEqual(['run', expected, 'ok']);
+    const servers = mcpServersFrom({ a: { command: 'npx', args: [arg] }, b: { command: ['npx', arg] } }, { scope: 'user', sourcePath: '/h' });
+    expect(servers.map((s) => s.args)).toEqual([[expected], [expected]]);
+  });
+
+  it.each([
+    ['run --token hush now', 'run --token ••• now'],
+    ['run --api-key=hush now', 'run --api-key=••• now'],
+  ])('keeps the harmless words of a shell line: %j', (arg, expected) => {
+    expect(redactArgs(['-c', arg])).toEqual(['-c', expected]);
+  });
+
+  it.each(['two words', '--title=hello big world', 'Accept: text/plain, text/html', "echo it's done"])(
+    'stays readable without a secret: %j',
+    (arg) => {
+      expect(redactArgs([arg])).toEqual([arg]);
+    },
+  );
+});
+
 describe('Python requirement pins', () => {
   it.each(['mcp-server-git==1.2.3', 'pkg[cli]==2.0.0rc1', 'pkg[a,b]==1.0.post2', 'zope.interface==7.0', '"pkg==1.2.3"'])(
     'keeps %s',
