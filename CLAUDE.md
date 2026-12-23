@@ -337,8 +337,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   Compactions are `compaction` records plus `transcript_edit`s made
   `between turns` that shrank the context, never the model's mid-turn edits.
   A fork copies the parent's journal but not `log/outputs/`: rows carry a
-  `message_id` from the record (`dedup: true` projection) and copies a
-  `forked_from_session_id`, and an output path resolves by its recorded
+  `message_id` from the record and copies a `forked_from_session_id`, and an output path resolves by its recorded
   session id under the root the session was discovered in, never the local
   sessions dir, so a mirror fork reads its mirror parent's outputs. No
   subagent linkage (`freehand -p` children record no parent). A legacy

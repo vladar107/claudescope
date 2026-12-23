@@ -9,11 +9,8 @@ import type {
   UserEvent,
 } from '@claudescope/shared';
 import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
-import { mcpToolName, toolNamesCsv } from '../tool-names.js';
-import { skillNamesCsv } from '../skill-names.js';
-import { subagentNamesCsv } from '../subagent-names.js';
-import { toolErrorCount, toolErrorText } from '../tool-errors.js';
-import { compactionRow, type CanonicalRow } from '../canonical.js';
+import { mcpToolName } from '../tool-names.js';
+import { compactionRow, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 
 export const COPILOT_DENIED_TEXTS = {
@@ -461,51 +458,13 @@ export function parseCopilotSession(
 export function toCanonicalRows(session: CopilotSession, filePath: string): CanonicalRow[] {
   const all = [...session.events, ...session.subagents.flatMap((s) => s.events)];
   return all.map((e) => {
-    if (e.type === 'system') {
-      return compactionRow({
-        file_path: filePath,
-        session_id: session.sessionId,
-        uuid: e.uuid,
-        parent_uuid: e.parentUuid,
-        ts: e.timestamp,
-        cwd: session.cwd,
-        is_sidechain: e.isSidechain === true,
-      });
-    }
-    const msg = e.message;
-    const content = Array.isArray(msg.content) ? msg.content : [];
-    const usage = (msg as { usage?: MessageUsage }).usage;
-    const text = content
-      .map((b) => (b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : ''))
-      .filter(Boolean)
-      .join(' ');
-    return {
+    const identity = {
       file_path: filePath,
       session_id: session.sessionId,
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
       cwd: session.cwd,
-      git_branch: session.branch,
-      model: (msg as { model?: string }).model ?? null,
-      input_tokens: num(usage?.input_tokens),
-      output_tokens: num(usage?.output_tokens),
-      cache_read_tokens: num(usage?.cache_read_input_tokens),
-      cache_write_tokens: num(usage?.cache_creation_input_tokens),
-      cache_write_1h_tokens: 0,
-      service_tier: null,
-      speed: null,
       is_sidechain: e.isSidechain === true,
-      tool_use_count: content.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(content),
-      tool_error_count: toolErrorCount(content),
-      tool_error_text: toolErrorText(content),
-      skill_names: skillNamesCsv(content),
-      subagent_names: subagentNamesCsv(content),
-      text_content: text,
-      title: session.title,
     };
+    if (e.type === 'system') return compactionRow(e, identity);
+    return messageRow(e, { ...identity, git_branch: session.branch, title: session.title });
   });
 }

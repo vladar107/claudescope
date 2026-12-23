@@ -1,10 +1,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { AssistantEvent, ContentBlock, MessageUsage, UserEvent } from '@claudescope/shared';
-import { toolNamesCsv } from '../tool-names.js';
-import { skillNamesCsv } from '../skill-names.js';
-import { subagentNamesCsv } from '../subagent-names.js';
-import type { CanonicalRow } from '../canonical.js';
+import { messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 
 export interface GrokSession {
@@ -484,41 +481,16 @@ export function parseGrokSession(path: string): GrokSession | null {
 }
 
 export function toCanonicalRows(session: GrokSession, filePath: string): CanonicalRow[] {
-  return session.events.map((e) => {
-    const msg = e.message;
-    const content = Array.isArray(msg.content) ? msg.content : [];
-    const usage = (msg as { usage?: MessageUsage }).usage;
-    const text = content
-      .map((b) => (b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : ''))
-      .filter(Boolean)
-      .join(' ');
-    return {
+  return session.events.map((e) =>
+    messageRow(e, {
       file_path: filePath,
       session_id: session.sessionId,
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
       cwd: session.cwd,
-      git_branch: null,
-      model: (msg as { model?: string }).model || null,
-      input_tokens: num(usage?.input_tokens),
-      output_tokens: num(usage?.output_tokens),
-      cache_read_tokens: num(usage?.cache_read_input_tokens),
-      cache_write_tokens: num(usage?.cache_creation_input_tokens),
-      cache_write_1h_tokens: 0,
-      service_tier: null,
-      speed: null,
       is_sidechain: session.isSidechain,
-      tool_use_count: content.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(content),
+      model: (e.message as { model?: string }).model || null,
       tool_error_count: null,
       tool_error_text: null,
-      skill_names: skillNamesCsv(content),
-      subagent_names: subagentNamesCsv(content),
-      text_content: text,
       title: session.isSidechain ? '' : session.title,
-    };
-  });
+    }),
+  );
 }

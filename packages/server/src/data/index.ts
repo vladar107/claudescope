@@ -4,6 +4,7 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 import type { IndexingProgress, PricingConfig, ReindexResponse } from '@claudescope/shared';
 import { MIRROR_DIR } from '../config.js';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../db/duckdb.js';
+import { EVENT_COLUMNS } from '../db/event-columns.js';
 import { connectors } from '../connectors/registry.js';
 import { pruneNdjsonCaches } from '../connectors/ndjson-cache.js';
 import type { AgentConnector, DiscoveredFile, SourceRoot } from '../connectors/types.js';
@@ -427,6 +428,15 @@ async function resolveShadowing(
   return { lost: [...lost], beaten };
 }
 
+function eventColumnsSql(costExpr: string): string {
+  const computed: Record<string, string> = {
+    cost_usd: costExpr,
+    usage_canonical: 'TRUE',
+    doc_id: `hash(${EVENTS_ALIAS}.file_path, ${EVENTS_ALIAS}.uuid)`,
+  };
+  return EVENT_COLUMNS.map((c) => `${computed[c.name] ?? `${EVENTS_ALIAS}.${c.name}`} AS ${c.name}`).join(', ');
+}
+
 async function loadFile(
   conn: DuckDBConnection,
   connector: AgentConnector,
@@ -447,16 +457,7 @@ async function loadFile(
   await conn.run(`
     CREATE OR REPLACE TEMP TABLE ${stagedEvents} AS
     SELECT
-      ev.file_path, ev.session_id, ev.uuid, ev.parent_uuid, ev.role, ev.type, ev.ts, ev.cwd, ev.git_branch,
-      ev.model, ev.provider, ev.pricing_model, ev.input_tokens, ev.output_tokens, ev.cache_read_tokens,
-      ev.cache_write_tokens, ev.cache_write_1h_tokens,
-      ev.service_tier, ev.speed, ev.is_sidechain, ev.usage_only, ev.tool_use_count, ev.tool_names,
-      ${costExpr} AS cost_usd,
-      ev.text_content,
-      ev.message_id, ev.forked_from_session_id, TRUE AS usage_canonical,
-      ev.tool_error_count, ev.tool_error_text, ev.skill_names, ev.subagent_names, ev.entrypoint,
-      ev.nested_tool_names,
-      hash(ev.file_path, ev.uuid) AS doc_id
+      ${eventColumnsSql(costExpr)}
     FROM (
       ${connector.eventsProjectionSql(file.path)}
     ) AS ev
@@ -533,7 +534,7 @@ async function loadFile(
       `INSERT INTO shadowed_sessions (file_path, session_id) VALUES ${shadowing.lost.map((s) => pairValue(file.path, s)).join(', ')}`,
     );
   }
-  await conn.run(`INSERT INTO events SELECT * FROM ${stagedEvents}`);
+  await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
   if (aux.titles) {
     await conn.run(`INSERT OR REPLACE INTO titles (session_id, title) SELECT * FROM ${stagedTitles}`);
   }

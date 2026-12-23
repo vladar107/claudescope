@@ -9,11 +9,8 @@ import type {
   UserEvent,
 } from '@claudescope/shared';
 import { codexSessionsDir } from '../../settings.js';
-import { mcpToolName, nestedToolNamesCsv, toolNamesCsv } from '../tool-names.js';
-import { skillNamesCsv } from '../skill-names.js';
-import { subagentNamesCsv } from '../subagent-names.js';
-import { toolErrorCount, toolErrorText } from '../tool-errors.js';
-import { compactionRow, type CanonicalRow } from '../canonical.js';
+import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
+import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { segmentsUnder } from '../sync-files.js';
 import { num, rec, str } from '../json.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
@@ -323,38 +320,24 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
     const input = num(last.input_tokens);
     const cached = num(last.cached_input_tokens);
     const ts = str(line.timestamp);
-    rows.push({
-      file_path: path,
-      session_id: indexSessionId,
-      uuid: `${sessionId}-guardian-${seq++}`,
-      parent_uuid: null,
-      role: 'assistant',
-      type: 'assistant',
-      ts,
-      cwd,
-      git_branch: null,
-      model: model || null,
-      provider: modelProvider ?? null,
-      pricing_model: parentPath ? parentModelAt(parentPath, ts) : null,
-      input_tokens: Math.max(0, input - cached),
-      output_tokens: num(last.output_tokens),
-      cache_read_tokens: cached,
-      cache_write_tokens: 0,
-      cache_write_1h_tokens: 0,
-      service_tier: null,
-      speed: null,
-      is_sidechain: true,
-      usage_only: true,
-      tool_use_count: 0,
-      tool_names: '',
-      tool_error_count: null,
-      tool_error_text: null,
-      skill_names: '',
-      subagent_names: '',
-      text_content: '',
-      message_id: usageId(turnId, info),
-      forked_from_session_id: i < copiedLength ? str(meta.forked_from_id) : null,
-    });
+    rows.push(
+      usageOnlyRow({
+        file_path: path,
+        session_id: indexSessionId,
+        cwd,
+        is_sidechain: true,
+        uuid: `${sessionId}-guardian-${seq++}`,
+        ts,
+        model: model || null,
+        provider: modelProvider ?? null,
+        pricing_model: parentPath ? parentModelAt(parentPath, ts) : null,
+        input_tokens: Math.max(0, input - cached),
+        output_tokens: num(last.output_tokens),
+        cache_read_tokens: cached,
+        message_id: usageId(turnId, info),
+        forked_from_session_id: i < copiedLength ? str(meta.forked_from_id) : null,
+      }),
+    );
   }
   return rows;
 }
@@ -1035,58 +1018,27 @@ export function parseRollout(path: string): CodexSession | null {
 }
 
 export function toCanonicalRows(session: CodexSession, filePath: string): CanonicalRow[] {
+  const identity = {
+    file_path: filePath,
+    session_id: session.indexSessionId,
+    cwd: session.cwd,
+    is_sidechain: session.isSidechain,
+  };
   return session.events.map((e) => {
-    if (e.type === 'system') {
-      return compactionRow({
-        file_path: filePath,
-        session_id: session.indexSessionId,
-        uuid: e.uuid,
-        parent_uuid: e.parentUuid,
-        ts: e.timestamp,
-        cwd: session.cwd,
-        is_sidechain: session.isSidechain,
-      });
-    }
-    const msg = (e as AssistantEvent | UserEvent).message;
-    const content = msg.content;
-    const arr = Array.isArray(content) ? content : [];
-    const usage = (msg as { usage?: MessageUsage }).usage;
-    const text = arr
-      .map((b) =>
-        b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : '',
-      )
-      .filter(Boolean)
-      .join(' ');
-    return {
-      file_path: filePath,
-      session_id: session.indexSessionId,
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
-      cwd: session.cwd,
+    if (e.type === 'system') return compactionRow(e, identity);
+    const { content, usage } = e.message;
+    const blocks = Array.isArray(content) ? content : [];
+    return messageRow(e, {
+      ...identity,
       git_branch: session.gitBranch ?? null,
-      model: (msg as { model?: string }).model ?? null,
       provider: e.type === 'assistant' ? (session.modelProvider ?? null) : null,
-      input_tokens: num(usage?.input_tokens),
-      output_tokens: num(usage?.output_tokens),
-      cache_read_tokens: num(usage?.cache_read_input_tokens),
       cache_write_tokens: 0,
-      cache_write_1h_tokens: 0,
-      service_tier: null,
       speed: usage?.speed === 'fast' ? 'fast' : null,
-      is_sidechain: session.isSidechain,
-      tool_use_count: arr.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(arr),
-      nested_tool_names: nestedToolNamesCsv(arr, (b) => (b.type === 'tool_use' ? session.nestedMcpCalls.get(b.id) : undefined)),
-      tool_error_count: toolErrorCount(arr),
-      tool_error_text: toolErrorText(arr),
-      skill_names: skillNamesCsv(arr),
-      subagent_names: subagentNamesCsv(arr),
-      text_content: text,
+      nested_tool_names: nestedToolNamesCsv(blocks, (b) =>
+        b.type === 'tool_use' ? session.nestedMcpCalls.get(b.id) : undefined,
+      ),
       message_id: session.usageIds.get(usage) ?? null,
       forked_from_session_id: session.copiedUuids.has(e.uuid) ? session.forkedFrom : null,
-    };
+    });
   });
 }

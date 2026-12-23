@@ -103,7 +103,9 @@ forget and silently render nothing in the UI.
    the raw format can't be projected per-row by DuckDB (multiple record types, a
    separate `cwd`/result record, a SQLite DB), add a `prepare()` pass that
    normalizes a session to **canonical NDJSON** first (the Codex / pi / opencode
-   pattern). The projection must emit the `CANONICAL_EVENT_COLUMNS` contract.
+   pattern). The projection must emit every column in `PROJECTED_COLUMNS`
+   ([`db/event-columns.ts`](./packages/server/src/db/event-columns.ts)); build it
+   with `eventsSelectList` or `canonicalProjectionSql`.
    When a session spans several files, add `statFile()` so a change to any of
    them triggers a re-index.
 
