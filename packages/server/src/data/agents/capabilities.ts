@@ -232,7 +232,7 @@ type Signal = {
   [K in keyof AgentCapabilities]-?: AgentCapabilities[K] extends boolean ? K : never;
 }[keyof AgentCapabilities];
 
-const AGENT_IDS = Object.keys(CAPABILITIES);
+export const AGENT_IDS = Object.keys(CAPABILITIES);
 
 function capabilitiesOf(connectorId: string): AgentCapabilities | undefined {
   return Object.hasOwn(CAPABILITIES, connectorId) ? CAPABILITIES[connectorId as AgentId] : undefined;
