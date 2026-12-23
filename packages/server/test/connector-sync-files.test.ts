@@ -20,7 +20,6 @@ const box = sandboxEnv('claudescope-syncfiles-');
 const { reindex } = await import('../src/data/index.js');
 const { closeConnection, getConnection, queryRows } = await import('../src/db/duckdb.js');
 const { connectors } = await import('../src/connectors/registry.js');
-const { connectorsWithSync, connectorsWithoutSync } = await import('../src/data/agent-capabilities.js');
 type SourceRoot = import('../src/connectors/types.js').SourceRoot;
 type AgentConnector = import('../src/connectors/types.js').AgentConnector;
 
@@ -214,14 +213,9 @@ afterAll(async () => {
 });
 
 describe('registry', () => {
-  it('declares every connector as synced or not, and gives the hook to exactly the synced ones', () => {
-    const synced = new Set(connectorsWithSync());
-    const unsynced = new Set(connectorsWithoutSync());
-    for (const c of connectors) {
-      expect(synced.has(c.id) !== unsynced.has(c.id), c.id).toBe(true);
-      expect(c.sync !== undefined, c.id).toBe(synced.has(c.id));
-    }
-    expect([...synced].sort()).toEqual([...SYNCED_AGENTS].sort());
+  it('gives the sync hook to exactly the synced connectors', () => {
+    const synced = connectors.filter((c) => c.sync).map((c) => c.id);
+    expect(synced.sort()).toEqual([...SYNCED_AGENTS].sort());
   });
 });
 

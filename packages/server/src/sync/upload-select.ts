@@ -5,7 +5,6 @@ import { CLAUDESCOPE_HOME } from '../config.js';
 import { connectors } from '../connectors/registry.js';
 import { isFileWithin, segmentsUnder } from '../connectors/sync-files.js';
 import type { SourceRoot, SyncFiles } from '../connectors/types.js';
-import { supportsSync } from '../data/agent-capabilities.js';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { open, type SyncKeys } from './envelope.js';
 import { isSafeRelPath, segmentAad, segmentKey, type Manifest, type ManifestFile } from './format.js';
@@ -60,7 +59,7 @@ export async function select(ctx: SelectContext): Promise<Selection> {
   const sharedContent = new Map<string, string>();
   const synced = new Map<string, { sync: SyncFiles; roots: SourceRoot[] }>();
   for (const c of connectors) {
-    if (supportsSync(c.id) && c.sync) synced.set(c.id, { sync: c.sync, roots: c.roots() });
+    if (c.sync) synced.set(c.id, { sync: c.sync, roots: c.roots() });
   }
   const stateDir = realOrSelf(CLAUDESCOPE_HOME);
   const selectedByRoot = new Map<string, string[]>();

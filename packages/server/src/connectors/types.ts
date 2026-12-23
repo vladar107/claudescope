@@ -7,6 +7,7 @@ import type {
   SkillOrigin,
   SkillPlugin,
 } from '@claudescope/shared';
+import type { AgentId } from '../data/agent-capabilities.js';
 import type { SessionData } from '../data/session-loader.js';
 
 export interface InterAgentCall {
@@ -53,7 +54,7 @@ export interface AuxProjections {
 }
 
 export interface AgentConnector {
-  id: string;
+  id: AgentId;
 
   label: string;
 
@@ -105,6 +106,7 @@ export interface AgentConnector {
 
   mcpToolPrefix?(server: McpServerEntry): string;
 
+  // Absent when the source can't be split per session; that alone keeps the agent out of sync.
   sync?: SyncFiles;
 
   interAgentSignals?: InterAgentSignals;

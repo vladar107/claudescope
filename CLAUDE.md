@@ -369,7 +369,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `skill` tool, Junie's `toolType: Skill` block) or any call whose input
   names a `…/skills/<name>/SKILL.md` path (Codex, pi, Copilot, Antigravity
   load a skill by reading that file) — never map a file read to a `Skill`
-  block. A connector must be classified in `SKILL_INVOCATION_SIGNAL`
+  block. A connector must declare `skillInvocation`
   (`data/agent-capabilities.ts`); an unclassified format gets an absent
   `usage`, never 0. `connector-skill-signal.test.ts` walks the registry.
 - **Subagent definitions follow the skills rules.** Read live through the
@@ -378,7 +378,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   is `events.subagent_names` — one entry per canonical `Task`/`Agent` spawn's
   `subagent_type`, never deduped, and an untyped spawn records nothing (no
   invented `general-purpose`). Declared per connector in
-  `SUBAGENT_INVOCATION_SIGNAL` (Junie has none; `connector-subagent-signal.test.ts`).
+  `subagentInvocation` (Junie has none; `connector-subagent-signal.test.ts`).
   Built-ins are never hardcoded — they land in "used but not defined". The
   usage join tries `name` then `aliases`, but an alias that is another
   definition's name or shared by two definitions counts for neither.
@@ -508,7 +508,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   go through the usage election — Claude Code splits one message across rows
   and the elected row rarely carries the tool blocks. The parser applies the
   same per-`message.id` election to subagent run totals.
-- **Tool-error signal is a declared capability** (`TOOL_ERROR_SIGNAL` in
+- **Tool-error signal is a declared capability** (`toolError` in
   `data/agent-capabilities.ts`): a connector either sets `is_error` from its
   format's failure shape or emits `tool_error_count: null` — a real-looking 0
   is never fabricated. A new connector must be declared there; the conformance
@@ -566,8 +566,8 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   (tool-result-only rows are dropped there, so reason over items and blocks).
   A subagent run is active from its own tail and recency, never from the
   spawning call's result: Codex `spawn_agent` and background agents return
-  at once. What a format can't tell is declared (`LIVE_STATE_SIGNAL`,
-  `SESSION_END_SIGNAL`, `agentMessageSignal()`), and inter-agent records go
+  at once. What a format can't tell is declared (`liveState`,
+  `sessionEnd`, `agentMessages`), and inter-agent records go
   through the `interAgentSignals` connector hook. The live routes must not
   query DuckDB per request — candidates, metrics, and cost minutes come from
   `data/live-snapshot.ts`, refreshed in the background on `dataVersion`; a

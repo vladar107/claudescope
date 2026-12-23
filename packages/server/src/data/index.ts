@@ -9,7 +9,6 @@ import { connectors } from '../connectors/registry.js';
 import { pruneNdjsonCaches } from '../connectors/ndjson-cache.js';
 import type { AgentConnector, DiscoveredFile, SourceRoot } from '../connectors/types.js';
 import { isMachineId, localMachine, readMirrorMachine, type MirrorMachine } from '../machine.js';
-import { supportsSync } from './agent-capabilities.js';
 import { loadPricing } from './pricing.js';
 import { cleanFallbackTitleCandidate } from './title.js';
 import { projectCwdSql } from './project-id.js';
@@ -983,7 +982,7 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
   };
   for (const connector of connectors) {
     discoverMachine(connector, local.id, () => connector.roots());
-    if (!supportsSync(connector.id)) continue;
+    if (!connector.sync) continue;
     for (const machine of mirror.machines) {
       discoverMachine(connector, machine.id, () => mirrorRoots(connector, machine.id));
     }
