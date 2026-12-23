@@ -179,9 +179,17 @@ export interface AnalyticsDateRangeQuery {
   machine?: string;
 }
 
-export interface AnalyticsQuery extends AnalyticsDateRangeQuery {
-  groupBy: AnalyticsGroupBy;
+export interface AnalyticsScopeQuery extends AnalyticsDateRangeQuery {
   project?: string;
+}
+
+export interface AnalyticsQuery extends AnalyticsScopeQuery {
+  groupBy: AnalyticsGroupBy;
+}
+
+export interface ActivityQuery extends AnalyticsDateRangeQuery {
+  today?: string;
+  tzOffsetMinutes?: number;
 }
 
 export type DigestQuery = AnalyticsDateRangeQuery;
@@ -201,6 +209,13 @@ export type SessionEfficiencySort =
   | 'compactionCount';
 
 export type SortDir = 'asc' | 'desc';
+
+export interface SessionEfficiencyQuery extends AnalyticsScopeQuery {
+  sort?: SessionEfficiencySort;
+  dir?: SortDir;
+  limit?: number;
+  minResponses?: number;
+}
 
 export interface SessionEfficiencyRow {
   sessionId: string;
@@ -312,6 +327,10 @@ export interface AnalyticsResponse {
 }
 
 export type ImpactGroupBy = 'agent' | 'day' | 'file';
+
+export interface ImpactQuery extends AnalyticsScopeQuery {
+  groupBy?: ImpactGroupBy;
+}
 
 export interface ImpactRow {
   key: string;
@@ -897,9 +916,8 @@ export interface ActivityResponse {
 
 export type ToolUsageKind = 'tool' | 'skill';
 
-export interface ToolUsageQuery extends AnalyticsDateRangeQuery {
+export interface ToolUsageQuery extends AnalyticsScopeQuery {
   kind?: ToolUsageKind;
-  project?: string;
 }
 
 export interface ToolUsageRow {
@@ -985,9 +1003,8 @@ export interface InsightDetectorStatus {
   reason?: string;
 }
 
-export interface InsightsQuery extends AnalyticsDateRangeQuery {
+export interface InsightsQuery extends AnalyticsScopeQuery {
   agent: string;
-  project?: string;
 }
 
 export interface InsightsResponse {

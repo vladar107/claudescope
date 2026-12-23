@@ -40,13 +40,6 @@ const ROUTES_THAT_IMPORT_ROUTES = [
   'routes/sessions.ts -> routes/projects.ts',
 ];
 
-// The goal is a single file, the one that owns how an agent looks.
-const WEB_FILES_THAT_NAME_AGENTS = [
-  'components/AgentBadge.tsx',
-  'pages/analytics/chart-common.tsx',
-  'pages/browse/browse.css',
-];
-
 function filesUnder(dir: string, extensions: RegExp): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((f) => extensions.test(f))
@@ -227,10 +220,10 @@ describe('route files', () => {
 });
 
 describe('web files', () => {
-  it('name agents only where they already did', () => {
+  it('name agents only in agents.ts', () => {
     const files = filesUnder(WEB_SRC, /\.(tsx?|css)$/);
     expect(files.length).toBeGreaterThan(50);
     const found = files.filter((f) => (f.endsWith('.css') ? cssNamesAgent(f) : agentIdsIn(parse(f)).length > 0));
-    expect(found.map((f) => relativeTo(WEB_SRC, f)).sort()).toEqual(WEB_FILES_THAT_NAME_AGENTS);
+    expect(found.map((f) => relativeTo(WEB_SRC, f))).toEqual(['agents.ts']);
   });
 });

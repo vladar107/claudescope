@@ -3,6 +3,7 @@ import type {
   AgentComparisonResponse,
   AgentComparisonRow,
   PrLinkedStats,
+  AnalyticsScopeQuery,
 } from '@claudescope/shared';
 import { getConnection, queryRows } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
@@ -15,11 +16,10 @@ import {
   usageGranularity,
 } from '../data/agent-capabilities.js';
 import { errorSignalsByAgent } from './analytics-errors.js';
+import type { RawQuery } from '../params.js';
 
 export async function registerAgentComparisonRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: { project?: string; from?: string; to?: string; timeZone?: string; machine?: string };
-  }>('/api/analytics/agents', async (req): Promise<AgentComparisonResponse> => {
+  app.get<{ Querystring: RawQuery<AnalyticsScopeQuery> }>('/api/analytics/agents', async (req): Promise<AgentComparisonResponse> => {
     const conn = await getConnection();
 
     const filters = await scopeFilters(conn, req.query);

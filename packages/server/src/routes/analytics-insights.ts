@@ -1,12 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
-import type { InsightsResponse } from '@claudescope/shared';
+import type { InsightsResponse, InsightsQuery } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
 import { analyticsTimeZone } from '../data/analytics-scope.js';
 import { computeInsights } from '../data/insights/index.js';
 import { connectors } from '../connectors/registry.js';
-import { BadRequestError, timestampParam } from '../params.js';
+import { BadRequestError, timestampParam, type RawQuery } from '../params.js';
 
 const DEFAULT_DAYS = 30;
 
@@ -22,9 +22,7 @@ async function defaultFrom(conn: DuckDBConnection, timeZone: string, now: Date):
 }
 
 export async function registerInsightsRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: { agent?: string; project?: string; from?: string; to?: string; timeZone?: string; machine?: string };
-  }>('/api/analytics/insights', async (req): Promise<InsightsResponse> => {
+  app.get<{ Querystring: RawQuery<InsightsQuery> }>('/api/analytics/insights', async (req): Promise<InsightsResponse> => {
     const { agent, project, machine } = req.query;
     const connector = connectors.find((c) => c.id === agent);
     if (!connector) {

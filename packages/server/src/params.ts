@@ -1,3 +1,6 @@
+// A shared query type as it arrives: any field may be missing, and every value is unparsed text.
+export type RawQuery<T> = { [K in keyof T]?: string };
+
 export class BadRequestError extends Error {
   constructor(message: string) {
     super(message);

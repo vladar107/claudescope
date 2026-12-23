@@ -4,6 +4,7 @@ import type {
   AnalyticsResponse,
   AnalyticsRow,
   AnalyticsTotals,
+  AnalyticsQuery,
 } from '@claudescope/shared';
 import { getConnection, queryRows } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
@@ -14,7 +15,7 @@ import {
   scopeFilters,
 } from '../data/analytics-scope.js';
 import { projectIdFromCwd } from '../data/project-id.js';
-import { enumParam } from '../params.js';
+import { enumParam, type RawQuery } from '../params.js';
 
 const ANALYTICS_GROUPS = ['project', 'model', 'day', 'agent'] as const;
 
@@ -43,16 +44,7 @@ function groupSource(
 }
 
 export async function registerAnalyticsRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: {
-      groupBy?: string;
-      project?: string;
-      from?: string;
-      to?: string;
-      timeZone?: string;
-      machine?: string;
-    };
-  }>('/api/analytics', async (req): Promise<AnalyticsResponse> => {
+  app.get<{ Querystring: RawQuery<AnalyticsQuery> }>('/api/analytics', async (req): Promise<AnalyticsResponse> => {
     const conn = await getConnection();
     const groupBy = enumParam(req.query.groupBy, 'groupBy', ANALYTICS_GROUPS, 'project');
     const timeZone = await analyticsTimeZone(conn, req.query.timeZone);

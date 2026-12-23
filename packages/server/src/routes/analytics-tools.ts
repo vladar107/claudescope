@@ -1,26 +1,17 @@
 import type { FastifyInstance } from 'fastify';
-import type { ToolUsageKind, ToolUsageResponse, ToolUsageRow } from '@claudescope/shared';
+import type { ToolUsageKind, ToolUsageResponse, ToolUsageRow, ToolUsageQuery } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
 import { scopeFilters } from '../data/analytics-scope.js';
 import { toolCallRowsSql } from '../data/analytics-metrics.js';
 import { DEFAULT_CONNECTOR_ID } from '../data/agent-capabilities.js';
 import { collectInstalledSkills, skillNameAliases, skillNameFoldSql } from '../data/skills.js';
-import { enumParam } from '../params.js';
+import { enumParam, type RawQuery } from '../params.js';
 
 const TOOL_USAGE_KINDS = ['tool', 'skill'] as const;
 
 export async function registerToolsRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: {
-      kind?: string;
-      project?: string;
-      from?: string;
-      to?: string;
-      timeZone?: string;
-      machine?: string;
-    };
-  }>('/api/analytics/tools', async (req): Promise<ToolUsageResponse> => {
+  app.get<{ Querystring: RawQuery<ToolUsageQuery> }>('/api/analytics/tools', async (req): Promise<ToolUsageResponse> => {
     const conn = await getConnection();
     const kind: ToolUsageKind = enumParam(req.query.kind, 'kind', TOOL_USAGE_KINDS, 'tool');
     const column = kind === 'skill' ? 'skill_names' : 'tool_names';
