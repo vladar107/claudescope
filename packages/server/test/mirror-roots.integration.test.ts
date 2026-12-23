@@ -19,7 +19,7 @@ process.env.CLAUDESCOPE_MACHINE_NAME = 'local-box';
 
 const { reindex } = await import('../src/data/index.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
-const { connectorsWithoutSync } = await import('../src/data/agent-capabilities.js');
+const { connectors } = await import('../src/connectors/registry.js');
 const { loadMachineIdentity, localMachine, resetLocalMachineForTests } = await import('../src/machine.js');
 const { MACHINE_IDENTITY_PATH, MIRROR_DIR } = await import('../src/config.js');
 const { ndjsonCache } = await import('../src/connectors/ndjson-cache.js');
@@ -157,7 +157,7 @@ describe('mirror roots', () => {
   });
 
   it('never reads a mirror root for a connector that does not sync', async () => {
-    const unsynced = connectorsWithoutSync();
+    const unsynced = connectors.filter((c) => !c.sync).map((c) => c.id);
     const seen = await rows(
       `SELECT count(*) AS n FROM files WHERE machine_id <> '${localId()}' AND connector_id IN (${unsynced.map((c) => `'${c}'`).join(', ')})`,
     );

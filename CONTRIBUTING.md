@@ -140,7 +140,8 @@ forget and silently render nothing in the UI.
    - **★ Subagents** nest under their parent through a canonical `Task` call
      and `is_sidechain` rows. Use only a link the format records (a parent id,
      a spawn result naming the child). With no recorded link, children stay
-     top-level sessions and the connector goes in `NO_SUBAGENT_LINKAGE`.
+     top-level sessions and the capability table (step 6) says
+     `subagentLinkage: false`.
 
 5. **★ Emit the canonical shape of every signal the format records**, so the
    shared analytics count it:
@@ -152,24 +153,24 @@ forget and silently render nothing in the UI.
    - **Usage** per billed call with a stable `message_id`, so copies of the
      same call (forks, resumes, split rows) are billed once.
 
-6. **★ Classify the connector in every set of
+6. **★ Add the connector's entry to the table in
    [`data/agent-capabilities.ts`](./packages/server/src/data/agent-capabilities.ts)**:
    usage granularity, prompt-sized usage, compactions, tool errors,
-   interrupts, live state, inter-agent messages, session end, subagent
-   linkage, skill and subagent invocation, surface, and sync. Most signals
-   have a "has" set and a "has not" set, and their fitness tests
-   (`connector-*-signal.test.ts`, `connector-sync-files.test.ts`) walk the
-   registry, so an unclassified connector fails the suite. The tool-error,
+   interrupts, refusals, live state, inter-agent messages, session end, subagent
+   linkage, skill, subagent and MCP invocation, surface, and fork-stable tool
+   ids. Every field is required, so typecheck fails until each one is
+   answered, and the fitness tests (`connector-*-signal.test.ts`) walk the
+   registry. The tool-error,
    skill, and subagent tests run one fixture per connector from
    `test/connector-fixtures/<id>.ts`: add that module and its entry in
-   `connector-fixtures/index.ts`. Other "has" entries need a fixture proving
+   `connector-fixtures/index.ts`. Other `true` entries need a fixture proving
    the signal is emitted: in that signal's test, or for interrupts in the
-   connector's integration test. Prompt-sized usage and
-   compactions have only a "has" set, so no test catches a connector left out
-   of them: check both against the format by hand.
+   connector's integration test. No test catches a wrong
+   answer for prompt-sized usage or compactions: check both against the format
+   by hand.
 
-7. **★ Sync between machines.** Implement `sync: SyncFiles` and add the
-   connector to `SYNC_SUPPORT`:
+7. **★ Sync between machines.** Implement `sync: SyncFiles`; having it is
+   what makes the agent sync:
    - `companions()` lists every file besides the transcript that indexing or
      `loadSession` reads for that session (metadata, tool outputs, images,
      subagent links), limited to the session's own dir with `isFileWithin`.
@@ -182,7 +183,7 @@ forget and silently render nothing in the UI.
      must hold every side file the format has; `connector-sync-files.test.ts`
      then checks that a mirror built from the upload loads the session exactly
      like the source root.
-   - `NO_SYNC_SUPPORT` is only for a source that can't be split per session,
+   - Leave `sync` out only for a source that can't be split per session,
      such as opencode's single database holding every project.
 
 8. **★ Extensions inventory** (`/api/extensions`). Implement `mcpServers()`,

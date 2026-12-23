@@ -18,7 +18,6 @@ import {
 import { dirname, join, relative, sep } from 'node:path';
 import { STATE_DIR_MODE, STATE_FILE_MODE, ensureStateDir } from '../config.js';
 import { connectors } from '../connectors/registry.js';
-import { supportsSync } from '../data/agent-capabilities.js';
 import { mirrorHome } from '../machine.js';
 import { MAX_MACHINE_NAME } from '../settings.js';
 import { isSafeRelPath, isSegmentId, type ManifestFile } from './format.js';
@@ -35,7 +34,7 @@ export type KnownRoots = ReadonlyMap<string, ReadonlySet<string>>;
 
 export function syncedRoots(): KnownRoots {
   return new Map(
-    connectors.filter((c) => supportsSync(c.id)).map((c) => [c.id, new Set(c.roots().map((r) => r.name))]),
+    connectors.filter((c) => c.sync).map((c) => [c.id, new Set(c.roots().map((r) => r.name))]),
   );
 }
 
