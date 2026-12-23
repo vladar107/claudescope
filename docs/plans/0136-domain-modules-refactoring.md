@@ -10,7 +10,8 @@
   [#199](https://github.com/vladar107/claudescope/pull/199),
   [#200](https://github.com/vladar107/claudescope/pull/200),
   [#201](https://github.com/vladar107/claudescope/pull/201),
-  [#202](https://github.com/vladar107/claudescope/pull/202)
+  [#202](https://github.com/vladar107/claudescope/pull/202),
+  [#204](https://github.com/vladar107/claudescope/pull/204)
 
 ## Context
 
@@ -46,18 +47,20 @@ drive the number of files per feature. 5 to 9 mostly cost reading time.
 ## Goal
 
 A feature states a new fact once and changes only the code that behaves
-differently. No change to the HTTP API, the CLI, the MCP tools, the index
-contents or the UI.
+differently. The refactoring steps change nothing in the HTTP API, the CLI, the
+MCP tools, the index contents or the UI. The bugs found on the way are fixed
+after them, in commits of their own.
 
-| Change | Source files today | Target |
-| ------ | ------------------ | ------ |
-| New event column that one or two agents record | 13 or more per commit, some with other work in it | 3–5: column spec, those connectors, the consumer |
-| New filter on the analytics routes, API only | 15, including the new column | about 4: shared query type, scope filter, routes with their own SQL shape |
+| Change | Source files before | After |
+| ------ | ------------------- | ----- |
+| New event column that one agent records | 13 or more per commit, some with other work in it | 2: column spec, that connector; plus whatever reads it |
+| New filter on the analytics routes, API only | 15, including the new column | 5: shared query type, scope filter, and the three routes that pass on chosen fields |
 | The same filter in the CLI and MCP | 6 more | unchanged by this plan |
 | New agent, outside its own folder | 8, two of them one-off | 4: registry, settings, capability table, web agent identity |
 | New signal | one file plus the connectors that record it | the same, but one agent's facts read as one block |
 
-The targets are estimates; the checkpoint after step 4 tests them.
+The first, second and fourth row were measured by building a trial column, filter
+and agent on the finished code and counting the files.
 
 ## Domain
 
@@ -103,11 +106,13 @@ queries, and moves below all of them, to `db/counting-rules.ts`.
   statically, and a barrel would pull DuckDB into the CLI bundle.
 - **SQL stays SQL, and no endpoint framework** — no ORM, query builder or client
   generator.
-- **Refactor and behaviour never mix** — a bug found on the way gets its own card.
+- **Refactor and behaviour never mix** — bugs found on the way are fixed in
+  their own commits, after the refactoring.
 
 ## Approach
 
-Each step is its own PR and leaves `main` releasable.
+Each step is its own PR and leaves `main` releasable. The bug fixes are the last
+PR of the stack.
 
 ### Part 1: fewer files per feature
 
@@ -127,9 +132,6 @@ Each step is its own PR and leaves `main` releasable.
    shared query types (query strings arrive as strings), with the missing types
    added; the web client serializes the whole params object. Label, tint, dark
    and light colour move to one `agents.ts` that sets CSS variables.
-
-**Checkpoint:** compare the next real feature with the target table. If the count
-did not drop, stop and rethink.
 
 ### Part 2: readability
 
@@ -154,6 +156,22 @@ did not drop, stop and rethink.
    `AgentExtensionsPage` and `LivePage` are split by component. `SyncTab` and
    `SettingsPage` are each one component over shared state and stay whole, and so
    do pages with polling or paging, which `useApi` does not cover.
+
+### Bugs fixed on the way
+
+- **Stable order.** Rows that tie on their sort value had no fixed order, so
+  search hits, analytics rows and a session's model list could swap between
+  runs. Every query now ends its sort with a unique key. Costs are compared
+  rounded, because the same amounts can sum to different last digits.
+- **Connectors agree on shared columns.** An unknown model is always NULL (the
+  empty string gave a blank row next to "unknown"), a message without prose is
+  always `''`, and Claude Code no longer counts a skill name with a comma as
+  several skills.
+- **MCP tool descriptions** take the agent ids from the capability table; one of
+  them lacked Grok and FreeHand.
+
+These change stored values, so `SCHEMA_VERSION` goes up and each index rebuilds
+once. The rebuild also prices history at the current rates.
 
 ## Architecture tests
 
@@ -186,13 +204,14 @@ No file-length limit: it invites splitting by size instead of by domain.
 
 ## Testing
 
-- Golden outputs identical before and after every step.
+- Golden outputs identical before and after every refactoring step. The bug fixes
+  change them on purpose, and only where a fix explains it.
 - `npm test`, `npm run typecheck`, `npm run bundle`, and `npm run bench:compare`
   for the event row and the indexer split.
 - An index built on `main` opens without a rebuild after step 2.
 - Web changes: Playwright screenshots of the touched pages before and after.
 
-Results: the goldens are identical at every step. The benchmark shows no
+Results: the goldens are identical at every refactoring step. The benchmark shows no
 regression over five alternating runs, and 134 captured page states differ only
 in rendering noise and in the order of tied rows.
 
@@ -206,5 +225,5 @@ Decided by the maintainer on 2026-12-23:
 
 - Both parts, one after the other, starting with the golden tests.
 - Domain folders inside the layers, with the vocabulary above.
-- The steps are stacked PRs, each based on the one before. No other PR is open,
-  so features do not have to pause.
+- The steps are stacked PRs, each based on the one before, with the bug fixes on
+  top.
