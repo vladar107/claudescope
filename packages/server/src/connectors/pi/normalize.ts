@@ -1,11 +1,8 @@
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname } from 'node:path';
 import type { AssistantEvent, ContentBlock, MessageUsage, SystemEvent, UserEvent } from '@claudescope/shared';
-import { toolNamesCsv } from '../tool-names.js';
-import { skillNamesCsv } from '../skill-names.js';
 import { subagentNamesCsv } from '../subagent-names.js';
-import { toolErrorCount, toolErrorText } from '../tool-errors.js';
-import { compactionRow, type CanonicalRow } from '../canonical.js';
+import { compactionRow, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 
 export type PiEvent = UserEvent | AssistantEvent | SystemEvent;
@@ -398,55 +395,21 @@ function piSubagentNamesCsv(content: readonly ContentBlock[]): string {
 }
 
 export function toCanonicalRows(session: PiSession, filePath: string): CanonicalRow[] {
+  const identity = {
+    file_path: filePath,
+    session_id: session.sessionId,
+    cwd: session.cwd,
+    is_sidechain: session.isSidechain,
+  };
   return session.events.map((e) => {
     if (e.type === 'system') {
-      return compactionRow(
-        {
-          file_path: filePath,
-          session_id: session.sessionId,
-          uuid: e.uuid,
-          parent_uuid: e.parentUuid,
-          ts: e.timestamp,
-          cwd: session.cwd,
-          is_sidechain: session.isSidechain,
-        },
-        e.compactMetadata?.preTokens !== undefined ? { preTokens: e.compactMetadata.preTokens } : {},
-      );
+      return compactionRow(e, identity, { preTokens: e.compactMetadata?.preTokens });
     }
-    const msg = e.message;
-    const content = Array.isArray(msg.content) ? msg.content : [];
-    const usage = (msg as { usage?: MessageUsage }).usage;
-    const text = content
-      .map((b) => (b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : ''))
-      .filter(Boolean)
-      .join(' ');
-    return {
-      file_path: filePath,
-      session_id: session.sessionId,
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
-      cwd: session.cwd,
-      git_branch: null,
-      model: (msg as { model?: string }).model ?? null,
-      provider: (msg as { provider?: string }).provider ?? null,
-      input_tokens: num(usage?.input_tokens),
-      output_tokens: num(usage?.output_tokens),
-      cache_read_tokens: num(usage?.cache_read_input_tokens),
-      cache_write_tokens: num(usage?.cache_creation_input_tokens),
-      cache_write_1h_tokens: 0,
-      service_tier: null,
-      speed: null,
-      is_sidechain: session.isSidechain,
-      tool_use_count: content.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(content),
-      tool_error_count: toolErrorCount(content),
-      tool_error_text: toolErrorText(content),
-      skill_names: skillNamesCsv(content),
-      subagent_names: piSubagentNamesCsv(content),
-      text_content: text,
-    };
+    const { content, provider } = e.message as typeof e.message & { provider?: string };
+    return messageRow(e, {
+      ...identity,
+      provider: provider ?? null,
+      subagent_names: piSubagentNamesCsv(Array.isArray(content) ? content : []),
+    });
   });
 }

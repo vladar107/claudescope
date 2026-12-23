@@ -1,101 +1,104 @@
+import type { AssistantEvent, ContentBlock, MessageUsage, UserEvent } from '@claudescope/shared';
 import { sqlString } from '../db/duckdb.js';
+import { PROJECTED_COLUMNS, type EventColumn, type EventRow } from '../db/event-columns.js';
+import { num } from './json.js';
+import { skillNamesCsv } from './skill-names.js';
+import { subagentNamesCsv } from './subagent-names.js';
+import { toolErrorCount, toolErrorText } from './tool-errors.js';
+import { toolNamesCsv } from './tool-names.js';
 
-export const CANONICAL_COLUMNS = {
-  file_path: 'VARCHAR',
-  session_id: 'VARCHAR',
-  uuid: 'VARCHAR',
-  parent_uuid: 'VARCHAR',
-  role: 'VARCHAR',
-  type: 'VARCHAR',
-  ts: 'TIMESTAMP',
-  cwd: 'VARCHAR',
-  git_branch: 'VARCHAR',
-  model: 'VARCHAR',
-  provider: 'VARCHAR',
-  pricing_model: 'VARCHAR',
-  input_tokens: 'BIGINT',
-  output_tokens: 'BIGINT',
-  cache_read_tokens: 'BIGINT',
-  cache_write_tokens: 'BIGINT',
-  cache_write_1h_tokens: 'BIGINT',
-  service_tier: 'VARCHAR',
-  speed: 'VARCHAR',
-  is_sidechain: 'BOOLEAN',
-  usage_only: 'BOOLEAN',
-  tool_use_count: 'INTEGER',
-  tool_names: 'VARCHAR',
-  tool_error_count: 'INTEGER',
-  tool_error_text: 'VARCHAR',
-  skill_names: 'VARCHAR',
-  subagent_names: 'VARCHAR',
-  text_content: 'VARCHAR',
-  nested_tool_names: 'VARCHAR',
-} as const;
-
-export interface CanonicalRow {
-  file_path: string;
-  session_id: string;
-  uuid: string;
-  parent_uuid: string | null;
-  role: string;
-  type: string;
-  ts: string;
-  cwd: string;
-  git_branch: string | null;
-  model: string | null;
-  provider?: string | null;
-  pricing_model?: string | null;
-  input_tokens: number;
-  output_tokens: number;
-  cache_read_tokens: number;
-  cache_write_tokens: number;
-  cache_write_1h_tokens: number;
-  service_tier: string | null;
-  speed: string | null;
-  is_sidechain: boolean;
-  usage_only?: boolean;
-  tool_use_count: number;
-  tool_names: string;
-  tool_error_count: number | null;
-  tool_error_text: string | null;
-  skill_names: string;
-  subagent_names: string;
-  text_content: string;
-  nested_tool_names?: string;
-  message_id?: string | null;
-  forked_from_session_id?: string | null;
+export interface CanonicalRow extends Omit<EventRow, 'entrypoint'> {
   title?: string;
   compaction_trigger?: string | null;
   compaction_pre_tokens?: number | null;
   compaction_post_tokens?: number | null;
 }
 
+type RowIdentity = Pick<CanonicalRow, 'file_path' | 'session_id' | 'cwd' | 'is_sidechain'>;
+
+const eventIds = (e: { uuid: string; parentUuid: string | null; timestamp: string }) => ({
+  uuid: e.uuid,
+  parent_uuid: e.parentUuid,
+  ts: e.timestamp,
+});
+
+const NO_ACTIVITY = {
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_tokens: 0,
+  cache_write_tokens: 0,
+  tool_use_count: 0,
+  tool_names: '',
+  text_content: '',
+} as const;
+
+export function joinText(blocks: readonly ContentBlock[], textOf: (b: ContentBlock) => string): string {
+  return blocks.map(textOf).filter(Boolean).join(' ');
+}
+
+const proseOf = (b: ContentBlock): string => (b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : '');
+
+// `row` names what the format records beyond a plain message, and wins over the values derived here.
+export function messageRow(
+  e: UserEvent | AssistantEvent,
+  row: RowIdentity & Partial<CanonicalRow>,
+): CanonicalRow {
+  const msg = e.message as typeof e.message & { model?: string; usage?: MessageUsage };
+  const blocks = Array.isArray(msg.content) ? msg.content : [];
+  return {
+    ...eventIds(e),
+    role: msg.role,
+    type: e.type,
+    model: msg.model ?? null,
+    input_tokens: num(msg.usage?.input_tokens),
+    output_tokens: num(msg.usage?.output_tokens),
+    cache_read_tokens: num(msg.usage?.cache_read_input_tokens),
+    cache_write_tokens: num(msg.usage?.cache_creation_input_tokens),
+    tool_use_count: blocks.filter((b) => b.type === 'tool_use').length,
+    tool_names: toolNamesCsv(blocks),
+    tool_error_count: toolErrorCount(blocks),
+    tool_error_text: toolErrorText(blocks),
+    skill_names: skillNamesCsv(blocks),
+    subagent_names: subagentNamesCsv(blocks),
+    text_content: joinText(blocks, proseOf),
+    ...row,
+  };
+}
+
+export type UsageRow = RowIdentity &
+  Pick<CanonicalRow, 'uuid' | 'ts' | 'model' | 'input_tokens' | 'output_tokens' | 'cache_read_tokens'> &
+  Partial<CanonicalRow>;
+
+// A billed call with no message a reader would see.
+export function usageOnlyRow(row: UsageRow): CanonicalRow {
+  return {
+    ...NO_ACTIVITY,
+    parent_uuid: null,
+    role: 'assistant',
+    type: 'assistant',
+    usage_only: true,
+    tool_error_count: null,
+    tool_error_text: null,
+    ...row,
+  };
+}
+
 export const COMPACTION_ROW_TYPE = 'compaction';
 
 export function compactionRow(
-  base: Pick<CanonicalRow, 'file_path' | 'session_id' | 'uuid' | 'parent_uuid' | 'ts' | 'cwd' | 'is_sidechain'>,
+  e: { uuid: string; parentUuid: string | null; timestamp: string },
+  identity: RowIdentity,
   meta: { trigger?: string; preTokens?: number; postTokens?: number } = {},
 ): CanonicalRow {
   return {
-    ...base,
+    ...NO_ACTIVITY,
+    ...identity,
+    ...eventIds(e),
     role: 'system',
     type: COMPACTION_ROW_TYPE,
-    git_branch: null,
     model: null,
-    input_tokens: 0,
-    output_tokens: 0,
-    cache_read_tokens: 0,
-    cache_write_tokens: 0,
-    cache_write_1h_tokens: 0,
-    service_tier: null,
-    speed: null,
-    tool_use_count: 0,
-    tool_names: '',
     tool_error_count: null,
     tool_error_text: null,
-    skill_names: '',
-    subagent_names: '',
-    text_content: '',
     compaction_trigger: meta.trigger ?? null,
     compaction_pre_tokens: meta.preTokens ?? null,
     compaction_post_tokens: meta.postTokens ?? null,
@@ -104,39 +107,31 @@ export function compactionRow(
 
 const READ_OPTS = "format='newline_delimited', maximum_object_size=268435456, ignore_errors=true";
 
-const DEDUP_COLUMNS = { message_id: 'VARCHAR', forked_from_session_id: 'VARCHAR' } as const;
+const defaultSql = (c: EventColumn): string => c.defaultSql ?? `CAST(NULL AS ${c.type})`;
 
-type CacheColumn = keyof typeof CANONICAL_COLUMNS | keyof typeof DEDUP_COLUMNS;
-const CACHE_COLUMNS: Record<CacheColumn, string> = { ...CANONICAL_COLUMNS, ...DEDUP_COLUMNS };
+export type EventExpressions = { [K in keyof EventRow]: string };
 
-function columnsMap(names: readonly CacheColumn[]): string {
-  const entries = names.map((n) => `${n}:'${CACHE_COLUMNS[n]}'`);
-  return `columns={${entries.join(', ')}}`;
+export function eventsSelectList(exprs: EventExpressions): string {
+  const byName: Partial<Record<string, string>> = exprs;
+  return PROJECTED_COLUMNS.map((c) => `${byName[c.name] ?? defaultSql(c)} AS ${c.name}`).join(',\n      ');
 }
 
-export function canonicalProjectionSql(
-  cachePath: string,
-  opts: { provider: boolean; dedup?: boolean },
-): string {
-  const names = [
-    ...(Object.keys(CANONICAL_COLUMNS) as CacheColumn[]).filter((n) => n !== 'provider' || opts.provider),
-    ...(opts.dedup ? (Object.keys(DEDUP_COLUMNS) as CacheColumn[]) : []),
-  ];
-  const dedupSql = opts.dedup
-    ? 'message_id, forked_from_session_id'
-    : 'CAST(NULL AS VARCHAR) AS message_id, CAST(NULL AS VARCHAR) AS forked_from_session_id';
-  const selected = Object.keys(CANONICAL_COLUMNS).map((n) => {
-    if (n === 'provider' && !opts.provider) return 'CAST(NULL AS VARCHAR) AS provider';
-    if (n === 'usage_only') return 'COALESCE(usage_only, FALSE) AS usage_only';
-    if (n === 'nested_tool_names') return "COALESCE(nested_tool_names, '') AS nested_tool_names";
-    return n;
-  });
+// Rows come from our own normalizers, which record no client surface.
+const CACHE_COLUMNS = PROJECTED_COLUMNS.filter((c) => c.name !== 'entrypoint');
+
+const CACHE_EXPRESSIONS = Object.fromEntries(
+  CACHE_COLUMNS.map((c) => [c.name, c.defaultSql === null ? c.name : `COALESCE(${c.name}, ${c.defaultSql})`]),
+) as unknown as EventExpressions;
+
+const CACHE_SELECT_LIST = eventsSelectList(CACHE_EXPRESSIONS);
+
+const CACHE_COLUMNS_MAP = `columns={${CACHE_COLUMNS.map((c) => `${c.name}:'${c.type}'`).join(', ')}}`;
+
+export function canonicalProjectionSql(cachePath: string): string {
   return `
     SELECT
-      ${selected.join(', ')},
-      ${dedupSql},
-      CAST(NULL AS VARCHAR) AS entrypoint
-    FROM read_ndjson(${sqlString(cachePath)}, ${READ_OPTS}, ${columnsMap(names)})
+      ${CACHE_SELECT_LIST}
+    FROM read_ndjson(${sqlString(cachePath)}, ${READ_OPTS}, ${CACHE_COLUMNS_MAP})
     WHERE type IN ('user', 'assistant')`;
 }
 

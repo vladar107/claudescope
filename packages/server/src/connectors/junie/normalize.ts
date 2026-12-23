@@ -9,9 +9,7 @@ import type {
 } from '@claudescope/shared';
 import { junieHome } from '../../settings.js';
 import { resolveImageWithin } from '../safe-image.js';
-import { toolNamesCsv } from '../tool-names.js';
-import { skillNamesCsv } from '../skill-names.js';
-import type { CanonicalRow } from '../canonical.js';
+import { joinText, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, str } from '../json.js';
 
 export interface JunieSession {
@@ -344,46 +342,23 @@ export function parseSession(eventsPath: string): JunieSession | null {
 
 export function toCanonicalRows(session: JunieSession, filePath: string): CanonicalRow[] {
   return session.events.map((e) => {
-    const msg = (e as AssistantEvent | UserEvent).message;
-    const arr = Array.isArray(msg.content) ? msg.content : [];
-    const usage = (msg as { usage?: MessageUsage }).usage;
-    const text = arr
-      .map((b) =>
-        b.type === 'text'
-          ? b.text
-          : b.type === 'tool_use'
-            ? `${b.name} ${JSON.stringify(b.input)}`
-            : '',
-      )
-      .filter(Boolean)
-      .join(' ');
-    return {
+    const { content } = e.message;
+    return messageRow(e, {
       file_path: filePath,
       session_id: session.sessionId,
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
       cwd: session.cwd,
-      git_branch: null,
-      model: (msg as { model?: string }).model ?? null,
-      input_tokens: num(usage?.input_tokens),
-      output_tokens: num(usage?.output_tokens),
-      cache_read_tokens: num(usage?.cache_read_input_tokens),
-      cache_write_tokens: num(usage?.cache_creation_input_tokens),
-      cache_write_1h_tokens: 0,
-      service_tier: null,
-      speed: null,
       is_sidechain: false,
-      tool_use_count: arr.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(arr),
       tool_error_count: null,
       tool_error_text: null,
-      skill_names: skillNamesCsv(arr),
       subagent_names: '',
-      text_content: text,
+      text_content: joinText(Array.isArray(content) ? content : [], searchableText),
       title: session.title,
-    };
+    });
   });
+}
+
+// Junie records no assistant prose, so its tool calls are the only text to search.
+function searchableText(b: ContentBlock): string {
+  if (b.type === 'text') return b.text;
+  return b.type === 'tool_use' ? `${b.name} ${JSON.stringify(b.input)}` : '';
 }

@@ -9,11 +9,7 @@ import type {
   UserEvent,
 } from '@claudescope/shared';
 import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
-import { toolNamesCsv } from '../tool-names.js';
-import { skillNamesCsv } from '../skill-names.js';
-import { toolErrorCount, toolErrorText } from '../tool-errors.js';
-import { subagentNamesCsv } from '../subagent-names.js';
-import { compactionRow, type CanonicalRow } from '../canonical.js';
+import { compactionRow, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 
 const firstStr = (...vals: unknown[]): string => {
@@ -827,55 +823,15 @@ export function parseAntigravitySession(
 }
 
 export function toCanonicalRows(session: AntigravitySession, filePath: string): CanonicalRow[] {
-  return session.events.map((e) => {
-    if (e.type === 'system') {
-      const preTokens = e.compactMetadata?.preTokens;
-      return compactionRow(
-        {
-          file_path: filePath,
-          session_id: session.sessionId,
-          uuid: e.uuid,
-          parent_uuid: e.parentUuid,
-          ts: e.timestamp,
-          cwd: session.cwd,
-          is_sidechain: session.isSidechain,
-        },
-        preTokens !== undefined ? { preTokens } : {},
-      );
-    }
-    const msg = e.message;
-    const usage = e.type === 'assistant' ? e.message.usage : undefined;
-    const content = Array.isArray(msg.content) ? msg.content : [];
-    const text = content
-      .map((b) => (b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : ''))
-      .filter(Boolean)
-      .join(' ');
-    return {
-      file_path: filePath,
-      session_id: session.sessionId,
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
-      cwd: session.cwd,
-      git_branch: null,
-      model: (msg as { model?: string }).model ?? null,
-      input_tokens: tokens(usage?.input_tokens),
-      output_tokens: tokens(usage?.output_tokens),
-      cache_read_tokens: tokens(usage?.cache_read_input_tokens),
-      cache_write_tokens: tokens(usage?.cache_creation_input_tokens),
-      cache_write_1h_tokens: 0,
-      service_tier: null,
-      speed: null,
-      is_sidechain: session.isSidechain,
-      tool_use_count: content.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(content),
-      tool_error_count: toolErrorCount(content),
-      tool_error_text: toolErrorText(content),
-      skill_names: skillNamesCsv(content),
-      subagent_names: subagentNamesCsv(content),
-      text_content: text,
-    };
-  });
+  const identity = {
+    file_path: filePath,
+    session_id: session.sessionId,
+    cwd: session.cwd,
+    is_sidechain: session.isSidechain,
+  };
+  return session.events.map((e) =>
+    e.type === 'system'
+      ? compactionRow(e, identity, { preTokens: e.compactMetadata?.preTokens })
+      : messageRow(e, identity),
+  );
 }

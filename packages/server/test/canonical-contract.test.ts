@@ -1,15 +1,16 @@
 import { describe, expect, it } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import ts from 'typescript';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-contract-'));
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const { connectors } = await import('../src/connectors/registry.js');
-const { CANONICAL_COLUMNS } = await import('../src/connectors/canonical.js');
+const { PROJECTED_COLUMNS } = await import('../src/db/event-columns.js');
 
-const EXTRA = ['message_id', 'forked_from_session_id', 'entrypoint'];
+const projectedNames = PROJECTED_COLUMNS.map((c) => c.name);
 
 function selectedColumns(sql: string): string[] {
   const flat = sql.replace(/\s+/g, ' ');
@@ -47,7 +48,7 @@ function selectedColumns(sql: string): string[] {
 }
 
 describe('every connector projects exactly the canonical columns', () => {
-  const expected = [...Object.keys(CANONICAL_COLUMNS), ...EXTRA].sort();
+  const expected = [...projectedNames].sort();
 
   it.each(connectors.map((c) => c.id))('%s', (id) => {
     const c = connectors.find((x) => x.id === id)!;
@@ -56,13 +57,17 @@ describe('every connector projects exactly the canonical columns', () => {
   });
 });
 
-describe('CANONICAL_COLUMNS matches the events table it feeds', () => {
-  it('names only columns that exist in the events schema', async () => {
-    const { SCHEMA_DDL } = await import('../src/db/schema.js');
-    const eventsDdl = SCHEMA_DDL.find((d) => d.includes('CREATE TABLE IF NOT EXISTS events'))!;
-    for (const col of [...Object.keys(CANONICAL_COLUMNS), ...EXTRA]) {
-      expect(eventsDdl, `events is missing '${col}'`).toMatch(new RegExp(`\\b${col}\\b`));
-    }
+function eventRowFields(): string[] {
+  const file = join(import.meta.dirname, '../src/db/event-columns.ts');
+  const source = ts.createSourceFile(file, readFileSync(file, 'utf8'), ts.ScriptTarget.Latest, true);
+  const row = source.statements.find((s) => ts.isInterfaceDeclaration(s) && s.name.text === 'EventRow');
+  return (row as ts.InterfaceDeclaration).members.map((m) => m.name!.getText());
+}
+
+describe('EventRow', () => {
+  // A column only in the DDL is stored as its default, and a field only on EventRow is dropped, both silently.
+  it('has exactly the events columns a connector fills', () => {
+    expect(eventRowFields().sort()).toEqual([...projectedNames].sort());
   });
 });
 

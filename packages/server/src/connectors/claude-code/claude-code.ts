@@ -2,6 +2,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { RawEvent } from '@claudescope/shared';
 import { claudeHome, claudeProjectsDir } from '../../settings.js';
+import { eventsSelectList } from '../canonical.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
 import type { SessionData, SubagentSource } from '../../data/session-loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
@@ -164,40 +165,42 @@ function eventsProjectionSql(filePath: string): string {
     message:'JSON', forkedFrom:'JSON', entrypoint:'VARCHAR'
   })`;
 
+  const usageTokens = (field: string): string =>
+    `COALESCE(try_cast(json_extract(message, '$.usage.${field}') AS BIGINT), 0)`;
+  const columns = eventsSelectList({
+    file_path: path,
+    session_id: 'sessionId',
+    uuid: 'uuid',
+    parent_uuid: 'parentUuid',
+    role: "json_extract_string(message, '$.role')",
+    type: 'type',
+    ts: 'try_cast(timestamp AS TIMESTAMP)',
+    cwd: 'cwd',
+    git_branch: 'gitBranch',
+    model: "json_extract_string(message, '$.model')",
+    input_tokens: usageTokens('input_tokens'),
+    output_tokens: usageTokens('output_tokens'),
+    cache_read_tokens: usageTokens('cache_read_input_tokens'),
+    cache_write_tokens: usageTokens('cache_creation_input_tokens'),
+    cache_write_1h_tokens: usageTokens('cache_creation.ephemeral_1h_input_tokens'),
+    service_tier: "json_extract_string(message, '$.usage.service_tier')",
+    speed: "CASE WHEN json_extract_string(message, '$.usage.speed') = 'fast' THEN 'fast' ELSE NULL END",
+    is_sidechain: 'COALESCE(isSidechain, FALSE)',
+    tool_use_count: TOOL_USE_COUNT_EXPR,
+    tool_names: TOOL_NAMES_EXPR,
+    tool_error_count: TOOL_ERROR_COUNT_EXPR,
+    tool_error_text: TOOL_ERROR_TEXT_EXPR,
+    skill_names: SKILL_NAMES_EXPR,
+    subagent_names: SUBAGENT_NAMES_EXPR,
+    text_content: TEXT_CONTENT_EXPR,
+    message_id: "json_extract_string(message, '$.id')",
+    forked_from_session_id: "json_extract_string(forkedFrom, '$.sessionId')",
+    entrypoint: "NULLIF(entrypoint, '')",
+  });
+
   return `
     SELECT
-      ${path} AS file_path,
-      sessionId AS session_id,
-      uuid,
-      parentUuid AS parent_uuid,
-      json_extract_string(message, '$.role') AS role,
-      type,
-      try_cast(timestamp AS TIMESTAMP) AS ts,
-      cwd,
-      gitBranch AS git_branch,
-      json_extract_string(message, '$.model') AS model,
-      CAST(NULL AS VARCHAR) AS provider,
-      CAST(NULL AS VARCHAR) AS pricing_model,
-      COALESCE(try_cast(json_extract(message, '$.usage.input_tokens') AS BIGINT), 0) AS input_tokens,
-      COALESCE(try_cast(json_extract(message, '$.usage.output_tokens') AS BIGINT), 0) AS output_tokens,
-      COALESCE(try_cast(json_extract(message, '$.usage.cache_read_input_tokens') AS BIGINT), 0) AS cache_read_tokens,
-      COALESCE(try_cast(json_extract(message, '$.usage.cache_creation_input_tokens') AS BIGINT), 0) AS cache_write_tokens,
-      COALESCE(try_cast(json_extract(message, '$.usage.cache_creation.ephemeral_1h_input_tokens') AS BIGINT), 0) AS cache_write_1h_tokens,
-      json_extract_string(message, '$.usage.service_tier') AS service_tier,
-      CASE WHEN json_extract_string(message, '$.usage.speed') = 'fast' THEN 'fast' ELSE NULL END AS speed,
-      COALESCE(isSidechain, FALSE) AS is_sidechain,
-      FALSE AS usage_only,
-      ${TOOL_USE_COUNT_EXPR} AS tool_use_count,
-      ${TOOL_NAMES_EXPR} AS tool_names,
-      ${TOOL_ERROR_COUNT_EXPR} AS tool_error_count,
-      ${TOOL_ERROR_TEXT_EXPR} AS tool_error_text,
-      ${SKILL_NAMES_EXPR} AS skill_names,
-      ${SUBAGENT_NAMES_EXPR} AS subagent_names,
-      ${TEXT_CONTENT_EXPR} AS text_content,
-      json_extract_string(message, '$.id') AS message_id,
-      json_extract_string(forkedFrom, '$.sessionId') AS forked_from_session_id,
-      NULLIF(entrypoint, '') AS entrypoint,
-      '' AS nested_tool_names
+      ${columns}
     FROM ${readFn}
     ${BLOCK_AGG_LATERAL}
     WHERE type IN ('user', 'assistant')`;

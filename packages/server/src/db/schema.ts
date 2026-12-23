@@ -1,3 +1,5 @@
+import { EVENTS_DDL } from './event-columns.js';
+
 // Bump this when derived values change without a DDL change so existing indexes rebuild.
 export const SCHEMA_VERSION = 40;
 
@@ -17,74 +19,7 @@ export const SCHEMA_DDL: readonly string[] = [
      machine_id   VARCHAR
    )`,
 
-  `CREATE TABLE IF NOT EXISTS events (
-     file_path    VARCHAR NOT NULL,
-     session_id   VARCHAR NOT NULL,
-     uuid         VARCHAR,
-     parent_uuid  VARCHAR,
-     role         VARCHAR,
-     type         VARCHAR NOT NULL,
-     ts           TIMESTAMP,
-     cwd          VARCHAR,
-     git_branch   VARCHAR,
-     model        VARCHAR,
-     -- Model provider recorded by the agent (pi/codex/opencode); NULL when the
-     -- format has no provider signal.
-     provider     VARCHAR,
-     -- Pricing override: COALESCE(pricing_model, model) is what the cost
-     -- expression rates against. NULL for every row except Codex's guardian
-     -- review usage, priced at the parent thread's model instead of the
-     -- unpriceable codex-auto-review backend alias.
-     pricing_model VARCHAR,
-     input_tokens        BIGINT DEFAULT 0,
-     output_tokens       BIGINT DEFAULT 0,
-     cache_read_tokens   BIGINT DEFAULT 0,
-     cache_write_tokens  BIGINT DEFAULT 0,
-     -- Subset of cache_write_tokens billed at the 1-hour cache-TTL rate (Claude
-     -- Code only; every other connector emits 0). cache_write_tokens itself stays
-     -- the total, so token displays and the cache-hit ratio are unaffected.
-     cache_write_1h_tokens BIGINT DEFAULT 0,
-     service_tier VARCHAR,
-     -- 'fast' when billed at premium fast-mode rates (Claude Code usage.speed,
-     -- Codex's priority service tier); NULL otherwise.
-     speed VARCHAR,
-     is_sidechain BOOLEAN DEFAULT FALSE,
-     -- TRUE for a usage-only row with no thread content (Codex's guardian
-     -- review rows) — excluded from sessions.message_count/has_sidechain.
-     usage_only   BOOLEAN DEFAULT FALSE,
-     tool_use_count INTEGER DEFAULT 0,
-     tool_names   VARCHAR DEFAULT '',
-     cost_usd     DOUBLE DEFAULT 0,
-     text_content VARCHAR,
-     message_id   VARCHAR,
-     forked_from_session_id VARCHAR,
-     usage_canonical BOOLEAN DEFAULT TRUE,
-     -- Failed tool calls on the row (tool_result blocks with is_error). NULL when
-     -- the source format has no error signal (Junie, Antigravity) — not 0.
-     tool_error_count INTEGER,
-     -- Bodies of those failed tool_results, newline-joined and capped per event.
-     -- Indexed so a literal search finds an error the assistant never restated;
-     -- NULL when the row carries no failed result.
-     tool_error_text VARCHAR,
-     -- Comma-joined skill argument of canonical Skill tool calls, shaped like
-     -- tool_names, which on its own only ever says "Skill".
-     skill_names     VARCHAR DEFAULT '',
-     -- Comma-joined subagent_type of canonical Task/Agent spawns, one entry per
-     -- spawn, shaped like skill_names.
-     subagent_names  VARCHAR DEFAULT '',
-     -- Raw client the row was written from (Claude Code's entrypoint: cli,
-     -- claude-desktop, ...); NULL for agents that record none. Feeds
-     -- sessions.surface.
-     entrypoint      VARCHAR,
-     -- Comma-joined MCP calls (mcp__<server>__<tool>) a wrapper call on the
-     -- row made: a Codex exec script, a FreeHand "freehand mcp call" command.
-     -- Kept out of tool_names, which counts one entry per tool_use block.
-     nested_tool_names VARCHAR DEFAULT '',
-     -- FTS document key: hash(file_path, uuid), unique per row because
-     -- (file_path, uuid) is — a fork/resume copy repeats the uuid, but in
-     -- ANOTHER file. Keep it LAST: loadFile stages by column order.
-     doc_id          UBIGINT
-   )`,
+  EVENTS_DDL,
 
   `CREATE TABLE IF NOT EXISTS sessions (
      id            VARCHAR PRIMARY KEY,

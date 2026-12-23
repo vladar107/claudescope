@@ -7,13 +7,10 @@ import type {
   SystemEvent,
   UserEvent,
 } from '@claudescope/shared';
-import { compactionRow, type CanonicalRow } from '../canonical.js';
+import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 import { resolveImageWithin } from '../safe-image.js';
-import { skillNamesCsv } from '../skill-names.js';
-import { subagentNamesCsv } from '../subagent-names.js';
-import { toolErrorCount, toolErrorText } from '../tool-errors.js';
-import { mcpToolName, nestedToolNamesCsv, toolNamesCsv } from '../tool-names.js';
+import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 
 type FreehandEvent = UserEvent | AssistantEvent | SystemEvent;
@@ -514,85 +511,45 @@ export function parseFreehandSession(
 }
 
 export function toCanonicalRows(session: FreehandSession, filePath: string): CanonicalRow[] {
-  const base = { file_path: filePath, session_id: session.sessionId, cwd: session.cwd, is_sidechain: false };
+  const identity = { file_path: filePath, session_id: session.sessionId, cwd: session.cwd, is_sidechain: false };
   const dedup = (uuid: string, messageId?: string) => ({
     message_id: messageId ?? null,
     forked_from_session_id: session.copiedUuids.has(uuid) ? session.forkedFrom : null,
   });
-  const zero = {
-    git_branch: null,
-    cache_write_1h_tokens: 0,
-    service_tier: null,
-    speed: null,
-    skill_names: '',
-    subagent_names: '',
-  };
-  const rows: CanonicalRow[] = session.events.map((e) => {
+  const rows = session.events.map((e) => {
     if (e.type === 'system') {
-      const meta = e.compactMetadata ?? {};
-      return compactionRow(
-        { ...base, uuid: e.uuid, parent_uuid: e.parentUuid, ts: e.timestamp },
-        {
-          ...(meta.trigger ? { trigger: meta.trigger } : {}),
-          ...(meta.preTokens ? { preTokens: meta.preTokens } : {}),
-          ...(meta.postTokens ? { postTokens: meta.postTokens } : {}),
-        },
-      );
+      const { trigger, preTokens, postTokens } = e.compactMetadata ?? {};
+      return compactionRow(e, identity, {
+        trigger: trigger || undefined,
+        preTokens: preTokens || undefined,
+        postTokens: postTokens || undefined,
+      });
     }
-    const msg = e.message;
-    const content = Array.isArray(msg.content) ? (msg.content as ContentBlock[]) : [];
-    const usage = (msg as { usage?: MessageUsage }).usage;
-    return {
-      ...base,
-      ...zero,
+    const { content, model } = e.message as typeof e.message & { model?: string };
+    return messageRow(e, {
+      ...identity,
       ...dedup(e.uuid, session.messageIds.get(e.uuid)),
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
-      model: (msg as { model?: string }).model || null,
-      input_tokens: num(usage?.input_tokens),
-      output_tokens: num(usage?.output_tokens),
-      cache_read_tokens: num(usage?.cache_read_input_tokens),
-      cache_write_tokens: num(usage?.cache_creation_input_tokens),
-      tool_use_count: content.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(content),
-      nested_tool_names: nestedToolNamesCsv(content, freehandMcpCalls),
-      tool_error_count: toolErrorCount(content),
-      tool_error_text: toolErrorText(content),
-      skill_names: skillNamesCsv(content),
-      subagent_names: subagentNamesCsv(content),
-      text_content: content
-        .map((b) => (b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : ''))
-        .filter(Boolean)
-        .join(' '),
+      model: model || null,
+      nested_tool_names: nestedToolNamesCsv(Array.isArray(content) ? content : [], freehandMcpCalls),
       title: session.title,
-    };
+    });
   });
   for (const u of session.usageOnly) {
-    rows.push({
-      ...base,
-      ...zero,
-      ...dedup(u.uuid, u.messageId),
-      uuid: u.uuid,
-      parent_uuid: null,
-      role: 'assistant',
-      type: 'assistant',
-      ts: u.ts,
-      model: u.model || null,
-      input_tokens: num(u.usage.input_tokens),
-      output_tokens: num(u.usage.output_tokens),
-      cache_read_tokens: num(u.usage.cache_read_input_tokens),
-      cache_write_tokens: num(u.usage.cache_creation_input_tokens),
-      is_sidechain: true,
-      usage_only: true,
-      tool_use_count: 0,
-      tool_names: '',
-      tool_error_count: 0,
-      tool_error_text: null,
-      text_content: '',
-    });
+    rows.push(
+      usageOnlyRow({
+        ...identity,
+        ...dedup(u.uuid, u.messageId),
+        is_sidechain: true,
+        uuid: u.uuid,
+        ts: u.ts,
+        model: u.model || null,
+        input_tokens: num(u.usage.input_tokens),
+        output_tokens: num(u.usage.output_tokens),
+        cache_read_tokens: num(u.usage.cache_read_input_tokens),
+        cache_write_tokens: num(u.usage.cache_creation_input_tokens),
+        tool_error_count: 0,
+      }),
+    );
   }
   return rows;
 }

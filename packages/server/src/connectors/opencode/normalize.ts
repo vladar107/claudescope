@@ -7,11 +7,7 @@ import type {
   UserEvent,
 } from '@claudescope/shared';
 import type { OpencodeRawSession } from './db.js';
-import { toolNamesCsv } from '../tool-names.js';
-import { skillNamesCsv } from '../skill-names.js';
-import { subagentNamesCsv } from '../subagent-names.js';
-import { toolErrorCount, toolErrorText } from '../tool-errors.js';
-import type { CanonicalRow } from '../canonical.js';
+import { messageRow, type CanonicalRow } from '../canonical.js';
 import { num, str } from '../json.js';
 
 function parseJson(s: string): Record<string, unknown> {
@@ -326,42 +322,14 @@ export function taskSpawns(
 
 export function toCanonicalRows(session: OpencodeRawSession, filePath: string): CanonicalRow[] {
   const isSidechain = session.rootId !== session.id;
-  return buildEvents(session).map((e) => {
-    const msg = e.message;
-    const content = Array.isArray(msg.content) ? msg.content : [];
-    const usage = (msg as { usage?: MessageUsage }).usage;
-    const text = content
-      .map((b) => (b.type === 'text' ? b.text : b.type === 'thinking' ? b.thinking : ''))
-      .filter(Boolean)
-      .join(' ');
-    return {
+  return buildEvents(session).map((e) =>
+    messageRow(e, {
       file_path: filePath,
       session_id: session.rootId,
-      uuid: e.uuid,
-      parent_uuid: e.parentUuid,
-      role: msg.role,
-      type: e.type,
-      ts: e.timestamp,
       cwd: session.directory,
-      git_branch: null,
-      model: (msg as { model?: string }).model ?? null,
-      provider: (msg as { provider?: string }).provider ?? null,
-      input_tokens: num(usage?.input_tokens),
-      output_tokens: num(usage?.output_tokens),
-      cache_read_tokens: num(usage?.cache_read_input_tokens),
-      cache_write_tokens: num(usage?.cache_creation_input_tokens),
-      cache_write_1h_tokens: 0,
-      service_tier: null,
-      speed: null,
       is_sidechain: isSidechain,
-      tool_use_count: content.filter((b) => b.type === 'tool_use').length,
-      tool_names: toolNamesCsv(content),
-      tool_error_count: toolErrorCount(content),
-      tool_error_text: toolErrorText(content),
-      skill_names: skillNamesCsv(content),
-      subagent_names: subagentNamesCsv(content),
-      text_content: text,
+      provider: (e.message as { provider?: string }).provider ?? null,
       title: isSidechain ? '' : session.title,
-    };
-  });
+    }),
+  );
 }
