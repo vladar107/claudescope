@@ -17,3 +17,8 @@ export function usageRowsSql(alias = 'e'): string {
 export function toolCallRowsSql(alias = 'e'): string {
   return `${alias ? `${alias}.` : ''}forked_from_session_id IS NULL`;
 }
+
+// The same costs summed in another row order differ in the last digits, which would swap rows that cost the same.
+export function costSumSql(sum: string): string {
+  return `round(${sum}, 12)`;
+}

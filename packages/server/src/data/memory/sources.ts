@@ -43,7 +43,7 @@ export async function collectMemory(): Promise<AttributedMemory[]> {
   const conn = await getConnection();
   const rows = await queryRows(
     conn,
-    'SELECT id, project_cwd FROM sessions WHERE project_cwd IS NOT NULL',
+    'SELECT id, project_cwd FROM sessions WHERE project_cwd IS NOT NULL ORDER BY project_cwd, id',
   );
 
   const sessionToProject = new Map<string, string>();

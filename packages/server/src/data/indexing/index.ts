@@ -342,7 +342,7 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         const handedOver = await loadFile(conn, connector, file, costExpr, local.id, multiMachine);
         for (const s of handedOver) editSessions.add(s);
         const after = (
-          await queryRows(conn, `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)}`)
+          await queryRows(conn, `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)} ORDER BY session_id`)
         ).map((r) => String(r.session_id ?? ''));
         if (before.length > 0) {
           const kept = new Set(after);
@@ -358,7 +358,8 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         if (sessionId) editSessions.add(sessionId);
         const cwdRows = await queryRows(
           conn,
-          `SELECT cwd FROM events WHERE file_path = ${sqlString(file.path)} AND cwd IS NOT NULL LIMIT 1`,
+          `SELECT cwd FROM events WHERE file_path = ${sqlString(file.path)} AND cwd IS NOT NULL
+           ORDER BY ts NULLS LAST, uuid LIMIT 1`,
         );
         const cwd = cwdRows.length > 0 ? String(cwdRows[0]?.cwd ?? '') : null;
 

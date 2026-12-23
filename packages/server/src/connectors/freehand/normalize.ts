@@ -525,11 +525,10 @@ export function toCanonicalRows(session: FreehandSession, filePath: string): Can
         postTokens: postTokens || undefined,
       });
     }
-    const { content, model } = e.message as typeof e.message & { model?: string };
+    const { content } = e.message;
     return messageRow(e, {
       ...identity,
       ...dedup(e.uuid, session.messageIds.get(e.uuid)),
-      model: model || null,
       nested_tool_names: nestedToolNamesCsv(Array.isArray(content) ? content : [], freehandMcpCalls),
       title: session.title,
     });

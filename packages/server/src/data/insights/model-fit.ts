@@ -3,7 +3,7 @@ import { isZeroRated } from '@claudescope/shared';
 import { queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
 import { hasSubagentInvocationSignal } from '../agents/capabilities.js';
-import { usageRowsSql } from '../../db/counting-rules.js';
+import { costSumSql, usageRowsSql } from '../../db/counting-rules.js';
 import { ratesFor } from '../pricing/rates.js';
 import {
   countByWeek,
@@ -45,13 +45,14 @@ async function usageByModel(ctx: InsightContext): Promise<ModelUsage[]> {
      SELECT e.session_id, sc.title, ${isoSql('sc.started_at')} AS started_at, ${weekSql(ctx, 'sc.started_at')} AS week,
             COALESCE(e.pricing_model, e.model) AS model,
             (ed.session_id IS NOT NULL) AS edited,
-            sum(e.cost_usd) AS cost, sum(e.input_tokens) AS input, sum(e.output_tokens) AS output,
+            ${costSumSql('sum(e.cost_usd)')} AS cost, sum(e.input_tokens) AS input, sum(e.output_tokens) AS output,
             sum(e.cache_read_tokens) AS cache_read, sum(e.cache_write_tokens) AS cache_write
      FROM events e
      JOIN scoped sc ON e.session_id = sc.id
      LEFT JOIN edited ed ON ed.session_id = e.session_id
      WHERE e.type = 'assistant' AND ${usageRowsSql()} AND COALESCE(e.pricing_model, e.model) IS NOT NULL
-     GROUP BY ALL`,
+     GROUP BY ALL
+     ORDER BY e.session_id, model`,
   );
   return rows.map((r) => {
     const rd = readRow(r, 'insights-model-fit');

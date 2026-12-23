@@ -52,7 +52,7 @@ async function refusals(ctx: InsightContext): Promise<Refusal[]> {
      FROM refused r
      LEFT JOIN events p ON p.file_path = r.file_path AND p.uuid = r.parent_uuid
      WHERE r.kind IS NOT NULL
-     ORDER BY r.ts DESC NULLS LAST`,
+     ORDER BY r.ts DESC NULLS LAST, r.session_id, r.uuid`,
   );
   return rows.map((r) => {
     const rd = readRow(r, 'insights-refusals');

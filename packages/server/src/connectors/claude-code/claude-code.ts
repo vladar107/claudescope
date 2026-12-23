@@ -64,6 +64,7 @@ const BLOCK_AGG_LATERAL = `
           AND json_extract_string(b.value, '$.name') = 'Skill'
           AND json_type(b.value, '$.input.skill') = 'VARCHAR'
           AND json_extract_string(b.value, '$.input.skill') <> ''
+          AND NOT contains(json_extract_string(b.value, '$.input.skill'), ',')
       ) AS skill_names,
       string_agg(json_extract_string(b.value, '$.input.subagent_type'), ',') FILTER (
         WHERE json_extract_string(b.value, '$.type') = 'tool_use'
@@ -88,9 +89,9 @@ const STRING_CONTENT = `json_type(message -> '$.content') = 'VARCHAR'`;
 
 const TEXT_CONTENT_EXPR = `
   CASE
-    WHEN message IS NULL THEN NULL
+    WHEN message IS NULL THEN ''
     WHEN ${STRING_CONTENT} THEN json_extract_string(message, '$.content')
-    ELSE blocks.block_text
+    ELSE COALESCE(blocks.block_text, '')
   END`;
 
 const TOOL_USE_COUNT_EXPR = `
@@ -177,7 +178,7 @@ function eventsProjectionSql(filePath: string): string {
     ts: 'try_cast(timestamp AS TIMESTAMP)',
     cwd: 'cwd',
     git_branch: 'gitBranch',
-    model: "json_extract_string(message, '$.model')",
+    model: "NULLIF(json_extract_string(message, '$.model'), '')",
     input_tokens: usageTokens('input_tokens'),
     output_tokens: usageTokens('output_tokens'),
     cache_read_tokens: usageTokens('cache_read_input_tokens'),

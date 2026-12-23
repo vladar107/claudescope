@@ -65,6 +65,8 @@ export async function searchSessions(
          e.uuid AS message_uuid,
          e.session_id AS session_id,
          e.role AS role,
+         e.ts AS ts,
+         e.file_path AS file_path,
          e.text_content AS text_content,
          s.project_cwd AS project_cwd,
          s.title AS title,
@@ -80,7 +82,7 @@ export async function searchSessions(
        WHERE e.text_content IS NOT NULL
      )
      WHERE ${filters.join(' AND ')}
-     ORDER BY exact_match DESC, score DESC
+     ORDER BY exact_match DESC, round(score, 9) DESC, ts DESC NULLS LAST, session_id, message_uuid, file_path
      LIMIT 50`,
   );
 
@@ -144,7 +146,7 @@ export async function searchLiteral(
      FROM events e
      JOIN sessions s ON s.id = e.session_id
      WHERE ${filters.join(' AND ')}
-     ORDER BY e.ts DESC NULLS LAST
+     ORDER BY e.ts DESC NULLS LAST, e.session_id, e.uuid, e.file_path
      LIMIT 50`,
   );
 

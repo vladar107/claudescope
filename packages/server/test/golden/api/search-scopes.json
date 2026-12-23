@@ -33,20 +33,6 @@
       "sessions": [
         {
           "connectorId": "codex",
-          "endedAt": "2026-07-08T10:02:05.000Z",
-          "machineId": "10000000-0000-4000-8000-000000000001",
-          "machineName": "golden-desk",
-          "messageUuid": "019c0000-0100-7000-8000-000000000000-0",
-          "projectId": "golden-acme-2874b7a7",
-          "role": "user",
-          "score": 0.615166566734,
-          "sessionId": "019c0000-0100-7000-8000-000000000000",
-          "snippet": "# AGENTS.md instructions for /<mark>golden</mark>/acme\n\n&lt;INSTRUCTIONS&gt;\nBe brief.\n&lt;/INSTRUCTIONS&gt;\n&lt;environment_context&gt;\n  &lt;cwd&gt;/<mark>golden</mark>/acme&lt;/cwd&gt;\n&lt;/environment_context&gt;\nadd exchange rates",
-          "title": "add exchange rates",
-          "totalCostUsd": 0.0171075
-        },
-        {
-          "connectorId": "codex",
           "endedAt": "2026-07-09T10:00:28.000Z",
           "machineId": "10000000-0000-4000-8000-000000000001",
           "machineName": "golden-desk",
@@ -58,6 +44,20 @@
           "snippet": "# AGENTS.md instructions for /<mark>golden</mark>/acme\n\n&lt;INSTRUCTIONS&gt;\nBe brief.\n&lt;/INSTRUCTIONS&gt;\n&lt;environment_context&gt;\n  &lt;cwd&gt;/<mark>golden</mark>/acme&lt;/cwd&gt;\n&lt;/environment_context&gt;\nadd exchange rates",
           "title": "add exchange rates",
           "totalCostUsd": 0.006025
+        },
+        {
+          "connectorId": "codex",
+          "endedAt": "2026-07-08T10:02:05.000Z",
+          "machineId": "10000000-0000-4000-8000-000000000001",
+          "machineName": "golden-desk",
+          "messageUuid": "019c0000-0100-7000-8000-000000000000-0",
+          "projectId": "golden-acme-2874b7a7",
+          "role": "user",
+          "score": 0.615166566734,
+          "sessionId": "019c0000-0100-7000-8000-000000000000",
+          "snippet": "# AGENTS.md instructions for /<mark>golden</mark>/acme\n\n&lt;INSTRUCTIONS&gt;\nBe brief.\n&lt;/INSTRUCTIONS&gt;\n&lt;environment_context&gt;\n  &lt;cwd&gt;/<mark>golden</mark>/acme&lt;/cwd&gt;\n&lt;/environment_context&gt;\nadd exchange rates",
+          "title": "add exchange rates",
+          "totalCostUsd": 0.0171075
         }
       ]
     },

@@ -487,7 +487,6 @@ export function toCanonicalRows(session: GrokSession, filePath: string): Canonic
       session_id: session.sessionId,
       cwd: session.cwd,
       is_sidechain: session.isSidechain,
-      model: (e.message as { model?: string }).model || null,
       tool_error_count: null,
       tool_error_text: null,
       title: session.isSidechain ? '' : session.title,

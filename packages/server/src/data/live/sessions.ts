@@ -195,7 +195,8 @@ async function findCandidate(
       const fileRows = await queryRows(
         conn,
         `SELECT path, connector_id, mtime_ms FROM files
-         WHERE session_id = ${sqlString(id)} AND machine_id = ${sqlString(localMachine().id)}`,
+         WHERE session_id = ${sqlString(id)} AND machine_id = ${sqlString(localMachine().id)}
+         ORDER BY path`,
       );
       const sessionRows = await queryRows(conn, `SELECT * FROM sessions WHERE id = ${sqlString(id)}`);
       if (fileRows.length === 0 || sessionRows.length === 0) return null;

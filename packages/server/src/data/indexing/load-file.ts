@@ -169,7 +169,9 @@ export async function loadFile(
     `);
     const beatenPaths = [...new Set([...shadowing.beaten.values()].flat())].map(sqlString).join(', ');
     await conn.run(`
-      UPDATE files SET session_id = (SELECT e.session_id FROM events e WHERE e.file_path = files.path LIMIT 1)
+      UPDATE files SET
+        session_id = (SELECT e.session_id FROM events e WHERE e.file_path = files.path ORDER BY e.session_id LIMIT 1),
+        project_cwd = (SELECT e.cwd FROM events e WHERE e.file_path = files.path AND e.cwd IS NOT NULL ORDER BY e.ts NULLS LAST, e.uuid LIMIT 1)
       WHERE path IN (${beatenPaths})
     `);
   }

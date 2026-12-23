@@ -19,7 +19,7 @@ export async function listProjects(): Promise<ProjectMeta[]> {
      FROM sessions
      WHERE project_cwd IS NOT NULL
      GROUP BY project_cwd
-     ORDER BY last_active DESC NULLS LAST`,
+     ORDER BY last_active DESC NULLS LAST, project_cwd`,
   );
 
   const agentRows = await queryRows(
@@ -33,7 +33,7 @@ export async function listProjects(): Promise<ProjectMeta[]> {
      FROM sessions
      WHERE project_cwd IS NOT NULL AND connector_id IS NOT NULL
      GROUP BY project_cwd, connector_id
-     ORDER BY sum(total_tokens) DESC`,
+     ORDER BY sum(total_tokens) DESC, connector_id`,
   );
 
   const agentsByCwd = new Map<string, AgentBreakdown[]>();

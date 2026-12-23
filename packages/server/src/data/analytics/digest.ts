@@ -16,7 +16,7 @@ import {
 } from './scope.js';
 import { readRow } from '../../db/row.js';
 import { projectIdFromCwd } from '../projects/id.js';
-import { toolCallRowsSql } from '../../db/counting-rules.js';
+import { costSumSql, toolCallRowsSql } from '../../db/counting-rules.js';
 import { errorSignalsByAgent } from './errors.js';
 import { hasInterruptSignal } from '../agents/capabilities.js';
 import { computeStreaks } from './activity.js';
@@ -79,10 +79,10 @@ export async function analyticsDigest(query: RawQuery<DigestQuery>): Promise<Dig
     conn,
     `${scopedCte}
      SELECT COALESCE(project_cwd, '') AS cwd, count(*) AS sessions,
-            COALESCE(sum(total_tokens), 0) AS tokens, COALESCE(sum(total_cost_usd), 0) AS cost
+            COALESCE(sum(total_tokens), 0) AS tokens, COALESCE(${costSumSql('sum(total_cost_usd)')}, 0) AS cost
      FROM scoped
      GROUP BY COALESCE(project_cwd, '')
-     ORDER BY cost DESC, sessions DESC
+     ORDER BY cost DESC, sessions DESC, cwd
      LIMIT ${TOP_LIMIT}`,
   );
   const topProjects: DigestProjectRow[] = projectsRaw.map((r) => {
@@ -136,7 +136,7 @@ export async function analyticsDigest(query: RawQuery<DigestQuery>): Promise<Dig
     conn,
     `${scopedCte}
      SELECT id, title, connector_id, total_cost_usd, total_tokens
-     FROM scoped ORDER BY total_cost_usd DESC, total_tokens DESC LIMIT 1`,
+     FROM scoped ORDER BY total_cost_usd DESC, total_tokens DESC, id LIMIT 1`,
   );
   const biggestSession = biggestRaw.length
     ? (() => {

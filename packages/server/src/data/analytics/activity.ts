@@ -83,7 +83,8 @@ export async function analyticsActivity(query: RawQuery<ActivityQuery>): Promise
        count(*) AS count
      FROM events e
      WHERE ${filters.join(' AND ')}
-     GROUP BY dow, hour`,
+     GROUP BY dow, hour
+     ORDER BY dow, hour`,
   );
   const heatmap: ActivityCell[] = heatmapRows.map((r) => {
     const rd = readRow(r, 'activity-heatmap');

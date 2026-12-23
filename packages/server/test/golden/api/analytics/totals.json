@@ -726,23 +726,12 @@
           "cacheCreationTokens": 0,
           "cacheHitRatio": 0,
           "cacheReadTokens": 0,
-          "costUsd": 0.000536,
-          "inputTokens": 110,
+          "costUsd": 0.000816,
+          "inputTokens": 160,
           "key": "unknown",
-          "messageCount": 4,
-          "outputTokens": 6,
-          "totalTokens": 116
-        },
-        {
-          "cacheCreationTokens": 0,
-          "cacheHitRatio": 0,
-          "cacheReadTokens": 0,
-          "costUsd": 0.00028,
-          "inputTokens": 50,
-          "key": "",
-          "messageCount": 2,
-          "outputTokens": 5,
-          "totalTokens": 55
+          "messageCount": 6,
+          "outputTokens": 11,
+          "totalTokens": 171
         },
         {
           "cacheCreationTokens": 0,
