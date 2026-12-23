@@ -58,8 +58,8 @@ function asst(opts: {
       usage: {
         input_tokens: opts.prompt > 0 ? 100 : 0,
         output_tokens: 20,
-        cache_read_input_tokens: opts.prompt > 0 ? opts.prompt - 100 : 0,
-        cache_creation_input_tokens: 0,
+        cache_read_input_tokens: opts.prompt > 0 ? opts.prompt - 1100 : 0,
+        cache_creation_input_tokens: opts.prompt > 0 ? 1000 : 0,
       },
     },
   };

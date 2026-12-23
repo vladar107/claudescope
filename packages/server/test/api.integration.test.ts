@@ -43,7 +43,7 @@ function writeFixtures(): string[] {
   const agentA = join(subA, 'agent-aaaa.jsonl');
   writeFileSync(agentA, jsonl([
     { ...subBase, type: 'user', uuid: 'sa-u1', parentUuid: null, agentId: 'aaaa', timestamp: '2026-01-01T10:00:12.000Z', message: { role: 'user', content: 'explore please' } },
-    { ...subBase, type: 'assistant', uuid: 'sa-a1', parentUuid: 'sa-u1', agentId: 'aaaa', timestamp: '2026-01-01T10:00:20.000Z', message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: {} }], usage: { input_tokens: 40, output_tokens: 20 } } },
+    { ...subBase, type: 'assistant', uuid: 'sa-a1', parentUuid: 'sa-u1', agentId: 'aaaa', timestamp: '2026-01-01T10:00:20.000Z', message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'tool_use', id: 'g1', name: 'Grep', input: { pattern: 'a pattern longer than ten' } }], usage: { input_tokens: 40, output_tokens: 20 } } },
   ]));
   writeFileSync(join(subA, 'agent-aaaa.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'Explore the code' }));
 
@@ -129,6 +129,8 @@ describe('GET /api/sessions', () => {
     expect(sessions.map((s: { id: string }) => s.id).sort()).toEqual(['sessA', 'sessB']);
     const a = sessions.find((s: { id: string }) => s.id === 'sessA');
     expect(a).toMatchObject({ title: 'Session A', hasSidechain: true, prUrl: 'https://example/pr/7', connectorId: 'claude-code' });
+    const own = fixtureFiles.filter((f) => f.endsWith('.jsonl') && !f.endsWith('sessB.jsonl'));
+    expect(a.sizeBytes).toBe(own.reduce((n, f) => n + statSync(f).size, 0));
   });
 
   it('filters by project id', async () => {
@@ -259,6 +261,8 @@ describe('GET /api/sessions/:id — windowing (agent/CLI consumers)', () => {
         .flatMap((b) => b.result!.content.filter((c) => c.type === 'text').map((c) => c.text!)),
     );
     expect(texts.some((s: string) => s.includes('[truncated,'))).toBe(true);
+    const explore = detail.subagents.find((s: { agentId: string }) => s.agentId === 'aaaa');
+    expect(explore.thread[1].blocks[0].input.pattern).toContain('[truncated,');
   });
 });
 
@@ -278,14 +282,34 @@ describe('GET /api/search', () => {
   });
 });
 
+describe('GET /api/search filters', () => {
+  const found = async (query: string): Promise<string[]> =>
+    (await get(`/api/search?${query}`)).json().sessions.map((r: { messageUuid: string }) => r.messageUuid).sort();
+
+  describe.each([['ranked', ''], ['literal', '&literal=true']])('%s', (_mode, mode) => {
+    it('keeps only the asked role', async () => {
+      expect(await found(`q=inspect${mode}`)).toEqual(['sp-a1', 'sp-u1']);
+      expect(await found(`q=inspect${mode}&type=user`)).toEqual(['sp-u1']);
+      expect(await found(`q=inspect${mode}&type=assistant`)).toEqual(['sp-a1']);
+    });
+
+    it('keeps only the asked project, and nothing for an unknown one', async () => {
+      expect(await found(`q=dashboard${mode}&project=${projAId}`)).toEqual(['sw-u1']);
+      expect(await found(`q=dashboard${mode}&project=${projBId}`)).toEqual([]);
+      expect(await found(`q=dashboard${mode}&project=nope`)).toEqual([]);
+    });
+  });
+});
+
 describe('GET /api/analytics', () => {
-  it('groups by model with reconciled totals', async () => {
+  it('groups by model, the most expensive first, with totals over all rows', async () => {
     const { rows, totals } = (await get('/api/analytics?groupBy=model')).json();
-    const models = rows.map((r: { key: string }) => r.key).sort();
-    expect(models).toEqual(['claude-opus-4-7', 'claude-opus-4-8']);
-    expect(totals.totalTokens).toBeGreaterThan(0);
-    const rowSum = rows.reduce((n: number, r: { totalTokens: number }) => n + r.totalTokens, 0);
-    expect(rowSum).toBe(totals.totalTokens);
+    expect(rows.map((r: { key: string }) => r.key)).toEqual(['claude-opus-4-8', 'claude-opus-4-7']);
+    expect(rows[0]).toMatchObject({ inputTokens: 265, outputTokens: 130, cacheReadTokens: 10, cacheCreationTokens: 5, totalTokens: 410, messageCount: 6 });
+    expect(rows[0].cacheHitRatio).toBeCloseTo(10 / (10 + 5 + 265), 12);
+    expect(totals).toMatchObject({ inputTokens: 465, outputTokens: 230, cacheReadTokens: 10, cacheCreationTokens: 5, totalTokens: 710, messageCount: 7 });
+    expect(totals.cacheHitRatio).toBeCloseTo(10 / (10 + 5 + 465), 12);
+    expect(totals.costUsd).toBeCloseTo(rows[0].costUsd + rows[1].costUsd, 12);
   });
 
   it('groups by project using ids that match /api/projects', async () => {
@@ -318,7 +342,6 @@ describe('DTO completeness (alias-drift guard)', () => {
     expect(a.toolCallCount).toBeGreaterThan(0);
     expect(a.totalTokens).toBeGreaterThan(0);
     expect(a.totalCostUsd).toBeGreaterThanOrEqual(0);
-    expect(a.sizeBytes).toBeGreaterThan(0);
     expect(a.models.length).toBeGreaterThan(0);
   });
 

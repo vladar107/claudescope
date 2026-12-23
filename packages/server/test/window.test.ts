@@ -92,13 +92,13 @@ describe('subagentsInWindow', () => {
   it('carries nested runs with their ancestor, however deep, and drops them with it', () => {
     const subs = [
       run('in', 'm2', ['x']),
-      { ...run('child', 'x', ['y']), parentAgentId: 'in' },
       { ...run('grandchild', 'y', ['z']), parentAgentId: 'child' },
+      { ...run('child', 'x', ['y']), parentAgentId: 'in' },
       { ...run('elsewhere', 'q', ['w']), parentAgentId: 'out' },
       run('out', 'm5', ['q']),
     ];
     expect(subagentsInWindow(thread.slice(1, 4), subs).map((r) => r.agentId)).toEqual([
-      'in', 'child', 'grandchild',
+      'in', 'grandchild', 'child',
     ]);
     expect(subagentsInWindow(thread.slice(0, 1), subs)).toEqual([]);
   });

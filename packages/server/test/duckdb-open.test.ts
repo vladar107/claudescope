@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { isNonCorruptionOpenError } from '../src/db/duckdb.js';
+import { SCHEMA_DDL, SCHEMA_VERSION } from '../src/db/schema.js';
 
 const LOCK_CONFLICT =
   'IO Error: Could not set lock on file "/Users/u/.claudescope/index.duckdb": ' +
@@ -48,6 +50,16 @@ describe('isNonCorruptionOpenError', () => {
       expect(isNonCorruptionOpenError(new Error(message)), message).toBe(false);
     }
     expect(isNonCorruptionOpenError(undefined)).toBe(false);
+  });
+});
+
+describe('index schema', () => {
+  // The app discards and rebuilds every user's index when this value changes, even for a comment
+  // in the DDL, so a refactoring must keep it. For an intended schema change, or a SCHEMA_VERSION
+  // bump, paste the new hash from the failure.
+  it('keeps the version and the DDL text byte for byte', () => {
+    const text = `v${SCHEMA_VERSION}\n${SCHEMA_DDL.join('\n')}`;
+    expect(createHash('sha256').update(text).digest('hex')).toBe('6e245d7148977f4a027a612d8b5a2e5694b9beda46ff8b092807afcff530ddec');
   });
 });
 

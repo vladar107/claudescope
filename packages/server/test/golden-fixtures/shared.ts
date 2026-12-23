@@ -35,5 +35,4 @@ export function envDir(name: string): string {
 }
 
 export const sandboxHome = (): string => dirname(envDir('CLAUDESCOPE_HOME'));
-export const inHome = (...segments: string[]): string => join(sandboxHome(), ...segments);
-export const atlasDir = (): string => inHome('src', 'atlas');
+export const atlasDir = (): string => join(sandboxHome(), 'src', 'atlas');

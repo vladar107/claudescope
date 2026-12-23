@@ -52,6 +52,7 @@ function writeFixtures(): void {
     { type: 'custom-title', sessionId: 'desktop', customTitle: 'Desk work' },
     row({ uuid: 'd-u1', sessionId: 'desktop', minute: 0, entrypoint: 'claude-desktop' }),
     row({ uuid: 'd-a1', sessionId: 'desktop', minute: 1, entrypoint: 'claude-desktop' }),
+    row({ uuid: 'd-u2', sessionId: 'desktop', minute: 2, entrypoint: 'cli' }),
   ]));
 
   writeFileSync(join(proj, 'origin.jsonl'), jsonl([
@@ -122,7 +123,7 @@ afterAll(async () => {
 });
 
 describe('session surface', () => {
-  it('reads a desktop session as claude-desktop', async () => {
+  it('reads a session started in the desktop app as claude-desktop, also once resumed in the CLI', async () => {
     expect(await surfaceOf('desktop')).toBe('claude-desktop');
     expect((await sessions()).get('desktop')?.surface).toBe('claude-desktop');
   });

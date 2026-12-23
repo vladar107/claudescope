@@ -145,6 +145,15 @@ describe('GET /api/search?literal=true', () => {
     expect(hits[0].snippet).toBe('Skills: <mark>claudescope:history</mark>');
   });
 
+  it('matches a tool by its name, naming the tools in the snippet', async () => {
+    const hits = await search('skil', { literal: 'true' });
+    expect(hits.map((h) => [h.messageUuid, h.snippet])).toEqual([['a-skill', 'Tools: <mark>Skil</mark>l']]);
+  });
+
+  it('finds nothing for a blank query, which every row contains', async () => {
+    expect(await search('  ', { literal: 'true' })).toEqual([]);
+  });
+
   it('case-folds only in DuckDB, so a code point JS lowercases differently still hits', async () => {
     const hits = await search('for İnfo service', { literal: 'true' });
     expect(hits.map((h) => h.messageUuid)).toEqual(['u-turkish']);

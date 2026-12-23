@@ -1,10 +1,11 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { mkdirSync, utimesSync, writeFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { InsightsResponse } from '@claudescope/shared';
 import { INSIGHT_DETECTORS } from '@claudescope/shared';
-import { jsonl } from './helpers.js';
+import { at, jsonl } from './helpers.js';
+import { rollout } from './connector-fixtures/codex.js';
 import { bashSession } from './connector-fixtures/freehand.js';
 
 const projectsDir = process.env.CLAUDE_PROJECTS_DIR!;
@@ -19,7 +20,9 @@ interface Failure {
   thenInterrupt?: boolean;
 }
 
-function writeSession(id: string, day: string, failures: Failure[]): void {
+type Call = [name: string, input: Record<string, unknown>];
+
+function writeSession(id: string, day: string, failures: Failure[], calls: Call[] = []): void {
   const dir = join(projectsDir, CWD.replace(/[^a-zA-Z0-9]/g, '-'));
   mkdirSync(dir, { recursive: true });
   const ts = (s: number): string => `${day}T10:${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}.000Z`;
@@ -83,7 +86,55 @@ function writeSession(id: string, day: string, failures: Failure[]): void {
       });
     }
   });
+  if (calls.length > 0) {
+    rows.push({
+      type: 'assistant',
+      uuid: `${id}-calls`,
+      parentUuid: `${id}-u0`,
+      sessionId: id,
+      timestamp: ts(600),
+      cwd: CWD,
+      isSidechain: false,
+      message: {
+        id: `msg-${id}-calls`,
+        role: 'assistant',
+        model: 'claude-sonnet-4-5',
+        content: calls.map(([name, input], i) => ({ type: 'tool_use', id: `${id}-c${i}`, name, input })),
+        usage: { input_tokens: 10, output_tokens: 5 },
+      },
+    });
+  }
   writeFileSync(join(dir, `${id}.jsonl`), jsonl(rows));
+}
+
+const LONG_AGO = new Date('2025-06-01T00:00:00.000Z');
+const IN_THE_WINDOW = new Date('2026-01-10T00:00:00.000Z');
+
+function writeDefinition(path: string, name: string, description: string, installed = LONG_AGO): void {
+  mkdirSync(dirname(path), { recursive: true });
+  writeFileSync(path, `---\nname: ${name}\ndescription: ${description}\n---\n`);
+  utimesSync(path, installed, installed);
+}
+
+function writeExtensions(): void {
+  const home = dirname(projectsDir);
+  const skill = (dir: string, name: string, description: string, installed?: Date): void =>
+    writeDefinition(join(dir, 'skills', name, 'SKILL.md'), name, description, installed);
+  skill(home, 'busy', 'loaded in a session');
+  skill(home, 'dusty', 'twenty characters ok');
+  skill(home, 'fresh', 'installed too late to judge', IN_THE_WINDOW);
+  writeDefinition(join(home, 'agents', 'surveyor.md'), 'surveyor', 'spawned in a session');
+  writeDefinition(join(home, 'agents', 'idler.md'), 'idler', 'never spawned');
+
+  const plugin = join(home, 'plugins', 'pl');
+  skill(plugin, 'review', 'another twenty chars');
+  writeFileSync(join(plugin, '.mcp.json'), JSON.stringify({ mcpServers: { bundled: { command: 'b' }, 'idle-bundled': { command: 'b' } } }));
+  writeFileSync(join(home, 'plugins', 'installed_plugins.json'), JSON.stringify({ version: 2, plugins: { 'pl@market': [{ scope: 'user', installPath: plugin }] } }));
+
+  const codexHome = dirname(process.env.CODEX_SESSIONS_DIR!);
+  skill(codexHome, 'mine', 'the user wrote it');
+  skill(join(home, '..', '.agents'), 'common', 'every agent reads it');
+  writeDefinition(join(codexHome, 'skills', '.system', 'builtin', 'SKILL.md'), 'builtin', 'ships with Codex');
 }
 
 const MODULE = (n: number): Failure => ({ text: `npm ERR!\nError: Cannot find module '/repo/pkg${n}/index.js'` });
@@ -96,20 +147,33 @@ const REFUSED: Failure = {
   thenInterrupt: true,
 };
 const INTERRUPTED_TOO: Failure = { ...INTERRUPTED, thenInterrupt: true };
+const RULED_OUT: Failure = { text: 'Permission to use Bash with command git push has been denied.' };
+const refusedAt = (tool: string): Failure => ({ text: REFUSED.text, tool });
+const interruptedAt = (tool: string): Failure => ({ ...INTERRUPTED_TOO, tool });
 
 let app: FastifyInstance | undefined;
 
 beforeAll(async () => {
-  writeSession('ins-1', '2026-01-06', [MODULE(1), LOCKED(), INTERRUPTED_TOO, REFUSED]);
-  writeSession('ins-2', '2026-01-14', [MODULE(2), LOCKED(), INTERRUPTED_TOO, REFUSED]);
-  writeSession('ins-3', '2026-01-21', [MODULE(3), INTERRUPTED_TOO, REFUSED]);
+  writeSession('ins-1', '2026-01-06', [MODULE(1), LOCKED(), INTERRUPTED_TOO, REFUSED, RULED_OUT, RULED_OUT, refusedAt('Bash'), refusedAt('Read'), interruptedAt('Read')]);
+  writeSession('ins-2', '2026-01-14', [MODULE(2), LOCKED(), INTERRUPTED_TOO, REFUSED, RULED_OUT, refusedAt('Read'), interruptedAt('Read')]);
+  writeSession('ins-3', '2026-01-21', [
+    MODULE(3), INTERRUPTED_TOO, REFUSED, RULED_OUT,
+    ...Array.from({ length: 3 }, () => refusedAt('Write')),
+    ...Array.from({ length: 3 }, () => interruptedAt('Write')),
+  ]);
   writeSession('ins-fork', '2026-01-22', [LOCKED('ins-2')]);
   writeSession('ins-old', '2025-11-03', [MODULE(4)]);
-  for (let n = 0; n < 7; n++) writeSession(`ins-quiet-${n}`, '2026-01-27', []);
+  const calls: Call[] = [
+    ['Skill', { skill: 'busy' }],
+    ['Agent', { description: 'Look', subagent_type: 'surveyor', prompt: 'Look around.' }],
+    ['mcp__plugin_pl_bundled__search', { q: 'x' }],
+  ];
+  for (let n = 0; n < 7; n++) writeSession(`ins-quiet-${n}`, '2026-01-27', [], n === 0 ? calls : []);
+  writeExtensions();
   writeFileSync(
     join(projectsDir, '..', '..', '.claude.json'),
     JSON.stringify({
-      mcpServers: { 'idle-global': { command: 'idle' } },
+      mcpServers: { 'idle-global': { command: 'idle' }, 'switched-off': { command: 'off', disabled: true } },
       projects: {
         [CWD]: { mcpServers: { 'idle-here': { command: 'idle' } } },
         '/tmp/no-sessions-here': { mcpServers: { 'idle-elsewhere': { command: 'idle' } } },
@@ -125,6 +189,12 @@ beforeAll(async () => {
   );
   await bashSession('20260801-090000-mcpuse', 'search', `freehand mcp call team.docs search '{"q":"x"}'`, 'found\n');
   for (let n = 0; n < 9; n++) await bashSession(`20260801-090000-quiet${n}`, 'list', 'ls', 'a\n');
+  for (let n = 0; n < 10; n++) {
+    await rollout(`019f9999-aaaa-7bbb-8ccc-00000000010${n}`, [
+      { type: 'session_meta', timestamp: at(0), payload: { id: `codex-quiet-${n}`, cwd: '/tmp/quiet' } },
+      { type: 'response_item', timestamp: at(1), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] } },
+    ]);
+  }
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
@@ -162,7 +232,11 @@ describe('/api/analytics/insights', () => {
   it('counts refusals once, under the refused call\'s own tool', async () => {
     const res = await insights(`agent=claude-code&${RANGE}`);
     const denied = res.findings.filter((f) => f.detector === 'denied-calls');
-    expect(denied.map((f) => [f.title, f.occurrences, f.sessions])).toEqual([['You refused 3 Edit calls', 3, 3]]);
+    expect(denied.map((f) => [f.title, f.occurrences, f.sessions])).toEqual([
+      ['Refused by permission rule: 4 Bash calls', 4, 3],
+      ['You refused 3 Edit calls', 3, 3],
+    ]);
+    expect(denied[0]!.suggestion).toContain('A deny rule keeps blocking Bash');
     const interrupts = res.findings.filter((f) => f.detector === 'interrupts');
     expect(interrupts.map((f) => [f.title, f.occurrences])).toEqual([['Interrupted 3 times during Bash calls', 3]]);
   });
@@ -170,13 +244,38 @@ describe('/api/analytics/insights', () => {
   it('reports a project MCP server unused only where its project had sessions', async () => {
     const res = await insights(`agent=claude-code&${RANGE}`);
     const mcp = res.findings.find((f) => f.detector === 'unused-mcp');
-    expect(mcp?.subjects).toEqual(['idle-global', `idle-here (${CWD})`]);
+    expect(mcp?.subjects).toEqual(['idle-bundled (plugin pl)', 'idle-global', `idle-here (${CWD})`]);
+    expect(mcp?.severity).toBe('medium');
+  });
+
+  it('reports the skills and subagents that were there all along and never used', async () => {
+    const res = await insights(`agent=claude-code&${RANGE}`);
+    const unused = (kind: string) => res.findings.find((f) => f.detector === `unused-${kind}`);
+    expect(unused('skill')).toMatchObject({
+      severity: 'low',
+      title: '2 skills of 3 never loaded in the window',
+      subjects: ['dusty', 'pl:review (plugin pl)'],
+      estimatedSavings: { tokens: ((20 + 20) / 4) * res.sessions },
+    });
+    expect(unused('subagent')).toMatchObject({ title: '1 subagent of 2 never spawned in the window', subjects: ['idler'] });
+  });
+
+  it('never tells the user to remove a skill the harness ships', async () => {
+    const res = await insights('agent=codex&from=2026-07-27&to=2026-08-02&timeZone=UTC');
+    expect(res.findings.find((f) => f.detector === 'unused-skill')?.subjects).toEqual(['common (shared with other agents)', 'mine']);
+  });
+
+  it('lists the most severe finding first', async () => {
+    const found = (await insights(`agent=claude-code&${RANGE}`)).findings.map((f) => f.severity);
+    const rank = ['high', 'medium', 'low'];
+    expect(new Set(found).size).toBeGreaterThan(1);
+    expect(found).toEqual([...found].sort((a, b) => rank.indexOf(a) - rank.indexOf(b)));
   });
 
   it('credits an MCP call a wrapper made without counting it as a tool call', async () => {
     const res = await insights('agent=freehand&from=2026-07-27&to=2026-08-02&timeZone=UTC');
     expect(res.detectors.find((d) => d.detector === 'unused-mcp')?.available).toBe(true);
-    expect(res.findings.find((f) => f.detector === 'unused-mcp')?.subjects).toEqual(['idle']);
+    expect(res.findings.find((f) => f.detector === 'unused-mcp')).toMatchObject({ severity: 'low', subjects: ['idle'] });
     const tools = await app!.inject({ method: 'GET', url: '/api/analytics/tools?agent=freehand&from=2026-07-27&to=2026-08-02&timeZone=UTC' });
     expect(tools.body).not.toContain('mcp__');
   });

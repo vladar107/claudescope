@@ -200,6 +200,13 @@ describe('GET /api/analytics/agents', () => {
     expect(m.get('antigravity')!.toolCalls).toBe(1);
   });
 
+  it('lists the agent with the most sessions first, like the errors route', async () => {
+    const expected = ['claude-code', 'copilot', 'antigravity'];
+    expect((await fetchAgents()).rows.map((r) => r.connectorId)).toEqual(expected);
+    const errors = (await app.inject({ method: 'GET', url: '/api/analytics/errors' })).json();
+    expect(errors.rows.map((r: { connectorId: string }) => r.connectorId)).toEqual(expected);
+  });
+
   it('reports real per-response token/cost metrics for Antigravity', async () => {
     const ag = byAgent(await fetchAgents()).get('antigravity')!;
     expect(ag.usageGranularity).toBe('per-response');
@@ -234,6 +241,7 @@ describe('GET /api/analytics/agents', () => {
     expect(cc.usageGranularity).toBe('per-response');
     expect(cc.responses).toBe(4);
     expect(cc.costUsd).toBeCloseTo(costOf(USAGE) * 4, 12);
+    expect(cc.costPerSession).toBeCloseTo((costOf(USAGE) * 4) / 2, 12);
     expect(cc.costPerResponse).toBeCloseTo(costOf(USAGE), 12);
     expect(cc.tokensPerResponse).toBeCloseTo(350, 6);
     expect(cc.toolCallsPerResponse).toBeCloseTo(2 / 4, 6);

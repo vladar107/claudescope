@@ -88,14 +88,17 @@ describe('a duplicated events.uuid', () => {
     expect(Number(rows[0]?.n)).toBe(2);
   });
 
-  it('still yields a doc_id that is unique per row — the FTS key', async () => {
+  it('still yields a doc_id of path and uuid that is unique per row — the FTS key', async () => {
     const conn = await (await import('../src/db/duckdb.js')).getConnection();
     const rows = await queryRows(
       conn,
-      'SELECT count(*) AS n, count(DISTINCT doc_id) AS distinct_ids FROM events',
+      `SELECT count(*) AS n, count(DISTINCT doc_id) AS distinct_ids,
+              count(*) FILTER (WHERE doc_id IS DISTINCT FROM hash(file_path, uuid)) AS wrong
+       FROM events`,
     );
     expect(Number(rows[0]?.n)).toBeGreaterThan(0);
     expect(Number(rows[0]?.distinct_ids)).toBe(Number(rows[0]?.n));
+    expect(Number(rows[0]?.wrong)).toBe(0);
   });
 });
 
