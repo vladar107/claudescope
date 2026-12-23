@@ -2,18 +2,10 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 import type { ErrorAnalyticsResponse, ErrorAnalyticsRow, AnalyticsScopeQuery } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
-import { scopeFilters } from './scope.js';
+import { scopeFilters, type AnalyticsScope } from './scope.js';
 import { toolCallRowsSql } from '../../db/counting-rules.js';
 import { errorAvailabilityNote, hasInterruptSignal, INTERRUPT_PREFIX } from '../agents/capabilities.js';
 import type { RawQuery } from '../../params.js';
-
-export interface ErrorScope {
-  project?: string;
-  from?: string;
-  to?: string;
-  timeZone?: string;
-  machine?: string;
-}
 
 export interface ErrorSignals {
   connectorId: string;
@@ -25,7 +17,7 @@ export interface ErrorSignals {
 
 export async function errorSignalsByAgent(
   conn: DuckDBConnection,
-  scope: ErrorScope,
+  scope: AnalyticsScope,
 ): Promise<ErrorSignals[]> {
   const filters = await scopeFilters(conn, scope);
   const whereSql = filters.length > 0 ? `WHERE ${filters.join(' AND ')}` : '';
