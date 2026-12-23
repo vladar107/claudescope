@@ -296,7 +296,7 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     key: 'securityChecks',
     envVar: 'CLAUDESCOPE_SECURITY_CHECKS',
     kind: 'boolean',
-    label: 'Check MCP server packages for known malware (OSV.dev)',
+    label: 'Check MCP server packages and skills against OSV.dev and skills.sh',
     group: 'security',
     live: true,
     defaultValue: () => false,

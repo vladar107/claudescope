@@ -32,6 +32,7 @@ import {
   McpSourceCell,
   plural,
   SecurityChecksOff,
+  SkillCheckCell,
   SkillNameCell,
   UsesCell,
 } from './cells.js';
@@ -134,7 +135,13 @@ export function AgentExtensionsPage() {
 
   const mcpServers = ext?.mcpServers ?? null;
   const securityChecks = extData?.securityChecks ?? false;
-  usePendingChecks(mcpServers ?? [], setExtData);
+  usePendingChecks(mcpServers ?? [], api.extensions, setExtData);
+  const skillChecks = data?.securityChecks ?? false;
+  const allSkills = useMemo(
+    () => (agent ? [...agent.skills, ...agent.projects.flatMap((p) => p.skills)] : []),
+    [agent],
+  );
+  usePendingChecks(allSkills, api.skills, setData);
   const hooks = ext?.hooks ?? null;
   const plugins = ext?.plugins ?? null;
   const homeSkillCount = agent?.skills.length ?? 0;
@@ -203,6 +210,7 @@ export function AgentExtensionsPage() {
             })}
           </div>
 
+          {tab === 'skills' && !skillChecks && skillCount > 0 ? <SecurityChecksOff /> : null}
           {tab === 'skills' ? (
             <section
               id="panel-skills"
@@ -226,7 +234,13 @@ export function AgentExtensionsPage() {
                     </div>
                   ) : null}
                   {homeSkillCount > 0 ? (
-                    <SkillsTable agent={agent} rows={agent.skills} sort={sort} onSort={onSort} />
+                    <SkillsTable
+                      agent={agent}
+                      rows={agent.skills}
+                      securityChecks={skillChecks}
+                      sort={sort}
+                      onSort={onSort}
+                    />
                   ) : (
                     <p className="tv-muted">No skills installed in this agent&rsquo;s home directory.</p>
                   )}
@@ -255,7 +269,14 @@ export function AgentExtensionsPage() {
                         <span className="tv-mono tv-muted tv-ext__project-cwd">{project.cwd}</span>
                         <span className="tv-muted">· {plural(skills.length, 'skill')}</span>
                       </div>
-                      <SkillsTable agent={agent} rows={skills} project={project} sort={sort} onSort={onSort} />
+                      <SkillsTable
+                        agent={agent}
+                        rows={skills}
+                        project={project}
+                        securityChecks={skillChecks}
+                        sort={sort}
+                        onSort={onSort}
+                      />
                     </div>
                   ))}
                 </section>
@@ -369,12 +390,14 @@ function SkillsTable({
   agent,
   rows,
   project,
+  securityChecks,
   sort,
   onSort,
 }: {
   agent: AgentSkills;
   rows: InstalledSkill[];
   project?: ProjectRef;
+  securityChecks: boolean;
   sort: SortState;
   onSort: (key: SortKey) => void;
 }) {
@@ -382,13 +405,22 @@ function SkillsTable({
   const naTitle = agent.usageNote ?? "This agent's format records no skill invocation";
   return (
     <div className="tv-skills__scroll">
-      <table className={project ? 'tv-skills__table tv-ext__project-skills' : 'tv-skills__table'}>
+      <table
+        className={[
+          'tv-skills__table',
+          project ? 'tv-ext__project-skills' : '',
+          securityChecks ? 'tv-ext__checked' : '',
+        ]
+          .filter(Boolean)
+          .join(' ')}
+      >
         <thead>
           <tr>
             <SortHeader label="Skill" sortKey="name" sort={sort} onSort={onSort} />
             {project ? null : <th>Origin</th>}
             <th>{project ? 'Location in project' : 'Location'}</th>
             <th>Visible to</th>
+            {securityChecks ? <th>Check</th> : null}
             <SortHeader label="Uses" sortKey="uses" sort={sort} onSort={onSort} className="tv-skills__num" />
             <SortHeader
               label="Last used"
@@ -410,6 +442,7 @@ function SkillsTable({
               )}
               <LocationCell skill={s} project={project} />
               <AgentsCell connectorIds={s.visibleTo} />
+              {securityChecks ? <SkillCheckCell skill={s} /> : null}
               <UsesCell usage={s.usage} usageSignal={agent.usageSignal} naTitle={naTitle} />
               <td className="tv-skills__num">
                 <LastUsed iso={s.usage?.lastUsedAt} />

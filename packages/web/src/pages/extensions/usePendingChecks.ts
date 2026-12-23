@@ -1,15 +1,15 @@
 import { useEffect } from 'react';
-import type { ExtensionsResponse, InstalledMcpServer } from '@claudescope/shared';
-import { api } from '../../api/client.js';
+import type { ExtensionCheck } from '@claudescope/shared';
 
 const POLL_MS = 3000;
 const MAX_POLLS = 10;
 
-export function usePendingChecks(
-  servers: InstalledMcpServer[],
-  onData: (res: ExtensionsResponse) => void,
+export function usePendingChecks<T>(
+  items: { check?: ExtensionCheck }[],
+  load: (signal: AbortSignal) => Promise<T>,
+  onData: (res: T) => void,
 ): void {
-  const pending = servers.some((s) => s.check?.state === 'pending');
+  const pending = items.some((s) => s.check?.state === 'pending');
 
   useEffect(() => {
     if (!pending) return;
@@ -20,8 +20,7 @@ export function usePendingChecks(
       if (controller.signal.aborted || polls >= MAX_POLLS) return;
       timer = setTimeout(() => {
         polls += 1;
-        api
-          .extensions(controller.signal)
+        load(controller.signal)
           .then((res) => {
             if (!controller.signal.aborted) onData(res);
           })
@@ -34,5 +33,5 @@ export function usePendingChecks(
       controller.abort();
       clearTimeout(timer);
     };
-  }, [pending, onData]);
+  }, [pending, load, onData]);
 }

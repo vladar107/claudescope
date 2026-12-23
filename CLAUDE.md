@@ -402,6 +402,14 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   "safe". Routes read the cache file and never wait for a lookup; a pending
   row only starts a background refresh, at most once a minute. Failures are
   logged without the error, which names the user's packages.
+- **A skill's identity comes from the `skills` CLI lock files, and a private
+  repository never reaches skills.sh.** `data/security/skill-audits.ts`
+  matches a lock entry to a skill by the real path of its directory, never by
+  name; a plugin skill's source is its marketplace's repository, which the
+  connector puts on `SkillPlugin.repo`. Only a plain `owner/repo` GitHub source is looked up, and only after
+  GitHub's API says the repository is public; `sourceUrl` is never read (it
+  can carry a token). A pass is rendered as "no provider flagged it", and
+  any answer other than 200 or 404 is incomplete, as with OSV.
 - **Junie transcripts read differently** — Junie stores an event-sourced UI
   stream (`events.jsonl`), not a chat log: no assistant prose and no thinking, so
   a session renders as tool/terminal/file blocks plus a final result. Expected,

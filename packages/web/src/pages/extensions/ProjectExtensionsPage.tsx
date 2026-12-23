@@ -23,6 +23,7 @@ import {
   McpNameCell,
   McpSourceCell,
   SecurityChecksOff,
+  SkillCheckCell,
   SkillNameCell,
   UsesCell,
 } from './cells.js';
@@ -129,7 +130,10 @@ export function ProjectExtensionsPage() {
   const servers = useMemo(() => (extData ? projectMcpRows(extData, projectId) : []), [extData, projectId]);
   const mcpServers = useMemo(() => servers.map((r) => r.server), [servers]);
   const securityChecks = extData?.securityChecks ?? false;
-  usePendingChecks(mcpServers, setExtData);
+  usePendingChecks(mcpServers, api.extensions, setExtData);
+  const skillChecks = skillData?.securityChecks ?? false;
+  const installedSkills = useMemo(() => skills.map((r) => r.skill), [skills]);
+  usePendingChecks(installedSkills, api.skills, setSkillData);
 
   if (loading) return <Spinner size="lg" label="Loading extensions…" />;
   if (error) {
@@ -149,6 +153,10 @@ export function ProjectExtensionsPage() {
         </p>
       )}
 
+      {(skills.length > 0 && !skillChecks) || (servers.length > 0 && !securityChecks) ? (
+        <SecurityChecksOff />
+      ) : null}
+
       {skills.length > 0 ? (
         <section className="tv-skills__section">
           <div className="tv-ext__heading">
@@ -156,12 +164,19 @@ export function ProjectExtensionsPage() {
             <span className="tv-muted">{skills.length}</span>
           </div>
           <div className="tv-skills__scroll">
-            <table className="tv-skills__table tv-ext__project-skills">
+            <table
+              className={
+                skillChecks
+                  ? 'tv-skills__table tv-ext__project-skills tv-ext__checked'
+                  : 'tv-skills__table tv-ext__project-skills'
+              }
+            >
               <thead>
                 <tr>
                   <th>Skill</th>
                   <th>Loaded by</th>
                   <th>Location in project</th>
+                  {skillChecks ? <th>Check</th> : null}
                   <th className="tv-skills__num">Uses here</th>
                   <th className="tv-skills__num">Last used</th>
                 </tr>
@@ -172,6 +187,7 @@ export function ProjectExtensionsPage() {
                     <SkillNameCell skill={skill} />
                     <AgentsCell connectorIds={loadedBy} />
                     <LocationCell skill={skill} project={project} />
+                    {skillChecks ? <SkillCheckCell skill={skill} /> : null}
                     <UsesCell usage={usage} usageSignal={!!usage || !naTitle} naTitle={naTitle ?? ''} />
                     <td className="tv-skills__num">
                       <LastUsed iso={usage?.lastUsedAt} />
@@ -190,7 +206,6 @@ export function ProjectExtensionsPage() {
             <h2 className="tv-skills__section-title">MCP servers</h2>
             <span className="tv-muted">{servers.length}</span>
           </div>
-          {!securityChecks ? <SecurityChecksOff /> : null}
           <div className="tv-skills__scroll">
             <table className={securityChecks ? 'tv-skills__table tv-ext__checked' : 'tv-skills__table'}>
               <thead>

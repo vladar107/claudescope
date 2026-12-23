@@ -631,6 +631,8 @@ export interface SkillPlugin {
   name: string;
   marketplace?: string;
   version?: string;
+  /** The marketplace's GitHub repository (`owner/repo`), when the agent records one. */
+  repo?: string;
 }
 
 export interface SkillUsage {
@@ -649,6 +651,8 @@ export interface InstalledSkill {
   updatedAt: string;
   visibleTo: string[];
   usage?: SkillUsage;
+  /** Absent while security checks are off. */
+  check?: ExtensionCheck;
 }
 
 export interface UnlocatedSkill {
@@ -686,6 +690,7 @@ export interface SkillsConnectorOverview {
 export interface SkillsResponse {
   connectors: SkillsConnectorOverview[];
   agents: AgentSkills[];
+  securityChecks: boolean;
 }
 
 export interface InstalledSubagent {
@@ -751,13 +756,41 @@ export interface CheckAdvisory {
 
 export type ExtensionCheckState = 'flagged' | 'clear' | 'pending' | 'uncheckable';
 
-export type UncheckableReason = 'remote' | 'no-registry' | 'custom-registry' | 'unrecognized';
+export type UncheckableReason =
+  | 'remote'
+  | 'no-registry'
+  | 'custom-registry'
+  | 'unrecognized'
+  | 'no-source'
+  | 'unsupported-source'
+  | 'private-source'
+  | 'no-audit';
+
+export type SkillAuditStatus = 'pass' | 'warn' | 'fail';
+
+export interface SkillAudit {
+  provider: string;
+  status: SkillAuditStatus;
+  riskLevel?: string;
+  summary?: string;
+  auditedAt?: string;
+}
+
+export interface CheckedSkill {
+  source: string;
+  slug: string;
+}
 
 /** A verdict from an outside source. `clear` means nobody has flagged it, never that it is safe. */
 export interface ExtensionCheck {
   state: ExtensionCheckState;
-  source?: 'osv';
+  source?: 'osv' | 'skills.sh';
   package?: CheckedPackage;
+  skill?: CheckedSkill;
+  /** Every provider's verdict on the skill; `severity` is the worst of them when flagged. */
+  audits?: SkillAudit[];
+  severity?: 'fail' | 'warn';
+  url?: string;
   advisories?: CheckAdvisory[];
   /** `version`: the pinned release is flagged. `package`: some release is, which one runs here is unknown or another. */
   match?: 'version' | 'package';

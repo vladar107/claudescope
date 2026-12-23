@@ -19,6 +19,7 @@
   --tv-on-accent: #ffffff;
   --tv-success: #3fb950;
   --tv-warning: #d29922;
+  --tv-warning-bg: #d2992222;
   --tv-danger: #f85149;
   --tv-danger-bg: #f8514922;
 
@@ -77,6 +78,7 @@
   --tv-on-accent: #ffffff;
   --tv-success: #1a7f37;
   --tv-warning: #9a6700;
+  --tv-warning-bg: #9a67001a;
   --tv-danger: #cf222e;
   --tv-danger-bg: #cf222e1a;
 

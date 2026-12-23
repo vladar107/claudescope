@@ -8,6 +8,19 @@ import type { ExtensionCheck, ExtensionsResponse } from '@claudescope/shared';
 import { bumpMtime, sleep, until } from './helpers.js';
 import { sandboxEnv, writeAgentSession } from './mirror-fixture.js';
 
+// Lets a test decide how long each local-projects lookup takes.
+const lookups = vi.hoisted(() => ({ before: undefined as (() => Promise<void>) | undefined }));
+vi.mock('../src/data/local-projects.js', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../src/data/local-projects.js')>();
+  return {
+    ...real,
+    localProjects: async () => {
+      await lookups.before?.();
+      return real.localProjects();
+    },
+  };
+});
+
 interface OsvQuery {
   package: { name: string; ecosystem: string };
   version?: string;
@@ -61,6 +74,9 @@ process.env.OSV_API_URL = `http://127.0.0.1:${(osv.address() as AddressInfo).por
 
 const box = sandboxEnv('claudescope-security-');
 const work = realpathSync(box.work);
+const HOME_ENV = ['HOME', 'USERPROFILE'];
+const savedHome = HOME_ENV.map((k) => [k, process.env[k]] as const);
+for (const k of HOME_ENV) process.env[k] = work;
 const PROJECT = join(work, 'src', 'planted-project-name');
 const claudeHome = dirname(box.localRoots['claude-code']);
 const storePath = join(box.home, 'security-checks.json');
@@ -156,6 +172,10 @@ afterAll(async () => {
   delete process.env.CLAUDESCOPE_SECURITY_CHECKS;
   osv.closeAllConnections();
   osv.close();
+  for (const [k, v] of savedHome) {
+    if (v === undefined) delete process.env[k];
+    else process.env[k] = v;
+  }
   rmSync(box.work, { recursive: true, force: true });
 });
 
@@ -292,6 +312,23 @@ describe('what is sent', () => {
     const [a, b] = await Promise.all([refreshSecurityChecks(T0), refreshSecurityChecks(T0), refreshSecurityChecks(T0)]);
     expect(batches()).toHaveLength(1);
     expect(b).toEqual(a);
+  });
+
+  it('shares it even when a later projects lookup outlasts the OSV answer', async () => {
+    let calls = 0;
+    lookups.before = async () => {
+      if (++calls === 1) return;
+      await until(() => existsSync(storePath));
+      await sleep(50);
+    };
+    try {
+      const results = await Promise.all([refreshSecurityChecks(T0), refreshSecurityChecks(T0), refreshSecurityChecks(T0)]);
+      expect(batches()).toHaveLength(1);
+      expect(results[0]).toMatchObject({ packages: 1, queried: 2 });
+      expect(results).toEqual([results[0], results[0], results[0]]);
+    } finally {
+      lookups.before = undefined;
+    }
   });
 });
 
@@ -630,14 +667,14 @@ describe('one unreadable answer of two', () => {
 describe('the refresh result', () => {
   it('counts packages, however many answers each one took', async () => {
     malware = { 'srv@1.2.3': ['MAL-2026-1'], '@acme/tool@2.0.0': ['MAL-2026-2'] };
-    expect(await refreshSecurityChecks(T0)).toEqual({ packages: 1, queried: 2, flagged: 1 });
+    expect(await refreshSecurityChecks(T0)).toEqual({ packages: 1, queried: 2, flagged: 1, skills: 0, skillsFlagged: 0 });
     configure({
       s: SRV,
       clean: { command: 'npx', args: ['clean'] },
       a: { command: 'npx', args: ['@acme/tool@2.0.0'] },
       b: { command: 'npx', args: ['@acme/tool@3.0.0'] },
     });
-    expect(await refreshSecurityChecks(T0 + HOUR)).toEqual({ packages: 3, queried: 4, flagged: 2 });
+    expect(await refreshSecurityChecks(T0 + HOUR)).toEqual({ packages: 3, queried: 4, flagged: 2, skills: 0, skillsFlagged: 0 });
   });
 });
 

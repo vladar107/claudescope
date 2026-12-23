@@ -271,6 +271,23 @@
 .tv-ext__project-skills th:nth-child(5) {
   width: 11%;
 }
+.tv-ext__project-skills.tv-ext__checked {
+  min-width: 940px;
+}
+.tv-ext__project-skills.tv-ext__checked th:nth-child(1) {
+  width: 25%;
+}
+.tv-ext__project-skills.tv-ext__checked th:nth-child(2),
+.tv-ext__project-skills.tv-ext__checked th:nth-child(3),
+.tv-ext__project-skills.tv-ext__checked th:nth-child(4) {
+  width: 17%;
+}
+.tv-ext__project-skills.tv-ext__checked th:nth-child(5) {
+  width: 13%;
+}
+.tv-ext__project-skills.tv-ext__checked th:nth-child(6) {
+  width: 11%;
+}
 .tv-ext__scope .tv-ext__chip {
   margin-left: 0;
 }
@@ -280,6 +297,9 @@
 
 .tv-ext__checked .tv-ext__clip {
   max-width: 34ch;
+}
+.tv-ext__checked .tv-skills__skill {
+  white-space: normal;
 }
 .tv-ext__sub {
   display: block;
@@ -291,6 +311,23 @@
   border-color: var(--tv-danger);
   color: var(--tv-danger);
   font-weight: 600;
+}
+.tv-chip.tv-ext__verdict--warn {
+  background: var(--tv-warning-bg);
+  border-color: var(--tv-warning);
+  color: var(--tv-warning);
+  font-weight: 600;
+}
+.tv-skills__table .tv-ext__check {
+  min-width: 190px;
+  white-space: normal;
+}
+.tv-ext__check .tv-chip {
+  border-radius: 11px;
+  white-space: normal;
+}
+.tv-ext__audited {
+  white-space: nowrap;
 }
 .tv-ext__banner {
   display: flex;

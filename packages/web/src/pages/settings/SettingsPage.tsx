@@ -574,9 +574,11 @@ export function SettingsPage() {
           <section id="security" className="tv-card tv-settings__card">
             <h2 className="tv-settings__card-title">Security checks</h2>
             <p className="tv-settings__desc">
-              Off by default. When on, the name and version of each MCP server package (npm, PyPI) are sent
-              to OSV.dev once a day to look for known malware. Nothing else leaves this machine. A clean
-              answer means only that nobody has flagged the package yet.
+              Off by default. When on, the names and pinned versions of MCP server packages (npm, PyPI) are
+              sent to OSV.dev, and the source repository and name of skills installed with the skills CLI are
+              sent to skills.sh, once a day. A skill&rsquo;s repository is first checked on GitHub, and private
+              ones are never sent. Nothing else leaves this machine. A clean answer means only that nobody has
+              flagged the item yet.
             </p>
             {security.map((s) => (
               <SettingRow
