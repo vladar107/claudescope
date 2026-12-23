@@ -88,6 +88,16 @@ describe('claudescope mcp tools', () => {
     ]);
   });
 
+  it('names every registered agent where a tool takes an agent id', async () => {
+    const { connectors } = await import('../src/connectors/registry.js');
+    const { tools } = await client.listTools();
+    for (const name of ['list_sessions', 'get_insights']) {
+      const { agent } = tools.find((t) => t.name === name)!.inputSchema.properties as Record<string, { description: string }>;
+      const listed = agent!.description.split(/[:,]\s*/);
+      for (const { id } of connectors) expect(listed, name).toContain(id);
+    }
+  });
+
   it('search_transcripts returns plain, unescaped snippets with paging anchors', async () => {
     const res = await client.callTool({ name: 'search_transcripts', arguments: { query: 'needle' } });
     const text = toolText(res);

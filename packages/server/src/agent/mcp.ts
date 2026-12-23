@@ -4,6 +4,7 @@ import { z } from 'zod';
 import type { MachinesResponse, MemorySource, SessionMeta } from '@claudescope/shared';
 import { insightsToMarkdown, truncateText } from '@claudescope/shared';
 import { APP_VERSION } from '../config.js';
+import { AGENT_IDS } from '../data/agents/capabilities.js';
 import { ensureDaemon } from '../daemon.js';
 import { ApiClient } from './api-client.js';
 import {
@@ -161,7 +162,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
         agent: z
           .string()
           .optional()
-          .describe('Agent connector id, e.g. claude-code, codex, junie, pi, opencode, copilot, antigravity'),
+          .describe(`Agent connector id: ${AGENT_IDS.join(', ')}`),
         branch: z.string().optional().describe('Exact git branch the session recorded, e.g. main'),
         surface: z
           .string()
@@ -347,7 +348,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
       inputSchema: z.object({
         agent: z
           .string()
-          .describe('Harness id: claude-code, codex, pi, opencode, copilot, antigravity, grok, junie, freehand'),
+          .describe(`Harness id: ${AGENT_IDS.join(', ')}`),
         project: z.string().optional().describe('Project id (from list_projects)'),
         machine: z.string().optional().describe('Machine id or name: only sessions recorded on that machine'),
         from: z.string().optional().describe('Inclusive start date or ISO timestamp'),
