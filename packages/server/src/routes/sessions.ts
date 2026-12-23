@@ -4,6 +4,8 @@ import type {
   SessionFingerprintResponse,
   SessionMeta,
   SessionSort,
+  SessionDetailQuery,
+  SessionsQuery,
 } from '@claudescope/shared';
 import { isZeroRated, SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import { getConnection, queryRows, sqlLikeEscape, sqlString } from '../db/duckdb.js';
@@ -11,7 +13,7 @@ import { readRow } from '../db/row.js';
 import { displayNameFromCwd, projectIdFromCwd } from '../data/project-id.js';
 import { machineFilter, projectFilter } from '../data/analytics-scope.js';
 import { getKnownMachines } from '../data/index.js';
-import { BadRequestError } from '../params.js';
+import { BadRequestError, type RawQuery } from '../params.js';
 import { toIso } from './projects.js';
 import { assembleThread, buildSubagentRuns } from '../data/parser.js';
 import { loadSessionData } from '../data/session-loader.js';
@@ -108,19 +110,7 @@ export function rowToSessionMeta(r: Record<string, unknown>): SessionMeta {
 }
 
 export async function registerSessionsRoutes(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: {
-      project?: string;
-      sort?: string;
-      q?: string;
-      agent?: string;
-      branch?: string;
-      surface?: string;
-      machine?: string;
-      limit?: string;
-      offset?: string;
-    };
-  }>('/api/sessions', async (req, reply): Promise<SessionMeta[]> => {
+  app.get<{ Querystring: RawQuery<SessionsQuery> }>('/api/sessions', async (req, reply): Promise<SessionMeta[]> => {
     const conn = await getConnection();
     const { project, sort, q, agent, branch, surface } = req.query;
     const limit = clampInt(req.query.limit, DEFAULT_SESSIONS_LIMIT, 1, MAX_SESSIONS_LIMIT);
@@ -174,14 +164,7 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
 
   app.get<{
     Params: { id: string };
-    Querystring: {
-      offset?: string;
-      limit?: string;
-      around?: string;
-      radius?: string;
-      tail?: string;
-      maxToolChars?: string;
-    };
+    Querystring: RawQuery<SessionDetailQuery>;
   }>(
     '/api/sessions/:id',
     async (req, reply): Promise<SessionDetailResponse | void> => {

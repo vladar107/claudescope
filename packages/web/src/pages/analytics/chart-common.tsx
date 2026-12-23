@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
 import type { ResolvedTheme } from '../../theme/ThemeProvider.js';
+import { agentIdentity } from '../../agents.js';
 import { formatCost, formatCount } from './format.js';
 
 export interface ChartColors {
@@ -38,20 +39,8 @@ export function getChartColors(theme: ResolvedTheme): ChartColors {
   return theme === 'light' ? LIGHT_COLORS : DARK_COLORS;
 }
 
-const AGENT_COLORS: Record<string, { dark: string; light: string }> = {
-  'claude-code': { dark: '#e8896b', light: '#bf4722' },
-  codex: { dark: '#2cc4a0', light: '#0a7a5e' },
-  junie: { dark: '#56d964', light: '#1a7f37' },
-  pi: { dark: '#a371f7', light: '#6e40c9' },
-  opencode: { dark: '#e3b341', light: '#9e6a03' },
-  copilot: { dark: '#58a6ff', light: '#0969da' },
-  antigravity: { dark: '#8ab4f8', light: '#1a73e8' },
-  grok: { dark: '#c4cdd6', light: '#40484f' },
-  freehand: { dark: '#f778ba', light: '#bf3989' },
-};
-
 export function agentColor(connectorId: string, theme: ResolvedTheme): string {
-  const c = AGENT_COLORS[connectorId];
+  const c = agentIdentity(connectorId);
   if (!c) return getChartColors(theme).axis;
   return theme === 'light' ? c.light : c.dark;
 }

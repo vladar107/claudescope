@@ -204,17 +204,12 @@ forget and silently render nothing in the UI.
    such concept.
 
 10. **★ Add the agent badge** — without it the agent shows a raw id with no color:
-    - A short label in `AGENT_LABELS` in
-      [`components/AgentBadge.tsx`](./packages/web/src/components/AgentBadge.tsx).
-    - Brand-color CSS in
-      [`pages/browse/browse.css`](./packages/web/src/pages/browse/browse.css)
-      (`.tv-chip--agent.tv-agent--<id>`). **Use the agent's official/corporate
-      brand hue** (matching the existing ones: Anthropic coral, OpenAI teal-green,
-      JetBrains green, …). Follow the established pattern — border at `<hex>66`,
-      background at `<hex>1a`, a legible accent for the text — and add the
-      `:root[data-theme='light']` override that darkens the text for the light
-      theme.
-    - A series color in `chart-common.tsx`.
+    One entry in [`packages/web/src/agents.ts`](./packages/web/src/agents.ts)
+    covers the badge, the filters and the charts: a short label, the `tint` of
+    the badge border and background, and the text and series color for the
+    `dark` and `light` themes. **Use the agent's official/corporate brand hue**
+    (matching the existing ones: Anthropic coral, OpenAI teal-green, JetBrains
+    green, …), and keep `dark` and `light` legible on their backgrounds.
 
 11. **Tests.** Add synthetic fixtures in a temp dir / DB (never touch real agent
     dirs) and **focus on the weird stuff** — the normalization quirks, malformed /

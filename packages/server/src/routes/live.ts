@@ -9,6 +9,7 @@ import type {
   LiveSession,
   LiveSessionDetail,
   SessionMeta,
+  LiveQuery,
 } from '@claudescope/shared';
 import { LIVE_DEFAULT_WINDOW_MINUTES, LIVE_WINDOW_MINUTES } from '@claudescope/shared';
 import { connectorById } from '../connectors/registry.js';
@@ -28,6 +29,7 @@ import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { localMachine } from '../machine.js';
 import { reindexIntervalMs } from '../settings.js';
 import { rowToSessionMeta } from './sessions.js';
+import type { RawQuery } from '../params.js';
 
 const LIVE_CAP = 20;
 const FINISHED_CAP = 10;
@@ -278,7 +280,7 @@ function sendWithEtag(req: FastifyRequest, reply: FastifyReply, body: unknown) {
 }
 
 export async function registerLiveRoutes(app: FastifyInstance): Promise<void> {
-  app.get<{ Querystring: { windowMin?: string } }>(
+  app.get<{ Querystring: RawQuery<LiveQuery> }>(
     '/api/live/count',
     async (req): Promise<LiveCountResponse> => {
       const { windowMinutes, windowMs } = windowMsFrom(req.query.windowMin);
@@ -287,7 +289,7 @@ export async function registerLiveRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  app.get<{ Querystring: { windowMin?: string; detail?: string } }>(
+  app.get<{ Querystring: RawQuery<LiveQuery> }>(
     '/api/live',
     async (req, reply) => {
       const { windowMinutes, windowMs } = windowMsFrom(req.query.windowMin);
@@ -335,7 +337,7 @@ export async function registerLiveRoutes(app: FastifyInstance): Promise<void> {
     },
   );
 
-  app.get<{ Params: { sessionId: string }; Querystring: { windowMin?: string } }>(
+  app.get<{ Params: { sessionId: string }; Querystring: RawQuery<LiveQuery> }>(
     '/api/live/:sessionId',
     async (req, reply) => {
       const snap = await getLiveSnapshot();

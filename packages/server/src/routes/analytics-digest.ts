@@ -4,6 +4,7 @@ import type {
   DigestErrors,
   DigestProjectRow,
   DigestResponse,
+  DigestQuery,
 } from '@claudescope/shared';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
@@ -20,7 +21,7 @@ import { toolCallRowsSql } from '../data/analytics-metrics.js';
 import { errorSignalsByAgent } from './analytics-errors.js';
 import { hasInterruptSignal } from '../data/agent-capabilities.js';
 import { computeStreaks } from './analytics-activity.js';
-import { timestampParam } from '../params.js';
+import { timestampParam, type RawQuery } from '../params.js';
 
 const TOP_LIMIT = 5;
 
@@ -44,9 +45,7 @@ async function defaultRange(
 }
 
 export async function registerDigestRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: { from?: string; to?: string; timeZone?: string; machine?: string };
-  }>('/api/analytics/digest', async (req): Promise<DigestResponse> => {
+  app.get<{ Querystring: RawQuery<DigestQuery> }>('/api/analytics/digest', async (req): Promise<DigestResponse> => {
     const conn = await getConnection();
     const timeZone = await analyticsTimeZone(conn, req.query.timeZone);
     const range = await defaultRange(conn, timeZone);

@@ -1,17 +1,22 @@
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import type {
+  ActivityQuery,
   ActivityResponse,
   AgentComparisonResponse,
-  AnalyticsGroupBy,
+  AnalyticsQuery,
   AnalyticsResponse,
+  AnalyticsScopeQuery,
+  DigestQuery,
+  DigestResponse,
   ExtensionsResponse,
   HealthResponse,
-  InsightsResponse,
   IndexerStatus,
+  InsightsQuery,
+  InsightsResponse,
   LiveCountResponse,
   LiveResponse,
-  MachinesResponse,
   LiveSessionDetail,
+  MachinesResponse,
   MemoryResponse,
   PricingRefreshResponse,
   ProjectLinkRequest,
@@ -20,20 +25,18 @@ import type {
   ProjectsResponse,
   RebuildStartedResponse,
   ReindexResponse,
+  SearchQuery,
   SearchResponse,
-  SearchScope,
-  SearchType,
   SessionDetailResponse,
+  SessionEfficiencyQuery,
   SessionEfficiencyResponse,
   SessionFingerprintResponse,
-  SessionEfficiencySort,
   SessionMeta,
+  SessionsQuery,
+  SessionsResponse,
   SettingsResponse,
   SettingsUpdateRequest,
   SettingsUpdateResponse,
-  SortDir,
-  SessionSort,
-  SessionsResponse,
   SkillsResponse,
   SourcesResponse,
   SubagentsResponse,
@@ -44,9 +47,8 @@ import type {
   SyncResponse,
   SyncRunStartedResponse,
   SystemInfoResponse,
-  ToolUsageKind,
+  ToolUsageQuery,
   ToolUsageResponse,
-  DigestResponse,
 } from '@claudescope/shared';
 
 export class ApiError extends Error {
@@ -61,10 +63,11 @@ export class ApiError extends Error {
   }
 }
 
-function qs(params: Record<string, string | number | undefined | null>): string {
+// Sends every field it is given, so a new query field needs no edit here.
+function qs(params: object): string {
   const usp = new URLSearchParams();
   for (const [key, value] of Object.entries(params)) {
-    if (value === undefined || value === null || value === '') continue;
+    if (value === undefined || value === null || value === '' || value === false) continue;
     usp.set(key, String(value));
   }
   const s = usp.toString();
@@ -110,17 +113,6 @@ async function request<T>(path: string, init?: RequestInitLite): Promise<T> {
   return (await requestWithHeaders<T>(path, init)).data;
 }
 
-export interface ListSessionsParams {
-  project?: string;
-  sort?: SessionSort;
-  q?: string;
-  agent?: string;
-  machine?: string;
-  surface?: string;
-  limit?: number;
-  offset?: number;
-}
-
 export interface ListSessionsResult {
   rows: SessionMeta[];
   total: number;
@@ -136,33 +128,6 @@ export interface LiveSessionResult {
   etag?: string;
 }
 
-export interface SearchParams {
-  q: string;
-  project?: string;
-  type?: SearchType;
-  scope?: SearchScope;
-  literal?: boolean;
-  machine?: string;
-}
-
-export interface AnalyticsParams {
-  groupBy: AnalyticsGroupBy;
-  from?: string;
-  to?: string;
-  timeZone?: string;
-}
-
-export interface SessionEfficiencyParams {
-  project?: string;
-  from?: string;
-  to?: string;
-  timeZone?: string;
-  sort?: SessionEfficiencySort;
-  dir?: SortDir;
-  limit?: number;
-  minResponses?: number;
-}
-
 export const api = {
   health(signal?: AbortSignal): Promise<HealthResponse> {
     return request<HealthResponse>('/health', { signal });
@@ -173,20 +138,11 @@ export const api = {
   },
 
   async listSessions(
-    params: ListSessionsParams = {},
+    params: SessionsQuery = {},
     signal?: AbortSignal,
   ): Promise<ListSessionsResult> {
     const { data, headers } = await requestWithHeaders<SessionsResponse>(
-      `/sessions${qs({
-        project: params.project,
-        sort: params.sort,
-        q: params.q,
-        agent: params.agent,
-        machine: params.machine,
-        surface: params.surface,
-        limit: params.limit,
-        offset: params.offset,
-      })}`,
+      `/sessions${qs(params)}`,
       { signal },
     );
     const raw = headers.get(SESSIONS_TOTAL_HEADER);
@@ -209,122 +165,76 @@ export const api = {
     );
   },
 
-  search(params: SearchParams, signal?: AbortSignal): Promise<SearchResponse> {
+  search(params: SearchQuery, signal?: AbortSignal): Promise<SearchResponse> {
     return request<SearchResponse>(
-      `/search${qs({
-        q: params.q,
-        project: params.project,
-        type: params.type,
-        scope: params.scope,
-        literal: params.literal ? 'true' : undefined,
-        machine: params.machine,
-      })}`,
+      `/search${qs(params)}`,
       { signal },
     );
   },
 
-  analytics(params: AnalyticsParams, signal?: AbortSignal): Promise<AnalyticsResponse> {
+  analytics(params: AnalyticsQuery, signal?: AbortSignal): Promise<AnalyticsResponse> {
     return request<AnalyticsResponse>(
-      `/analytics${qs({
-        groupBy: params.groupBy,
-        from: params.from,
-        to: params.to,
-        timeZone: params.timeZone,
-      })}`,
+      `/analytics${qs(params)}`,
       { signal },
     );
   },
 
   analyticsActivity(
-    params: { from?: string; to?: string; timeZone?: string; today: string },
+    params: ActivityQuery,
     signal?: AbortSignal,
   ): Promise<ActivityResponse> {
     return request<ActivityResponse>(
-      `/analytics/activity${qs({
-        from: params.from,
-        to: params.to,
-        timeZone: params.timeZone,
-        today: params.today,
-      })}`,
+      `/analytics/activity${qs(params)}`,
       { signal },
     );
   },
 
   analyticsTools(
-    params: { kind?: ToolUsageKind; project?: string; from?: string; to?: string; timeZone?: string },
+    params: ToolUsageQuery,
     signal?: AbortSignal,
   ): Promise<ToolUsageResponse> {
     return request<ToolUsageResponse>(
-      `/analytics/tools${qs({
-        kind: params.kind,
-        project: params.project,
-        from: params.from,
-        to: params.to,
-        timeZone: params.timeZone,
-      })}`,
+      `/analytics/tools${qs(params)}`,
       { signal },
     );
   },
 
   analyticsAgents(
-    params: { project?: string; from?: string; to?: string; timeZone?: string } = {},
+    params: AnalyticsScopeQuery = {},
     signal?: AbortSignal,
   ): Promise<AgentComparisonResponse> {
     return request<AgentComparisonResponse>(
-      `/analytics/agents${qs({
-        project: params.project,
-        from: params.from,
-        to: params.to,
-        timeZone: params.timeZone,
-      })}`,
+      `/analytics/agents${qs(params)}`,
       { signal },
     );
   },
 
   analyticsDigest(
-    params: { from?: string; to?: string; timeZone?: string },
+    params: DigestQuery,
     signal?: AbortSignal,
   ): Promise<DigestResponse> {
     return request<DigestResponse>(
-      `/analytics/digest${qs({
-        from: params.from,
-        to: params.to,
-        timeZone: params.timeZone,
-      })}`,
+      `/analytics/digest${qs(params)}`,
       { signal },
     );
   },
 
   analyticsInsights(
-    params: { agent: string; from?: string; to?: string; timeZone?: string },
+    params: InsightsQuery,
     signal?: AbortSignal,
   ): Promise<InsightsResponse> {
     return request<InsightsResponse>(
-      `/analytics/insights${qs({
-        agent: params.agent,
-        from: params.from,
-        to: params.to,
-        timeZone: params.timeZone,
-      })}`,
+      `/analytics/insights${qs(params)}`,
       { signal },
     );
   },
 
   sessionEfficiency(
-    params: SessionEfficiencyParams = {},
+    params: SessionEfficiencyQuery = {},
     signal?: AbortSignal,
   ): Promise<SessionEfficiencyResponse> {
     return request<SessionEfficiencyResponse>(
-      `/analytics/sessions${qs({
-        project: params.project,
-        from: params.from,
-        to: params.to,
-        timeZone: params.timeZone,
-        sort: params.sort,
-        dir: params.dir,
-        limit: params.limit,
-        minResponses: params.minResponses,
-      })}`,
+      `/analytics/sessions${qs(params)}`,
       { signal },
     );
   },

@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { ActivityCell, ActivityResponse, StreakInfo } from '@claudescope/shared';
+import type { ActivityCell, ActivityResponse, StreakInfo, ActivityQuery } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import {
   analyticsTimeZone,
@@ -7,7 +7,7 @@ import {
   machineFilter,
   scopeFilters,
 } from '../data/analytics-scope.js';
-import { isoDayParam } from '../params.js';
+import { isoDayParam, type RawQuery } from '../params.js';
 import { readRow } from '../db/row.js';
 
 const DAY_MS = 86_400_000;
@@ -44,16 +44,7 @@ function clampOffset(raw: string | undefined): number {
 }
 
 export async function registerActivityRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: {
-      from?: string;
-      to?: string;
-      timeZone?: string;
-      tzOffsetMinutes?: string;
-      today?: string;
-      machine?: string;
-    };
-  }>('/api/analytics/activity', async (req): Promise<ActivityResponse> => {
+  app.get<{ Querystring: RawQuery<ActivityQuery> }>('/api/analytics/activity', async (req): Promise<ActivityResponse> => {
     const conn = await getConnection();
     const hasTimeZone = Boolean(req.query.timeZone?.trim());
     const timeZone = hasTimeZone

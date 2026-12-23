@@ -1,11 +1,12 @@
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
-import type { ErrorAnalyticsResponse, ErrorAnalyticsRow } from '@claudescope/shared';
+import type { ErrorAnalyticsResponse, ErrorAnalyticsRow, AnalyticsScopeQuery } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
 import { scopeFilters } from '../data/analytics-scope.js';
 import { toolCallRowsSql } from '../data/analytics-metrics.js';
 import { errorAvailabilityNote, hasInterruptSignal, INTERRUPT_PREFIX } from '../data/agent-capabilities.js';
+import type { RawQuery } from '../params.js';
 
 export interface ErrorScope {
   project?: string;
@@ -66,9 +67,7 @@ export async function errorSignalsByAgent(
 }
 
 export async function registerErrorsRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: { project?: string; from?: string; to?: string; timeZone?: string; machine?: string };
-  }>('/api/analytics/errors', async (req): Promise<ErrorAnalyticsResponse> => {
+  app.get<{ Querystring: RawQuery<AnalyticsScopeQuery> }>('/api/analytics/errors', async (req): Promise<ErrorAnalyticsResponse> => {
     const conn = await getConnection();
     const signals = await errorSignalsByAgent(conn, req.query);
 

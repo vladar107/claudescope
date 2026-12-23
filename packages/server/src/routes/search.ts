@@ -5,6 +5,7 @@ import type {
   SearchResult,
   SearchType,
   SnippetFormat,
+  SearchQuery,
 } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { readRow, type RowReader } from '../db/row.js';
@@ -15,7 +16,7 @@ import { localMachine } from '../machine.js';
 import { DEFAULT_CONNECTOR_ID } from '../data/agent-capabilities.js';
 import { toIso } from './projects.js';
 import { collectMemory } from '../data/memory.js';
-import { enumParam } from '../params.js';
+import { enumParam, type RawQuery } from '../params.js';
 import { makeSnippet } from './snippet.js';
 
 const MEMORY_LIMIT = 50;
@@ -224,17 +225,7 @@ async function searchMemory(
 }
 
 export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: {
-      q?: string;
-      project?: string;
-      type?: string;
-      scope?: string;
-      format?: string;
-      literal?: string;
-      machine?: string;
-    };
-  }>('/api/search', async (req): Promise<SearchResponse> => {
+  app.get<{ Querystring: RawQuery<SearchQuery> }>('/api/search', async (req): Promise<SearchResponse> => {
     const q = (req.query.q ?? '').trim();
     if (!q) return { sessions: [], memory: [] };
 

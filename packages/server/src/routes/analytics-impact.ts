@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify';
-import type { ImpactGroupBy, ImpactResponse, ImpactRow, ImpactTotals } from '@claudescope/shared';
+import type { ImpactGroupBy, ImpactResponse, ImpactRow, ImpactTotals, ImpactQuery } from '@claudescope/shared';
 import { getConnection, queryRows } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
 import {
@@ -7,6 +7,7 @@ import {
   localTimestampSql,
   scopeFilters,
 } from '../data/analytics-scope.js';
+import type { RawQuery } from '../params.js';
 
 const FILE_ROW_LIMIT = 200;
 
@@ -23,16 +24,7 @@ function keyExpr(groupBy: ImpactGroupBy, timeZone: string): string {
 }
 
 export async function registerImpactRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: {
-      groupBy?: string;
-      project?: string;
-      from?: string;
-      to?: string;
-      timeZone?: string;
-      machine?: string;
-    };
-  }>('/api/analytics/impact', async (req): Promise<ImpactResponse> => {
+  app.get<{ Querystring: RawQuery<ImpactQuery> }>('/api/analytics/impact', async (req): Promise<ImpactResponse> => {
     const conn = await getConnection();
     const timeZone = await analyticsTimeZone(conn, req.query.timeZone);
     const groupBy: ImpactGroupBy = ['agent', 'day', 'file'].includes(req.query.groupBy ?? '')

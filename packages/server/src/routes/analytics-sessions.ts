@@ -3,6 +3,7 @@ import type {
   SessionEfficiencyResponse,
   SessionEfficiencyRow,
   SessionEfficiencySort,
+  SessionEfficiencyQuery,
 } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { scopeFilters } from '../data/analytics-scope.js';
@@ -16,6 +17,7 @@ import { contextWindowFor, loadPricing } from '../data/pricing.js';
 import { readRow } from '../db/row.js';
 import { projectIdFromCwd, displayNameFromCwd } from '../data/project-id.js';
 import { toIso } from './projects.js';
+import type { RawQuery } from '../params.js';
 
 const SORT_EXPR: Record<SessionEfficiencySort, string> = {
   title: 'title',
@@ -41,19 +43,7 @@ function clampInt(raw: string | undefined, dflt: number, min: number, max: numbe
 }
 
 export async function registerSessionEfficiencyRoute(app: FastifyInstance): Promise<void> {
-  app.get<{
-    Querystring: {
-      project?: string;
-      from?: string;
-      to?: string;
-      timeZone?: string;
-      machine?: string;
-      sort?: string;
-      dir?: string;
-      limit?: string;
-      minResponses?: string;
-    };
-  }>('/api/analytics/sessions', async (req): Promise<SessionEfficiencyResponse> => {
+  app.get<{ Querystring: RawQuery<SessionEfficiencyQuery> }>('/api/analytics/sessions', async (req): Promise<SessionEfficiencyResponse> => {
     const conn = await getConnection();
 
     const sort: SessionEfficiencySort = Object.hasOwn(SORT_EXPR, req.query.sort ?? '')
