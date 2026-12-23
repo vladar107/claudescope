@@ -11,7 +11,8 @@
   [#200](https://github.com/vladar107/claudescope/pull/200),
   [#201](https://github.com/vladar107/claudescope/pull/201),
   [#202](https://github.com/vladar107/claudescope/pull/202),
-  [#204](https://github.com/vladar107/claudescope/pull/204)
+  [#204](https://github.com/vladar107/claudescope/pull/204),
+  [#205](https://github.com/vladar107/claudescope/pull/205)
 
 ## Context
 
@@ -227,3 +228,6 @@ Decided by the maintainer on 2026-12-23:
 - Domain folders inside the layers, with the vocabulary above.
 - The steps are stacked PRs, each based on the one before, with the bug fixes on
   top.
+- The one-time index rebuild of #204 reloads the largest transcripts, which ran
+  out of memory and held up every request. #205 fixes that, so the two ship
+  together.

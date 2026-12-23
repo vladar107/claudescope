@@ -140,6 +140,28 @@ describe('stale schema signature', () => {
   });
 });
 
+describe('closing and reopening in one process', () => {
+  it('loads files again after a close, and after a rebuild of the closed index', async () => {
+    const db = await loadDbModules(join(work, 'reopen.duckdb'));
+    const { discardDbFiles } = await import('../src/db/duckdb.js');
+    await db.reindex();
+    const before = await snapshot(db);
+    expect(before.ids).toEqual(['sessR']);
+
+    for (const reset of [() => {}, discardDbFiles]) {
+      await db.closeConnection();
+      reset();
+      const conn = await db.getConnection();
+      await conn.run('DELETE FROM events');
+      await conn.run('DELETE FROM files');
+      const pass = await db.reindex();
+      expect(pass).toMatchObject({ reindexed: 1, failed: 0 });
+      expect(await snapshot(db)).toEqual(before);
+    }
+    await db.closeConnection();
+  });
+});
+
 describe.skipIf(process.platform === 'win32')('index locked by another process', () => {
   it('reports the conflict and leaves the database on disk', async () => {
     const dbPath = join(work, 'locked.duckdb');

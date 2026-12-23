@@ -99,7 +99,7 @@ function AttachmentView({ attachment }: { attachment: unknown }) {
   if (img) {
     return (
       <figure className="tv-attachment">
-        <img src={img} alt="attachment" />
+        <img src={img} alt="attachment" loading="lazy" />
         <figcaption className="tv-muted">image attachment</figcaption>
       </figure>
     );

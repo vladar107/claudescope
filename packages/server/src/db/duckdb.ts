@@ -17,7 +17,12 @@ const SCHEMA_SIGNATURE = createHash('sha1')
   .update(`v${SCHEMA_VERSION}\n${SCHEMA_DDL.join('\n')}`)
   .digest('hex');
 
+// Transcripts are read into this in-memory database on their own connection, so a large one does not
+// hold up the requests on the shared connection. Index tables are written on the shared one only.
+export const STAGE_DB = 'stage';
+
 let connection: DuckDBConnection | null = null;
+let loader: DuckDBConnection | null = null;
 let instance: DuckDBInstance | null = null;
 let connecting: Promise<DuckDBConnection> | null = null;
 
@@ -41,7 +46,13 @@ async function isStaleSchema(conn: DuckDBConnection): Promise<boolean> {
   }
 }
 
-async function openAndPrepare(): Promise<{ conn: DuckDBConnection; inst: DuckDBInstance }> {
+interface OpenIndex {
+  conn: DuckDBConnection;
+  loader: DuckDBConnection;
+  inst: DuckDBInstance;
+}
+
+async function openAndPrepare(): Promise<OpenIndex> {
   ensureStateDir(dirname(DUCKDB_PATH));
   // An override may point to a shared cache whose permissions we must preserve.
   if (DUCKDB_EXTENSION_DIR === DEFAULT_DUCKDB_EXTENSION_DIR) ensureStateDir(DUCKDB_EXTENSION_DIR);
@@ -57,10 +68,7 @@ async function openAndPrepare(): Promise<{ conn: DuckDBConnection; inst: DuckDBI
   }
 }
 
-async function prepare(inst: DuckDBInstance): Promise<{
-  conn: DuckDBConnection;
-  inst: DuckDBInstance;
-}> {
+async function prepare(inst: DuckDBInstance): Promise<OpenIndex> {
   const conn = await inst.connect();
   await conn.run(`SET extension_directory = ${sqlString(DUCKDB_EXTENSION_DIR)}`);
   await conn.run('INSTALL json; LOAD json;');
@@ -76,7 +84,8 @@ async function prepare(inst: DuckDBInstance): Promise<{
   await conn.run(
     `INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_signature', '${SCHEMA_SIGNATURE}')`,
   );
-  return { conn, inst };
+  await conn.run(`ATTACH ':memory:' AS ${STAGE_DB}`);
+  return { conn, loader: await inst.connect(), inst };
 }
 
 const LOCK_CONFLICT = /Could not set lock on file/i;
@@ -137,7 +146,7 @@ export async function getConnection(): Promise<DuckDBConnection> {
   if (connecting) return connecting;
 
   connecting = (async () => {
-    let opened: { conn: DuckDBConnection; inst: DuckDBInstance };
+    let opened: OpenIndex;
     try {
       opened = await openAndPrepare();
     } catch (err) {
@@ -150,6 +159,7 @@ export async function getConnection(): Promise<DuckDBConnection> {
       opened = await openAndPrepare();
     }
     connection = opened.conn;
+    loader = opened.loader;
     instance = opened.inst;
     return opened.conn;
   })();
@@ -161,7 +171,15 @@ export async function getConnection(): Promise<DuckDBConnection> {
   }
 }
 
+export async function getLoaderConnection(): Promise<DuckDBConnection> {
+  await getConnection();
+  return loader!;
+}
+
 export async function closeConnection(): Promise<void> {
+  try {
+    loader?.disconnectSync();
+  } catch {}
   try {
     connection?.disconnectSync();
   } catch {}
@@ -169,6 +187,7 @@ export async function closeConnection(): Promise<void> {
     instance?.closeSync();
   } catch {}
   connection = null;
+  loader = null;
   instance = null;
 }
 

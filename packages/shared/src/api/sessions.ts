@@ -67,6 +67,7 @@ export interface SessionDetailQuery {
   radius?: number;
   tail?: number;
   maxToolChars?: number;
+  images?: 'url';
 }
 
 export type SearchType = 'user' | 'assistant' | 'all';

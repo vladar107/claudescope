@@ -8,7 +8,7 @@ import type {
   SkillPlugin,
 } from '@claudescope/shared';
 import type { AgentId } from '../data/agents/capabilities.js';
-import type { SessionData } from '../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData } from '../data/sessions/loader.js';
 
 export interface InterAgentCall {
   kind: 'message' | 'wait' | 'stop';
@@ -76,7 +76,7 @@ export interface AgentConnector {
   loadSession(
     sessionId: string,
     paths: string[],
-    opts?: { resolveImages?: boolean },
+    opts?: LoadSessionOptions,
   ): Promise<SessionData>;
 
   statFile?(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null;

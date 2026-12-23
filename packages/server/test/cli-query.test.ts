@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, readdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -13,6 +13,7 @@ process.env.CLAUDE_PROJECTS_DIR = projectsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
+const IMAGE_DATA = 'iVBORw0KGgoAAAANSUhEUg==';
 const LONG_TITLE = 'A very long session title that keeps going well past the table cell cap ' + 'x'.repeat(40);
 
 function writeFixtures(): void {
@@ -37,6 +38,7 @@ function writeFixtures(): void {
       { type: 'ai-title', sessionId: 'sessQ2', aiTitle: '🚀 déjà-vu — fix résumé parsing' },
       { ...base2, type: 'user', uuid: 'q2u1', parentUuid: null, timestamp: '2026-01-03T09:00:00.000Z', isSidechain: false, message: { role: 'user', content: 'unrelated haystack chatter' } },
       { ...base2, type: 'assistant', uuid: 'q2a1', parentUuid: 'q2u1', timestamp: '2026-01-03T09:00:04.000Z', isSidechain: false, message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'text', text: 'ok' }, { type: 'tool_use', id: 't1', name: 'Bash', input: {} }], usage } },
+      { ...base2, type: 'user', uuid: 'q2u2', parentUuid: 'q2a1', timestamp: '2026-01-03T09:00:05.000Z', isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'image', source: { type: 'base64', media_type: 'image/png', data: IMAGE_DATA } }] }] } },
     ]),
   );
 
@@ -162,6 +164,17 @@ describe('cli query subcommands', () => {
     const raw = JSON.parse(await query.querySession(client, 'sessQ1', { redact: true, json: true })) as SessionDetailResponse;
     expect(raw.window).toMatchObject({ offset: 0 });
     expect(JSON.stringify(raw)).toContain('/Users/testuser/secret/needle.txt');
+  });
+
+  it('session asks for image links for its text only, so --json still holds the images', async () => {
+    const request = vi.spyOn(client, 'session');
+    try {
+      await query.querySession(client, 'sessQ2', {});
+      expect(request.mock.lastCall![1]).toMatchObject({ images: 'url' });
+      expect(await query.querySession(client, 'sessQ2', { json: true })).toContain(IMAGE_DATA);
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it('session nests a subagent-spawned subagent under its parent, depth-first', async () => {

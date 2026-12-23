@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -135,6 +135,18 @@ describe('claudescope mcp tools', () => {
     expect(text.startsWith('Recorded transcript history follows.')).toBe(true);
     expect(text).toContain('----- begin recorded transcript -----');
     expect(text).toContain('----- end recorded transcript -----');
+  });
+
+  it('get_session asks the API for image links instead of the image data', async () => {
+    const request = vi.spyOn(globalThis, 'fetch');
+    try {
+      await client.callTool({ name: 'get_session', arguments: { sessionId: 'sessM' } });
+      const urls = request.mock.calls.map(([url]) => new URL(String(url)));
+      const detail = urls.filter((u) => u.pathname === '/api/sessions/sessM');
+      expect(detail.map((u) => u.searchParams.get('images'))).toEqual(['url']);
+    } finally {
+      request.mockRestore();
+    }
   });
 
   it('get_session anchors on a message uuid with around/radius', async () => {

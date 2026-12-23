@@ -12,6 +12,8 @@ export const IMAGE_MIME: Record<string, string> = {
   '.webp': 'image/webp',
 };
 
+export const SERVED_IMAGE_TYPES: ReadonlySet<string> = new Set(Object.values(IMAGE_MIME));
+
 // A symlink in a transcript directory could otherwise expose unrelated files.
 export function resolveImageWithin(rootDir: string, candidatePath: string): ImageBlock | null {
   const mime = IMAGE_MIME[extname(candidatePath).toLowerCase()];

@@ -11,6 +11,7 @@ import { readRow } from '../db/row.js';
 import { BadRequestError, type RawQuery } from '../params.js';
 import { assembleThread, buildSubagentRuns } from '../data/sessions/parser.js';
 import { listSessions, sessionRow } from '../data/sessions/list.js';
+import { linkImages, loadSessionImage, type ImageRef } from '../data/sessions/images.js';
 import { loadSessionData } from '../data/sessions/loader.js';
 import { rowToSessionMeta } from '../data/sessions/meta.js';
 import { computeSessionFingerprint } from '../data/sessions/fingerprint.js';
@@ -24,6 +25,11 @@ function intParam(v: string | undefined): number | undefined {
   if (v === undefined) return undefined;
   const n = Number.parseInt(v, 10);
   return Number.isInteger(n) && n >= 0 ? n : undefined;
+}
+
+function imageUrl(sessionId: string, { uuid, position, agentId }: ImageRef): string {
+  const path = [sessionId, 'images', uuid, position].map(encodeURIComponent).join('/');
+  return `/api/sessions/${path}${agentId === undefined ? '' : `?agent=${encodeURIComponent(agentId)}`}`;
 }
 
 export async function registerSessionsRoutes(app: FastifyInstance): Promise<void> {
@@ -42,6 +48,16 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
         return;
       }
       return fp;
+    },
+  );
+
+  app.get<{ Params: { id: string; uuid: string; position: string }; Querystring: { agent?: string } }>(
+    '/api/sessions/:id/images/:uuid/:position',
+    async (req, reply) => {
+      const { id, uuid, position } = req.params;
+      const image = await loadSessionImage(id, { uuid, position, agentId: req.query.agent });
+      if (!image) return reply.code(404).send({ error: 'Image not found' });
+      return reply.header('Cache-Control', 'private, max-age=3600').type(image.mediaType).send(image.bytes);
     },
   );
 
@@ -70,7 +86,8 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       }
       const meta = rowToSessionMeta(row);
 
-      const { mainEvents, subagents: subagentSources } = await loadSessionData(id);
+      const linksOnly = req.query.images === 'url';
+      const { mainEvents, subagents: subagentSources } = await loadSessionData(id, linksOnly ? { imageChars: 0 } : {});
       const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
       let thread = assembleThread(mainEvents, assemble);
       let subagents = buildSubagentRuns(thread, subagentSources, assemble);
@@ -90,6 +107,11 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       if (maxToolChars !== undefined && maxToolChars > 0) {
         thread = truncateToolChars(thread, maxToolChars);
         subagents = subagents.map((r) => ({ ...r, thread: truncateToolChars(r.thread, maxToolChars) }));
+      }
+      if (linksOnly) {
+        const urlOf = (ref: ImageRef) => imageUrl(id, ref);
+        thread = linkImages(thread, undefined, urlOf);
+        subagents = subagents.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
       }
       res.thread = thread;
       res.subagents = subagents;

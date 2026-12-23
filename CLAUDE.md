@@ -49,6 +49,9 @@ npm-workspaces monorepo (`packages/*`):
   explicit transaction: a `BEGIN` there encloses whatever queries the routes
   issue concurrently and aborts them along with a failed load. `loadFile`
   therefore gets its atomicity by staging instead (see Gotchas).
+  The one exception is `getLoaderConnection()`: it only reads a transcript into
+  the in-memory `stage` database, so a large file does not make the routes wait.
+  Index tables are written on the shared connection alone.
 
 ## Runtime state — critical
 
@@ -477,6 +480,8 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   failure while projecting (unreadable source, a bad rate reaching the
   interpolated cost expression) can't destroy already-indexed events. A
   transaction is not an option here — see the shared-connection note above.
+  A projection drops base64 images before its JSON extractions, because each
+  extraction copies the message: 359 MB of screenshots exceeded 12 GB.
 - **`claudescope hook session-start` answers from stdin only** — it fires
   after a context compaction and prints the recovery pointer for that session.
   It must never touch the daemon (`ensureDaemon()` spawns and waits up to
@@ -545,6 +550,10 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   subdirectory projects. Resume uses `sessions.cwd`, the starting directory,
   because Claude Code files a transcript under the slug of the directory it
   started in. The TS and SQL folds share one pattern (`data/projects/id.ts`).
+- **The session page gets image links, not image data** (`?images=url`,
+  `data/sessions/images.ts`). Screenshots of one session can exceed the longest
+  string Node can build, which made the route answer 500. Without the parameter
+  images stay inline, for CLI `--json` readers.
 - **Sessions paging is stable by construction.** `GET /api/sessions` clamps
   `limit` (default 50, max 500), takes `offset`, and every sort order carries
   an `, id` tie-break so pages never overlap or skip on tied values. The
@@ -579,6 +588,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   query DuckDB per request — candidates, metrics, and cost minutes come from
   `data/live/snapshot.ts`, refreshed in the background on `dataVersion`; a
   per-request query queues behind indexer passes (seconds on a real machine).
+  A connector's `loadSession` must not read a large file synchronously: it
+  freezes every other request. Live answers with the last known state when a
+  session takes longer than `LOAD_WAIT_MS` to read.
 - **A mirror machine is deleted only by its absence.** Discovery failures
   are isolated per (connector, machine): a throwing root, an unreadable
   mirror dir, or a torn `mirror/<id>/machine.json` preserves that machine's

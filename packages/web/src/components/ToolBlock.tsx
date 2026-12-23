@@ -77,7 +77,7 @@ function renderResultBlocks(blocks: ContentBlock[], forceExpand: boolean) {
       if (src) {
         return (
           <figure key={i} className="tv-attachment">
-            <img src={src} alt="tool result image" />
+            <img src={src} alt="tool result image" loading="lazy" />
             <figcaption className="tv-muted">image</figcaption>
           </figure>
         );

@@ -11,6 +11,7 @@ import { LIVE_WINDOW_MINUTES } from '@claudescope/shared';
 import { connectorById } from '../../connectors/registry.js';
 import { agentMessageSignal, hasPromptSizedUsage, usageGranularity } from '../agents/capabilities.js';
 import { buildAgentMessages } from './agent-messages.js';
+import { DerivedCache, type Derivation, type OnError, type RunningRead } from './derived-cache.js';
 import { fingerprintFromRows } from '../sessions/fingerprint.js';
 import { getDataVersion } from '../indexing/index.js';
 import {
@@ -29,8 +30,6 @@ import { rowToSessionMeta } from '../sessions/meta.js';
 const LIVE_CAP = 20;
 const FINISHED_CAP = 10;
 const FINISHED_MAX_AGE_MS = 60 * 60_000;
-const REDERIVE_FLOOR_MS = 1000;
-const RUNS_CACHE_MAX_AGE_MS = 10_000;
 const DETAIL_MESSAGES_MAX = 500;
 
 interface LiveCandidate {
@@ -39,16 +38,6 @@ interface LiveCandidate {
   lastModifiedMs: number;
   files: SnapshotFile[];
 }
-
-interface CacheEntry {
-  fingerprint: string;
-  windowMs: number;
-  hasRuns: boolean;
-  result: LiveStateResult;
-  derivedAtMs: number;
-}
-
-const caches = { default: new Map<string, CacheEntry>(), full: new Map<string, CacheEntry>() };
 
 function findLiveSessions(snap: LiveSnapshot, nowMs: number, windowMs: number): LiveCandidate[] {
   const floor = Math.floor(nowMs - windowMs - reindexIntervalMs());
@@ -86,18 +75,47 @@ function findFinishedSessions(
   return finished.slice(0, FINISHED_CAP);
 }
 
-async function loadThread(meta: SessionMeta, candidate: LiveCandidate) {
+type LoadedThread = Awaited<ReturnType<typeof readThread>>;
+const reading = new Map<string, { startedMs: number; thread: Promise<LoadedThread> }>();
+
+function loadThread<T>(
+  meta: SessionMeta,
+  candidate: LiveCandidate,
+  derive: (loaded: LoadedThread) => Derivation<T>,
+): RunningRead<T> {
+  let running = reading.get(candidate.id);
+  if (!running) {
+    const thread = readThread(meta, candidate).finally(() => reading.delete(candidate.id));
+    running = { startedMs: Date.now(), thread };
+    reading.set(candidate.id, running);
+  }
+  return { startedMs: running.startedMs, derivation: running.thread.then(derive) };
+}
+
+async function readThread(meta: SessionMeta, candidate: LiveCandidate) {
   const paths = candidate.files.map((f) => f.path);
   const { mainEvents, subagents, endedAt } = await connectorById(
     String(candidate.files[0]?.connector_id ?? ''),
-  ).loadSession(candidate.id, paths, { resolveImages: false });
+  ).loadSession(candidate.id, paths, { resolveImages: false, imageChars: 0 });
   const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
   const thread = assembleThread(mainEvents, assemble);
   const runs = buildSubagentRuns(thread, subagents, assemble);
-  return { thread, runs, endedAt };
+  return { thread, runs, endedAt, fingerprint: candidate.fingerprint };
 }
 
 const UNKNOWN_STATE: LiveStateResult = { state: 'unknown', subagents: { running: 0, done: 0 }, runs: [], activity: [] };
+
+interface LiveDetail {
+  state: LiveStateResult;
+  messages: AgentMessage[];
+}
+
+const CACHE_MAX = LIVE_CAP * LIVE_WINDOW_MINUTES.length;
+const caches = {
+  default: new DerivedCache(CACHE_MAX, UNKNOWN_STATE),
+  full: new DerivedCache(CACHE_MAX, UNKNOWN_STATE, true),
+  detail: new DerivedCache<LiveDetail>(CACHE_MAX, { state: UNKNOWN_STATE, messages: [] }),
+};
 
 export function toLiveSession(
   meta: SessionMeta,
@@ -124,58 +142,23 @@ export function toLiveSession(
   };
 }
 
-interface DetailEntry {
-  fingerprint: string;
-  windowMs: number;
-  hasRuns: boolean;
-  anyActive: boolean;
-  derived: LiveStateResult;
-  messages: AgentMessage[];
-  derivedAtMs: number;
-}
-
-const DETAIL_CACHE_MAX = 20;
-const detailCache = new Map<string, DetailEntry>();
-
-async function detailFor(
+function loadDetail(
   meta: SessionMeta,
   candidate: LiveCandidate,
   nowMs: number,
   windowMs: number,
-): Promise<DetailEntry> {
-  const hit = detailCache.get(candidate.id);
-  if (hit) {
-    const age = nowMs - hit.derivedAtMs;
-    if (age >= 0 && age < REDERIVE_FLOOR_MS && hit.windowMs === windowMs) return hit;
-    if (
-      age >= 0 &&
-      hit.fingerprint === candidate.fingerprint &&
-      (!hit.hasRuns || (hit.windowMs === windowMs && (!hit.anyActive || age <= RUNS_CACHE_MAX_AGE_MS)))
-    ) {
-      return hit;
-    }
-  }
-  const { thread, runs, endedAt } = await loadThread(meta, candidate);
-  const derived = deriveLiveState({ connectorId: meta.connectorId, thread, runs, nowMs, windowMs, endedAt });
-  const messages = buildAgentMessages({
-    connectorId: meta.connectorId,
-    thread,
-    runs,
-    signals: connectorById(meta.connectorId).interAgentSignals,
-    activeAgentIds: new Set(derived.runs.filter((r) => r.active).map((r) => r.agentId)),
+): RunningRead<LiveDetail> {
+  return loadThread(meta, candidate, ({ thread, runs, endedAt, fingerprint }) => {
+    const state = deriveLiveState({ connectorId: meta.connectorId, thread, runs, nowMs, windowMs, endedAt });
+    const messages = buildAgentMessages({
+      connectorId: meta.connectorId,
+      thread,
+      runs,
+      signals: connectorById(meta.connectorId).interAgentSignals,
+      activeAgentIds: new Set(state.runs.filter((r) => r.active).map((r) => r.agentId)),
+    });
+    return { value: { state, messages }, fingerprint, ages: state.runs.some((r) => r.active) };
   });
-  const entry = {
-    fingerprint: candidate.fingerprint,
-    windowMs,
-    hasRuns: runs.length > 0,
-    anyActive: derived.runs.some((r) => r.active),
-    derived, messages,
-    derivedAtMs: nowMs,
-  };
-  detailCache.delete(candidate.id);
-  detailCache.set(candidate.id, entry);
-  while (detailCache.size > DETAIL_CACHE_MAX) detailCache.delete(detailCache.keys().next().value as string);
-  return entry;
 }
 
 const FALLBACK_CACHE_MAX = 20;
@@ -219,44 +202,18 @@ async function findCandidate(
   return { meta: rowToSessionMeta(row), candidate: { id, fingerprint, lastModifiedMs, files } };
 }
 
-async function deriveFor(
+function loadState(
   meta: SessionMeta,
   candidate: LiveCandidate,
   nowMs: number,
   windowMs: number,
   full: boolean,
-): Promise<LiveStateResult> {
-  const cache = full ? caches.full : caches.default;
-  const hit = cache.get(candidate.id);
-  if (hit) {
-    const age = nowMs - hit.derivedAtMs;
-    if (age >= 0 && age < REDERIVE_FLOOR_MS && hit.windowMs === windowMs) return hit.result;
-    if (
-      age >= 0 &&
-      hit.fingerprint === candidate.fingerprint &&
-      (!hit.hasRuns || (hit.windowMs === windowMs && age <= RUNS_CACHE_MAX_AGE_MS))
-    ) {
-      return hit.result;
-    }
-  }
-  const { thread, runs, endedAt } = await loadThread(meta, candidate);
-  const result = deriveLiveState({
-    connectorId: meta.connectorId,
-    thread,
-    runs,
-    nowMs,
-    windowMs,
-    endedAt,
-    full,
+): RunningRead<LiveStateResult> {
+  return loadThread(meta, candidate, ({ thread, runs, endedAt, fingerprint }) => {
+    const { connectorId } = meta;
+    const value = deriveLiveState({ connectorId, thread, runs, nowMs, windowMs, endedAt, full });
+    return { value, fingerprint, ages: runs.length > 0 };
   });
-  cache.set(candidate.id, {
-    fingerprint: candidate.fingerprint,
-    windowMs,
-    hasRuns: runs.length > 0,
-    result,
-    derivedAtMs: nowMs,
-  });
-  return result;
 }
 
 export async function countLiveSessions(windowMs: number): Promise<number> {
@@ -266,7 +223,7 @@ export async function countLiveSessions(windowMs: number): Promise<number> {
 export async function listLiveSessions(
   { windowMinutes, windowMs }: { windowMinutes: number; windowMs: number },
   full: boolean,
-  onError: (sessionId: string, err: unknown) => void,
+  onError: OnError,
 ): Promise<LiveResponse> {
   const nowMs = Date.now();
   const snap = await getLiveSnapshot();
@@ -276,9 +233,8 @@ export async function listLiveSessions(
   const liveIds = new Set(
     (windowMs === widestMs ? live : findLiveSessions(snap, nowMs, widestMs)).map((c) => c.id),
   );
-  for (const cache of [caches.default, caches.full]) {
-    for (const id of cache.keys()) if (!liveIds.has(id)) cache.delete(id);
-  }
+  caches.default.retain(liveIds);
+  caches.full.retain(liveIds);
 
   const kept = live.slice(0, LIVE_CAP);
   const metas = new Map<string, SessionMeta>();
@@ -287,19 +243,19 @@ export async function listLiveSessions(
     if (row) metas.set(c.id, rowToSessionMeta(row));
   }
 
-  const sessions: LiveSession[] = [];
-  for (const candidate of kept) {
-    const meta = metas.get(candidate.id);
-    if (!meta) continue;
-    let derived: LiveStateResult;
-    try {
-      derived = await deriveFor(meta, candidate, nowMs, windowMs, full);
-    } catch (err) {
-      onError(candidate.id, err);
-      derived = UNKNOWN_STATE;
-    }
-    sessions.push(toLiveSession(meta, candidate.lastModifiedMs, derived, nowMs, snap.costMinutes.get(candidate.id)));
-  }
+  const sessions = await Promise.all(
+    kept.flatMap((candidate) => {
+      const meta = metas.get(candidate.id);
+      if (!meta) return [];
+      const load = () => loadState(meta, candidate, nowMs, windowMs, full);
+      const cache = full ? caches.full : caches.default;
+      return cache
+        .get(candidate, nowMs, windowMs, load, onError)
+        .then((state) =>
+          toLiveSession(meta, candidate.lastModifiedMs, state, nowMs, snap.costMinutes.get(candidate.id)),
+        );
+    }),
+  );
 
   return {
     windowMinutes,
@@ -312,23 +268,18 @@ export async function listLiveSessions(
 export async function liveSessionDetail(
   id: string,
   windowMs: number,
-  onError: (sessionId: string, err: unknown) => void,
+  onError: OnError,
 ): Promise<LiveSessionDetail | null> {
   const snap = await getLiveSnapshot();
   const found = await findCandidate(snap, id);
   if (!found) return null;
   const { meta, candidate } = found;
   const nowMs = Date.now();
-  let entry: DetailEntry;
-  try {
-    entry = await detailFor(meta, candidate, nowMs, windowMs);
-  } catch (err) {
-    onError(candidate.id, err);
-    entry = { fingerprint: '', windowMs, hasRuns: false, anyActive: false, derived: UNKNOWN_STATE, messages: [], derivedAtMs: 0 };
-  }
+  const load = () => loadDetail(meta, candidate, nowMs, windowMs);
+  const { state, messages } = await caches.detail.get(candidate, nowMs, windowMs, load, onError);
   return {
-    session: toLiveSession(meta, candidate.lastModifiedMs, entry.derived, nowMs, snap.costMinutes.get(candidate.id)),
-    messages: entry.messages.slice(-DETAIL_MESSAGES_MAX),
+    session: toLiveSession(meta, candidate.lastModifiedMs, state, nowMs, snap.costMinutes.get(candidate.id)),
+    messages: messages.slice(-DETAIL_MESSAGES_MAX),
     messageSignal: agentMessageSignal(meta.connectorId),
   };
 }
