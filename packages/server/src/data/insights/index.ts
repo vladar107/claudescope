@@ -10,7 +10,7 @@ import { queryRows, sqlString } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
 import type { AgentConnector } from '../../connectors/types.js';
 import { contractHome } from '../../util/paths.js';
-import { analyticsBoundSql, scopeFilters } from '../analytics/scope.js';
+import { analyticsBoundSql, scopeFilters, type AnalyticsScope } from '../analytics/scope.js';
 import { loadPricing } from '../pricing/rates.js';
 import { connectorFilter, type Detector, type InsightContext } from './context.js';
 import { contextPressure } from './context-pressure.js';
@@ -34,13 +34,7 @@ export const DETECTORS: Detector[] = [
 
 const SEVERITY_RANK: Record<InsightSeverity, number> = { high: 0, medium: 1, low: 2 };
 
-export interface InsightsScope {
-  from: string;
-  to: string;
-  timeZone: string;
-  project?: string;
-  machine?: string;
-}
+export type InsightsScope = AnalyticsScope & Required<Pick<AnalyticsScope, 'from' | 'to' | 'timeZone'>>;
 
 async function windowFacts(
   conn: DuckDBConnection,
