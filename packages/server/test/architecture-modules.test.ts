@@ -9,37 +9,6 @@ const SERVER_SRC = resolve(import.meta.dirname, '../src');
 const WEB_SRC = resolve(import.meta.dirname, '../../web/src');
 const AGENT_IDS = new Set(connectors.map((c) => c.id));
 
-// The lists below hold what already breaks a rule. They may only shrink: a new entry means the
-// code belongs elsewhere, and an entry that no longer occurs must be deleted here.
-
-const ROUTES_THAT_QUERY = [
-  'routes/analytics-activity.ts',
-  'routes/analytics-agents.ts',
-  'routes/analytics-digest.ts',
-  'routes/analytics-errors.ts',
-  'routes/analytics-impact.ts',
-  'routes/analytics-insights.ts',
-  'routes/analytics-sessions.ts',
-  'routes/analytics-tools.ts',
-  'routes/analytics.ts',
-  'routes/live.ts',
-  'routes/project-links.ts',
-  'routes/projects.ts',
-  'routes/search.ts',
-  'routes/sessions.ts',
-];
-
-const ROUTES_THAT_IMPORT_ROUTES = [
-  'routes/analytics-agents.ts -> routes/analytics-errors.ts',
-  'routes/analytics-digest.ts -> routes/analytics-activity.ts',
-  'routes/analytics-digest.ts -> routes/analytics-errors.ts',
-  'routes/analytics-sessions.ts -> routes/projects.ts',
-  'routes/live.ts -> routes/sessions.ts',
-  'routes/search.ts -> routes/projects.ts',
-  'routes/search.ts -> routes/snippet.ts',
-  'routes/sessions.ts -> routes/projects.ts',
-];
-
 function filesUnder(dir: string, extensions: RegExp): string[] {
   return readdirSync(dir, { recursive: true, encoding: 'utf8' })
     .filter((f) => extensions.test(f))
@@ -196,26 +165,30 @@ describe('server modules', () => {
   });
 });
 
+function queriesDuckDb(m: Module): boolean {
+  let found = m.imports.some(
+    (i) => i.target === 'db/duckdb.ts' && i.names.some((n) => ['queryRows', 'getConnection', '*'].includes(n)),
+  );
+  visit(m.source, (node) => {
+    if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
+    if (/^(conn|connection)$/i.test(node.expression.expression.getText())) found = true;
+  });
+  return found;
+}
+
 describe('route files', () => {
-  it('query DuckDB only where they already did', () => {
-    const queries = (m: Module): boolean => {
-      let found = m.imports.some(
-        (i) => i.target === 'db/duckdb.ts' && i.names.some((n) => ['queryRows', 'getConnection', '*'].includes(n)),
-      );
-      visit(m.source, (node) => {
-        if (!ts.isCallExpression(node) || !ts.isPropertyAccessExpression(node.expression)) return;
-        if (/^(conn|connection)$/i.test(node.expression.expression.getText())) found = true;
-      });
-      return found;
-    };
-    expect(inDir('routes').filter(queries).map((m) => m.id)).toEqual(ROUTES_THAT_QUERY);
+  it('never query DuckDB', () => {
+    // Proves the check still recognises a query, now that no route has one.
+    expect(inDir('data').filter(queriesDuckDb).length).toBeGreaterThan(0);
+    expect(inDir('routes').filter(queriesDuckDb).map((m) => m.id)).toEqual([]);
   });
 
-  it('import each other only where they already did', () => {
+  // routes/index.ts registers the others.
+  it('never import each other', () => {
     const found = inDir('routes')
       .filter((m) => m.id !== 'routes/index.ts')
       .flatMap((m) => m.imports.filter((i) => i.target.startsWith('routes/')).map((i) => `${m.id} -> ${i.target}`));
-    expect([...new Set(found)].sort()).toEqual(ROUTES_THAT_IMPORT_ROUTES);
+    expect(found).toEqual([]);
   });
 });
 
