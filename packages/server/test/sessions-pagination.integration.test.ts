@@ -24,15 +24,16 @@ interface Fixture {
   branch?: string;
   model: string;
   startedAt: string;
-  usage: { input_tokens: number; output_tokens: number };
+  usage?: { input_tokens: number; output_tokens: number };
   turns: number;
+  secondsPerRow?: number;
 }
 
 function writeSession(f: Fixture): void {
   const base: Record<string, unknown> = { sessionId: f.id, cwd: CWD, version: '2.1.0' };
   if (f.branch !== undefined) base.gitBranch = f.branch;
   const start = Date.parse(f.startedAt);
-  const at = (n: number): string => new Date(start + n * 5000).toISOString();
+  const at = (n: number): string => new Date(start + n * (f.secondsPerRow ?? 5) * 1000).toISOString();
 
   const rows: unknown[] = [{ type: 'ai-title', sessionId: f.id, aiTitle: f.title }];
   for (let t = 0; t < f.turns; t++) {
@@ -56,11 +57,7 @@ function writeSession(f: Fixture): void {
         role: 'assistant',
         model: f.model,
         content: [{ type: 'text', text: 'ok' }],
-        usage: {
-          ...f.usage,
-          cache_read_input_tokens: 10,
-          cache_creation_input_tokens: 5,
-        },
+        ...(f.usage ? { usage: { ...f.usage, cache_read_input_tokens: 10, cache_creation_input_tokens: 5 } } : {}),
       },
     });
   }
@@ -89,7 +86,7 @@ function writeFixtures(): void {
     branch: 'main',
     model: 'claude-opus-4-8',
     startedAt: '2026-05-02T10:00:00.000Z',
-    usage: { input_tokens: 1000, output_tokens: 500 },
+    usage: { input_tokens: 1000, output_tokens: 1200 },
     turns: 2,
   });
   writeSession({
@@ -103,7 +100,7 @@ function writeFixtures(): void {
   });
   writeSession({
     id: 'sess-distinct-c',
-    title: 'Distinct charlie',
+    title: 'Distinct charlie 100%',
     branch: 'main',
     model: 'claude-haiku-9-uniquemodel',
     startedAt: '2026-04-28T10:00:00.000Z',
@@ -115,8 +112,8 @@ function writeFixtures(): void {
     title: 'Distinct delta nullbranch',
     model: 'claude-opus-4-8',
     startedAt: '2026-04-29T10:00:00.000Z',
-    usage: { input_tokens: 5, output_tokens: 2 },
     turns: 5,
+    secondsPerRow: 86_400,
   });
 }
 
@@ -170,6 +167,27 @@ describe('sessions paging is stable under ties', () => {
   });
 });
 
+describe('sort order', () => {
+  const [B, C, D, TIED, ZEBRA] = ['sess-distinct-b', 'sess-distinct-c', 'sess-distinct-d', 'sess-tied-00', 'sess-zebra-unique'];
+
+  // d ran for days without recorded usage; zebra's model costs more per token than b's.
+  it.each<[SessionSort, string[]]>([
+    ['recent', [D, B, ZEBRA, TIED, C]],
+    ['oldest', [C, D, TIED, ZEBRA, B]],
+    ['tokens', [B, ZEBRA, C, TIED, D]],
+    ['cost', [ZEBRA, B, C, TIED, D]],
+    ['messages', [D, C, B, ZEBRA, TIED]],
+    ['context', [B, ZEBRA, C, TIED, D]],
+  ])('sort=%s', async (sort, expected) => {
+    const all = ids((await get(`/api/sessions?sort=${sort}&limit=500`)).json());
+    expect(all.filter((id) => expected.includes(id))).toEqual(expected);
+  });
+
+  it('lists the latest activity first by default', async () => {
+    expect(ids((await get('/api/sessions?limit=2')).json())).toEqual([D, B]);
+  });
+});
+
 describe('X-Total-Count and the default page size', () => {
   it('an absent limit returns the default page, not the whole table', async () => {
     const res = await get('/api/sessions');
@@ -201,14 +219,21 @@ describe('q matches title, branch, id, or model', () => {
     expect(ids(res.json())).toEqual(['sess-zebra-unique']);
   });
 
-  it('finds a session by model name', async () => {
-    const res = await get('/api/sessions?q=uniquemodel');
+  it('finds a session by model name, whatever the case', async () => {
+    const res = await get('/api/sessions?q=UniqueModel');
     expect(ids(res.json())).toEqual(['sess-distinct-c']);
   });
 
   it('a NULL branch does not hide a title match', async () => {
     const res = await get('/api/sessions?q=nullbranch');
     expect(ids(res.json())).toEqual(['sess-distinct-d']);
+  });
+
+  it('takes LIKE wildcards and the escape character literally', async () => {
+    const found = async (q: string) => ids((await get(`/api/sessions?q=${encodeURIComponent(q)}`)).json());
+    expect(await found('%')).toEqual(['sess-distinct-c']);
+    expect(await found('_')).toEqual([]);
+    expect(await found('\\')).toEqual([]);
   });
 
   it('no match returns an empty page and a zero total', async () => {

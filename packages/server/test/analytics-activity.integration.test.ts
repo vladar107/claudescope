@@ -26,6 +26,8 @@ beforeAll(async () => {
       { ...base, type: 'user', uuid: 'u2', parentUuid: 'u1', timestamp: '2026-06-02T23:30:00.000Z', isSidechain: false, message: { role: 'user', content: 'two' } },
       { ...base, type: 'user', uuid: 'u3', parentUuid: 'u2', timestamp: '2026-06-02T23:30:00.000Z', isSidechain: true, message: { role: 'user', content: 'subagent turn' } },
       { ...base, sessionId: 'sB', type: 'user', uuid: 'u1', parentUuid: null, timestamp: '2026-06-01T23:30:00.000Z', isSidechain: false, forkedFrom: { sessionId: 'sA', messageUuid: 'u1' }, message: { role: 'user', content: 'one (fork copy)' } },
+      // A fork may replay the origin's rows under new timestamps, as Codex does.
+      { ...base, sessionId: 'sB', type: 'user', uuid: 'u2', parentUuid: 'u1', timestamp: '2026-06-04T12:30:00.000Z', isSidechain: false, forkedFrom: { sessionId: 'sA', messageUuid: 'u2' }, message: { role: 'user', content: 'two (fork copy)' } },
     ]),
   );
   const Fastify = (await import('fastify')).default;

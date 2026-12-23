@@ -4,21 +4,12 @@ import { sandboxHome } from './golden-fixtures/shared.js';
 
 const GOLDEN_DIR = join(import.meta.dirname, 'golden');
 
-const aliases = new Map<string, string>();
-
-/** Replaces a value that depends on the temporary home, such as a hash of a path. */
-export function alias(raw: string, placeholder: string): void {
-  aliases.set(raw, placeholder);
-}
-
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 export function normaliseText(value: string): string {
-  let out = value;
-  for (const [raw, placeholder] of aliases) out = out.replaceAll(raw, placeholder);
   // Only paths under the home get their separators unified; other backslashes are data.
   const home = new RegExp(`(?:${escapeRe(sandboxHome())}|(?<![^\\s"'(=])~(?=[\\\\/]))([\\\\/][^\\s"'<>|,;]*)?`, 'g');
-  return out.replace(home, (match, rest: string | undefined) => {
+  return value.replace(home, (match, rest: string | undefined) => {
     const root = match.startsWith('~') ? '~' : '<home>';
     return `${root}${(rest ?? '').replaceAll('\\', '/')}`;
   });

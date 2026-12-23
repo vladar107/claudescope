@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { ErrorAnalyticsResponse } from '@claudescope/shared';
+import type { AgentComparisonResponse, ErrorAnalyticsResponse } from '@claudescope/shared';
 import { projectIdFromCwd } from '../src/data/projects/id.js';
 import { jsonl } from './helpers.js';
 import { a2ux, ts } from './helpers.js';
@@ -19,7 +19,7 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const CWD = '/tmp/errsproj';
 
-function claudeLine(type: 'user' | 'assistant', uuid: string, parent: string | null, sec: number, message: unknown): unknown {
+function claudeLine(type: 'user' | 'assistant', uuid: string, parent: string | null, sec: number, message: unknown, isSidechain = false): unknown {
   return {
     type,
     uuid,
@@ -27,7 +27,7 @@ function claudeLine(type: 'user' | 'assistant', uuid: string, parent: string | n
     sessionId: 'errs-claude-1',
     timestamp: ts(sec),
     cwd: CWD,
-    isSidechain: false,
+    isSidechain,
     message,
   };
 }
@@ -69,6 +69,7 @@ function writeClaudeFixture(): void {
         role: 'user',
         content: 'earlier we discussed the [Request interrupted by user] marker semantics',
       }),
+      claudeLine('user', 's1', null, 7, { role: 'user', content: [{ type: 'text', text: '[Request interrupted by user]' }] }, true),
     ]),
   );
 }
@@ -158,9 +159,12 @@ describe('/api/analytics/errors', () => {
     expect(junie!.toolErrors).toBeNull();
     expect(junie!.errorRate).toBeNull();
     expect(junie!.availabilityNote).toMatch(/no error signal/i);
+
+    const agents = (await app!.inject({ method: 'GET', url: '/api/analytics/agents' })).json() as AgentComparisonResponse;
+    expect(agents.rows.find((r) => r.connectorId === 'junie')).toMatchObject({ toolErrors: null, errorRate: null });
   });
 
-  it('counts the genuine interrupt but not a mid-text quote of the marker', async () => {
+  it('counts the genuine interrupt but not a mid-text quote of the marker or the copy in a subagent thread', async () => {
     const { rows } = await fetchErrors();
     const claude = rows.find((r) => r.connectorId === 'claude-code')!;
     expect(claude.interrupts).toBe(1);
