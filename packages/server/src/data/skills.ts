@@ -1,51 +1,43 @@
-import type {
-  AgentSkills,
-  InstalledSkill,
-  ProjectRef,
-  ProjectSkills,
-  SkillUsage,
-  SkillsConnectorOverview,
-  SkillsResponse,
-  UnlocatedSkill,
-} from '@claudescope/shared';
-import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
-import { readRow } from '../db/row.js';
-import { connectors, detectedConnectors } from '../connectors/registry.js';
-import { localProjects } from './local-projects.js';
-import type { AgentConnector, SkillEntry } from '../connectors/types.js';
-import { contractHome } from '../util/paths.js';
-import { toolCallRowsSql } from './analytics-metrics.js';
-import { getOrSet, loadProjectUsage, mergeUsage, type ProjectUsageIndex } from './project-usage.js';
+import type { AgentSkills, ProjectRef, SkillsConnectorOverview, SkillsResponse } from '@claudescope/shared';
+import { sqlString } from '../db/duckdb.js';
+import type { SkillEntry } from '../connectors/types.js';
+import { hasSkillInvocationSignal, skillUsageAvailabilityNote } from './agent-capabilities.js';
 import {
-  DEFAULT_CONNECTOR_ID,
-  hasSkillInvocationSignal,
-  skillUsageAvailabilityNote,
-} from './agent-capabilities.js';
+  allItems,
+  buildInventory,
+  collectInProjects,
+  collectInstalled,
+  collectInventory,
+  loadUsage,
+  type AgentInventory,
+  type ConnectorEntries,
+  type ConnectorInfo,
+  type ConnectorProjectEntries,
+  type DefinitionKind,
+  type ProjectData,
+  type UsageIndex,
+} from './extension-inventory.js';
 
-export interface ConnectorSkillEntries {
-  connectorId: string;
-  entries: SkillEntry[];
-}
+export type ConnectorSkillEntries = ConnectorEntries<SkillEntry>;
+export type SkillsConnectorInfo = ConnectorInfo;
+export type SkillUsageIndex = UsageIndex;
+export type ConnectorProjectSkills = ConnectorProjectEntries<SkillEntry>;
+export type ProjectSkillData = ProjectData<SkillEntry>;
 
-export interface SkillsConnectorInfo {
-  id: string;
-  label: string;
-  supported: boolean;
-}
+const entryKeys = (entry: SkillEntry): string[] =>
+  entry.dirName === entry.name ? [entry.name] : [entry.name, entry.dirName];
 
-export type SkillUsageIndex = Map<string, Map<string, SkillUsage>>;
-
-export interface ConnectorProjectSkills {
-  connectorId: string;
-  project: ProjectRef;
-  entries: SkillEntry[];
-}
-
-export interface ProjectSkillData {
-  collected: ConnectorProjectSkills[];
-  usage: ProjectUsageIndex;
-  detected: ReadonlySet<string>;
-}
+const SKILLS: DefinitionKind<SkillEntry> = {
+  noun: 'skills',
+  usageColumn: 'skill_names',
+  home: (c) => c.skills && (() => c.skills!()),
+  project: (c) => c.projectSkills && ((dir) => c.projectSkills!(dir)),
+  identity: (e) => e.realPath,
+  usageKeys: (entries) => new Map(entries.map((e) => [e, entryKeys(e)])),
+  projectNames: (all) => all.flatMap(entryKeys),
+  hasUsageSignal: hasSkillInvocationSignal,
+  usageNote: skillUsageAvailabilityNote,
+};
 
 export type SkillNameAliases = Map<string, Map<string, string>>;
 
@@ -74,257 +66,38 @@ export function skillNameFoldSql(agentExpr: string, skillExpr: string, aliases: 
   return arms.length === 0 ? skillExpr : `CASE ${arms.join(' ')} ELSE ${skillExpr} END`;
 }
 
-function safeSkills(c: AgentConnector): SkillEntry[] {
-  try {
-    return c.skills?.() ?? [];
-  } catch (err) {
-    console.warn(`[skills] ${c.id} skills failed:`, err);
-    return [];
-  }
-}
-
 export function collectInstalledSkills(): ConnectorSkillEntries[] {
-  return connectors
-    .filter((c) => c.skills)
-    .map((c) => ({ connectorId: c.id, entries: safeSkills(c) }));
+  return collectInstalled(SKILLS);
 }
 
-// `only` keeps an agent that is not installed from appearing because a repository holds a dir it would read.
 export function collectProjectSkills(
   projects: ProjectRef[],
   only?: ReadonlySet<string>,
 ): ConnectorProjectSkills[] {
-  const out: ConnectorProjectSkills[] = [];
-  for (const c of connectors) {
-    if (!c.projectSkills || (only && !only.has(c.id))) continue;
-    for (const project of projects) {
-      let entries: SkillEntry[] = [];
-      try {
-        entries = c.projectSkills(project.cwd);
-      } catch (err) {
-        console.warn(`[skills] ${c.id} project skills failed:`, err);
-      }
-      if (entries.length > 0) out.push({ connectorId: c.id, project, entries });
-    }
-  }
-  return out;
+  return collectInProjects(SKILLS, projects, only);
 }
 
-const entryKeys = (entry: SkillEntry): string[] =>
-  entry.dirName === entry.name ? [entry.name] : [entry.name, entry.dirName];
-
-export async function loadSkillUsage(
+export function loadSkillUsage(
   aliases: SkillNameAliases = new Map(),
   sessionWhere: string[] = [],
 ): Promise<SkillUsageIndex> {
-  const conn = await getConnection();
-  const agent = `COALESCE(s.connector_id, ${sqlString(DEFAULT_CONNECTOR_ID)})`;
-  const rows = await queryRows(
-    conn,
-    `SELECT ${agent} AS agent,
-            ${skillNameFoldSql(agent, 't.skill', aliases)} AS skill,
-            count(*) AS calls,
-            count(DISTINCT t.session_id) AS sessions,
-            strftime(max(t.ts), '%Y-%m-%dT%H:%M:%S.%gZ') AS last_used
-     FROM (
-       SELECT unnest(string_split(e.skill_names, ',')) AS skill, e.session_id, e.ts
-       FROM events e
-       WHERE e.type = 'assistant' AND ${toolCallRowsSql()} AND e.skill_names <> ''
-     ) t
-     JOIN sessions s ON t.session_id = s.id
-     WHERE ${["t.skill <> ''", ...sessionWhere].join(' AND ')}
-     GROUP BY 1, 2`,
+  return loadUsage('skill_names', sessionWhere, (agent, name) => skillNameFoldSql(agent, name, aliases));
+}
+
+function latestSkill(agent: AgentInventory<SkillEntry>): Pick<SkillsConnectorOverview, 'preview'> {
+  const [latest] = allItems(agent).sort(
+    (a, b) => (a.updatedAt < b.updatedAt ? 1 : a.updatedAt > b.updatedAt ? -1 : a.name < b.name ? -1 : a.name > b.name ? 1 : 0),
   );
-
-  const index: SkillUsageIndex = new Map();
-  for (const r of rows) {
-    const rd = readRow(r, 'skills-usage');
-    const agent = rd.str('agent');
-    const lastUsedAt = rd.str('last_used');
-    let byName = index.get(agent);
-    if (!byName) {
-      byName = new Map();
-      index.set(agent, byName);
-    }
-    byName.set(rd.str('skill'), {
-      calls: rd.num('calls'),
-      sessions: rd.num('sessions'),
-      ...(lastUsedAt ? { lastUsedAt } : {}),
-    });
-  }
-  return index;
+  if (!latest) return {};
+  return { preview: { name: latest.name, ...(latest.description ? { description: latest.description } : {}) } };
 }
 
-function toInstalled(entry: SkillEntry, visibleTo: string[], usage?: SkillUsage): InstalledSkill {
-  const sourcePath = contractHome(entry.path);
-  const realPath = entry.realPath !== entry.path ? contractHome(entry.realPath) : undefined;
+function toAgentSkills({ items, projects, unlocated, ...agent }: AgentInventory<SkillEntry>): AgentSkills {
   return {
-    name: entry.name,
-    ...(entry.description ? { description: entry.description } : {}),
-    origin: entry.origin,
-    ...(entry.plugin ? { plugin: entry.plugin } : {}),
-    sourcePath,
-    ...(realPath ? { realPath } : {}),
-    updatedAt: entry.updatedAt,
-    visibleTo,
-    ...(usage ? { usage } : {}),
-  };
-}
-
-function agentsByRealPath(
-  collected: { connectorId: string; entries: SkillEntry[] }[],
-): Map<string, Set<string>> {
-  const byRealPath = new Map<string, Set<string>>();
-  for (const { connectorId, entries } of collected) {
-    for (const entry of entries) {
-      let ids = byRealPath.get(entry.realPath);
-      if (!ids) {
-        ids = new Set();
-        byRealPath.set(entry.realPath, ids);
-      }
-      ids.add(connectorId);
-    }
-  }
-  return byRealPath;
-}
-
-function buildAgentSkills(
-  info: SkillsConnectorInfo,
-  entries: SkillEntry[],
-  byRealPath: Map<string, Set<string>>,
-  usage: SkillUsageIndex,
-  projectData?: ProjectSkillData,
-  home: ConnectorSkillEntries[] = [],
-): AgentSkills {
-  const usageSignal = hasSkillInvocationSignal(info.id);
-  const note = skillUsageAvailabilityNote(info.id);
-  const byName = usage.get(info.id);
-
-  const seen = new Set<string>();
-  const unique = entries.filter((entry) => {
-    if (seen.has(entry.realPath)) return false;
-    seen.add(entry.realPath);
-    return true;
-  });
-
-  const usageIn = (entry: SkillEntry, names: Map<string, SkillUsage> | undefined): SkillUsage | undefined => {
-    if (!usageSignal) return undefined;
-    return mergeUsage(
-      entryKeys(entry)
-        .map((k) => names?.get(k))
-        .filter((u): u is SkillUsage => u !== undefined),
-    );
-  };
-  const usageFor = (entry: SkillEntry): SkillUsage | undefined => usageIn(entry, byName);
-
-  const skills = unique
-    .map((entry) => {
-      const visibleTo = [...(byRealPath.get(entry.realPath) ?? [])]
-        .filter((id) => id !== info.id)
-        .sort();
-      return toInstalled(entry, visibleTo, usageFor(entry));
-    })
-    .sort((a, b) => a.name.localeCompare(b.name));
-
-  const installedNames = new Set(unique.flatMap((e) => [e.name, e.dirName]));
-
-  const projectUsage = projectData?.usage.get(info.id);
-  const projectNames = new Map<string, Set<string>>();
-  const projects: ProjectSkills[] = (projectData?.collected ?? [])
-    .filter((c) => c.connectorId === info.id)
-    .map((c) => {
-      const inProject = new Set<string>();
-      const own = c.entries.filter((entry) => {
-        // A project dir that links to a home skill is that home skill, already listed above.
-        if (seen.has(entry.realPath) || inProject.has(entry.realPath)) return false;
-        inProject.add(entry.realPath);
-        return true;
-      });
-      projectNames.set(c.project.cwd, new Set(c.entries.flatMap(entryKeys)));
-      const names = projectUsage?.get(c.project.cwd);
-      // Another repository holding the same dir says nothing about who loads it here.
-      const sameProject = agentsByRealPath([
-        ...home,
-        ...(projectData?.collected ?? []).filter((o) => o.project.cwd === c.project.cwd),
-      ]);
-      return {
-        project: { ...c.project, cwd: contractHome(c.project.cwd) },
-        skills: own
-          .map((entry) => {
-            const visibleTo = [...(sameProject.get(entry.realPath) ?? [])]
-              .filter((id) => id !== info.id && projectData?.detected.has(id))
-              .sort();
-            return toInstalled(entry, visibleTo, usageIn(entry, names));
-          })
-          .sort((a, b) => a.name.localeCompare(b.name)),
-      };
-    })
-    .filter((p) => p.skills.length > 0)
-    .sort(
-      (a, b) =>
-        a.project.displayName.localeCompare(b.project.displayName) ||
-        a.project.cwd.localeCompare(b.project.cwd),
-    );
-
-  // A name is located per project: a skill kept in one repository does not explain its use in another.
-  const unlocatedUsage = new Map<string, SkillUsage[]>();
-  if (projectUsage) {
-    for (const [cwd, names] of projectUsage) {
-      const here = projectNames.get(cwd);
-      for (const [name, u] of names) {
-        if (installedNames.has(name) || here?.has(name)) continue;
-        getOrSet(unlocatedUsage, name, () => []).push(u);
-      }
-    }
-  } else {
-    for (const [name, u] of byName ?? []) if (!installedNames.has(name)) unlocatedUsage.set(name, [u]);
-  }
-  const unlocated: UnlocatedSkill[] = usageSignal
-    ? [...unlocatedUsage]
-        .map(([name, hits]) => ({ name, usage: mergeUsage(hits)! }))
-        .sort((a, b) => b.usage.calls - a.usage.calls || a.name.localeCompare(b.name))
-    : [];
-
-  return {
-    connectorId: info.id,
-    label: info.label,
-    usageSignal,
-    ...(note ? { usageNote: note } : {}),
-    skills,
-    projects,
+    ...agent,
+    skills: items,
+    projects: projects.map((p) => ({ project: p.project, skills: p.items })),
     unlocated,
-  };
-}
-
-function toOverview(info: SkillsConnectorInfo, agent: AgentSkills): SkillsConnectorOverview {
-  const all = [...agent.skills, ...agent.projects.flatMap((p) => p.skills)];
-  const installed = all.length;
-  const used = all.filter((s) => (s.usage?.calls ?? 0) > 0).length;
-
-  const latest = all.reduce<InstalledSkill | undefined>((best, s) => {
-    if (!best) return s;
-    if (s.updatedAt > best.updatedAt) return s;
-    if (s.updatedAt === best.updatedAt && s.name < best.name) return s;
-    return best;
-  }, undefined);
-
-  return {
-    connectorId: info.id,
-    label: info.label,
-    supported: info.supported,
-    usageSignal: agent.usageSignal,
-    installed,
-    used,
-    neverUsed: agent.usageSignal ? installed - used : 0,
-    unlocated: agent.unlocated.length,
-    ...(latest
-      ? {
-          preview: {
-            name: latest.name,
-            ...(latest.description ? { description: latest.description } : {}),
-          },
-        }
-      : {}),
   };
 }
 
@@ -334,49 +107,17 @@ export function buildSkillsResponse(
   usage: SkillUsageIndex,
   projectData?: ProjectSkillData,
 ): SkillsResponse {
-  const byRealPath = agentsByRealPath(collected);
-  const entriesById = new Map(collected.map((c) => [c.connectorId, c.entries]));
-
-  const byConnector = new Map<string, AgentSkills>();
-  const overviews: SkillsConnectorOverview[] = [];
-  for (const info of connectorInfos) {
-    const agent = buildAgentSkills(
-      info,
-      entriesById.get(info.id) ?? [],
-      byRealPath,
-      usage,
-      projectData,
-      collected,
-    );
-    byConnector.set(info.id, agent);
-    overviews.push(toOverview(info, agent));
-  }
-
-  const rank = (o: SkillsConnectorOverview) =>
-    o.supported && o.installed > 0 ? 0 : o.supported ? 1 : 2;
-  overviews.sort((a, b) => rank(a) - rank(b) || a.label.localeCompare(b.label));
-
-  const agents = overviews
-    .filter((o) => o.supported)
-    .map((o) => byConnector.get(o.connectorId))
-    .filter((a): a is AgentSkills => a !== undefined);
-
-  return { connectors: overviews, agents, securityChecks: false };
+  const inventory = buildInventory(SKILLS, connectorInfos, collected, usage, projectData);
+  return {
+    connectors: inventory.map(({ overview, agent }) => ({ ...overview, ...latestSkill(agent) })),
+    agents: inventory.filter((i) => i.overview.supported).map((i) => toAgentSkills(i.agent)),
+    securityChecks: false,
+  };
 }
 
 export async function collectSkills(): Promise<SkillsResponse> {
   const collected = collectInstalledSkills();
   const usage = await loadSkillUsage(skillNameAliases(collected));
-  const infos = detectedConnectors(
-    collected
-      .filter((c) => c.entries.some((e) => e.origin !== 'shared'))
-      .map((c) => c.connectorId),
-  ).map((c): SkillsConnectorInfo => ({ id: c.id, label: c.label, supported: Boolean(c.skills) }));
-  const detected = new Set(infos.map((i) => i.id));
-  const projectData: ProjectSkillData = {
-    collected: collectProjectSkills(await localProjects(), detected),
-    usage: await loadProjectUsage('skill_names'),
-    detected,
-  };
+  const { infos, projectData } = await collectInventory(SKILLS, collected);
   return buildSkillsResponse(infos, collected, usage, projectData);
 }
