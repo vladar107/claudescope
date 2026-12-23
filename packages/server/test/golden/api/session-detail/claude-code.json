@@ -1,0 +1,658 @@
+{
+  "all": {
+    "body": {
+      "meta": {
+        "compactionCount": 1,
+        "connectorId": "claude-code",
+        "contextTokens": 5000,
+        "contextWindow": 200000,
+        "endedAt": "2026-07-06T09:01:36.000Z",
+        "gitBranch": "feat/login",
+        "hasSidechain": true,
+        "id": "cc-main",
+        "machineId": "10000000-0000-4000-8000-000000000001",
+        "machineName": "golden-desk",
+        "messageCount": 20,
+        "models": [
+          "<synthetic>",
+          "claude-haiku-4-5-20251001",
+          "claude-opus-4-8"
+        ],
+        "prUrl": "https://github.com/acme/app/pull/42",
+        "projectDisplayName": "acme",
+        "projectId": "golden-acme-2874b7a7",
+        "providers": [],
+        "sizeBytes": 12219,
+        "startedAt": "2026-07-06T09:00:00.000Z",
+        "surface": "cli",
+        "title": "Add a login form",
+        "toolCallCount": 13,
+        "totalCostUsd": 0.049705,
+        "totalTokens": 21165
+      },
+      "resume": {
+        "cwd": "/golden/acme",
+        "forkCommand": "cd /golden/acme && claude --resume cc-main --fork-session",
+        "resumeCommand": "cd /golden/acme && claude --resume cc-main"
+      },
+      "subagents": [
+        {
+          "agentId": "aaa1",
+          "agentType": "Explore",
+          "description": "Explore the auth code",
+          "messageCount": 3,
+          "spawnUuid": "cc-a5",
+          "thread": [
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "Explore the auth code and report.",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "parentUuid": null,
+              "role": "user",
+              "timestamp": "2026-07-06T09:00:31.000Z",
+              "uuid": "cs-u1"
+            },
+            {
+              "blocks": [
+                {
+                  "id": "cs-t1",
+                  "input": {
+                    "pattern": "auth"
+                  },
+                  "kind": "tool",
+                  "name": "Grep",
+                  "result": {
+                    "content": [
+                      {
+                        "text": "auth.ts:1",
+                        "type": "text"
+                      }
+                    ],
+                    "isError": false
+                  }
+                },
+                {
+                  "id": "cs-t2",
+                  "input": {
+                    "description": "Read one file",
+                    "prompt": "Read auth.ts.",
+                    "subagent_type": "reader"
+                  },
+                  "kind": "tool",
+                  "name": "Agent",
+                  "result": {
+                    "content": [
+                      {
+                        "text": "It exports login().",
+                        "type": "text"
+                      }
+                    ],
+                    "isError": false
+                  }
+                }
+              ],
+              "isSidechain": true,
+              "model": "claude-haiku-4-5-20251001",
+              "parentUuid": "cs-u1",
+              "role": "assistant",
+              "timestamp": "2026-07-06T09:00:34.000Z",
+              "usage": {
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 300
+                },
+                "cache_creation_input_tokens": 300,
+                "cache_read_input_tokens": 100,
+                "input_tokens": 800,
+                "output_tokens": 50,
+                "service_tier": "standard"
+              },
+              "uuid": "cs-a1"
+            },
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "The auth code lives in auth.ts.",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "model": "claude-haiku-4-5-20251001",
+              "parentUuid": "cs-u2",
+              "role": "assistant",
+              "timestamp": "2026-07-06T09:00:55.000Z",
+              "usage": {
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 1200,
+                "input_tokens": 50,
+                "output_tokens": 25,
+                "service_tier": "standard"
+              },
+              "uuid": "cs-a2"
+            }
+          ],
+          "toolCallCount": 2,
+          "toolUseId": "cc-t9",
+          "totalTokens": 2525
+        },
+        {
+          "agentId": "bbb2",
+          "agentType": "reader",
+          "description": "Read one file",
+          "messageCount": 2,
+          "parentAgentId": "aaa1",
+          "spawnUuid": "cs-a1",
+          "thread": [
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "Read auth.ts.",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "parentUuid": null,
+              "role": "user",
+              "timestamp": "2026-07-06T09:00:35.000Z",
+              "uuid": "cn-u1"
+            },
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "It exports login().",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "model": "claude-haiku-4-5-20251001",
+              "parentUuid": "cn-u1",
+              "role": "assistant",
+              "timestamp": "2026-07-06T09:00:40.000Z",
+              "usage": {
+                "cache_creation": {
+                  "ephemeral_1h_input_tokens": 0,
+                  "ephemeral_5m_input_tokens": 0
+                },
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "input_tokens": 300,
+                "output_tokens": 10,
+                "service_tier": "standard"
+              },
+              "uuid": "cn-a1"
+            }
+          ],
+          "toolCallCount": 0,
+          "toolUseId": "cs-t2",
+          "totalTokens": 310
+        }
+      ],
+      "thread": [
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "add a login form\n\nand run the tests",
+              "type": "text"
+            },
+            {
+              "attachment": {
+                "source": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                  "media_type": "image/png",
+                  "type": "base64"
+                },
+                "type": "image"
+              },
+              "kind": "attachment"
+            }
+          ],
+          "isSidechain": false,
+          "parentUuid": null,
+          "role": "user",
+          "timestamp": "2026-07-06T09:00:00.000Z",
+          "uuid": "cc-u1"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "thinking",
+              "thinking": "plan the form first",
+              "type": "thinking"
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-opus-4-8",
+          "parentUuid": "cc-u1",
+          "role": "assistant",
+          "timestamp": "2026-07-06T09:00:05.000Z",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 600,
+              "ephemeral_5m_input_tokens": 300
+            },
+            "cache_creation_input_tokens": 900,
+            "cache_read_input_tokens": 2000,
+            "input_tokens": 100,
+            "output_tokens": 40,
+            "service_tier": "standard"
+          },
+          "uuid": "cc-a1"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "I will read the code.",
+              "type": "text"
+            },
+            {
+              "id": "cc-t1",
+              "input": {
+                "file_path": "/golden/acme/app.ts"
+              },
+              "kind": "tool",
+              "name": "Read",
+              "result": {
+                "content": [
+                  {
+                    "text": "const app = 1;",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "cc-t2",
+              "input": {
+                "command": "npx vitest run"
+              },
+              "kind": "tool",
+              "name": "Bash",
+              "result": {
+                "content": [
+                  {
+                    "text": "Exit code 1\nsh: vitest: command not found",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-opus-4-8",
+          "parentUuid": "cc-a1",
+          "role": "assistant",
+          "timestamp": "2026-07-06T09:00:06.000Z",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 600,
+              "ephemeral_5m_input_tokens": 300
+            },
+            "cache_creation_input_tokens": 900,
+            "cache_read_input_tokens": 2000,
+            "input_tokens": 100,
+            "output_tokens": 40,
+            "service_tier": "standard"
+          },
+          "uuid": "cc-a2"
+        },
+        {
+          "blocks": [
+            {
+              "id": "cc-t3",
+              "input": {
+                "skill": "now"
+              },
+              "kind": "tool",
+              "name": "Skill",
+              "result": {
+                "content": [
+                  {
+                    "text": "Launching skill: now",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "cc-t4",
+              "input": {
+                "skill": "pl:review"
+              },
+              "kind": "tool",
+              "name": "Skill",
+              "result": {
+                "content": [
+                  {
+                    "text": "Launching skill: pl:review",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "cc-t5",
+              "input": {
+                "q": "login"
+              },
+              "kind": "tool",
+              "name": "mcp__docs__search",
+              "result": {
+                "content": [
+                  {
+                    "text": "found",
+                    "type": "text"
+                  },
+                  {
+                    "text": "two docs",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-opus-4-8",
+          "parentUuid": "cc-u2",
+          "role": "assistant",
+          "timestamp": "2026-07-06T09:00:12.000Z",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 120
+            },
+            "cache_creation_input_tokens": 120,
+            "cache_read_input_tokens": 3000,
+            "input_tokens": 10,
+            "output_tokens": 30,
+            "service_tier": "standard"
+          },
+          "uuid": "cc-a3"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "Writing the form.",
+              "type": "text"
+            },
+            {
+              "id": "cc-t6",
+              "input": {
+                "content": "one\ntwo\nthree\n",
+                "file_path": "/golden/acme/login.ts"
+              },
+              "kind": "tool",
+              "name": "Write",
+              "result": {
+                "content": [
+                  {
+                    "text": "File created",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "cc-t7",
+              "input": {
+                "file_path": "/golden/acme/app.ts",
+                "new_string": "const app = 2;\nconst login = true;",
+                "old_string": "const app = 1;"
+              },
+              "kind": "tool",
+              "name": "Edit",
+              "result": {
+                "content": [
+                  {
+                    "text": "Updated",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "cc-t8",
+              "input": {
+                "edits": [
+                  {
+                    "new_string": "b",
+                    "old_string": "a"
+                  },
+                  {
+                    "new_string": "e",
+                    "old_string": "c\nd"
+                  }
+                ],
+                "file_path": "/golden/acme/README.md"
+              },
+              "kind": "tool",
+              "name": "MultiEdit",
+              "result": {
+                "content": [
+                  {
+                    "text": "Updated",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-opus-4-8",
+          "parentUuid": "cc-u3",
+          "role": "assistant",
+          "timestamp": "2026-07-06T09:00:20.000Z",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 200
+            },
+            "cache_creation_input_tokens": 200,
+            "cache_read_input_tokens": 3100,
+            "input_tokens": 20,
+            "output_tokens": 400,
+            "service_tier": "standard",
+            "speed": "fast"
+          },
+          "uuid": "cc-a4"
+        },
+        {
+          "blocks": [
+            {
+              "id": "cc-t9",
+              "input": {
+                "description": "Explore the auth code",
+                "prompt": "Explore the auth code and report.",
+                "subagent_type": "Explore"
+              },
+              "kind": "tool",
+              "name": "Agent",
+              "result": {
+                "content": [
+                  {
+                    "text": "The auth code lives in auth.ts.",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "cc-t10",
+              "input": {
+                "description": "Two names",
+                "prompt": "A name with a comma.",
+                "subagent_type": "left,right"
+              },
+              "kind": "tool",
+              "name": "Agent",
+              "result": {
+                "content": [
+                  {
+                    "text": "done",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "cc-t11",
+              "input": {
+                "skill": "one,two"
+              },
+              "kind": "tool",
+              "name": "Skill",
+              "result": {
+                "content": [
+                  {
+                    "text": "unknown skill",
+                    "type": "text"
+                  },
+                  {
+                    "type": "image"
+                  },
+                  {
+                    "text": "one,two",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-opus-4-8",
+          "parentUuid": "cc-u4",
+          "role": "assistant",
+          "timestamp": "2026-07-06T09:00:30.000Z",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 3300,
+            "input_tokens": 30,
+            "output_tokens": 60,
+            "service_tier": "standard"
+          },
+          "uuid": "cc-a5"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "This session is being continued from a previous conversation.",
+              "type": "text"
+            }
+          ],
+          "compaction": {
+            "isSummaryTurn": true,
+            "postTokens": 4200,
+            "preTokens": 155000,
+            "trigger": "auto"
+          },
+          "isSidechain": false,
+          "parentUuid": "cc-u5",
+          "role": "user",
+          "timestamp": "2026-07-06T09:01:21.000Z",
+          "uuid": "cc-u6"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "now ship it",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "parentUuid": "cc-u6",
+          "role": "user",
+          "timestamp": "2026-07-06T09:01:30.000Z",
+          "uuid": "cc-u7"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "Shipped the login form.",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-haiku-4-5-20251001",
+          "parentUuid": "cc-u7",
+          "role": "assistant",
+          "timestamp": "2026-07-06T09:01:35.000Z",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "input_tokens": 5000,
+            "output_tokens": 20,
+            "service_tier": "standard"
+          },
+          "uuid": "cc-a6"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "API Error: overloaded",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "model": "<synthetic>",
+          "parentUuid": "cc-a6",
+          "role": "assistant",
+          "timestamp": "2026-07-06T09:01:36.000Z",
+          "usage": {
+            "cache_creation": {
+              "ephemeral_1h_input_tokens": 0,
+              "ephemeral_5m_input_tokens": 0
+            },
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "input_tokens": 0,
+            "output_tokens": 0,
+            "service_tier": "standard"
+          },
+          "uuid": "cc-a7"
+        }
+      ]
+    },
+    "request": {
+      "path": "/api/sessions/cc-main",
+      "query": {}
+    },
+    "status": 200
+  }
+}

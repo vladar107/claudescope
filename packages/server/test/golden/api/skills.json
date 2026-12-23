@@ -1,0 +1,926 @@
+{
+  "all": {
+    "body": {
+      "agents": [
+        {
+          "connectorId": "antigravity",
+          "label": "Antigravity",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "codex",
+                    "copilot",
+                    "freehand",
+                    "grok",
+                    "junie",
+                    "opencode",
+                    "pi"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "The native-skill skill",
+              "name": "native-skill",
+              "origin": "plugin",
+              "plugin": {
+                "name": "native",
+                "version": "1.0.0"
+              },
+              "sourcePath": "~/.gemini/config/plugins/native/skills/native-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": []
+            },
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.gemini/config/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-17T09:00:01.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "The shared-skill skill",
+              "name": "shared-skill",
+              "origin": "shared",
+              "sourcePath": "~/.agents/skills/shared-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "codex",
+                "copilot",
+                "grok",
+                "junie",
+                "opencode",
+                "pi"
+              ]
+            }
+          ],
+          "unlocated": [],
+          "usageNote": "Counted as calls that view a skill's SKILL.md path — how Antigravity loads a skill. Re-reading or editing the file from a shell counts too.",
+          "usageSignal": true
+        },
+        {
+          "connectorId": "claude-code",
+          "label": "Claude Code",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-claude skill",
+                  "name": "atlas-claude",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.claude/skills/atlas-claude",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "copilot",
+                    "grok",
+                    "opencode"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "Installed long ago and never used",
+              "name": "dusty",
+              "origin": "user",
+              "sourcePath": "~/.claude/skills/dusty",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "opencode"
+              ]
+            },
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.claude/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-06T09:00:12.000Z",
+                "sessions": 1
+              },
+              "visibleTo": [
+                "opencode"
+              ]
+            },
+            {
+              "description": "The review skill",
+              "name": "off:review",
+              "origin": "plugin",
+              "plugin": {
+                "marketplace": "market",
+                "name": "off",
+                "version": "1.0.0"
+              },
+              "sourcePath": "~/.claude/plugins/cache/market/off/1.0.0/skills/review",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": []
+            },
+            {
+              "description": "Ship it",
+              "name": "off:ship",
+              "origin": "plugin",
+              "plugin": {
+                "marketplace": "market",
+                "name": "off",
+                "version": "1.0.0"
+              },
+              "sourcePath": "~/.claude/plugins/cache/market/off/1.0.0/commands/ship.md",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": []
+            },
+            {
+              "description": "The review skill",
+              "name": "pl:review",
+              "origin": "plugin",
+              "plugin": {
+                "marketplace": "market",
+                "name": "pl",
+                "version": "1.0.0"
+              },
+              "sourcePath": "~/.claude/plugins/cache/market/pl/1.0.0/skills/review",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-06T09:00:12.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "Ship it",
+              "name": "pl:ship",
+              "origin": "plugin",
+              "plugin": {
+                "marketplace": "market",
+                "name": "pl",
+                "version": "1.0.0"
+              },
+              "sourcePath": "~/.claude/plugins/cache/market/pl/1.0.0/commands/ship.md",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": []
+            }
+          ],
+          "unlocated": [
+            {
+              "name": "one",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-06T09:00:30.000Z",
+                "sessions": 1
+              }
+            },
+            {
+              "name": "two",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-06T09:00:30.000Z",
+                "sessions": 1
+              }
+            }
+          ],
+          "usageSignal": true
+        },
+        {
+          "connectorId": "codex",
+          "label": "Codex",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "antigravity",
+                    "copilot",
+                    "freehand",
+                    "grok",
+                    "junie",
+                    "opencode",
+                    "pi"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "The builtin skill",
+              "name": "builtin",
+              "origin": "system",
+              "sourcePath": "~/.codex/skills/.system/builtin",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": []
+            },
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.codex/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-08T10:00:05.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "The review skill",
+              "name": "pl:review",
+              "origin": "plugin",
+              "plugin": {
+                "marketplace": "market",
+                "name": "pl",
+                "version": "1.0.0"
+              },
+              "sourcePath": "~/.codex/plugins/cache/market/pl/1.0.0/skills/review",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": []
+            },
+            {
+              "description": "Ship it",
+              "name": "pl:ship",
+              "origin": "plugin",
+              "plugin": {
+                "marketplace": "market",
+                "name": "pl",
+                "version": "1.0.0"
+              },
+              "sourcePath": "~/.codex/plugins/cache/market/pl/1.0.0/commands/ship.md",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": []
+            },
+            {
+              "description": "The shared-skill skill",
+              "name": "shared-skill",
+              "origin": "shared",
+              "sourcePath": "~/.agents/skills/shared-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "antigravity",
+                "copilot",
+                "grok",
+                "junie",
+                "opencode",
+                "pi"
+              ]
+            }
+          ],
+          "unlocated": [],
+          "usageNote": "Counted as calls that read a skill's SKILL.md path — how Codex loads a skill. Re-reading or editing the file from a shell counts too.",
+          "usageSignal": true
+        },
+        {
+          "connectorId": "freehand",
+          "label": "FreeHand",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-freehand skill",
+                  "name": "atlas-freehand",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.freehand/skills/atlas-freehand",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": []
+                },
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "antigravity",
+                    "codex",
+                    "copilot",
+                    "grok",
+                    "junie",
+                    "opencode",
+                    "pi"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.freehand/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-22T10:00:03.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            }
+          ],
+          "unlocated": [],
+          "usageNote": "Counted as calls that read a skill's SKILL.md path — how FreeHand loads a skill. Re-reading or editing the file from a shell counts too.",
+          "usageSignal": true
+        },
+        {
+          "connectorId": "copilot",
+          "label": "GitHub Copilot CLI",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-claude skill",
+                  "name": "atlas-claude",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.claude/skills/atlas-claude",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "claude-code",
+                    "grok",
+                    "opencode"
+                  ]
+                },
+                {
+                  "description": "The atlas-github skill",
+                  "name": "atlas-github",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.github/skills/atlas-github",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": []
+                },
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "antigravity",
+                    "codex",
+                    "freehand",
+                    "grok",
+                    "junie",
+                    "opencode",
+                    "pi"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.copilot/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-13T08:00:03.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "The shared-skill skill",
+              "name": "shared-skill",
+              "origin": "shared",
+              "sourcePath": "~/.agents/skills/shared-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "antigravity",
+                "codex",
+                "grok",
+                "junie",
+                "opencode",
+                "pi"
+              ]
+            }
+          ],
+          "unlocated": [],
+          "usageNote": "Counted as calls that view a skill's SKILL.md path — how Copilot loads a skill. Re-reading or editing the file from a shell counts too.",
+          "usageSignal": true
+        },
+        {
+          "connectorId": "grok",
+          "label": "Grok CLI",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-claude skill",
+                  "name": "atlas-claude",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.claude/skills/atlas-claude",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "claude-code",
+                    "copilot",
+                    "opencode"
+                  ]
+                },
+                {
+                  "description": "The atlas-grok skill",
+                  "name": "atlas-grok",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.grok/skills/atlas-grok",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": []
+                },
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "antigravity",
+                    "codex",
+                    "copilot",
+                    "freehand",
+                    "junie",
+                    "opencode",
+                    "pi"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.grok/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-20T18:00:05.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "The shared-skill skill",
+              "name": "shared-skill",
+              "origin": "shared",
+              "sourcePath": "~/.agents/skills/shared-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "antigravity",
+                "codex",
+                "copilot",
+                "junie",
+                "opencode",
+                "pi"
+              ]
+            }
+          ],
+          "unlocated": [],
+          "usageSignal": true
+        },
+        {
+          "connectorId": "junie",
+          "label": "Junie",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-junie skill",
+                  "name": "atlas-junie",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.junie/skills/atlas-junie",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": []
+                },
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "antigravity",
+                    "codex",
+                    "copilot",
+                    "freehand",
+                    "grok",
+                    "opencode",
+                    "pi"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.junie/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-09T14:00:02.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "The shared-skill skill",
+              "name": "shared-skill",
+              "origin": "shared",
+              "sourcePath": "~/.agents/skills/shared-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "antigravity",
+                "codex",
+                "copilot",
+                "grok",
+                "opencode",
+                "pi"
+              ]
+            }
+          ],
+          "unlocated": [],
+          "usageSignal": true
+        },
+        {
+          "connectorId": "opencode",
+          "label": "opencode",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-claude skill",
+                  "name": "atlas-claude",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.claude/skills/atlas-claude",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "claude-code",
+                    "copilot",
+                    "grok"
+                  ]
+                },
+                {
+                  "description": "The atlas-opencode skill",
+                  "name": "atlas-opencode",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.opencode/skills/atlas-opencode",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": []
+                },
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "usage": {
+                    "calls": 1,
+                    "lastUsedAt": "2026-07-16T07:30:05.000Z",
+                    "sessions": 1
+                  },
+                  "visibleTo": [
+                    "antigravity",
+                    "codex",
+                    "copilot",
+                    "freehand",
+                    "grok",
+                    "junie",
+                    "pi"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "Installed long ago and never used",
+              "name": "dusty",
+              "origin": "shared",
+              "sourcePath": "~/.claude/skills/dusty",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "claude-code"
+              ]
+            },
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.config/opencode/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-11T16:00:04.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "shared",
+              "sourcePath": "~/.claude/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-11T16:00:04.000Z",
+                "sessions": 1
+              },
+              "visibleTo": [
+                "claude-code"
+              ]
+            },
+            {
+              "description": "The shared-skill skill",
+              "name": "shared-skill",
+              "origin": "shared",
+              "sourcePath": "~/.agents/skills/shared-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "antigravity",
+                "codex",
+                "copilot",
+                "grok",
+                "junie",
+                "pi"
+              ]
+            }
+          ],
+          "unlocated": [],
+          "usageSignal": true
+        },
+        {
+          "connectorId": "pi",
+          "label": "pi",
+          "projects": [
+            {
+              "project": {
+                "cwd": "~/src/atlas",
+                "displayName": "atlas",
+                "id": "<id of ~/src/atlas>"
+              },
+              "skills": [
+                {
+                  "description": "The atlas-pi skill",
+                  "name": "atlas-pi",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.pi/skills/atlas-pi",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": []
+                },
+                {
+                  "description": "The atlas-skill skill",
+                  "name": "atlas-skill",
+                  "origin": "project",
+                  "sourcePath": "~/src/atlas/.agents/skills/atlas-skill",
+                  "updatedAt": "2026-06-20T12:00:00.000Z",
+                  "visibleTo": [
+                    "antigravity",
+                    "codex",
+                    "copilot",
+                    "freehand",
+                    "grok",
+                    "junie",
+                    "opencode"
+                  ]
+                }
+              ]
+            }
+          ],
+          "skills": [
+            {
+              "description": "The now skill",
+              "name": "now",
+              "origin": "user",
+              "sourcePath": "~/.pi/agent/skills/now",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "usage": {
+                "calls": 1,
+                "lastUsedAt": "2026-07-10T11:00:03.000Z",
+                "sessions": 1
+              },
+              "visibleTo": []
+            },
+            {
+              "description": "The shared-skill skill",
+              "name": "shared-skill",
+              "origin": "shared",
+              "sourcePath": "~/.agents/skills/shared-skill",
+              "updatedAt": "2026-06-20T12:00:00.000Z",
+              "visibleTo": [
+                "antigravity",
+                "codex",
+                "copilot",
+                "grok",
+                "junie",
+                "opencode"
+              ]
+            }
+          ],
+          "unlocated": [],
+          "usageNote": "Counted as calls that read a skill's SKILL.md path — how pi loads a skill. Re-reading or editing the file from a shell counts too. Single-file skills (skills/<name>.md) are not counted.",
+          "usageSignal": true
+        }
+      ],
+      "connectors": [
+        {
+          "connectorId": "antigravity",
+          "installed": 4,
+          "label": "Antigravity",
+          "neverUsed": 3,
+          "preview": {
+            "description": "The atlas-skill skill",
+            "name": "atlas-skill"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 1
+        },
+        {
+          "connectorId": "claude-code",
+          "installed": 7,
+          "label": "Claude Code",
+          "neverUsed": 5,
+          "preview": {
+            "description": "The atlas-claude skill",
+            "name": "atlas-claude"
+          },
+          "supported": true,
+          "unlocated": 2,
+          "usageSignal": true,
+          "used": 2
+        },
+        {
+          "connectorId": "codex",
+          "installed": 6,
+          "label": "Codex",
+          "neverUsed": 5,
+          "preview": {
+            "description": "The atlas-skill skill",
+            "name": "atlas-skill"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 1
+        },
+        {
+          "connectorId": "freehand",
+          "installed": 3,
+          "label": "FreeHand",
+          "neverUsed": 2,
+          "preview": {
+            "description": "The atlas-freehand skill",
+            "name": "atlas-freehand"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 1
+        },
+        {
+          "connectorId": "copilot",
+          "installed": 5,
+          "label": "GitHub Copilot CLI",
+          "neverUsed": 4,
+          "preview": {
+            "description": "The atlas-claude skill",
+            "name": "atlas-claude"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 1
+        },
+        {
+          "connectorId": "grok",
+          "installed": 5,
+          "label": "Grok CLI",
+          "neverUsed": 4,
+          "preview": {
+            "description": "The atlas-claude skill",
+            "name": "atlas-claude"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 1
+        },
+        {
+          "connectorId": "junie",
+          "installed": 4,
+          "label": "Junie",
+          "neverUsed": 3,
+          "preview": {
+            "description": "The atlas-junie skill",
+            "name": "atlas-junie"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 1
+        },
+        {
+          "connectorId": "opencode",
+          "installed": 7,
+          "label": "opencode",
+          "neverUsed": 4,
+          "preview": {
+            "description": "The atlas-claude skill",
+            "name": "atlas-claude"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 3
+        },
+        {
+          "connectorId": "pi",
+          "installed": 4,
+          "label": "pi",
+          "neverUsed": 3,
+          "preview": {
+            "description": "The atlas-pi skill",
+            "name": "atlas-pi"
+          },
+          "supported": true,
+          "unlocated": 0,
+          "usageSignal": true,
+          "used": 1
+        }
+      ],
+      "securityChecks": false
+    },
+    "request": {
+      "path": "/api/skills",
+      "query": {}
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "all": {
+    "body": [
+      {
+        "id": "10000000-0000-4000-8000-000000000001",
+        "isLocal": true,
+        "name": "golden-desk"
+      },
+      {
+        "id": "20000000-0000-4000-8000-000000000002",
+        "isLocal": false,
+        "name": "laptop"
+      }
+    ],
+    "request": {
+      "path": "/api/machines",
+      "query": {}
+    },
+    "status": 200
+  }
+}

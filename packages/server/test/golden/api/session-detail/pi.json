@@ -1,0 +1,447 @@
+{
+  "all": {
+    "body": {
+      "meta": {
+        "compactionCount": 1,
+        "connectorId": "pi",
+        "contextTokens": 900,
+        "endedAt": "2026-07-10T11:00:58.000Z",
+        "hasLocalProvider": true,
+        "hasSidechain": true,
+        "id": "pi-main",
+        "machineId": "10000000-0000-4000-8000-000000000001",
+        "machineName": "golden-desk",
+        "messageCount": 15,
+        "models": [
+          "gpt-5.4-mini"
+        ],
+        "projectDisplayName": "acme",
+        "projectId": "golden-acme-2874b7a7",
+        "providers": [
+          "ollama",
+          "openai-codex"
+        ],
+        "sizeBytes": 6046,
+        "startedAt": "2026-07-10T11:00:01.000Z",
+        "title": "tune the parser",
+        "titleDerived": true,
+        "toolCallCount": 9,
+        "totalCostUsd": 0.0022875,
+        "totalTokens": 5015
+      },
+      "resume": {
+        "cwd": "/golden/acme",
+        "forkCommand": "cd /golden/acme && pi --fork pi-main",
+        "resumeCommand": "cd /golden/acme && pi --session pi-main"
+      },
+      "subagents": [
+        {
+          "agentId": "pi-child",
+          "agentType": "scout",
+          "description": "Map the caves.",
+          "messageCount": 3,
+          "spawnUuid": "pi-main-5",
+          "thread": [
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "Map the caves.\nThen report.",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "parentUuid": null,
+              "role": "user",
+              "timestamp": "2026-07-10T11:00:14.000Z",
+              "uuid": "pi-child-0"
+            },
+            {
+              "blocks": [
+                {
+                  "id": "q1",
+                  "input": {
+                    "description": "Dig.",
+                    "prompt": "Dig.",
+                    "subagent_type": "digger"
+                  },
+                  "kind": "tool",
+                  "name": "Task",
+                  "result": {
+                    "content": [
+                      {
+                        "text": "Dug.",
+                        "type": "text"
+                      }
+                    ],
+                    "isError": false
+                  }
+                }
+              ],
+              "isSidechain": true,
+              "model": "gpt-5.4-mini",
+              "parentUuid": "pi-child-0",
+              "role": "assistant",
+              "timestamp": "2026-07-10T11:00:15.000Z",
+              "usage": {
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "input_tokens": 200,
+                "output_tokens": 20
+              },
+              "uuid": "pi-child-1"
+            },
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "One cave.",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "model": "gpt-5.4-mini",
+              "parentUuid": "pi-child-2",
+              "role": "assistant",
+              "timestamp": "2026-07-10T11:00:24.000Z",
+              "usage": {
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 200,
+                "input_tokens": 50,
+                "output_tokens": 10
+              },
+              "uuid": "pi-child-3"
+            }
+          ],
+          "toolCallCount": 1,
+          "toolUseId": "p5",
+          "totalTokens": 480
+        },
+        {
+          "agentId": "pi-grandchild",
+          "agentType": "digger",
+          "description": "Dig.",
+          "messageCount": 2,
+          "parentAgentId": "pi-child",
+          "spawnUuid": "pi-child-1",
+          "thread": [
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "Dig.",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "parentUuid": null,
+              "role": "user",
+              "timestamp": "2026-07-10T11:00:17.000Z",
+              "uuid": "pi-grandchild-0"
+            },
+            {
+              "blocks": [
+                {
+                  "kind": "text",
+                  "text": "Dug.",
+                  "type": "text"
+                }
+              ],
+              "isSidechain": true,
+              "model": "gpt-5.4-mini",
+              "parentUuid": "pi-grandchild-0",
+              "role": "assistant",
+              "timestamp": "2026-07-10T11:00:18.000Z",
+              "usage": {
+                "cache_creation_input_tokens": 0,
+                "cache_read_input_tokens": 0,
+                "input_tokens": 30,
+                "output_tokens": 5
+              },
+              "uuid": "pi-grandchild-1"
+            }
+          ],
+          "toolCallCount": 0,
+          "toolUseId": "q1",
+          "totalTokens": 35
+        }
+      ],
+      "thread": [
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "tune the parser",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "parentUuid": null,
+          "role": "user",
+          "timestamp": "2026-07-10T11:00:01.000Z",
+          "uuid": "pi-main-0"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "thinking",
+              "thinking": "read the skill, then try a build",
+              "type": "thinking"
+            },
+            {
+              "kind": "text",
+              "text": "Trying a build.",
+              "type": "text"
+            },
+            {
+              "id": "p1",
+              "input": {
+                "file_path": "/root/.pi/agent/skills/now/SKILL.md"
+              },
+              "kind": "tool",
+              "name": "Read",
+              "result": {
+                "content": [
+                  {
+                    "text": "# now",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "p2",
+              "input": {
+                "command": "npm run build",
+                "description": ""
+              },
+              "kind": "tool",
+              "name": "Bash",
+              "result": {
+                "content": [
+                  {
+                    "text": "sh: tsc: command not found",
+                    "type": "text"
+                  }
+                ],
+                "isError": true
+              }
+            }
+          ],
+          "isSidechain": false,
+          "model": "gpt-5.4-mini",
+          "parentUuid": "pi-main-0",
+          "role": "assistant",
+          "timestamp": "2026-07-10T11:00:03.000Z",
+          "usage": {
+            "cache_creation_input_tokens": 40,
+            "cache_read_input_tokens": 300,
+            "input_tokens": 700,
+            "output_tokens": 60
+          },
+          "uuid": "pi-main-1"
+        },
+        {
+          "blocks": [
+            {
+              "id": "p3",
+              "input": {
+                "edits": [
+                  {
+                    "new_string": "y\nz",
+                    "old_string": "x"
+                  }
+                ],
+                "file_path": "/golden/acme/parser.ts"
+              },
+              "kind": "tool",
+              "name": "MultiEdit",
+              "result": {
+                "content": [
+                  {
+                    "text": "ok",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "p4",
+              "input": {
+                "content": "note\n",
+                "file_path": "/golden/acme/notes.md"
+              },
+              "kind": "tool",
+              "name": "Write",
+              "result": {
+                "content": [
+                  {
+                    "text": "ok",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            }
+          ],
+          "isSidechain": false,
+          "model": "gpt-5.4-mini",
+          "parentUuid": "pi-main-2",
+          "role": "assistant",
+          "timestamp": "2026-07-10T11:00:08.000Z",
+          "usage": {
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 1000,
+            "input_tokens": 100,
+            "output_tokens": 80
+          },
+          "uuid": "pi-main-3"
+        },
+        {
+          "blocks": [
+            {
+              "id": "p5",
+              "input": {
+                "description": "Map the caves.",
+                "prompt": "Map the caves.\nThen report.",
+                "subagent_type": "scout"
+              },
+              "kind": "tool",
+              "name": "Task",
+              "result": {
+                "content": [
+                  {
+                    "text": "One cave.",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "p6",
+              "input": {
+                "tasks": [
+                  {
+                    "agent": "left",
+                    "task": "a"
+                  },
+                  {
+                    "agent": "right",
+                    "task": "b"
+                  }
+                ]
+              },
+              "kind": "tool",
+              "name": "subagent",
+              "result": {
+                "content": [
+                  {
+                    "text": "both done",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "p7",
+              "input": {
+                "chain": [
+                  {
+                    "agent": "first",
+                    "task": "a"
+                  },
+                  {
+                    "agent": "has,comma",
+                    "task": "b"
+                  }
+                ]
+              },
+              "kind": "tool",
+              "name": "subagent"
+            },
+            {
+              "id": "p8",
+              "input": {
+                "action": "list"
+              },
+              "kind": "tool",
+              "name": "subagent"
+            }
+          ],
+          "isSidechain": false,
+          "model": "gpt-5.4-mini",
+          "parentUuid": "pi-main-4",
+          "role": "assistant",
+          "timestamp": "2026-07-10T11:00:12.000Z",
+          "usage": {
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 1100,
+            "input_tokens": 120,
+            "output_tokens": 90
+          },
+          "uuid": "pi-main-5"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "and this picture?",
+              "type": "text"
+            },
+            {
+              "attachment": {
+                "source": {
+                  "data": "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==",
+                  "media_type": "image/png",
+                  "type": "base64"
+                },
+                "type": "image"
+              },
+              "kind": "attachment"
+            }
+          ],
+          "compaction": {
+            "postTokens": 900,
+            "preTokens": 42000,
+            "summary": "Parser tuned."
+          },
+          "isSidechain": false,
+          "parentUuid": "pi-main-6",
+          "role": "user",
+          "timestamp": "2026-07-10T11:00:55.000Z",
+          "uuid": "pi-main-8"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "A pixel.",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "model": "gpt-5.4-mini",
+          "parentUuid": "pi-main-8",
+          "role": "assistant",
+          "timestamp": "2026-07-10T11:00:58.000Z",
+          "usage": {
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "input_tokens": 900,
+            "output_tokens": 10
+          },
+          "uuid": "pi-main-9"
+        }
+      ]
+    },
+    "request": {
+      "path": "/api/sessions/pi-main",
+      "query": {}
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,228 @@
+{
+  "machine": {
+    "body": {
+      "rows": [
+        {
+          "connectorId": "claude-code",
+          "errorRate": 0,
+          "interrupts": 0,
+          "interruptsPerSession": 0,
+          "sessions": 3,
+          "toolCalls": 3,
+          "toolErrors": 0
+        }
+      ]
+    },
+    "request": {
+      "path": "/api/analytics/errors",
+      "query": {
+        "from": "2026-07-01",
+        "machine": "20000000-0000-4000-8000-000000000002",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "project": {
+    "body": {
+      "rows": [
+        {
+          "connectorId": "claude-code",
+          "errorRate": 0.518518518519,
+          "interrupts": 3,
+          "interruptsPerSession": 0.3,
+          "sessions": 10,
+          "toolCalls": 27,
+          "toolErrors": 14
+        },
+        {
+          "availabilityNote": "FreeHand counts a command that exited non-zero or timed out. Calls it refused before running (invalid arguments, a hook block) and cancelled commands record no result, so they are not counted.",
+          "connectorId": "freehand",
+          "errorRate": 0.2,
+          "interrupts": 1,
+          "interruptsPerSession": 0.333333333333,
+          "sessions": 3,
+          "toolCalls": 5,
+          "toolErrors": 1
+        },
+        {
+          "connectorId": "codex",
+          "errorRate": 0.333333333333,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 2,
+          "toolCalls": 9,
+          "toolErrors": 3
+        },
+        {
+          "availabilityNote": "Antigravity desktop result records (file views, directory listings, code actions) carry no error signal, so only failures reported by a generic tool result are counted.",
+          "connectorId": "antigravity",
+          "errorRate": 0.333333333333,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 6,
+          "toolErrors": 2
+        },
+        {
+          "availabilityNote": "Copilot counts permission-denied calls as errors.",
+          "connectorId": "copilot",
+          "errorRate": 0.285714285714,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 7,
+          "toolErrors": 2
+        },
+        {
+          "connectorId": "grok",
+          "errorRate": null,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 6,
+          "toolErrors": null
+        },
+        {
+          "availabilityNote": "Junie tool results are plain strings — the format has no error signal.",
+          "connectorId": "junie",
+          "errorRate": null,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 6,
+          "toolErrors": null
+        },
+        {
+          "connectorId": "opencode",
+          "errorRate": 0.181818181818,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 11,
+          "toolErrors": 2
+        },
+        {
+          "connectorId": "pi",
+          "errorRate": 0.111111111111,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 9,
+          "toolErrors": 1
+        }
+      ]
+    },
+    "request": {
+      "path": "/api/analytics/errors",
+      "query": {
+        "from": "2026-07-01",
+        "project": "golden-acme-2874b7a7",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "window": {
+    "body": {
+      "rows": [
+        {
+          "connectorId": "claude-code",
+          "errorRate": 0.594594594595,
+          "interrupts": 5,
+          "interruptsPerSession": 0.3125,
+          "sessions": 16,
+          "toolCalls": 37,
+          "toolErrors": 22
+        },
+        {
+          "connectorId": "codex",
+          "errorRate": 0.4,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 3,
+          "toolCalls": 10,
+          "toolErrors": 4
+        },
+        {
+          "availabilityNote": "FreeHand counts a command that exited non-zero or timed out. Calls it refused before running (invalid arguments, a hook block) and cancelled commands record no result, so they are not counted.",
+          "connectorId": "freehand",
+          "errorRate": 0.2,
+          "interrupts": 1,
+          "interruptsPerSession": 0.333333333333,
+          "sessions": 3,
+          "toolCalls": 5,
+          "toolErrors": 1
+        },
+        {
+          "availabilityNote": "Antigravity desktop result records (file views, directory listings, code actions) carry no error signal, so only failures reported by a generic tool result are counted.",
+          "connectorId": "antigravity",
+          "errorRate": 0.222222222222,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 2,
+          "toolCalls": 9,
+          "toolErrors": 2
+        },
+        {
+          "availabilityNote": "Copilot counts permission-denied calls as errors.",
+          "connectorId": "copilot",
+          "errorRate": 0.444444444444,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 2,
+          "toolCalls": 9,
+          "toolErrors": 4
+        },
+        {
+          "connectorId": "opencode",
+          "errorRate": 0.153846153846,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 2,
+          "toolCalls": 13,
+          "toolErrors": 2
+        },
+        {
+          "connectorId": "grok",
+          "errorRate": null,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 6,
+          "toolErrors": null
+        },
+        {
+          "availabilityNote": "Junie tool results are plain strings — the format has no error signal.",
+          "connectorId": "junie",
+          "errorRate": null,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 6,
+          "toolErrors": null
+        },
+        {
+          "connectorId": "pi",
+          "errorRate": 0.111111111111,
+          "interrupts": null,
+          "interruptsPerSession": null,
+          "sessions": 1,
+          "toolCalls": 9,
+          "toolErrors": 1
+        }
+      ]
+    },
+    "request": {
+      "path": "/api/analytics/errors",
+      "query": {
+        "from": "2026-07-01",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  }
+}

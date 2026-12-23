@@ -1,0 +1,492 @@
+{
+  "another zone": {
+    "body": {
+      "heatmap": [
+        {
+          "count": 3,
+          "dow": 1,
+          "hour": 1
+        },
+        {
+          "count": 7,
+          "dow": 1,
+          "hour": 2
+        },
+        {
+          "count": 3,
+          "dow": 1,
+          "hour": 3
+        },
+        {
+          "count": 2,
+          "dow": 1,
+          "hour": 5
+        },
+        {
+          "count": 4,
+          "dow": 1,
+          "hour": 11
+        },
+        {
+          "count": 3,
+          "dow": 2,
+          "hour": 4
+        },
+        {
+          "count": 2,
+          "dow": 2,
+          "hour": 8
+        },
+        {
+          "count": 2,
+          "dow": 2,
+          "hour": 16
+        },
+        {
+          "count": 20,
+          "dow": 3,
+          "hour": 3
+        },
+        {
+          "count": 4,
+          "dow": 3,
+          "hour": 5
+        },
+        {
+          "count": 1,
+          "dow": 3,
+          "hour": 8
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 0
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 3
+        },
+        {
+          "count": 9,
+          "dow": 4,
+          "hour": 4
+        },
+        {
+          "count": 3,
+          "dow": 4,
+          "hour": 6
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 7
+        },
+        {
+          "count": 7,
+          "dow": 5,
+          "hour": 2
+        },
+        {
+          "count": 2,
+          "dow": 5,
+          "hour": 3
+        },
+        {
+          "count": 7,
+          "dow": 5,
+          "hour": 4
+        },
+        {
+          "count": 8,
+          "dow": 5,
+          "hour": 5
+        },
+        {
+          "count": 3,
+          "dow": 5,
+          "hour": 7
+        },
+        {
+          "count": 4,
+          "dow": 6,
+          "hour": 2
+        },
+        {
+          "count": 2,
+          "dow": 6,
+          "hour": 4
+        },
+        {
+          "count": 9,
+          "dow": 6,
+          "hour": 6
+        },
+        {
+          "count": 3,
+          "dow": 6,
+          "hour": 9
+        },
+        {
+          "count": 4,
+          "dow": 7,
+          "hour": 7
+        }
+      ],
+      "streak": {
+        "current": 0,
+        "lastActiveDay": "2026-07-25",
+        "longest": 13
+      }
+    },
+    "request": {
+      "path": "/api/analytics/activity",
+      "query": {
+        "from": "2026-07-01",
+        "timeZone": "America/Los_Angeles",
+        "to": "2026-07-31",
+        "today": "2026-07-27"
+      }
+    },
+    "status": 200
+  },
+  "legacy offset": {
+    "body": {
+      "heatmap": [
+        {
+          "count": 3,
+          "dow": 1,
+          "hour": 17
+        },
+        {
+          "count": 7,
+          "dow": 1,
+          "hour": 18
+        },
+        {
+          "count": 3,
+          "dow": 1,
+          "hour": 19
+        },
+        {
+          "count": 2,
+          "dow": 1,
+          "hour": 21
+        },
+        {
+          "count": 4,
+          "dow": 2,
+          "hour": 3
+        },
+        {
+          "count": 3,
+          "dow": 2,
+          "hour": 20
+        },
+        {
+          "count": 2,
+          "dow": 3,
+          "hour": 0
+        },
+        {
+          "count": 2,
+          "dow": 3,
+          "hour": 8
+        },
+        {
+          "count": 20,
+          "dow": 3,
+          "hour": 19
+        },
+        {
+          "count": 4,
+          "dow": 3,
+          "hour": 21
+        },
+        {
+          "count": 1,
+          "dow": 4,
+          "hour": 0
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 16
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 19
+        },
+        {
+          "count": 9,
+          "dow": 4,
+          "hour": 20
+        },
+        {
+          "count": 3,
+          "dow": 4,
+          "hour": 22
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 23
+        },
+        {
+          "count": 7,
+          "dow": 5,
+          "hour": 18
+        },
+        {
+          "count": 2,
+          "dow": 5,
+          "hour": 19
+        },
+        {
+          "count": 7,
+          "dow": 5,
+          "hour": 20
+        },
+        {
+          "count": 8,
+          "dow": 5,
+          "hour": 21
+        },
+        {
+          "count": 3,
+          "dow": 5,
+          "hour": 23
+        },
+        {
+          "count": 4,
+          "dow": 6,
+          "hour": 18
+        },
+        {
+          "count": 2,
+          "dow": 6,
+          "hour": 20
+        },
+        {
+          "count": 9,
+          "dow": 6,
+          "hour": 22
+        },
+        {
+          "count": 3,
+          "dow": 7,
+          "hour": 1
+        },
+        {
+          "count": 4,
+          "dow": 7,
+          "hour": 23
+        }
+      ],
+      "streak": {
+        "current": 0,
+        "lastActiveDay": "2026-07-25",
+        "longest": 11
+      }
+    },
+    "request": {
+      "path": "/api/analytics/activity",
+      "query": {
+        "from": "2026-07-01",
+        "to": "2026-07-31",
+        "today": "2026-07-27",
+        "tzOffsetMinutes": 540
+      }
+    },
+    "status": 200
+  },
+  "machine": {
+    "body": {
+      "heatmap": [
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 11
+        },
+        {
+          "count": 2,
+          "dow": 5,
+          "hour": 11
+        },
+        {
+          "count": 2,
+          "dow": 6,
+          "hour": 11
+        }
+      ],
+      "streak": {
+        "current": 0,
+        "lastActiveDay": "2026-07-25",
+        "longest": 3
+      }
+    },
+    "request": {
+      "path": "/api/analytics/activity",
+      "query": {
+        "from": "2026-07-01",
+        "machine": "20000000-0000-4000-8000-000000000002",
+        "timeZone": "UTC",
+        "to": "2026-07-31",
+        "today": "2026-07-27"
+      }
+    },
+    "status": 200
+  },
+  "window": {
+    "body": {
+      "heatmap": [
+        {
+          "count": 3,
+          "dow": 1,
+          "hour": 8
+        },
+        {
+          "count": 7,
+          "dow": 1,
+          "hour": 9
+        },
+        {
+          "count": 3,
+          "dow": 1,
+          "hour": 10
+        },
+        {
+          "count": 2,
+          "dow": 1,
+          "hour": 12
+        },
+        {
+          "count": 4,
+          "dow": 1,
+          "hour": 18
+        },
+        {
+          "count": 3,
+          "dow": 2,
+          "hour": 11
+        },
+        {
+          "count": 2,
+          "dow": 2,
+          "hour": 15
+        },
+        {
+          "count": 2,
+          "dow": 2,
+          "hour": 23
+        },
+        {
+          "count": 20,
+          "dow": 3,
+          "hour": 10
+        },
+        {
+          "count": 4,
+          "dow": 3,
+          "hour": 12
+        },
+        {
+          "count": 1,
+          "dow": 3,
+          "hour": 15
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 7
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 10
+        },
+        {
+          "count": 9,
+          "dow": 4,
+          "hour": 11
+        },
+        {
+          "count": 3,
+          "dow": 4,
+          "hour": 13
+        },
+        {
+          "count": 2,
+          "dow": 4,
+          "hour": 14
+        },
+        {
+          "count": 7,
+          "dow": 5,
+          "hour": 9
+        },
+        {
+          "count": 2,
+          "dow": 5,
+          "hour": 10
+        },
+        {
+          "count": 7,
+          "dow": 5,
+          "hour": 11
+        },
+        {
+          "count": 8,
+          "dow": 5,
+          "hour": 12
+        },
+        {
+          "count": 3,
+          "dow": 5,
+          "hour": 14
+        },
+        {
+          "count": 4,
+          "dow": 6,
+          "hour": 9
+        },
+        {
+          "count": 2,
+          "dow": 6,
+          "hour": 11
+        },
+        {
+          "count": 9,
+          "dow": 6,
+          "hour": 13
+        },
+        {
+          "count": 3,
+          "dow": 6,
+          "hour": 16
+        },
+        {
+          "count": 4,
+          "dow": 7,
+          "hour": 14
+        }
+      ],
+      "streak": {
+        "current": 0,
+        "lastActiveDay": "2026-07-25",
+        "longest": 13
+      }
+    },
+    "request": {
+      "path": "/api/analytics/activity",
+      "query": {
+        "from": "2026-07-01",
+        "timeZone": "UTC",
+        "to": "2026-07-31",
+        "today": "2026-07-27"
+      }
+    },
+    "status": 200
+  }
+}

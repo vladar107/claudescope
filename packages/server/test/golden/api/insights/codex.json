@@ -1,0 +1,96 @@
+{
+  "window": {
+    "body": {
+      "config": [
+        {
+          "kind": "instructions",
+          "path": "~/.codex/AGENTS.md",
+          "scope": "global"
+        },
+        {
+          "kind": "instructions",
+          "path": "AGENTS.md",
+          "scope": "project"
+        },
+        {
+          "kind": "settings",
+          "note": "approval_policy, sandbox_mode",
+          "path": "~/.codex/config.toml",
+          "scope": "global"
+        },
+        {
+          "kind": "hooks",
+          "path": "~/.codex/hooks.json",
+          "scope": "global"
+        },
+        {
+          "kind": "skills",
+          "path": "~/.codex/skills",
+          "scope": "global"
+        },
+        {
+          "kind": "subagents",
+          "path": "~/.codex/agents",
+          "scope": "global"
+        },
+        {
+          "kind": "mcp",
+          "note": "mcp_servers",
+          "path": "~/.codex/config.toml",
+          "scope": "global"
+        }
+      ],
+      "connectorId": "codex",
+      "detectors": [
+        {
+          "available": true,
+          "detector": "repeated-tool-error"
+        },
+        {
+          "available": true,
+          "detector": "denied-calls"
+        },
+        {
+          "available": false,
+          "detector": "interrupts",
+          "reason": "Codex transcripts don't record a user interrupt."
+        },
+        {
+          "available": true,
+          "detector": "context-pressure"
+        },
+        {
+          "available": true,
+          "detector": "model-fit"
+        },
+        {
+          "available": true,
+          "detector": "unused-skill"
+        },
+        {
+          "available": true,
+          "detector": "unused-subagent"
+        },
+        {
+          "available": true,
+          "detector": "unused-mcp"
+        }
+      ],
+      "findings": [],
+      "from": "2026-07-01",
+      "label": "Codex",
+      "sessions": 3,
+      "to": "2026-07-31"
+    },
+    "request": {
+      "path": "/api/analytics/insights",
+      "query": {
+        "agent": "codex",
+        "from": "2026-07-01",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  }
+}

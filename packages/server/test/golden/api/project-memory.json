@@ -1,0 +1,47 @@
+{
+  "found": {
+    "all": {
+      "body": {
+        "byAgent": [
+          {
+            "connectorId": "claude-code",
+            "label": "Claude Code",
+            "sources": [
+              {
+                "category": "project",
+                "description": "Where things live",
+                "kind": "fact",
+                "markdown": "The golden source is in src/.\n",
+                "provenance": "agent-authored",
+                "relatedNames": [],
+                "sourcePath": "~/.claude/projects/-golden-acme/memory/layout.md",
+                "title": "layout",
+                "updatedAt": "2026-06-20T12:00:00.000Z"
+              }
+            ]
+          }
+        ],
+        "displayName": "acme",
+        "projectId": "golden-acme-2874b7a7"
+      },
+      "request": {
+        "path": "/api/projects/golden-acme-2874b7a7/memory",
+        "query": {}
+      },
+      "status": 200
+    }
+  },
+  "missing": {
+    "all": {
+      "body": {
+        "byAgent": [],
+        "projectId": "nope"
+      },
+      "request": {
+        "path": "/api/projects/nope/memory",
+        "query": {}
+      },
+      "status": 200
+    }
+  }
+}

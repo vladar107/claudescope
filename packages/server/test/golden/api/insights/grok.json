@@ -1,0 +1,106 @@
+{
+  "window": {
+    "body": {
+      "config": [
+        {
+          "kind": "instructions",
+          "path": "~/.grok/AGENTS.md",
+          "scope": "global"
+        },
+        {
+          "kind": "instructions",
+          "path": "AGENTS.md",
+          "scope": "project"
+        },
+        {
+          "kind": "settings",
+          "note": "[permission]",
+          "path": "~/.grok/config.toml",
+          "scope": "global"
+        },
+        {
+          "kind": "settings",
+          "note": "[permission]",
+          "path": ".grok/config.toml",
+          "scope": "project"
+        },
+        {
+          "kind": "hooks",
+          "path": "~/.grok/hooks",
+          "scope": "global"
+        },
+        {
+          "kind": "skills",
+          "path": "~/.grok/skills",
+          "scope": "global"
+        },
+        {
+          "kind": "subagents",
+          "path": "~/.grok/agents",
+          "scope": "global"
+        },
+        {
+          "kind": "mcp",
+          "note": "[mcp_servers]",
+          "path": "~/.grok/config.toml",
+          "scope": "global"
+        }
+      ],
+      "connectorId": "grok",
+      "detectors": [
+        {
+          "available": false,
+          "detector": "repeated-tool-error",
+          "reason": "Grok CLI transcripts don't mark a tool call as failed."
+        },
+        {
+          "available": false,
+          "detector": "denied-calls",
+          "reason": "Claudescope doesn't recognise a refused tool call in Grok CLI's transcripts."
+        },
+        {
+          "available": false,
+          "detector": "interrupts",
+          "reason": "Grok CLI transcripts don't record a user interrupt."
+        },
+        {
+          "available": false,
+          "detector": "context-pressure",
+          "reason": "Grok CLI records neither compactions nor per-prompt token usage."
+        },
+        {
+          "available": true,
+          "detector": "model-fit"
+        },
+        {
+          "available": true,
+          "detector": "unused-skill"
+        },
+        {
+          "available": true,
+          "detector": "unused-subagent"
+        },
+        {
+          "available": false,
+          "detector": "unused-mcp",
+          "reason": "Claudescope doesn't attribute Grok CLI's tool calls to an MCP server."
+        }
+      ],
+      "findings": [],
+      "from": "2026-07-01",
+      "label": "Grok CLI",
+      "sessions": 1,
+      "to": "2026-07-31"
+    },
+    "request": {
+      "path": "/api/analytics/insights",
+      "query": {
+        "agent": "grok",
+        "from": "2026-07-01",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  }
+}

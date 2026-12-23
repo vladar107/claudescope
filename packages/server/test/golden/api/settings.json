@@ -1,0 +1,327 @@
+{
+  "all": {
+    "body": {
+      "editable": [
+        {
+          "connectorId": "claude-code",
+          "defaultValue": "~/.claude/projects",
+          "effective": "~/.claude/projects",
+          "envVar": "CLAUDE_PROJECTS_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "claudeProjectsDir",
+          "label": "Claude Code projects",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "codex",
+          "defaultValue": "~/.codex/sessions",
+          "effective": "~/.codex/sessions",
+          "envVar": "CODEX_SESSIONS_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "codexSessionsDir",
+          "label": "Codex sessions",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "junie",
+          "defaultValue": "~/.junie/sessions",
+          "effective": "~/.junie/sessions",
+          "envVar": "JUNIE_SESSIONS_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "junieSessionsDir",
+          "label": "Junie sessions",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "pi",
+          "defaultValue": "~/.pi/agent/sessions",
+          "effective": "~/.pi/agent/sessions",
+          "envVar": "PI_SESSIONS_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "piSessionsDir",
+          "label": "pi sessions",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "opencode",
+          "defaultValue": "~/.local/share/opencode",
+          "effective": "~/.local/share/opencode",
+          "envVar": "OPENCODE_DATA_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "opencodeDataDir",
+          "label": "opencode data dir",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "opencode",
+          "defaultValue": "~/.local/share/opencode/opencode.db",
+          "effective": "~/.local/share/opencode/opencode.db",
+          "envVar": "OPENCODE_DB_PATH",
+          "exists": true,
+          "group": "sources",
+          "key": "opencodeDbPath",
+          "label": "opencode database",
+          "live": true,
+          "source": "default",
+          "type": "path"
+        },
+        {
+          "connectorId": "opencode",
+          "defaultValue": "~/.config/opencode",
+          "effective": "~/.config/opencode",
+          "envVar": "OPENCODE_CONFIG_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "opencodeConfigDir",
+          "label": "opencode config dir",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "copilot",
+          "defaultValue": "~/.copilot/session-state",
+          "effective": "~/.copilot/session-state",
+          "envVar": "COPILOT_SESSIONS_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "copilotSessionsDir",
+          "label": "Copilot sessions",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "grok",
+          "defaultValue": "~/.grok/sessions",
+          "effective": "~/.grok/sessions",
+          "envVar": "GROK_SESSIONS_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "grokSessionsDir",
+          "label": "Grok sessions",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "freehand",
+          "defaultValue": "~/.freehand/sessions",
+          "effective": "~/.freehand/sessions",
+          "envVar": "FREEHAND_SESSIONS_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "freehandSessionsDir",
+          "label": "FreeHand sessions",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "antigravity",
+          "defaultValue": "~/.gemini/antigravity-cli",
+          "effective": "~/.gemini/antigravity-cli",
+          "envVar": "ANTIGRAVITY_CLI_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "antigravityCliDir",
+          "label": "Antigravity (CLI)",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "connectorId": "antigravity",
+          "defaultValue": "~/.gemini/antigravity",
+          "effective": "~/.gemini/antigravity",
+          "envVar": "ANTIGRAVITY_DIR",
+          "exists": true,
+          "group": "sources",
+          "key": "antigravityDir",
+          "label": "Antigravity (desktop)",
+          "live": true,
+          "source": "env",
+          "type": "path"
+        },
+        {
+          "defaultValue": 15000,
+          "effective": 0,
+          "envVar": "REINDEX_INTERVAL_MS",
+          "group": "indexing",
+          "key": "reindexIntervalMs",
+          "label": "Auto-reindex interval (ms)",
+          "live": true,
+          "source": "env",
+          "type": "number"
+        },
+        {
+          "defaultValue": true,
+          "effective": true,
+          "group": "startup",
+          "key": "openBrowser",
+          "label": "Open browser on start",
+          "live": false,
+          "source": "default",
+          "type": "boolean"
+        },
+        {
+          "defaultValue": "<hostname>",
+          "effective": "golden-desk",
+          "envVar": "CLAUDESCOPE_MACHINE_NAME",
+          "group": "sync",
+          "key": "machineName",
+          "label": "Machine name",
+          "live": true,
+          "source": "env",
+          "type": "string"
+        },
+        {
+          "defaultValue": "",
+          "effective": "",
+          "envVar": "CLAUDESCOPE_SYNC_ENDPOINT",
+          "group": "sync",
+          "key": "syncEndpoint",
+          "label": "Sync endpoint",
+          "live": true,
+          "source": "default",
+          "type": "string"
+        },
+        {
+          "defaultValue": "auto",
+          "effective": "auto",
+          "envVar": "CLAUDESCOPE_SYNC_REGION",
+          "group": "sync",
+          "key": "syncRegion",
+          "label": "Sync region",
+          "live": true,
+          "source": "default",
+          "type": "string"
+        },
+        {
+          "defaultValue": "",
+          "effective": "",
+          "envVar": "CLAUDESCOPE_SYNC_BUCKET",
+          "group": "sync",
+          "key": "syncBucket",
+          "label": "Sync bucket",
+          "live": true,
+          "source": "default",
+          "type": "string"
+        },
+        {
+          "defaultValue": "",
+          "effective": "",
+          "envVar": "CLAUDESCOPE_SYNC_ACCESS_KEY_ID",
+          "group": "sync",
+          "key": "syncAccessKeyId",
+          "label": "Sync access key ID",
+          "live": true,
+          "source": "default",
+          "type": "string"
+        },
+        {
+          "defaultValue": false,
+          "effective": false,
+          "envVar": "CLAUDESCOPE_SYNC_DOWNLOAD",
+          "group": "sync",
+          "key": "syncDownload",
+          "label": "Download other machines",
+          "live": true,
+          "source": "default",
+          "type": "boolean"
+        },
+        {
+          "defaultValue": 300000,
+          "effective": 300000,
+          "envVar": "CLAUDESCOPE_SYNC_PUSH_INTERVAL_MS",
+          "group": "sync",
+          "key": "syncPushIntervalMs",
+          "label": "Sync push interval (ms)",
+          "live": true,
+          "source": "default",
+          "type": "number"
+        },
+        {
+          "defaultValue": 300000,
+          "effective": 300000,
+          "envVar": "CLAUDESCOPE_SYNC_PULL_INTERVAL_MS",
+          "group": "sync",
+          "key": "syncPullIntervalMs",
+          "label": "Sync pull interval (ms)",
+          "live": true,
+          "source": "default",
+          "type": "number"
+        },
+        {
+          "defaultValue": false,
+          "effective": false,
+          "envVar": "CLAUDESCOPE_SECURITY_CHECKS",
+          "group": "security",
+          "key": "securityChecks",
+          "label": "Check MCP server packages and skills against OSV.dev and skills.sh",
+          "live": true,
+          "source": "default",
+          "type": "boolean"
+        }
+      ],
+      "readOnly": [
+        {
+          "envVar": "PORT",
+          "key": "port",
+          "label": "Port",
+          "source": "default",
+          "value": 4317
+        },
+        {
+          "envVar": "CLAUDESCOPE_HOME",
+          "key": "claudescopeHome",
+          "label": "State directory",
+          "source": "env",
+          "value": "~/.claudescope"
+        },
+        {
+          "envVar": "DUCKDB_PATH",
+          "key": "duckdbPath",
+          "label": "DuckDB index",
+          "source": "default",
+          "value": "~/.claudescope/index.duckdb"
+        },
+        {
+          "envVar": "PRICING_PATH",
+          "key": "pricingPath",
+          "label": "Pricing config",
+          "source": "default",
+          "value": "~/.claudescope/pricing.json"
+        },
+        {
+          "envVar": "FETCHED_PRICING_PATH",
+          "key": "fetchedPricingPath",
+          "label": "Fetched pricing snapshot",
+          "source": "default",
+          "value": "~/.claudescope/pricing.fetched.json"
+        }
+      ],
+      "schemaVersion": 1
+    },
+    "request": {
+      "path": "/api/settings",
+      "query": {}
+    },
+    "status": 200
+  }
+}
