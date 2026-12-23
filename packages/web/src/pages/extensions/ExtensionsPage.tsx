@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useMemo } from 'react';
 import { Link } from 'react-router';
 import type {
   AgentExtensions,
@@ -11,9 +11,8 @@ import type {
   SubagentsConnectorOverview,
   SubagentsResponse,
 } from '@claudescope/shared';
-import { api } from '../../api/client.js';
 import { AgentBadge, ErrorBox, Spinner } from '../../components';
-import { isBenignError } from '../memory/shared.js';
+import { useExtensions } from './useExtensions.js';
 import './extensions.css';
 
 interface CardData {
@@ -55,31 +54,8 @@ function buildCards(
 }
 
 export function ExtensionsPage() {
-  const [cards, setCards] = useState<CardData[] | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    Promise.all([
-      api.skills(controller.signal),
-      api.subagents(controller.signal),
-      api.extensions(controller.signal),
-    ])
-      .then(([skills, subagents, extensions]) => {
-        setCards(buildCards(skills, subagents, extensions));
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (isBenignError(err)) return;
-        setError(err);
-        setLoading(false);
-      });
-    return () => controller.abort();
-  }, [reloadKey]);
+  const { data, loading, error, reload } = useExtensions();
+  const cards = useMemo(() => (data ? buildCards(data.skills, data.subagents, data.extensions) : null), [data]);
 
   return (
     <div className="tv-skills">
@@ -96,7 +72,7 @@ export function ExtensionsPage() {
         <ErrorBox
           error={error}
           title="Failed to load extensions"
-          onRetry={() => setReloadKey((k) => k + 1)}
+          onRetry={reload}
         />
       ) : !cards || cards.length === 0 ? (
         <p className="tv-muted">No extensions found yet.</p>

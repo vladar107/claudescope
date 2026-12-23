@@ -19,13 +19,13 @@ import {
   stateLabel,
   toolSummary,
 } from './liveFormat.js';
+import { MINUTE_MS } from './liveTrends.js';
 import './live.css';
 import './live-focus.css';
 
 const FAST_REFRESH_MS = 2_500;
 const SLOW_REFRESH_MS = 30_000;
 const TICK_MS = 1_000;
-const MINUTE_MS = 60_000;
 const MAIN = 'main';
 
 const KIND_WORD: Record<AgentMessageKind, string> = {
