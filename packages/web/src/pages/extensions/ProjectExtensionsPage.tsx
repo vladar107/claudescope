@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useMemo } from 'react';
 import { Link, useParams } from 'react-router';
 import type {
   ExtensionsResponse,
@@ -14,7 +14,7 @@ import type {
 } from '@claudescope/shared';
 import { api } from '../../api/client.js';
 import { ErrorBox, Spinner } from '../../components';
-import { isBenignError } from '../memory/shared.js';
+import { useExtensions } from './useExtensions.js';
 import {
   AgentsCell,
   HookEventCell,
@@ -195,35 +195,12 @@ function SectionHeading({ title, count }: { title: string; count: number }) {
 export function ProjectExtensionsPage() {
   const { projectId = '' } = useParams<{ projectId: string }>();
 
-  const [skillData, setSkillData] = useState<SkillsResponse | null>(null);
-  const [subData, setSubData] = useState<SubagentsResponse | null>(null);
-  const [extData, setExtData] = useState<ExtensionsResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    Promise.all([
-      api.skills(controller.signal),
-      api.subagents(controller.signal),
-      api.extensions(controller.signal),
-    ])
-      .then(([skills, subs, ext]) => {
-        setSkillData(skills);
-        setSubData(subs);
-        setExtData(ext);
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (isBenignError(err)) return;
-        setError(err);
-        setLoading(false);
-      });
-    return () => controller.abort();
-  }, [reloadKey]);
+  const { data: loaded, loading, error, reload, patch } = useExtensions();
+  const skillData = loaded?.skills;
+  const subData = loaded?.subagents;
+  const extData = loaded?.extensions;
+  const setSkills = useCallback((skills: SkillsResponse) => patch({ skills }), [patch]);
+  const setExtensions = useCallback((extensions: ExtensionsResponse) => patch({ extensions }), [patch]);
 
   const skills = useMemo(
     () => (skillData ? projectSkillRows(skillData, projectId) : []),
@@ -239,15 +216,15 @@ export function ProjectExtensionsPage() {
   const total = skills.length + subagents.length + servers.length + hooks.length + plugins.length;
   const mcpServers = useMemo(() => servers.map((r) => r.server), [servers]);
   const securityChecks = extData?.securityChecks ?? false;
-  usePendingChecks(mcpServers, api.extensions, setExtData);
+  usePendingChecks(mcpServers, api.extensions, setExtensions);
   const skillChecks = skillData?.securityChecks ?? false;
   const installedSkills = useMemo(() => skills.map((r) => r.skill), [skills]);
-  usePendingChecks(installedSkills, api.skills, setSkillData);
+  usePendingChecks(installedSkills, api.skills, setSkills);
 
   if (loading) return <Spinner size="lg" label="Loading extensions…" />;
   if (error) {
     return (
-      <ErrorBox error={error} title="Failed to load extensions" onRetry={() => setReloadKey((k) => k + 1)} />
+      <ErrorBox error={error} title="Failed to load extensions" onRetry={reload} />
     );
   }
 

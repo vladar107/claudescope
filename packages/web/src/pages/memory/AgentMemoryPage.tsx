@@ -1,10 +1,11 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Link, useParams } from 'react-router';
-import type { MemoryResponse, MemorySource } from '@claudescope/shared';
+import type { MemorySource } from '@claudescope/shared';
 import { api } from '../../api/client.js';
+import { useApi } from '../../api/useApi.js';
 import { AgentBadge, agentLabel, ErrorBox, Spinner } from '../../components';
 import { MemorySourceCard } from './MemorySourceCard.js';
-import { collectNames, isBenignError } from './shared.js';
+import { collectNames } from './shared.js';
 import './memory.css';
 
 interface ProjectEntry {
@@ -16,28 +17,7 @@ interface ProjectEntry {
 export function AgentMemoryPage() {
   const { connectorId = '' } = useParams<{ connectorId: string }>();
 
-  const [data, setData] = useState<MemoryResponse | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<unknown>(null);
-  const [reloadKey, setReloadKey] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setLoading(true);
-    setError(null);
-    api
-      .memory(controller.signal)
-      .then((res) => {
-        setData(res);
-        setLoading(false);
-      })
-      .catch((err: unknown) => {
-        if (isBenignError(err)) return;
-        setError(err);
-        setLoading(false);
-      });
-    return () => controller.abort();
-  }, [reloadKey]);
+  const { data, loading, error, reload } = useApi(api.memory, []);
 
   const label = agentLabel(connectorId);
 
@@ -78,7 +58,7 @@ export function AgentMemoryPage() {
       {loading ? (
         <Spinner size="lg" label="Loading memory…" />
       ) : error ? (
-        <ErrorBox error={error} title="Failed to load memory" onRetry={() => setReloadKey((k) => k + 1)} />
+        <ErrorBox error={error} title="Failed to load memory" onRetry={reload} />
       ) : !hasGlobal && !hasProjects ? (
         <p className="tv-muted">No memory found for this agent yet.</p>
       ) : (

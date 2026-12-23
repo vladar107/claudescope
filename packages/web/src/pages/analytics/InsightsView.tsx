@@ -1,47 +1,23 @@
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { Link } from 'react-router';
-import type { InsightFinding, InsightsResponse, SourcesResponse } from '@claudescope/shared';
+import type { InsightFinding, InsightsResponse } from '@claudescope/shared';
 import { insightsToMarkdown } from '@claudescope/shared';
 import { api } from '../../api/client.js';
+import { useApi } from '../../api/useApi.js';
 import { AgentBadge, ErrorBox, Spinner } from '../../components/index.js';
 import { formatCost, formatCount, TIME_ZONE } from './format.js';
 
 export function InsightsView({ from, to }: { from?: string; to?: string }) {
-  const [sources, setSources] = useState<SourcesResponse>([]);
-  const [agent, setAgent] = useState('');
-  const [retry, setRetry] = useState(0);
-  const [state, setState] = useState<{ data: InsightsResponse | null; loading: boolean; error: unknown }>({
-    data: null,
-    loading: true,
-    error: null,
-  });
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api
-      .sources(ctrl.signal)
-      .then((list) => {
-        setSources(list);
-        setAgent((a) => a || list[0]?.id || '');
-      })
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setState({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, []);
-
-  useEffect(() => {
-    if (!agent) return;
-    const ctrl = new AbortController();
-    setState((s) => ({ ...s, loading: true, error: null }));
-    api
-      .analyticsInsights({ agent, from, to, timeZone: TIME_ZONE }, ctrl.signal)
-      .then((data) => setState({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (!ctrl.signal.aborted) setState({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, [agent, from, to, retry]);
+  const sources = useApi(api.sources, []);
+  const [picked, setPicked] = useState('');
+  const agent = picked || sources.data?.[0]?.id || '';
+  const insights = useApi(
+    (signal) => api.analyticsInsights({ agent, from, to, timeZone: TIME_ZONE }, signal),
+    [agent, from, to],
+    { enabled: agent !== '' },
+  );
+  const error = sources.error ?? insights.error;
+  const reload = sources.error ? sources.reload : insights.reload;
 
   const [copied, setCopied] = useState(false);
   const copy = (data: InsightsResponse) => {
@@ -51,20 +27,20 @@ export function InsightsView({ from, to }: { from?: string; to?: string }) {
     });
   };
 
-  const data = state.data;
+  const data = insights.data;
   const unavailable = data?.detectors.filter((d) => !d.available) ?? [];
 
   return (
     <div className="tv-digest">
       <div className="tv-digest__bar">
         <div className="tv-segmented tv-segmented--sm" role="group" aria-label="Agent">
-          {sources.map((s) => (
+          {(sources.data ?? []).map((s) => (
             <button
               key={s.id}
               type="button"
               className={s.id === agent ? 'tv-segmented__btn is-active' : 'tv-segmented__btn'}
               aria-pressed={s.id === agent}
-              onClick={() => setAgent(s.id)}
+              onClick={() => setPicked(s.id)}
             >
               {s.label}
             </button>
@@ -82,9 +58,9 @@ export function InsightsView({ from, to }: { from?: string; to?: string }) {
         )}
       </div>
 
-      {state.error ? (
-        <ErrorBox error={state.error} title="Failed to load insights" onRetry={() => setRetry((n) => n + 1)} />
-      ) : state.loading && !data ? (
+      {error ? (
+        <ErrorBox error={error} title="Failed to load insights" onRetry={reload} />
+      ) : insights.loading && !data ? (
         <div className="tv-card">
           <Spinner label="Loading…" />
         </div>

@@ -1,31 +1,15 @@
-import type { ReactNode } from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import type {
-  ActivityResponse,
-  AgentComparisonResponse,
-  DigestResponse,
-  AnalyticsGroupBy,
-  AnalyticsResponse,
-  AnalyticsTotals,
-  ProjectMeta,
-  SessionEfficiencyResponse,
-  SessionEfficiencySort,
-  SortDir,
-  StreakInfo,
-  ToolUsageResponse,
-} from '@claudescope/shared';
+import { useMemo, useState } from 'react';
+import type { AnalyticsGroupBy, SessionEfficiencySort, SortDir } from '@claudescope/shared';
 import { api } from '../../api/client.js';
+import { useApi } from '../../api/useApi.js';
 import { ErrorBox, Spinner } from '../../components/index.js';
-import { AgentComparisonTable } from './AgentComparisonTable.js';
+import { AgentsView } from './AgentsView.js';
 import { DigestView } from './DigestView.js';
 import { InsightsView } from './InsightsView.js';
-import { BreakdownChart } from './BreakdownChart.js';
-import { ToolUsageChart } from './ToolUsageChart.js';
-import { SkillUsageChart } from './SkillUsageChart.js';
+import { OverviewView } from './OverviewView.js';
+import { SessionsView } from './SessionsView.js';
 import type { BreakdownMetric, BreakdownSort } from './BreakdownChart.js';
-import { TimeSeriesChart } from './TimeSeriesChart.js';
-import { formatCount, formatCost, formatPct, TIME_ZONE, todayInTimeZone } from './format.js';
-import { SessionEfficiencyTable } from './SessionEfficiencyTable.js';
+import { TIME_ZONE, todayInTimeZone } from './format.js';
 import './analytics.css';
 
 const GROUP_OPTIONS: { value: AnalyticsGroupBy; label: string }[] = [
@@ -34,23 +18,6 @@ const GROUP_OPTIONS: { value: AnalyticsGroupBy; label: string }[] = [
   { value: 'model', label: 'By model' },
   { value: 'day', label: 'By day' },
 ];
-
-const METRIC_OPTIONS: { value: BreakdownMetric; label: string }[] = [
-  { value: 'tokens', label: 'Tokens' },
-  { value: 'cost', label: 'Cost' },
-];
-const SORT_OPTIONS: { value: BreakdownSort; label: string }[] = [
-  { value: 'tokens', label: 'Tokens' },
-  { value: 'cost', label: 'Cost' },
-];
-
-interface QueryState {
-  data: AnalyticsResponse | null;
-  loading: boolean;
-  error: unknown;
-}
-
-const INITIAL: QueryState = { data: null, loading: true, error: null };
 
 export function AnalyticsPage() {
   const [groupBy, setGroupBy] = useState<AnalyticsGroupBy>('project');
@@ -61,192 +28,40 @@ export function AnalyticsPage() {
   const [grain, setGrain] = useState<'agents' | 'sessions'>('agents');
   const [effSort, setEffSort] = useState<SessionEfficiencySort>('cost');
   const [effDir, setEffDir] = useState<SortDir>('desc');
-  const [eff, setEff] = useState<{
-    data: SessionEfficiencyResponse | null;
-    loading: boolean;
-    error: unknown;
-  }>({ data: null, loading: true, error: null });
-  const [effRetry, setEffRetry] = useState(0);
   const [effProject, setEffProject] = useState('');
-  const [agents, setAgents] = useState<{
-    data: AgentComparisonResponse | null;
-    loading: boolean;
-    error: unknown;
-  }>({ data: null, loading: true, error: null });
-  const [agentsRetry, setAgentsRetry] = useState(0);
-  const [digest, setDigest] = useState<{
-    data: DigestResponse | null;
-    loading: boolean;
-    error: unknown;
-  }>({ data: null, loading: true, error: null });
-  const [digestRetry, setDigestRetry] = useState(0);
   const [metric, setMetric] = useState<BreakdownMetric>('tokens');
   const [sortBy, setSortBy] = useState<BreakdownSort>('tokens');
-
-  const [projectsById, setProjectsById] = useState<Map<string, ProjectMeta>>(new Map());
-
-  const [breakdown, setBreakdown] = useState<QueryState>(INITIAL);
-  const [series, setSeries] = useState<QueryState>(INITIAL);
-  const [activity, setActivity] = useState<{ data: ActivityResponse | null; loading: boolean; error: unknown }>({ data: null, loading: true, error: null });
-  const [tools, setTools] = useState<{ data: ToolUsageResponse | null; loading: boolean; error: unknown }>({ data: null, loading: true, error: null });
-  const [skills, setSkills] = useState<{ data: ToolUsageResponse | null; loading: boolean; error: unknown }>({ data: null, loading: true, error: null });
 
   const range = useMemo(() => {
     return { from: from || undefined, to: to || undefined };
   }, [from, to]);
 
-  const load = useCallback(() => {
-    const ctrl = new AbortController();
-    setBreakdown((s) => ({ ...s, loading: true, error: null }));
-    setSeries((s) => ({ ...s, loading: true, error: null }));
+  const dated = { ...range, timeZone: TIME_ZONE };
+  const rangeDeps = [range.from, range.to];
+  const breakdown = useApi((signal) => api.analytics({ ...dated, groupBy }, signal), [groupBy, ...rangeDeps]);
+  // Reloads with the breakdown: a failed series would keep the error box over a breakdown that loaded.
+  const series = useApi((signal) => api.analytics({ ...dated, groupBy: 'day' }, signal), [groupBy, ...rangeDeps]);
+  const activity = useApi(
+    (signal) => api.analyticsActivity({ ...dated, today: todayInTimeZone() }, signal),
+    rangeDeps,
+    { enabled: view === 'overview' },
+  );
+  const digest = useApi((signal) => api.analyticsDigest(dated, signal), rangeDeps, { enabled: view === 'digest' });
 
-    api
-      .analytics({ groupBy, from: range.from, to: range.to, timeZone: TIME_ZONE }, ctrl.signal)
-      .then((data) => setBreakdown({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setBreakdown({ data: null, loading: false, error });
-      });
+  const inProject = { ...dated, project: effProject || undefined };
+  const projectDeps = [effProject, ...rangeDeps];
+  const showsAgents = { enabled: view === 'efficiency' && grain === 'agents' };
+  const agents = useApi((signal) => api.analyticsAgents(inProject, signal), projectDeps, showsAgents);
+  const tools = useApi((signal) => api.analyticsTools(inProject, signal), projectDeps, showsAgents);
+  const skills = useApi((signal) => api.analyticsTools({ ...inProject, kind: 'skill' }, signal), projectDeps, showsAgents);
+  const sessions = useApi(
+    (signal) => api.sessionEfficiency({ ...inProject, sort: effSort, dir: effDir, limit: 50 }, signal),
+    [effSort, effDir, ...projectDeps],
+    { enabled: view === 'efficiency' && grain === 'sessions' },
+  );
 
-    api
-      .analytics(
-        { groupBy: 'day', from: range.from, to: range.to, timeZone: TIME_ZONE },
-        ctrl.signal,
-      )
-      .then((data) => setSeries({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setSeries({ data: null, loading: false, error });
-      });
-
-    return () => ctrl.abort();
-  }, [groupBy, range.from, range.to]);
-
-  useEffect(() => load(), [load]);
-
-  useEffect(() => {
-    if (view !== 'efficiency' || grain !== 'sessions') return;
-    const ctrl = new AbortController();
-    setEff((s) => ({ ...s, loading: true, error: null }));
-    api
-      .sessionEfficiency(
-        {
-          project: effProject || undefined,
-          from: range.from,
-          to: range.to,
-          timeZone: TIME_ZONE,
-          sort: effSort,
-          dir: effDir,
-          limit: 50,
-        },
-        ctrl.signal,
-      )
-      .then((data) => setEff({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setEff({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, [view, grain, effProject, range.from, range.to, effSort, effDir, effRetry]);
-
-  useEffect(() => {
-    if (view !== 'efficiency' || grain !== 'agents') return;
-    const ctrl = new AbortController();
-    setAgents((s) => ({ ...s, loading: true, error: null }));
-    api
-      .analyticsAgents(
-        {
-          project: effProject || undefined,
-          from: range.from,
-          to: range.to,
-          timeZone: TIME_ZONE,
-        },
-        ctrl.signal,
-      )
-      .then((data) => setAgents({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setAgents({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, [view, grain, effProject, range.from, range.to, agentsRetry]);
-
-  useEffect(() => {
-    if (view !== 'digest') return;
-    const ctrl = new AbortController();
-    setDigest((s) => ({ ...s, loading: true, error: null }));
-    api
-      .analyticsDigest({ from: range.from, to: range.to, timeZone: TIME_ZONE }, ctrl.signal)
-      .then((data) => setDigest({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setDigest({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, [view, range.from, range.to, digestRetry]);
-
-  useEffect(() => {
-    if (view !== 'overview') return;
-    const ctrl = new AbortController();
-    const today = todayInTimeZone();
-    setActivity((s) => ({ ...s, loading: true }));
-    api
-      .analyticsActivity(
-        { from: range.from, to: range.to, timeZone: TIME_ZONE, today },
-        ctrl.signal,
-      )
-      .then((data) => setActivity({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setActivity({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, [view, range.from, range.to]);
-
-  useEffect(() => {
-    if (view !== 'efficiency' || grain !== 'agents') return;
-    const ctrl = new AbortController();
-    setTools((s) => ({ ...s, loading: true }));
-    api
-      .analyticsTools(
-        {
-          project: effProject || undefined,
-          from: range.from,
-          to: range.to,
-          timeZone: TIME_ZONE,
-        },
-        ctrl.signal,
-      )
-      .then((data) => setTools({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setTools({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, [view, grain, effProject, range.from, range.to]);
-
-  useEffect(() => {
-    if (view !== 'efficiency' || grain !== 'agents') return;
-    const ctrl = new AbortController();
-    setSkills((s) => ({ ...s, loading: true }));
-    api
-      .analyticsTools(
-        {
-          kind: 'skill',
-          project: effProject || undefined,
-          from: range.from,
-          to: range.to,
-          timeZone: TIME_ZONE,
-        },
-        ctrl.signal,
-      )
-      .then((data) => setSkills({ data, loading: false, error: null }))
-      .catch((error) => {
-        if (ctrl.signal.aborted) return;
-        setSkills({ data: null, loading: false, error });
-      });
-    return () => ctrl.abort();
-  }, [view, grain, effProject, range.from, range.to]);
+  const projects = useApi(api.listProjects, []);
+  const projectsById = useMemo(() => new Map((projects.data ?? []).map((p) => [p.id, p])), [projects.data]);
 
   const onEffSort = (key: SessionEfficiencySort) => {
     if (key === effSort) setEffDir((d) => (d === 'desc' ? 'asc' : 'desc'));
@@ -255,19 +70,6 @@ export function AnalyticsPage() {
       setEffDir('desc');
     }
   };
-
-  useEffect(() => {
-    const ctrl = new AbortController();
-    api
-      .listProjects(ctrl.signal)
-      .then((list) => setProjectsById(new Map(list.map((p) => [p.id, p]))))
-      .catch(() => {});
-    return () => ctrl.abort();
-  }, []);
-
-  const totals = breakdown.data?.totals ?? series.data?.totals ?? null;
-  const error = breakdown.error ?? series.error;
-  const totalsLoading = (breakdown.loading || series.loading) && !totals;
 
   return (
     <div className="tv-analytics">
@@ -437,27 +239,9 @@ export function AnalyticsPage() {
       </div>
 
       {view === 'efficiency' && grain === 'sessions' ? (
-        eff.error ? (
-          <ErrorBox
-            error={eff.error}
-            title="Failed to load session efficiency"
-            onRetry={() => setEffRetry((n) => n + 1)}
-          />
-        ) : eff.loading && !eff.data ? (
-          <div className="tv-card">
-            <Spinner label="Loading…" />
-          </div>
-        ) : !eff.data || eff.data.rows.length === 0 ? (
-          <div className="tv-card tv-chart-empty">No sessions in range.</div>
-        ) : (
-          <SessionEfficiencyTable
-            data={eff.data}
-            sort={effSort}
-            dir={effDir}
-            onSortChange={onEffSort}
-            showCache={showCache}
-          />
-        )
+        <SessionsView sessions={sessions} sort={effSort} dir={effDir} onSort={onEffSort} showCache={showCache} />
+      ) : view === 'efficiency' ? (
+        <AgentsView agents={agents} tools={tools} skills={skills} showCache={showCache} />
       ) : view === 'insights' ? (
         <InsightsView from={range.from} to={range.to} />
       ) : view === 'digest' ? (
@@ -465,7 +249,7 @@ export function AnalyticsPage() {
           <ErrorBox
             error={digest.error}
             title="Failed to load the digest"
-            onRetry={() => setDigestRetry((n) => n + 1)}
+            onRetry={digest.reload}
           />
         ) : digest.loading && !digest.data ? (
           <div className="tv-card">
@@ -482,281 +266,20 @@ export function AnalyticsPage() {
             }}
           />
         )
-      ) : view === 'efficiency' ? (
-        agents.error ? (
-          <ErrorBox
-            error={agents.error}
-            title="Failed to load agent comparison"
-            onRetry={() => setAgentsRetry((n) => n + 1)}
-          />
-        ) : agents.loading && !agents.data ? (
-          <div className="tv-card">
-            <Spinner label="Loading…" />
-          </div>
-        ) : !agents.data || agents.data.rows.length === 0 ? (
-          <div className="tv-card tv-chart-empty">No sessions in range.</div>
-        ) : (
-          <>
-            <div className="tv-analytics__cards">
-              <StatCard
-                label="PR-linked sessions"
-                value={formatCount(agents.data.prLinked.sessions)}
-                sub={
-                  agents.data.prLinked.costPerPrSession !== null
-                    ? `${formatCost(agents.data.prLinked.costUsd)} total · ${formatCost(agents.data.prLinked.costPerPrSession)} per PR session · PR links recorded by Claude Code only`
-                    : 'PR links are recorded by Claude Code only'
-                }
-              />
-            </div>
-            <AgentComparisonTable rows={agents.data.rows} showCache={showCache} />
-            <div className="tv-analytics__charts">
-              <ChartCard
-                title="Tool usage"
-                hint="calls by category"
-                loading={tools.loading}
-                empty={!tools.data || tools.data.rows.length === 0}
-              >
-                {tools.data && <ToolUsageChart rows={tools.data.rows} />}
-              </ChartCard>
-              <ChartCard
-                title="Skill usage"
-                hint="calls by skill"
-                loading={skills.loading}
-                empty={!skills.data || skills.data.rows.length === 0}
-              >
-                {skills.data && <SkillUsageChart rows={skills.data.rows} />}
-              </ChartCard>
-            </div>
-          </>
-        )
-      ) : error ? (
-        <ErrorBox error={error} title="Failed to load analytics" onRetry={load} />
       ) : (
-        <>
-          <SummaryCards
-            totals={totals}
-            loading={totalsLoading}
-            showCache={showCache}
-            streak={activity.data?.streak ?? null}
-          />
-
-          <div className="tv-analytics__charts">
-            <ChartCard
-              title="Tokens & cost over time"
-              hint="grouped by day"
-              loading={series.loading}
-              empty={!series.data || series.data.rows.length === 0}
-            >
-              {series.data && <TimeSeriesChart rows={series.data.rows} showCache={showCache} />}
-            </ChartCard>
-
-            <ChartCard
-              title={`Breakdown ${groupByNoun(groupBy)}`}
-              hint={`top 15 by ${sortBy === 'cost' ? 'cost' : 'tokens'}`}
-              loading={breakdown.loading}
-              empty={!breakdown.data || breakdown.data.rows.length === 0}
-              actions={
-                <>
-                  <SegmentedControl
-                    label="Metric"
-                    options={METRIC_OPTIONS}
-                    value={metric}
-                    onChange={setMetric}
-                  />
-                  <SegmentedControl
-                    label="Sort by"
-                    options={SORT_OPTIONS}
-                    value={sortBy}
-                    onChange={setSortBy}
-                  />
-                </>
-              }
-            >
-              {breakdown.data && (
-                <BreakdownChart
-                  rows={breakdown.data.rows}
-                  groupBy={groupBy}
-                  showCache={showCache}
-                  metric={metric}
-                  sortBy={sortBy}
-                  projectsById={projectsById}
-                />
-              )}
-            </ChartCard>
-          </div>
-        </>
-      )}
-    </div>
-  );
-}
-
-function groupByNoun(g: AnalyticsGroupBy): string {
-  return g === 'project'
-    ? 'by project'
-    : g === 'agent'
-      ? 'by agent'
-      : g === 'model'
-        ? 'by model'
-        : 'by day';
-}
-
-function SummaryCards({
-  totals,
-  loading,
-  showCache,
-  streak,
-}: {
-  totals: AnalyticsTotals | null;
-  loading: boolean;
-  showCache: boolean;
-  streak: StreakInfo | null;
-}) {
-  if (loading) {
-    return (
-      <div className="tv-card" style={{ marginBottom: 'var(--tv-space-5)' }}>
-        <Spinner label="Loading totals…" />
-      </div>
-    );
-  }
-  if (!totals) return null;
-
-  const cacheTokens = totals.cacheReadTokens + totals.cacheCreationTokens;
-  const totalTokens = showCache ? totals.totalTokens : totals.inputTokens + totals.outputTokens;
-  const cacheReadShare = totals.totalTokens > 0 ? totals.cacheReadTokens / totals.totalTokens : 0;
-
-  return (
-    <div className="tv-analytics__cards">
-      <StatCard
-        label="Total tokens"
-        value={formatCount(totalTokens)}
-        sub={
-          <span className="tv-stat-card__tokens">
-            <TokenMiniBar
-              input={totals.inputTokens}
-              output={totals.outputTokens}
-              cache={showCache ? cacheTokens : 0}
-            />
-            <span>
-              {formatCount(totals.inputTokens)} in · {formatCount(totals.outputTokens)} out
-              {showCache && <> · {formatCount(cacheTokens)} cache</>}
-            </span>
-          </span>
-        }
-      />
-      <StatCard
-        label="Total cost"
-        value={formatCost(totals.costUsd)}
-        sub={`list-price estimate · ${formatPct(cacheReadShare)} of tokens cache-read`}
-      />
-      <StatCard
-        label="Assistant messages"
-        value={formatCount(totals.messageCount)}
-        sub="usage-bearing events"
-      />
-      {streak && (
-        <StatCard
-          label="Prompt streak"
-          value={`🔥 ${streak.current} ${streak.current === 1 ? 'day' : 'days'}`}
-          sub={`longest ${streak.longest}`}
-        />
-      )}
-      {showCache && (
-        <StatCard
-          label="Input from cache"
-          value={formatPct(totals.cacheHitRatio)}
-          sub={`${formatCount(totals.cacheReadTokens)} read · ${formatCount(totals.cacheCreationTokens)} written`}
+        <OverviewView
+          breakdown={breakdown}
+          series={series}
+          streak={activity.data?.streak ?? null}
+          groupBy={groupBy}
+          metric={metric}
+          onMetric={setMetric}
+          sortBy={sortBy}
+          onSortBy={setSortBy}
+          showCache={showCache}
+          projectsById={projectsById}
         />
       )}
     </div>
-  );
-}
-
-function SegmentedControl<T extends string>({
-  label,
-  options,
-  value,
-  onChange,
-}: {
-  label: string;
-  options: { value: T; label: string }[];
-  value: T;
-  onChange: (v: T) => void;
-}) {
-  return (
-    <div className="tv-chart-card__control">
-      <span className="tv-chart-card__control-label">{label}</span>
-      <div className="tv-segmented tv-segmented--sm" role="group" aria-label={label}>
-        {options.map((opt) => (
-          <button
-            key={opt.value}
-            type="button"
-            className={value === opt.value ? 'tv-segmented__btn is-active' : 'tv-segmented__btn'}
-            aria-pressed={value === opt.value}
-            onClick={() => onChange(opt.value)}
-          >
-            {opt.label}
-          </button>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: ReactNode }) {
-  return (
-    <div className="tv-card tv-stat-card">
-      <span className="tv-stat-card__label">{label}</span>
-      <span className="tv-stat-card__value">{value}</span>
-      {sub != null && <span className="tv-stat-card__sub">{sub}</span>}
-    </div>
-  );
-}
-
-function TokenMiniBar({ input, output, cache }: { input: number; output: number; cache: number }) {
-  const total = input + output + cache || 1;
-  const pct = (n: number) => `${(n / total) * 100}%`;
-  return (
-    <span className="tv-tokenbar" aria-hidden="true">
-      <span className="tv-tokenbar__seg tv-tokenbar__in" style={{ width: pct(input) }} />
-      <span className="tv-tokenbar__seg tv-tokenbar__out" style={{ width: pct(output) }} />
-      <span className="tv-tokenbar__seg tv-tokenbar__cache" style={{ width: pct(cache) }} />
-    </span>
-  );
-}
-
-function ChartCard({
-  title,
-  hint,
-  loading,
-  empty,
-  actions,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  loading: boolean;
-  empty: boolean;
-  actions?: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section className="tv-card tv-chart-card">
-      <div className="tv-chart-card__head">
-        <div className="tv-chart-card__heading">
-          <h2 className="tv-chart-card__title">{title}</h2>
-          {hint && <span className="tv-chart-card__hint">{hint}</span>}
-        </div>
-        {actions && <div className="tv-chart-card__actions">{actions}</div>}
-      </div>
-      {loading ? (
-        <div className="tv-chart-empty">
-          <Spinner label="Loading…" />
-        </div>
-      ) : empty ? (
-        <div className="tv-chart-empty">No data for the selected range.</div>
-      ) : (
-        children
-      )}
-    </section>
   );
 }

@@ -1,14 +1,7 @@
 import { useMemo } from 'react';
 import type { MemorySource } from '@claudescope/shared';
-import { ApiError } from '../../api/client.js';
 import { AgentBadge } from '../../components';
 import { MemorySourceCard } from './MemorySourceCard.js';
-
-export function isBenignError(err: unknown): boolean {
-  if (err instanceof DOMException && err.name === 'AbortError') return true;
-  if (err instanceof ApiError && err.status === 0) return true;
-  return false;
-}
 
 export function collectNames(sources: MemorySource[]): Set<string> {
   return new Set(sources.map((s) => s.title));

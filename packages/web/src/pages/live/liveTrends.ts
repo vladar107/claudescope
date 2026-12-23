@@ -3,7 +3,7 @@ import type { LiveMinuteCost, LiveSession } from '@claudescope/shared';
 export const SPARK_MINUTES = 30;
 const RATE_MINUTES = 10;
 const BUSY_MINUTES = 5;
-const MINUTE_MS = 60_000;
+export const MINUTE_MS = 60_000;
 
 const NOTIFY_KEY = 'claudescope.live.notify';
 
