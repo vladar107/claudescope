@@ -49,7 +49,7 @@ export function messageRow(
     ...eventIds(e),
     role: msg.role,
     type: e.type,
-    model: msg.model ?? null,
+    model: msg.model || null,
     input_tokens: num(msg.usage?.input_tokens),
     output_tokens: num(msg.usage?.output_tokens),
     cache_read_tokens: num(msg.usage?.cache_read_input_tokens),

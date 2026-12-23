@@ -46,7 +46,7 @@ async function failedRows(ctx: InsightContext): Promise<Occurrence[]> {
        AND e.tool_error_text IS NOT NULL
        AND NOT starts_with(ltrim(e.tool_error_text), ${sqlString(INTERRUPT_PREFIX)})
        ${denial ? `AND NOT (${denial})` : ''}
-     ORDER BY e.ts DESC NULLS LAST
+     ORDER BY e.ts DESC NULLS LAST, e.session_id, e.uuid
      LIMIT ${ROW_CAP}`,
   );
   const out: Occurrence[] = [];

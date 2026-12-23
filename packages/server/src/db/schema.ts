@@ -1,7 +1,7 @@
 import { EVENTS_DDL } from './event-columns.js';
 
 // Bump this when derived values change without a DDL change so existing indexes rebuild.
-export const SCHEMA_VERSION = 40;
+export const SCHEMA_VERSION = 41;
 
 export const SCHEMA_DDL: readonly string[] = [
   `CREATE TABLE IF NOT EXISTS meta (key VARCHAR PRIMARY KEY, value VARCHAR)`,

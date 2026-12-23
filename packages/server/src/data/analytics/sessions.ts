@@ -6,7 +6,7 @@ import type {
 } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { scopeFilters } from './scope.js';
-import { cacheHitRatioSql, toolCallRowsSql } from '../../db/counting-rules.js';
+import { cacheHitRatioSql, costSumSql, toolCallRowsSql } from '../../db/counting-rules.js';
 import {
   connectorsWithCompactionSignal,
   connectorsWithPromptSizedUsage,
@@ -68,7 +68,7 @@ export async function analyticsSessions(query: RawQuery<SessionEfficiencyQuery>)
         sum(e.output_tokens)      FILTER (WHERE e.usage_canonical) AS output_tokens,
         sum(e.cache_write_tokens) FILTER (WHERE e.usage_canonical) AS cache_write_tokens,
         sum(e.cache_read_tokens)  FILTER (WHERE e.usage_canonical) AS cache_read_tokens,
-        sum(e.cost_usd)           FILTER (WHERE e.usage_canonical) AS cost_usd,
+        ${costSumSql('sum(e.cost_usd) FILTER (WHERE e.usage_canonical)')} AS cost_usd,
         -- tool_use_count is a per-row count: it dedups fork copies only, never
         -- through the usage election, which would drop the tool_use blocks of
         -- every split message (THE RULE in db/counting-rules.ts).

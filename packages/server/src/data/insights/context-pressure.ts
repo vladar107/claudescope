@@ -42,16 +42,17 @@ async function sessionContexts(ctx: InsightContext): Promise<SessionContext[]> {
     `${scopedCte(ctx, ['started_at', 'compaction_count', 'context_tokens', 'context_model'])},
      starts AS (
        SELECT e.session_id,
-              arg_min(COALESCE(e.input_tokens, 0) + COALESCE(e.cache_read_tokens, 0) + COALESCE(e.cache_write_tokens, 0), e.ts) AS start_tokens,
-              arg_min(e.model, e.ts) AS start_model
+              arg_min(COALESCE(e.input_tokens, 0) + COALESCE(e.cache_read_tokens, 0) + COALESCE(e.cache_write_tokens, 0), (e.ts, e.uuid)) AS start_tokens,
+              arg_min(e.model, (e.ts, e.uuid)) AS start_model
        FROM events e JOIN scoped sc ON e.session_id = sc.id
-       WHERE e.type = 'assistant' AND NOT e.is_sidechain AND ${usageRowsSql()}
+       WHERE e.type = 'assistant' AND NOT e.is_sidechain AND ${usageRowsSql()} AND e.ts IS NOT NULL
          AND COALESCE(e.input_tokens, 0) + COALESCE(e.cache_read_tokens, 0) + COALESCE(e.cache_write_tokens, 0) > 0
        GROUP BY e.session_id
      )
      SELECT sc.id, sc.title, ${isoSql('sc.started_at')} AS started_at, ${weekSql(ctx, 'sc.started_at')} AS week,
             sc.compaction_count, sc.context_tokens, sc.context_model, st.start_tokens, st.start_model
-     FROM scoped sc LEFT JOIN starts st ON st.session_id = sc.id`,
+     FROM scoped sc LEFT JOIN starts st ON st.session_id = sc.id
+     ORDER BY sc.id`,
   );
   return rows.map((r) => {
     const rd = readRow(r, 'insights-context');
@@ -147,7 +148,7 @@ function startFinding(ctx: InsightContext, all: SessionContext[]): InsightFindin
   if (starts.length < MIN_START_SESSIONS) return null;
   const byModel = new Map<string, number>();
   for (const s of starts) byModel.set(s.startModel!, (byModel.get(s.startModel!) ?? 0) + 1);
-  const model = [...byModel.entries()].sort((a, b) => b[1] - a[1])[0]![0];
+  const model = [...byModel.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]![0];
   const window = contextWindowFor(model, ctx.pricing);
   if (!window) return null;
   const onModel = starts.filter((s) => s.startModel === model);

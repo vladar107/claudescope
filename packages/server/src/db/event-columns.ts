@@ -43,7 +43,7 @@ export const EVENTS_DDL = `CREATE TABLE IF NOT EXISTS events (
      forked_from_session_id VARCHAR,
      usage_canonical BOOLEAN DEFAULT TRUE,
      -- Failed tool calls on the row (tool_result blocks with is_error). NULL when
-     -- the source format has no error signal (Junie, Antigravity) — not 0.
+     -- the source format has no error signal — not 0.
      tool_error_count INTEGER,
      -- Bodies of those failed tool_results, newline-joined and capped per event.
      -- Indexed so a literal search finds an error the assistant never restated;
@@ -65,7 +65,7 @@ export const EVENTS_DDL = `CREATE TABLE IF NOT EXISTS events (
      nested_tool_names VARCHAR DEFAULT '',
      -- FTS document key: hash(file_path, uuid), unique per row because
      -- (file_path, uuid) is — a fork/resume copy repeats the uuid, but in
-     -- ANOTHER file. Keep it LAST: loadFile stages by column order.
+     -- ANOTHER file.
      doc_id          UBIGINT
    )`;
 

@@ -31,7 +31,7 @@ export async function loadSessionData(
   const conn = await getConnection();
   const rows = await queryRows(
     conn,
-    `SELECT path, connector_id FROM files WHERE session_id = ${sqlString(sessionId)}`,
+    `SELECT path, connector_id FROM files WHERE session_id = ${sqlString(sessionId)} ORDER BY path`,
   );
   const paths = rows.map((r) => String(r.path));
   if (paths.length === 0) return { mainEvents: [], subagents: [] };

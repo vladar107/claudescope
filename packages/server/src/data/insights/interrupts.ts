@@ -53,7 +53,7 @@ async function interrupts(ctx: InsightContext): Promise<Interrupt[]> {
      ${refusal ? 'LEFT JOIN events p ON p.file_path = o.file_path AND p.uuid = o.parent_uuid' : ''}
      WHERE o.type = 'user' AND o.text_content LIKE ${sqlString(`${INTERRUPT_PREFIX}%`)}
        ${refusal ? `AND NOT COALESCE(${refusal}, false)` : ''}
-     ORDER BY o.ts DESC NULLS LAST`,
+     ORDER BY o.ts DESC NULLS LAST, o.session_id, o.uuid`,
   );
   return rows.map((r) => {
     const rd = readRow(r, 'insights-interrupts');

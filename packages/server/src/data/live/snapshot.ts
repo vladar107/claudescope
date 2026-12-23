@@ -36,7 +36,8 @@ async function build(): Promise<LiveSnapshot> {
      WHERE machine_id = ${sqlString(localMachine().id)} AND session_id IN (
        SELECT session_id FROM files WHERE session_id IS NOT NULL AND machine_id = ${sqlString(localMachine().id)}
        GROUP BY session_id HAVING max(mtime_ms) >= ${floor}
-     )`,
+     )
+     ORDER BY path`,
   );
   const files = new Map<string, SnapshotFile[]>();
   for (const r of fileRows) {

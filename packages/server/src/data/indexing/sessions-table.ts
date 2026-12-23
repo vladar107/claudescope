@@ -1,4 +1,5 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
+import { costSumSql } from '../../db/counting-rules.js';
 import { sqlString } from '../../db/duckdb.js';
 import { projectCwdSql } from '../projects/id.js';
 import { applyProjectLinks } from '../projects/links.js';
@@ -36,7 +37,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
       FROM files WHERE session_id IS NOT NULL GROUP BY session_id
     ),
     session_connector AS (
-      SELECT session_id, any_value(connector_id) AS connector_id
+      SELECT session_id, min(connector_id) AS connector_id
       FROM files WHERE session_id IS NOT NULL GROUP BY session_id
     ),
     session_machine AS (
@@ -136,12 +137,12 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
         COALESCE(sum(output_tokens) FILTER (WHERE usage_canonical), 0) AS output_tokens,
         COALESCE(sum(cache_read_tokens) FILTER (WHERE usage_canonical), 0) AS cache_read_tokens,
         COALESCE(sum(cache_write_tokens) FILTER (WHERE usage_canonical), 0) AS cache_write_tokens,
-        COALESCE(sum(cost_usd) FILTER (WHERE usage_canonical), 0) AS total_cost_usd,
+        COALESCE(${costSumSql('sum(cost_usd) FILTER (WHERE usage_canonical)')}, 0) AS total_cost_usd,
         -- A usage_only sidechain row must not flip the "N subagents" chip on
         -- with nothing for it to point at.
         bool_or(is_sidechain AND NOT usage_only) AS has_sidechain,
-        list_distinct(list(model) FILTER (WHERE model IS NOT NULL)) AS model_list,
-        list_distinct(list(provider) FILTER (WHERE provider IS NOT NULL)) AS provider_list
+        list_sort(list_distinct(list(model) FILTER (WHERE model IS NOT NULL))) AS model_list,
+        list_sort(list_distinct(list(provider) FILTER (WHERE provider IS NOT NULL))) AS provider_list
       FROM events GROUP BY session_id
     )
     SELECT
@@ -191,7 +192,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
     UPDATE sessions s SET git_branch = (
       SELECT git_branch FROM events e
       WHERE e.session_id = s.id AND e.git_branch IS NOT NULL
-      ORDER BY ts DESC NULLS LAST LIMIT 1
+      ORDER BY ts DESC NULLS LAST, uuid DESC, git_branch LIMIT 1
     )
   `);
 

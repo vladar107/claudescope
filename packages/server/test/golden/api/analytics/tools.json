@@ -67,17 +67,7 @@
           {
             "agent": "claude-code",
             "count": 1,
-            "tool": "one"
-          },
-          {
-            "agent": "claude-code",
-            "count": 1,
             "tool": "pl:review"
-          },
-          {
-            "agent": "claude-code",
-            "count": 1,
-            "tool": "two"
           }
         ]
       },
@@ -149,17 +139,7 @@
           {
             "agent": "claude-code",
             "count": 1,
-            "tool": "one"
-          },
-          {
-            "agent": "claude-code",
-            "count": 1,
             "tool": "pl:review"
-          },
-          {
-            "agent": "claude-code",
-            "count": 1,
-            "tool": "two"
           }
         ]
       },

@@ -512,6 +512,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   go through the usage election — Claude Code splits one message across rows
   and the elected row rarely carries the tool blocks. The parser applies the
   same per-`message.id` election to subagent run totals.
+- **A sorted query ends in a unique key**, or tied rows swap between runs. A cost
+  sum that is sorted goes through `costSumSql`: float sums differ in the last
+  digits by row order. `stable-order.integration.test.ts` checks both.
 - **Tool-error signal is a declared capability** (`toolError` in
   `data/agents/capabilities.ts`): a connector either sets `is_error` from its
   format's failure shape or emits `tool_error_count: null` — a real-looking 0

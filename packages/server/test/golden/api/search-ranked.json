@@ -36,26 +36,40 @@
           "endedAt": "2026-07-07T15:00:07.000Z",
           "machineId": "10000000-0000-4000-8000-000000000001",
           "machineName": "golden-desk",
-          "messageUuid": "cc-a1",
+          "messageUuid": "cc-a4",
           "projectId": "golden-acme-2874b7a7",
           "role": "assistant",
           "score": 1.26963561311,
           "sessionId": "cc-fork",
-          "snippet": "plan the <mark>form</mark> first",
+          "snippet": "Writing the <mark>form</mark>.",
           "title": "add a login form",
           "totalCostUsd": 0.0037
+        },
+        {
+          "connectorId": "claude-code",
+          "endedAt": "2026-07-06T09:01:36.000Z",
+          "machineId": "10000000-0000-4000-8000-000000000001",
+          "machineName": "golden-desk",
+          "messageUuid": "cc-a4",
+          "projectId": "golden-acme-2874b7a7",
+          "role": "assistant",
+          "score": 1.26963561311,
+          "sessionId": "cc-main",
+          "snippet": "Writing the <mark>form</mark>.",
+          "title": "Add a login form",
+          "totalCostUsd": 0.049705
         },
         {
           "connectorId": "claude-code",
           "endedAt": "2026-07-07T15:00:07.000Z",
           "machineId": "10000000-0000-4000-8000-000000000001",
           "machineName": "golden-desk",
-          "messageUuid": "cc-a4",
+          "messageUuid": "cc-a1",
           "projectId": "golden-acme-2874b7a7",
           "role": "assistant",
           "score": 1.26963561311,
           "sessionId": "cc-fork",
-          "snippet": "Writing the <mark>form</mark>.",
+          "snippet": "plan the <mark>form</mark> first",
           "title": "add a login form",
           "totalCostUsd": 0.0037
         },
@@ -70,20 +84,6 @@
           "score": 1.26963561311,
           "sessionId": "cc-main",
           "snippet": "plan the <mark>form</mark> first",
-          "title": "Add a login form",
-          "totalCostUsd": 0.049705
-        },
-        {
-          "connectorId": "claude-code",
-          "endedAt": "2026-07-06T09:01:36.000Z",
-          "machineId": "10000000-0000-4000-8000-000000000001",
-          "machineName": "golden-desk",
-          "messageUuid": "cc-a4",
-          "projectId": "golden-acme-2874b7a7",
-          "role": "assistant",
-          "score": 1.26963561311,
-          "sessionId": "cc-main",
-          "snippet": "Writing the <mark>form</mark>.",
           "title": "Add a login form",
           "totalCostUsd": 0.049705
         }
@@ -115,6 +115,20 @@
     "body": {
       "memory": [],
       "sessions": [
+        {
+          "connectorId": "claude-code",
+          "endedAt": "2026-07-25T11:00:12.000Z",
+          "machineId": "20000000-0000-4000-8000-000000000002",
+          "machineName": "laptop",
+          "messageUuid": "cc-remote-ruled-a1",
+          "projectId": "golden-acme-2874b7a7",
+          "role": "assistant",
+          "score": 1.94764832702,
+          "sessionId": "cc-remote-ruled",
+          "snippet": "Done on the <mark>laptop</mark>.",
+          "title": "linked by a manual rule",
+          "totalCostUsd": 0.005785
+        },
         {
           "connectorId": "claude-code",
           "endedAt": "2026-07-24T11:00:12.000Z",
@@ -156,20 +170,6 @@
           "snippet": "only on the <mark>laptop</mark>",
           "title": "only on the laptop",
           "totalCostUsd": 0.005285
-        },
-        {
-          "connectorId": "claude-code",
-          "endedAt": "2026-07-25T11:00:12.000Z",
-          "machineId": "20000000-0000-4000-8000-000000000002",
-          "machineName": "laptop",
-          "messageUuid": "cc-remote-ruled-a1",
-          "projectId": "golden-acme-2874b7a7",
-          "role": "assistant",
-          "score": 1.94764832702,
-          "sessionId": "cc-remote-ruled",
-          "snippet": "Done on the <mark>laptop</mark>.",
-          "title": "linked by a manual rule",
-          "totalCostUsd": 0.005785
         }
       ]
     },
@@ -389,26 +389,40 @@
           "endedAt": "2026-07-07T15:00:07.000Z",
           "machineId": "10000000-0000-4000-8000-000000000001",
           "machineName": "golden-desk",
-          "messageUuid": "cc-a1",
+          "messageUuid": "cc-a4",
           "projectId": "golden-acme-2874b7a7",
           "role": "assistant",
           "score": 1.26963561311,
           "sessionId": "cc-fork",
-          "snippet": "plan the <mark>form</mark> first",
+          "snippet": "Writing the <mark>form</mark>.",
           "title": "add a login form",
           "totalCostUsd": 0.0037
+        },
+        {
+          "connectorId": "claude-code",
+          "endedAt": "2026-07-06T09:01:36.000Z",
+          "machineId": "10000000-0000-4000-8000-000000000001",
+          "machineName": "golden-desk",
+          "messageUuid": "cc-a4",
+          "projectId": "golden-acme-2874b7a7",
+          "role": "assistant",
+          "score": 1.26963561311,
+          "sessionId": "cc-main",
+          "snippet": "Writing the <mark>form</mark>.",
+          "title": "Add a login form",
+          "totalCostUsd": 0.049705
         },
         {
           "connectorId": "claude-code",
           "endedAt": "2026-07-07T15:00:07.000Z",
           "machineId": "10000000-0000-4000-8000-000000000001",
           "machineName": "golden-desk",
-          "messageUuid": "cc-a4",
+          "messageUuid": "cc-a1",
           "projectId": "golden-acme-2874b7a7",
           "role": "assistant",
           "score": 1.26963561311,
           "sessionId": "cc-fork",
-          "snippet": "Writing the <mark>form</mark>.",
+          "snippet": "plan the <mark>form</mark> first",
           "title": "add a login form",
           "totalCostUsd": 0.0037
         },
@@ -423,20 +437,6 @@
           "score": 1.26963561311,
           "sessionId": "cc-main",
           "snippet": "plan the <mark>form</mark> first",
-          "title": "Add a login form",
-          "totalCostUsd": 0.049705
-        },
-        {
-          "connectorId": "claude-code",
-          "endedAt": "2026-07-06T09:01:36.000Z",
-          "machineId": "10000000-0000-4000-8000-000000000001",
-          "machineName": "golden-desk",
-          "messageUuid": "cc-a4",
-          "projectId": "golden-acme-2874b7a7",
-          "role": "assistant",
-          "score": 1.26963561311,
-          "sessionId": "cc-main",
-          "snippet": "Writing the <mark>form</mark>.",
           "title": "Add a login form",
           "totalCostUsd": 0.049705
         }

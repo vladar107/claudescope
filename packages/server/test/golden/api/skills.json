@@ -188,24 +188,7 @@
               "visibleTo": []
             }
           ],
-          "unlocated": [
-            {
-              "name": "one",
-              "usage": {
-                "calls": 1,
-                "lastUsedAt": "2026-07-06T09:00:30.000Z",
-                "sessions": 1
-              }
-            },
-            {
-              "name": "two",
-              "usage": {
-                "calls": 1,
-                "lastUsedAt": "2026-07-06T09:00:30.000Z",
-                "sessions": 1
-              }
-            }
-          ],
+          "unlocated": [],
           "usageSignal": true
         },
         {
@@ -812,7 +795,7 @@
             "name": "atlas-claude"
           },
           "supported": true,
-          "unlocated": 2,
+          "unlocated": 0,
           "usageSignal": true,
           "used": 2
         },

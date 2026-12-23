@@ -156,7 +156,6 @@ function habitSession(n: number): Row[] {
     ]),
     ...(n < 5 ? [w.user(u('u4'), 45, [text('[Request interrupted by user for tool use]')])] : []),
   ];
-  // A different number for each session: the insight lists tied sessions in any order.
   for (let c = 1; n < 4 && c <= n + 2; c++) rows.push({ type: 'user', uuid: u(`c${c}`), parentUuid: null, sessionId: id, cwd, isSidechain: false, timestamp: at(60 + c), isCompactSummary: true, message: { role: 'user', content: 'Summary of the work so far.' } });
   return rows;
 }
@@ -197,7 +196,7 @@ export function writeClaudeCode(): void {
   }
 }
 
-/** Sessions of a second machine, no two of the same cost: routes list tied projects in any order. */
+/** Sessions of a second machine. */
 export function writeRemoteClaudeCode(root: string): void {
   const write = (id: string, cwd: string, start: string, prompt: string, out: number): void => {
     const w = writer({ sessionId: id, cwd, isSidechain: false, entrypoint: 'cli' }, clock(start));

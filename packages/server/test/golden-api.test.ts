@@ -1,16 +1,16 @@
 import { hostname } from 'node:os';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { AnalyticsResponse, DigestResponse, ProjectMeta, SearchResponse, SearchResult, SessionDetailResponse, SessionMeta, SettingsResponse } from '@claudescope/shared';
+import type { ProjectMeta, SessionDetailResponse, SessionMeta, SettingsResponse } from '@claudescope/shared';
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import { AGENT_FIXTURES, sandboxUser, writeWorld } from './golden-fixtures/index.js';
 import { ACME, atlasDir, LOCAL_MACHINE, REMOTE_MACHINE } from './golden-fixtures/shared.js';
-import { alias, byText, expectGolden, normaliseText } from './golden.js';
+import { alias, expectGolden } from './golden.js';
 
 sandboxUser();
 
 const { reindex } = await import('../src/data/indexing/index.js');
-const { closeConnection, getConnection, queryRows } = await import('../src/db/duckdb.js');
+const { closeConnection } = await import('../src/db/duckdb.js');
 const { registerRoutes } = await import('../src/routes/index.js');
 
 const AGENTS = Object.keys(AGENT_FIXTURES);
@@ -53,45 +53,13 @@ afterAll(async () => {
   await closeConnection();
 });
 
-/** Orders only rows the route itself left tied, by an id of their own; any other order stays as served. */
-function settleTies<T>(rows: T[], sortKey: (row: T) => unknown, id: (row: T) => string): T[] {
-  const stableId = (row: T): string => normaliseText(id(row));
-  const out: T[] = [];
-  for (let i = 0; i < rows.length; ) {
-    let end = i + 1;
-    while (end < rows.length && sortKey(rows[end]!) === sortKey(rows[i]!)) end++;
-    out.push(...rows.slice(i, end).sort((a, b) => byText(stableId(a), stableId(b))));
-    i = end;
-  }
-  return out;
-}
-
-// Sums and scores of tied rows can differ in the last bits with the order they were added in.
-const rounded = (n: number): number => Number(n.toPrecision(12));
-
-const eventId = (sessionId: string, uuid: string): string => `${sessionId}/${uuid}`;
-const hitId = (r: SearchResult): string => eventId(r.sessionId, r.messageUuid);
-
-// Both lists come from list_distinct, which promises no order.
-const withSortedModels = (m: SessionMeta): SessionMeta => ({
-  ...m,
-  models: [...m.models].sort(byText),
-  ...(m.providers ? { providers: [...m.providers].sort(byText) } : {}),
-});
-
 describe('projects and sessions', () => {
   it('projects', async () => {
-    const settle = (body: unknown): unknown =>
-      settleTies(body as ProjectMeta[], (p) => p.lastActive, (p) => p.id).map((p) => ({
-        ...p,
-        agents: settleTies(p.agents, (a) => a.totalTokens, (a) => a.connectorId),
-      }));
-    await expectGolden('api/projects', await record('/api/projects', { all: {} }, settle));
+    await expectGolden('api/projects', await record('/api/projects', { all: {} }));
   });
 
   it('session list', async () => {
-    const metas = (body: unknown): unknown => (body as SessionMeta[]).map(withSortedModels);
-    await expectGolden('api/sessions', await record('/api/sessions', { all: { limit: 100 } }, metas));
+    await expectGolden('api/sessions', await record('/api/sessions', { all: { limit: 100 } }));
   });
 
   it('session sorts and filters', async () => {
@@ -124,15 +92,11 @@ describe('projects and sessions', () => {
     grok: 'grok-main',
     freehand: '20260722-100000-main01',
   };
-  const detail = (body: unknown): unknown => {
-    const d = body as SessionDetailResponse;
-    return { ...d, meta: withSortedModels(d.meta) };
-  };
 
   it.each(AGENTS)('session detail of %s', async (agent) => {
     const id = DETAILS[agent];
     expect(id, `add a session of ${agent}`).toBeDefined();
-    await expectGolden(`api/session-detail/${agent}`, await record(`/api/sessions/${id}`, { all: {} }, detail));
+    await expectGolden(`api/session-detail/${agent}`, await record(`/api/sessions/${id}`, { all: {} }));
   });
 
   it('session detail windows', async () => {
@@ -147,7 +111,7 @@ describe('projects and sessions', () => {
         around: { around: 'cc-a3', radius: 1 },
         'short tool output': { offset: 1, limit: 1, maxToolChars: 5 },
       }, outline) as object),
-      remote: await record('/api/sessions/cc-remote-ruled', { all: {} }, detail),
+      remote: await record('/api/sessions/cc-remote-ruled', { all: {} }),
       missing: await record('/api/sessions/nope', { all: {} }),
     });
   });
@@ -171,23 +135,8 @@ describe('projects and sessions', () => {
 });
 
 describe('search', () => {
-  const events = new Map<string, { ms: unknown; text: string }>();
-  beforeAll(async () => {
-    const rows = await queryRows(await getConnection(), 'SELECT session_id, uuid, epoch_ms(ts) AS ms, text_content FROM events');
-    for (const r of rows) events.set(eventId(String(r.session_id), String(r.uuid)), { ms: r.ms, text: String(r.text_content) });
-  });
-
-  // A query with a digit puts the rows that hold it word for word first, then orders by score.
-  const ranked = (cases: Record<string, Query>): Promise<unknown> =>
-    record('/api/search', cases, (body, { q }) => {
-      const b = body as SearchResponse;
-      const exact = (r: SearchResult): boolean =>
-        /\d/.test(String(q)) && events.get(hitId(r))!.text.toLowerCase().includes(String(q).toLowerCase());
-      return { ...b, sessions: settleTies(b.sessions, (r) => `${exact(r)} ${rounded(r.score)}`, hitId) };
-    });
-
   it('ranked', async () => {
-    await expectGolden('api/search-ranked', await ranked({
+    await expectGolden('api/search-ranked', await record('/api/search', {
       words: { q: 'login form' },
       user: { q: 'login form', type: 'user' },
       assistant: { q: 'login form', type: 'assistant' },
@@ -201,10 +150,6 @@ describe('search', () => {
   });
 
   it('literal', async () => {
-    const settle = (body: unknown): unknown => {
-      const b = body as SearchResponse;
-      return { ...b, sessions: settleTies(b.sessions, (r) => events.get(hitId(r))!.ms, hitId) };
-    };
     await expectGolden('api/search-literal', await record('/api/search', {
       'error text': { q: 'command not found', literal: 'true' },
       'tool name': { q: 'mcp__team', literal: 'true' },
@@ -212,12 +157,11 @@ describe('search', () => {
       'text of one role': { q: 'midnight', literal: 'true', type: 'user' },
       project: { q: 'laptop', literal: 'true', project: acme },
       machine: { q: 'laptop', literal: 'true', machine: LOCAL_MACHINE },
-    }, settle));
+    }));
   });
 
   it('scopes', async () => {
-    // Memory hits keep the order of the connectors, so only the session hits can tie.
-    await expectGolden('api/search-scopes', await ranked({
+    await expectGolden('api/search-scopes', await record('/api/search', {
       all: { q: 'golden', scope: 'all' },
       memory: { q: 'golden path', scope: 'memory' },
       'memory of a project': { q: 'golden', scope: 'memory', project: acme },
@@ -234,16 +178,12 @@ describe('analytics', () => {
   });
 
   it('totals', async () => {
-    const settle = (body: unknown): unknown => {
-      const b = body as AnalyticsResponse;
-      return { ...b, rows: settleTies(b.rows, (r) => rounded(r.costUsd), (r) => r.key) };
-    };
     await expectGolden('api/analytics/totals', await record('/api/analytics', {
       ...Object.fromEntries(['project', 'model', 'day', 'agent'].map((groupBy) => [groupBy, { ...WINDOW, groupBy }])),
       ...scopes(),
       'day in another zone': { ...WINDOW, groupBy: 'day', timeZone: 'Asia/Tokyo' },
       unbounded: { groupBy: 'agent' },
-    }, settle));
+    }));
   });
 
   it('sessions', async () => {
@@ -266,17 +206,12 @@ describe('analytics', () => {
 
   it('activity', async () => {
     const today = '2026-07-27';
-    const settle = (body: unknown): unknown => {
-      const b = body as { heatmap?: { dow: number; hour: number }[] };
-      // The query groups without an order, so the cells arrive in any order.
-      return b.heatmap ? { ...b, heatmap: settleTies(b.heatmap, () => 0, (c) => `${c.dow} ${String(c.hour).padStart(2, '0')}`) } : b;
-    };
     await expectGolden('api/analytics/activity', await record('/api/analytics/activity', {
       window: { ...WINDOW, today },
       machine: { ...WINDOW, today, machine: REMOTE_MACHINE },
       'another zone': { ...WINDOW, today, timeZone: 'America/Los_Angeles' },
       'legacy offset': { from: WINDOW.from, to: WINDOW.to, today, tzOffsetMinutes: 540 },
-    }, settle));
+    }));
   });
 
   it('tools', async () => {
@@ -299,15 +234,11 @@ describe('analytics', () => {
   });
 
   it('digest', async () => {
-    const settle = (body: unknown): unknown => {
-      const b = body as DigestResponse;
-      return { ...b, topProjects: settleTies(b.topProjects, (p) => `${rounded(p.costUsd)} ${p.sessions}`, (p) => p.projectId) };
-    };
     await expectGolden('api/analytics/digest', await record('/api/analytics/digest', {
       window: WINDOW,
       machine: { ...WINDOW, machine: REMOTE_MACHINE },
       'one day in another zone': { from: '2026-07-15', to: '2026-07-15', timeZone: 'Asia/Tokyo' },
-    }, settle));
+    }));
   });
 
   it.each(AGENTS)('insights of %s', async (agent) => {

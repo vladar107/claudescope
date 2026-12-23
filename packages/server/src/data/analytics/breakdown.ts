@@ -7,7 +7,7 @@ import type {
 } from '@claudescope/shared';
 import { getConnection, queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
-import { cacheHitRatio } from '../../db/counting-rules.js';
+import { cacheHitRatio, costSumSql } from '../../db/counting-rules.js';
 import {
   analyticsTimeZone,
   localTimestampSql,
@@ -53,7 +53,7 @@ export async function analyticsBreakdown(query: RawQuery<AnalyticsQuery>): Promi
     "e.type = 'assistant'",
     ...(await scopeFilters(
       conn,
-      { project, from: query.from, to: query.to, timeZone, machine: query.machine },
+      { ...query, project, timeZone },
       { cwd: 's.project_cwd', ts: 'e.ts', sessionId: 'e.session_id' },
     )),
   ];
@@ -67,12 +67,12 @@ export async function analyticsBreakdown(query: RawQuery<AnalyticsQuery>): Promi
        sum(e.output_tokens) FILTER (WHERE e.usage_canonical) AS output_tokens,
        sum(e.cache_write_tokens) FILTER (WHERE e.usage_canonical) AS cache_write_tokens,
        sum(e.cache_read_tokens) FILTER (WHERE e.usage_canonical) AS cache_read_tokens,
-       sum(e.cost_usd) FILTER (WHERE e.usage_canonical) AS cost_usd,
+       ${costSumSql('sum(e.cost_usd) FILTER (WHERE e.usage_canonical)')} AS cost_usd,
        count(*) FILTER (WHERE e.usage_canonical) AS message_count
      ${fromSql}
      ${whereSql}
      GROUP BY group_key
-     ORDER BY cost_usd DESC`,
+     ORDER BY cost_usd DESC, group_key`,
   );
 
   const resultRows: AnalyticsRow[] = rows.map((r) => {
