@@ -1,0 +1,226 @@
+{
+  "all": {
+    "body": {
+      "meta": {
+        "connectorId": "junie",
+        "endedAt": "2026-07-09T14:00:20.000Z",
+        "hasSidechain": false,
+        "id": "session-260709-main",
+        "machineId": "10000000-0000-4000-8000-000000000001",
+        "machineName": "golden-desk",
+        "messageCount": 4,
+        "models": [
+          "claude-haiku-4-5-20251001",
+          "claude-sonnet-4-6"
+        ],
+        "projectDisplayName": "acme",
+        "projectId": "golden-acme-2874b7a7",
+        "providers": [],
+        "sizeBytes": 3158,
+        "startedAt": "2026-07-09T14:00:00.000Z",
+        "title": "Format the code by hand",
+        "toolCallCount": 6,
+        "totalCostUsd": 0.0074975,
+        "totalTokens": 2220
+      },
+      "resume": {
+        "cwd": "/golden/acme",
+        "resumeCommand": "cd /golden/acme && junie --session-id session-260709-main"
+      },
+      "subagents": [],
+      "thread": [
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "format the code and tell me the time",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "parentUuid": null,
+          "role": "user",
+          "timestamp": "2026-07-09T14:00:00.000Z",
+          "uuid": "session-260709-main-0"
+        },
+        {
+          "blocks": [
+            {
+              "id": "session-260709-main-step-s1",
+              "input": {
+                "path": "/root/.junie/skills/now/SKILL.md",
+                "skill": "now",
+                "status": "COMPLETED"
+              },
+              "kind": "tool",
+              "name": "Skill",
+              "result": {
+                "content": [
+                  {
+                    "text": "now",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "session-260709-main-step-s2",
+              "input": {
+                "command": "npm run format",
+                "status": "COMPLETED"
+              },
+              "kind": "tool",
+              "name": "Bash",
+              "result": {
+                "content": [
+                  {
+                    "text": "Exit code 1\nsh: prettier: command not found",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "session-260709-main-step-s3",
+              "input": {
+                "command": "junie --agent scout \"Map the caves.\"",
+                "status": "COMPLETED"
+              },
+              "kind": "tool",
+              "name": "Bash",
+              "result": {
+                "content": [
+                  {
+                    "text": "mapped",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "session-260709-main-step-s4",
+              "input": {
+                "files": [
+                  {
+                    "relativePath": "app.ts"
+                  }
+                ],
+                "label": "Opened files",
+                "status": "COMPLETED"
+              },
+              "kind": "tool",
+              "name": "view",
+              "result": {
+                "content": [
+                  {
+                    "text": "",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "session-260709-main-step-s5-0",
+              "input": {
+                "file_path": "app.ts",
+                "new_string": "b\nc",
+                "old_string": "a"
+              },
+              "kind": "tool",
+              "name": "Edit",
+              "result": {
+                "content": [
+                  {
+                    "text": "modified: app.ts",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "id": "session-260709-main-step-s5-1",
+              "input": {
+                "file_path": "format.ts",
+                "new_string": "new\nfile",
+                "old_string": ""
+              },
+              "kind": "tool",
+              "name": "Edit",
+              "result": {
+                "content": [
+                  {
+                    "text": "created: format.ts",
+                    "type": "text"
+                  }
+                ],
+                "isError": false
+              }
+            },
+            {
+              "kind": "text",
+              "text": "Formatted by hand; it is 14:00.",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-sonnet-4-6",
+          "parentUuid": "session-260709-main-0",
+          "role": "assistant",
+          "timestamp": "2026-07-09T14:00:02.000Z",
+          "usage": {
+            "cache_creation_input_tokens": 50,
+            "cache_read_input_tokens": 200,
+            "input_tokens": 1500,
+            "output_tokens": 160
+          },
+          "uuid": "session-260709-main-1"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "thanks",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "parentUuid": "session-260709-main-1",
+          "role": "user",
+          "timestamp": "2026-07-09T14:00:13.000Z",
+          "uuid": "session-260709-main-2"
+        },
+        {
+          "blocks": [
+            {
+              "kind": "text",
+              "text": "You are welcome.",
+              "type": "text"
+            }
+          ],
+          "isSidechain": false,
+          "model": "claude-haiku-4-5-20251001",
+          "parentUuid": "session-260709-main-2",
+          "role": "assistant",
+          "timestamp": "2026-07-09T14:00:20.000Z",
+          "usage": {
+            "cache_creation_input_tokens": 0,
+            "cache_read_input_tokens": 0,
+            "input_tokens": 300,
+            "output_tokens": 10
+          },
+          "uuid": "session-260709-main-3"
+        }
+      ]
+    },
+    "request": {
+      "path": "/api/sessions/session-260709-main",
+      "query": {}
+    },
+    "status": 200
+  }
+}

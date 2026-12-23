@@ -1,0 +1,325 @@
+{
+  "all": {
+    "body": [
+      {
+        "agents": [
+          {
+            "connectorId": "claude-code",
+            "sessionCount": 10,
+            "totalCostUsd": 4.974859,
+            "totalTokens": 1388816
+          },
+          {
+            "connectorId": "freehand",
+            "sessionCount": 3,
+            "totalCostUsd": 0.075781,
+            "totalTokens": 72411
+          },
+          {
+            "connectorId": "copilot",
+            "sessionCount": 1,
+            "totalCostUsd": 0.0235,
+            "totalTokens": 25700
+          },
+          {
+            "connectorId": "grok",
+            "sessionCount": 1,
+            "totalCostUsd": 0.02148,
+            "totalTokens": 9605
+          },
+          {
+            "connectorId": "codex",
+            "sessionCount": 2,
+            "totalCostUsd": 0.0231325,
+            "totalTokens": 8400
+          },
+          {
+            "connectorId": "opencode",
+            "sessionCount": 1,
+            "totalCostUsd": 0.005975,
+            "totalTokens": 8110
+          },
+          {
+            "connectorId": "pi",
+            "sessionCount": 1,
+            "totalCostUsd": 0.0022875,
+            "totalTokens": 5015
+          },
+          {
+            "connectorId": "antigravity",
+            "sessionCount": 1,
+            "totalCostUsd": 0.004712,
+            "totalTokens": 3606
+          },
+          {
+            "connectorId": "junie",
+            "sessionCount": 1,
+            "totalCostUsd": 0.0074975,
+            "totalTokens": 2220
+          }
+        ],
+        "connectorIds": [
+          "claude-code",
+          "freehand",
+          "copilot",
+          "grok",
+          "codex",
+          "opencode",
+          "pi",
+          "antigravity",
+          "junie"
+        ],
+        "cwd": "/golden/acme",
+        "displayName": "acme",
+        "id": "golden-acme-2874b7a7",
+        "lastActive": "2026-07-25T11:00:12.000Z",
+        "machines": [
+          {
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk",
+            "sessionCount": 20
+          },
+          {
+            "machineId": "20000000-0000-4000-8000-000000000002",
+            "machineName": "laptop",
+            "sessionCount": 1
+          }
+        ],
+        "sessionCount": 21,
+        "sources": [
+          {
+            "cwd": "/golden/acme",
+            "isLocal": true,
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk"
+          },
+          {
+            "cwd": "/srv/acme-copy",
+            "isLocal": false,
+            "link": "manual",
+            "machineId": "20000000-0000-4000-8000-000000000002",
+            "machineName": "laptop",
+            "rule": "link"
+          }
+        ],
+        "surfaces": [
+          {
+            "sessionCount": 6,
+            "surface": "cli"
+          },
+          {
+            "sessionCount": 3,
+            "surface": "claude-desktop"
+          },
+          {
+            "sessionCount": 1,
+            "surface": "sdk-cli"
+          }
+        ],
+        "totalCostUsd": 5.1392245,
+        "totalTokens": 1523883
+      },
+      {
+        "agents": [
+          {
+            "connectorId": "opencode",
+            "sessionCount": 1,
+            "totalCostUsd": 0.00265,
+            "totalTokens": 1010
+          },
+          {
+            "connectorId": "claude-code",
+            "sessionCount": 1,
+            "totalCostUsd": 0.005535,
+            "totalTokens": 850
+          }
+        ],
+        "connectorIds": [
+          "opencode",
+          "claude-code"
+        ],
+        "cwd": "<home>/src/atlas",
+        "displayName": "atlas",
+        "id": "<id of ~/src/atlas>",
+        "lastActive": "2026-07-24T11:00:12.000Z",
+        "machines": [
+          {
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk",
+            "sessionCount": 1
+          },
+          {
+            "machineId": "20000000-0000-4000-8000-000000000002",
+            "machineName": "laptop",
+            "sessionCount": 1
+          }
+        ],
+        "sessionCount": 2,
+        "sources": [
+          {
+            "cwd": "<home>/src/atlas",
+            "isLocal": true,
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk"
+          },
+          {
+            "cwd": "/home/ann/src/atlas",
+            "isLocal": false,
+            "link": "home-path",
+            "machineId": "20000000-0000-4000-8000-000000000002",
+            "machineName": "laptop"
+          }
+        ],
+        "surfaces": [
+          {
+            "sessionCount": 1,
+            "surface": "cli"
+          }
+        ],
+        "totalCostUsd": 0.008185,
+        "totalTokens": 1860
+      },
+      {
+        "agents": [
+          {
+            "connectorId": "claude-code",
+            "sessionCount": 1,
+            "totalCostUsd": 0.005285,
+            "totalTokens": 840
+          }
+        ],
+        "connectorIds": [
+          "claude-code"
+        ],
+        "cwd": "/home/ann/lab",
+        "displayName": "lab",
+        "id": "home-ann-lab-7f147621",
+        "lastActive": "2026-07-23T11:00:12.000Z",
+        "machines": [
+          {
+            "machineId": "20000000-0000-4000-8000-000000000002",
+            "machineName": "laptop",
+            "sessionCount": 1
+          }
+        ],
+        "sessionCount": 1,
+        "sources": [
+          {
+            "cwd": "/home/ann/lab",
+            "isLocal": false,
+            "machineId": "20000000-0000-4000-8000-000000000002",
+            "machineName": "laptop"
+          }
+        ],
+        "surfaces": [
+          {
+            "sessionCount": 1,
+            "surface": "cli"
+          }
+        ],
+        "totalCostUsd": 0.005285,
+        "totalTokens": 840
+      },
+      {
+        "agents": [
+          {
+            "connectorId": "antigravity",
+            "sessionCount": 1,
+            "totalCostUsd": 0,
+            "totalTokens": 0
+          }
+        ],
+        "connectorIds": [
+          "antigravity"
+        ],
+        "cwd": "(unknown — Antigravity)",
+        "displayName": "(unknown — Antigravity)",
+        "id": "unknown-Antigravity-a83ac90d",
+        "lastActive": "2026-07-18T09:00:04.000Z",
+        "machines": [
+          {
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk",
+            "sessionCount": 1
+          }
+        ],
+        "sessionCount": 1,
+        "sources": [
+          {
+            "cwd": "(unknown — Antigravity)",
+            "isLocal": true,
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk"
+          }
+        ],
+        "surfaces": [],
+        "totalCostUsd": 0,
+        "totalTokens": 0
+      },
+      {
+        "agents": [
+          {
+            "connectorId": "claude-code",
+            "sessionCount": 5,
+            "totalCostUsd": 2.71551,
+            "totalTokens": 918554
+          },
+          {
+            "connectorId": "codex",
+            "sessionCount": 1,
+            "totalCostUsd": 0.00028,
+            "totalTokens": 55
+          },
+          {
+            "connectorId": "copilot",
+            "sessionCount": 1,
+            "totalCostUsd": 0,
+            "totalTokens": 0
+          }
+        ],
+        "connectorIds": [
+          "claude-code",
+          "codex",
+          "copilot"
+        ],
+        "cwd": "/golden/beta",
+        "displayName": "beta",
+        "id": "golden-beta-7d910304",
+        "lastActive": "2026-07-17T14:20:40.000Z",
+        "machines": [
+          {
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk",
+            "sessionCount": 7
+          }
+        ],
+        "sessionCount": 7,
+        "sources": [
+          {
+            "cwd": "/golden/beta",
+            "isLocal": true,
+            "machineId": "10000000-0000-4000-8000-000000000001",
+            "machineName": "golden-desk"
+          }
+        ],
+        "surfaces": [
+          {
+            "sessionCount": 2,
+            "surface": "claude-desktop"
+          },
+          {
+            "sessionCount": 2,
+            "surface": "cli"
+          }
+        ],
+        "totalCostUsd": 2.71579,
+        "totalTokens": 918609
+      }
+    ],
+    "request": {
+      "path": "/api/projects",
+      "query": {}
+    },
+    "status": 200
+  }
+}

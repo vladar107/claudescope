@@ -1,0 +1,161 @@
+[
+  {
+    "body": {
+      "error": "tail cannot be combined with offset, limit, or around"
+    },
+    "request": {
+      "path": "/api/sessions/cc-main",
+      "query": {
+        "offset": 1,
+        "tail": 1
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "type must be one of user, assistant, all (got 'robot')"
+    },
+    "request": {
+      "path": "/api/search",
+      "query": {
+        "q": "x",
+        "type": "robot"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "scope must be one of sessions, all, memory (got 'galaxy')"
+    },
+    "request": {
+      "path": "/api/search",
+      "query": {
+        "q": "x",
+        "scope": "galaxy"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "groupBy must be one of project, model, day, agent (got 'moon')"
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "groupBy": "moon"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "from must be YYYY-MM-DD or an ISO timestamp (got 'yesterday')"
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "yesterday"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "to must be YYYY-MM-DD or an ISO timestamp (got '2026-02-30')"
+    },
+    "request": {
+      "path": "/api/analytics/sessions",
+      "query": {
+        "to": "2026-02-30"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "from must be YYYY-MM-DD or an ISO timestamp (got 'yesterday')"
+    },
+    "request": {
+      "path": "/api/analytics/agents",
+      "query": {
+        "from": "yesterday"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "timeZone must be a recognized IANA timezone (got 'Mars/Base')"
+    },
+    "request": {
+      "path": "/api/analytics/activity",
+      "query": {
+        "timeZone": "Mars/Base"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "kind must be one of tool, skill (got 'moon')"
+    },
+    "request": {
+      "path": "/api/analytics/tools",
+      "query": {
+        "kind": "moon"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "timeZone must be a recognized IANA timezone (got 'Mars/Base')"
+    },
+    "request": {
+      "path": "/api/analytics/impact",
+      "query": {
+        "timeZone": "Mars/Base"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "from must be YYYY-MM-DD or an ISO timestamp (got 'yesterday')"
+    },
+    "request": {
+      "path": "/api/analytics/errors",
+      "query": {
+        "from": "yesterday"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "to must be YYYY-MM-DD or an ISO timestamp (got 'yesterday')"
+    },
+    "request": {
+      "path": "/api/analytics/digest",
+      "query": {
+        "to": "yesterday"
+      }
+    },
+    "status": 400
+  },
+  {
+    "body": {
+      "error": "agent must be one of claude-code, codex, junie, pi, opencode, copilot, antigravity, grok, freehand"
+    },
+    "request": {
+      "path": "/api/analytics/insights",
+      "query": {
+        "agent": "nobody"
+      }
+    },
+    "status": 400
+  }
+]

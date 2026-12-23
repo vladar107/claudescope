@@ -1,0 +1,787 @@
+{
+  "skills": {
+    "machine": {
+      "body": {
+        "rows": []
+      },
+      "request": {
+        "path": "/api/analytics/tools",
+        "query": {
+          "from": "2026-07-01",
+          "kind": "skill",
+          "machine": "20000000-0000-4000-8000-000000000002",
+          "timeZone": "UTC",
+          "to": "2026-07-31"
+        }
+      },
+      "status": 200
+    },
+    "project": {
+      "body": {
+        "rows": [
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "freehand",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "junie",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "one"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "pl:review"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "two"
+          }
+        ]
+      },
+      "request": {
+        "path": "/api/analytics/tools",
+        "query": {
+          "from": "2026-07-01",
+          "kind": "skill",
+          "project": "golden-acme-2874b7a7",
+          "timeZone": "UTC",
+          "to": "2026-07-31"
+        }
+      },
+      "status": 200
+    },
+    "window": {
+      "body": {
+        "rows": [
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "atlas-skill"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "freehand",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "junie",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "now"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "one"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "pl:review"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "two"
+          }
+        ]
+      },
+      "request": {
+        "path": "/api/analytics/tools",
+        "query": {
+          "from": "2026-07-01",
+          "kind": "skill",
+          "timeZone": "UTC",
+          "to": "2026-07-31"
+        }
+      },
+      "status": 200
+    }
+  },
+  "tools": {
+    "machine": {
+      "body": {
+        "rows": [
+          {
+            "agent": "claude-code",
+            "count": 3,
+            "tool": "Write"
+          }
+        ]
+      },
+      "request": {
+        "path": "/api/analytics/tools",
+        "query": {
+          "from": "2026-07-01",
+          "machine": "20000000-0000-4000-8000-000000000002",
+          "timeZone": "UTC",
+          "to": "2026-07-31"
+        }
+      },
+      "status": 200
+    },
+    "project": {
+      "body": {
+        "rows": [
+          {
+            "agent": "claude-code",
+            "count": 13,
+            "tool": "Bash"
+          },
+          {
+            "agent": "freehand",
+            "count": 4,
+            "tool": "Bash"
+          },
+          {
+            "agent": "claude-code",
+            "count": 3,
+            "tool": "Agent"
+          },
+          {
+            "agent": "codex",
+            "count": 3,
+            "tool": "Bash"
+          },
+          {
+            "agent": "opencode",
+            "count": 3,
+            "tool": "Bash"
+          },
+          {
+            "agent": "claude-code",
+            "count": 3,
+            "tool": "Skill"
+          },
+          {
+            "agent": "pi",
+            "count": 3,
+            "tool": "subagent"
+          },
+          {
+            "agent": "copilot",
+            "count": 2,
+            "tool": "Bash"
+          },
+          {
+            "agent": "junie",
+            "count": 2,
+            "tool": "Bash"
+          },
+          {
+            "agent": "claude-code",
+            "count": 2,
+            "tool": "Edit"
+          },
+          {
+            "agent": "junie",
+            "count": 2,
+            "tool": "Edit"
+          },
+          {
+            "agent": "pi",
+            "count": 2,
+            "tool": "Task"
+          },
+          {
+            "agent": "claude-code",
+            "count": 2,
+            "tool": "Write"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "Bash"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Bash"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "Bash"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "Edit"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Edit"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Edit"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "Grep"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "freehand",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Skill"
+          },
+          {
+            "agent": "junie",
+            "count": 1,
+            "tool": "Skill"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Skill"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "apply_patch"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "create"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "docs_search"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "edit"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "exec"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "mcp__docs__search"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "mcp__team_docs__search"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "mcp_docs_search"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "read_file"
+          },
+          {
+            "agent": "junie",
+            "count": 1,
+            "tool": "view"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "write_file"
+          }
+        ]
+      },
+      "request": {
+        "path": "/api/analytics/tools",
+        "query": {
+          "from": "2026-07-01",
+          "project": "golden-acme-2874b7a7",
+          "timeZone": "UTC",
+          "to": "2026-07-31"
+        }
+      },
+      "status": 200
+    },
+    "window": {
+      "body": {
+        "rows": [
+          {
+            "agent": "claude-code",
+            "count": 21,
+            "tool": "Bash"
+          },
+          {
+            "agent": "codex",
+            "count": 4,
+            "tool": "Bash"
+          },
+          {
+            "agent": "copilot",
+            "count": 4,
+            "tool": "Bash"
+          },
+          {
+            "agent": "freehand",
+            "count": 4,
+            "tool": "Bash"
+          },
+          {
+            "agent": "claude-code",
+            "count": 4,
+            "tool": "Write"
+          },
+          {
+            "agent": "claude-code",
+            "count": 3,
+            "tool": "Agent"
+          },
+          {
+            "agent": "opencode",
+            "count": 3,
+            "tool": "Bash"
+          },
+          {
+            "agent": "antigravity",
+            "count": 3,
+            "tool": "Read"
+          },
+          {
+            "agent": "claude-code",
+            "count": 3,
+            "tool": "Skill"
+          },
+          {
+            "agent": "pi",
+            "count": 3,
+            "tool": "subagent"
+          },
+          {
+            "agent": "junie",
+            "count": 2,
+            "tool": "Bash"
+          },
+          {
+            "agent": "claude-code",
+            "count": 2,
+            "tool": "Edit"
+          },
+          {
+            "agent": "junie",
+            "count": 2,
+            "tool": "Edit"
+          },
+          {
+            "agent": "opencode",
+            "count": 2,
+            "tool": "Skill"
+          },
+          {
+            "agent": "opencode",
+            "count": 2,
+            "tool": "Task"
+          },
+          {
+            "agent": "pi",
+            "count": 2,
+            "tool": "Task"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "Bash"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Bash"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "Bash"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "Edit"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Edit"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Edit"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "Grep"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "freehand",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "MultiEdit"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "Read"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Skill"
+          },
+          {
+            "agent": "junie",
+            "count": 1,
+            "tool": "Skill"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Task"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "pi",
+            "count": 1,
+            "tool": "Write"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "apply_patch"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "create"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "docs_search"
+          },
+          {
+            "agent": "opencode",
+            "count": 1,
+            "tool": "edit"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "exec"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "list_dir"
+          },
+          {
+            "agent": "claude-code",
+            "count": 1,
+            "tool": "mcp__docs__search"
+          },
+          {
+            "agent": "copilot",
+            "count": 1,
+            "tool": "mcp__team_docs__search"
+          },
+          {
+            "agent": "grok",
+            "count": 1,
+            "tool": "mcp_docs_search"
+          },
+          {
+            "agent": "codex",
+            "count": 1,
+            "tool": "read_file"
+          },
+          {
+            "agent": "junie",
+            "count": 1,
+            "tool": "view"
+          },
+          {
+            "agent": "antigravity",
+            "count": 1,
+            "tool": "write_file"
+          }
+        ]
+      },
+      "request": {
+        "path": "/api/analytics/tools",
+        "query": {
+          "from": "2026-07-01",
+          "timeZone": "UTC",
+          "to": "2026-07-31"
+        }
+      },
+      "status": 200
+    }
+  }
+}

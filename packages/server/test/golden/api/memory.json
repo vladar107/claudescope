@@ -1,0 +1,220 @@
+{
+  "all": {
+    "body": {
+      "connectors": [
+        {
+          "connectorId": "antigravity",
+          "globalFiles": 1,
+          "label": "Antigravity",
+          "preview": {
+            "description": "Gemini rules.",
+            "kind": "document",
+            "provenance": "user-authored",
+            "scope": "global",
+            "title": "GEMINI.md (global)"
+          },
+          "projectsWithFacts": 0,
+          "supported": true,
+          "totalFacts": 0
+        },
+        {
+          "connectorId": "claude-code",
+          "globalFiles": 1,
+          "label": "Claude Code",
+          "preview": {
+            "description": "Global rules Prefer the golden path.",
+            "kind": "document",
+            "provenance": "user-authored",
+            "scope": "global",
+            "title": "CLAUDE.md (global)"
+          },
+          "projectsWithFacts": 1,
+          "supported": true,
+          "totalFacts": 1
+        },
+        {
+          "connectorId": "codex",
+          "globalFiles": 3,
+          "label": "Codex",
+          "preview": {
+            "description": "Codex rules.",
+            "kind": "document",
+            "provenance": "user-authored",
+            "scope": "global",
+            "title": "AGENTS.md (global)"
+          },
+          "projectsWithFacts": 0,
+          "supported": true,
+          "totalFacts": 0
+        },
+        {
+          "connectorId": "copilot",
+          "globalFiles": 1,
+          "label": "GitHub Copilot CLI",
+          "preview": {
+            "description": "Copilot rules.",
+            "kind": "document",
+            "provenance": "user-authored",
+            "scope": "global",
+            "title": "copilot-instructions.md (global)"
+          },
+          "projectsWithFacts": 0,
+          "supported": true,
+          "totalFacts": 0
+        },
+        {
+          "connectorId": "junie",
+          "globalFiles": 1,
+          "label": "Junie",
+          "preview": {
+            "description": "Junie rules.",
+            "kind": "document",
+            "provenance": "user-authored",
+            "scope": "global",
+            "title": "AGENTS.md (global)"
+          },
+          "projectsWithFacts": 0,
+          "supported": true,
+          "totalFacts": 0
+        },
+        {
+          "connectorId": "freehand",
+          "globalFiles": 0,
+          "label": "FreeHand",
+          "projectsWithFacts": 0,
+          "supported": true,
+          "totalFacts": 0
+        },
+        {
+          "connectorId": "grok",
+          "globalFiles": 0,
+          "label": "Grok CLI",
+          "projectsWithFacts": 0,
+          "supported": false,
+          "totalFacts": 0
+        },
+        {
+          "connectorId": "opencode",
+          "globalFiles": 0,
+          "label": "opencode",
+          "projectsWithFacts": 0,
+          "supported": false,
+          "totalFacts": 0
+        },
+        {
+          "connectorId": "pi",
+          "globalFiles": 0,
+          "label": "pi",
+          "projectsWithFacts": 0,
+          "supported": false,
+          "totalFacts": 0
+        }
+      ],
+      "global": [
+        {
+          "connectorId": "claude-code",
+          "label": "Claude Code",
+          "sources": [
+            {
+              "kind": "document",
+              "markdown": "# Global rules\n\nPrefer the golden path.\n",
+              "provenance": "user-authored",
+              "sourcePath": "~/.claude/CLAUDE.md",
+              "title": "CLAUDE.md (global)",
+              "updatedAt": "2026-06-20T12:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "connectorId": "codex",
+          "label": "Codex",
+          "sources": [
+            {
+              "kind": "document",
+              "markdown": "Codex rules.\n",
+              "provenance": "user-authored",
+              "sourcePath": "~/.codex/AGENTS.md",
+              "title": "AGENTS.md (global)",
+              "updatedAt": "2026-06-20T12:00:00.000Z"
+            },
+            {
+              "kind": "document",
+              "markdown": "Codex remembers the golden path.\n",
+              "provenance": "agent-authored",
+              "sourcePath": "~/.codex/memories/MEMORY.md",
+              "title": "Codex memory handbook",
+              "updatedAt": "2026-06-20T12:00:00.000Z"
+            },
+            {
+              "kind": "document",
+              "markdown": "A summary.\n",
+              "provenance": "agent-authored",
+              "sourcePath": "~/.codex/memories/memory_summary.md",
+              "title": "Codex memory summary",
+              "updatedAt": "2026-06-20T12:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "connectorId": "junie",
+          "label": "Junie",
+          "sources": [
+            {
+              "kind": "document",
+              "markdown": "Junie rules.\n",
+              "provenance": "user-authored",
+              "sourcePath": "~/.junie/AGENTS.md",
+              "title": "AGENTS.md (global)",
+              "updatedAt": "2026-06-20T12:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "connectorId": "copilot",
+          "label": "GitHub Copilot CLI",
+          "sources": [
+            {
+              "kind": "document",
+              "markdown": "Copilot rules.\n",
+              "provenance": "user-authored",
+              "sourcePath": "~/.copilot/copilot-instructions.md",
+              "title": "copilot-instructions.md (global)",
+              "updatedAt": "2026-06-20T12:00:00.000Z"
+            }
+          ]
+        },
+        {
+          "connectorId": "antigravity",
+          "label": "Antigravity",
+          "sources": [
+            {
+              "kind": "document",
+              "markdown": "Gemini rules.\n",
+              "provenance": "user-authored",
+              "sourcePath": "~/.gemini/GEMINI.md",
+              "title": "GEMINI.md (global)",
+              "updatedAt": "2026-06-20T12:00:00.000Z"
+            }
+          ]
+        }
+      ],
+      "projects": [
+        {
+          "counts": [
+            {
+              "connectorId": "claude-code",
+              "count": 1
+            }
+          ],
+          "displayName": "acme",
+          "projectId": "golden-acme-2874b7a7"
+        }
+      ]
+    },
+    "request": {
+      "path": "/api/memory",
+      "query": {}
+    },
+    "status": 200
+  }
+}

@@ -1,0 +1,8 @@
+[
+  {
+    "pr_number": 42,
+    "pr_repository": "acme/app",
+    "pr_url": "https://github.com/acme/app/pull/42",
+    "session_id": "cc-main"
+  }
+]

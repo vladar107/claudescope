@@ -1,0 +1,1064 @@
+{
+  "agent": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 51620,
+          "cacheHitRatio": 0.0910349815654,
+          "cacheReadTokens": 206420,
+          "costUsd": 7.663689,
+          "inputTokens": 2009440,
+          "key": "claude-code",
+          "messageCount": 34,
+          "outputTokens": 31080,
+          "totalTokens": 2298560
+        },
+        {
+          "cacheCreationTokens": 500,
+          "cacheHitRatio": 0.746373750176,
+          "cacheReadTokens": 53000,
+          "costUsd": 0.075781,
+          "inputTokens": 17510,
+          "key": "freehand",
+          "messageCount": 9,
+          "outputTokens": 1401,
+          "totalTokens": 72411
+        },
+        {
+          "cacheCreationTokens": 300,
+          "cacheHitRatio": 0.790513833992,
+          "cacheReadTokens": 20000,
+          "costUsd": 0.0235,
+          "inputTokens": 5000,
+          "key": "copilot",
+          "messageCount": 5,
+          "outputTokens": 400,
+          "totalTokens": 25700
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.615989515072,
+          "cacheReadTokens": 4700,
+          "costUsd": 0.0234125,
+          "inputTokens": 2930,
+          "key": "codex",
+          "messageCount": 13,
+          "outputTokens": 825,
+          "totalTokens": 8455
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.659340659341,
+          "cacheReadTokens": 6000,
+          "costUsd": 0.02148,
+          "inputTokens": 3100,
+          "key": "grok",
+          "messageCount": 5,
+          "outputTokens": 505,
+          "totalTokens": 9605
+        },
+        {
+          "cacheCreationTokens": 20,
+          "cacheHitRatio": 0.190582959641,
+          "cacheReadTokens": 1700,
+          "costUsd": 0.008625,
+          "inputTokens": 7200,
+          "key": "opencode",
+          "messageCount": 5,
+          "outputTokens": 200,
+          "totalTokens": 9120
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheHitRatio": 0.0975609756098,
+          "cacheReadTokens": 200,
+          "costUsd": 0.0074975,
+          "inputTokens": 1800,
+          "key": "junie",
+          "messageCount": 2,
+          "outputTokens": 170,
+          "totalTokens": 2220
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.635838150289,
+          "cacheReadTokens": 2200,
+          "costUsd": 0.004712,
+          "inputTokens": 1260,
+          "key": "antigravity",
+          "messageCount": 6,
+          "outputTokens": 146,
+          "totalTokens": 3606
+        },
+        {
+          "cacheCreationTokens": 40,
+          "cacheHitRatio": 0.548523206751,
+          "cacheReadTokens": 2600,
+          "costUsd": 0.0022875,
+          "inputTokens": 2100,
+          "key": "pi",
+          "messageCount": 7,
+          "outputTokens": 275,
+          "totalTokens": 5015
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 52530,
+        "cacheHitRatio": 0.123690976751,
+        "cacheReadTokens": 296820,
+        "costUsd": 7.8309845,
+        "inputTokens": 2050340,
+        "messageCount": 86,
+        "outputTokens": 35002,
+        "totalTokens": 2434692
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "2026-07-01",
+        "groupBy": "agent",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "day": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 5300,
+          "cacheHitRatio": 0.156431751635,
+          "cacheReadTokens": 39000,
+          "costUsd": 1.139425,
+          "inputTokens": 205010,
+          "key": "2026-07-13",
+          "messageCount": 7,
+          "outputTokens": 3405,
+          "totalTokens": 252715
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0944881889764,
+          "cacheReadTokens": 21600,
+          "costUsd": 1.1328575,
+          "inputTokens": 202000,
+          "key": "2026-07-08",
+          "messageCount": 11,
+          "outputTokens": 3600,
+          "totalTokens": 232200
+        },
+        {
+          "cacheCreationTokens": 5050,
+          "cacheHitRatio": 0.0930001047889,
+          "cacheReadTokens": 21300,
+          "costUsd": 1.1293075,
+          "inputTokens": 202682,
+          "key": "2026-07-09",
+          "messageCount": 6,
+          "outputTokens": 3391,
+          "totalTokens": 232423
+        },
+        {
+          "cacheCreationTokens": 5020,
+          "cacheHitRatio": 0.0892526064348,
+          "cacheReadTokens": 20700,
+          "costUsd": 1.12183,
+          "inputTokens": 206206,
+          "key": "2026-07-11",
+          "messageCount": 6,
+          "outputTokens": 3193,
+          "totalTokens": 235119
+        },
+        {
+          "cacheCreationTokens": 5040,
+          "cacheHitRatio": 0.0944080701417,
+          "cacheReadTokens": 21600,
+          "costUsd": 1.1183875,
+          "inputTokens": 202154,
+          "key": "2026-07-10",
+          "messageCount": 11,
+          "outputTokens": 3282,
+          "totalTokens": 232076
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0848183993429,
+          "cacheReadTokens": 19000,
+          "costUsd": 1.11589,
+          "inputTokens": 200008,
+          "key": "2026-07-12",
+          "messageCount": 2,
+          "outputTokens": 3004,
+          "totalTokens": 227012
+        },
+        {
+          "cacheCreationTokens": 5100,
+          "cacheHitRatio": 0.0844798777019,
+          "cacheReadTokens": 19010,
+          "costUsd": 0.229043,
+          "inputTokens": 200914,
+          "key": "2026-07-15",
+          "messageCount": 3,
+          "outputTokens": 3097,
+          "totalTokens": 228121
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0931958255304,
+          "cacheReadTokens": 21200,
+          "costUsd": 0.227925,
+          "inputTokens": 201278,
+          "key": "2026-07-17",
+          "messageCount": 6,
+          "outputTokens": 3155,
+          "totalTokens": 230633
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0844384399332,
+          "cacheReadTokens": 19000,
+          "costUsd": 0.225856,
+          "inputTokens": 201016,
+          "key": "2026-07-16",
+          "messageCount": 3,
+          "outputTokens": 3018,
+          "totalTokens": 228034
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0848168848097,
+          "cacheReadTokens": 19000,
+          "costUsd": 0.223192,
+          "inputTokens": 200012,
+          "key": "2026-07-14",
+          "messageCount": 2,
+          "outputTokens": 3006,
+          "totalTokens": 227018
+        },
+        {
+          "cacheCreationTokens": 500,
+          "cacheHitRatio": 0.746373750176,
+          "cacheReadTokens": 53000,
+          "costUsd": 0.075781,
+          "inputTokens": 17510,
+          "key": "2026-07-22",
+          "messageCount": 9,
+          "outputTokens": 1401,
+          "totalTokens": 72411
+        },
+        {
+          "cacheCreationTokens": 1520,
+          "cacheHitRatio": 0.618606916707,
+          "cacheReadTokens": 12700,
+          "costUsd": 0.049705,
+          "inputTokens": 6310,
+          "key": "2026-07-06",
+          "messageCount": 9,
+          "outputTokens": 635,
+          "totalTokens": 21165
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.659340659341,
+          "cacheReadTokens": 6000,
+          "costUsd": 0.02148,
+          "inputTokens": 3100,
+          "key": "2026-07-20",
+          "messageCount": 5,
+          "outputTokens": 505,
+          "totalTokens": 9605
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005785,
+          "inputTokens": 700,
+          "key": "2026-07-25",
+          "messageCount": 1,
+          "outputTokens": 90,
+          "totalTokens": 860
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005535,
+          "inputTokens": 700,
+          "key": "2026-07-24",
+          "messageCount": 1,
+          "outputTokens": 80,
+          "totalTokens": 850
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005285,
+          "inputTokens": 700,
+          "key": "2026-07-23",
+          "messageCount": 1,
+          "outputTokens": 70,
+          "totalTokens": 840
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.988700564972,
+          "cacheReadTokens": 3500,
+          "costUsd": 0.0037,
+          "inputTokens": 40,
+          "key": "2026-07-07",
+          "messageCount": 1,
+          "outputTokens": 70,
+          "totalTokens": 3610
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0,
+          "inputTokens": 0,
+          "key": "2026-07-18",
+          "messageCount": 2,
+          "outputTokens": 0,
+          "totalTokens": 0
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 52530,
+        "cacheHitRatio": 0.123690976751,
+        "cacheReadTokens": 296820,
+        "costUsd": 7.8309845,
+        "inputTokens": 2050340,
+        "messageCount": 86,
+        "outputTokens": 35002,
+        "totalTokens": 2434692
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "2026-07-01",
+        "groupBy": "day",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "day in another zone": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 5300,
+          "cacheHitRatio": 0.156431751635,
+          "cacheReadTokens": 39000,
+          "costUsd": 1.139425,
+          "inputTokens": 205010,
+          "key": "2026-07-13",
+          "messageCount": 7,
+          "outputTokens": 3405,
+          "totalTokens": 252715
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.108124407685,
+          "cacheReadTokens": 25100,
+          "costUsd": 1.1365575,
+          "inputTokens": 202040,
+          "key": "2026-07-08",
+          "messageCount": 12,
+          "outputTokens": 3670,
+          "totalTokens": 235810
+        },
+        {
+          "cacheCreationTokens": 5050,
+          "cacheHitRatio": 0.0930001047889,
+          "cacheReadTokens": 21300,
+          "costUsd": 1.1293075,
+          "inputTokens": 202682,
+          "key": "2026-07-09",
+          "messageCount": 6,
+          "outputTokens": 3391,
+          "totalTokens": 232423
+        },
+        {
+          "cacheCreationTokens": 5020,
+          "cacheHitRatio": 0.0892518367769,
+          "cacheReadTokens": 20700,
+          "costUsd": 1.121865,
+          "inputTokens": 206208,
+          "key": "2026-07-12",
+          "messageCount": 6,
+          "outputTokens": 3194,
+          "totalTokens": 235122
+        },
+        {
+          "cacheCreationTokens": 5040,
+          "cacheHitRatio": 0.0944080701417,
+          "cacheReadTokens": 21600,
+          "costUsd": 1.1183875,
+          "inputTokens": 202154,
+          "key": "2026-07-10",
+          "messageCount": 11,
+          "outputTokens": 3282,
+          "totalTokens": 232076
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0848191566297,
+          "cacheReadTokens": 19000,
+          "costUsd": 1.115855,
+          "inputTokens": 200006,
+          "key": "2026-07-11",
+          "messageCount": 2,
+          "outputTokens": 3003,
+          "totalTokens": 227009
+        },
+        {
+          "cacheCreationTokens": 5100,
+          "cacheHitRatio": 0.0844798777019,
+          "cacheReadTokens": 19010,
+          "costUsd": 0.229043,
+          "inputTokens": 200914,
+          "key": "2026-07-15",
+          "messageCount": 3,
+          "outputTokens": 3097,
+          "totalTokens": 228121
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0931958255304,
+          "cacheReadTokens": 21200,
+          "costUsd": 0.227925,
+          "inputTokens": 201278,
+          "key": "2026-07-17",
+          "messageCount": 6,
+          "outputTokens": 3155,
+          "totalTokens": 230633
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0844384399332,
+          "cacheReadTokens": 19000,
+          "costUsd": 0.225856,
+          "inputTokens": 201016,
+          "key": "2026-07-16",
+          "messageCount": 3,
+          "outputTokens": 3018,
+          "totalTokens": 228034
+        },
+        {
+          "cacheCreationTokens": 5000,
+          "cacheHitRatio": 0.0848168848097,
+          "cacheReadTokens": 19000,
+          "costUsd": 0.223192,
+          "inputTokens": 200012,
+          "key": "2026-07-14",
+          "messageCount": 2,
+          "outputTokens": 3006,
+          "totalTokens": 227018
+        },
+        {
+          "cacheCreationTokens": 500,
+          "cacheHitRatio": 0.746478873239,
+          "cacheReadTokens": 53000,
+          "costUsd": 0.075725,
+          "inputTokens": 17500,
+          "key": "2026-07-22",
+          "messageCount": 8,
+          "outputTokens": 1400,
+          "totalTokens": 72400
+        },
+        {
+          "cacheCreationTokens": 1520,
+          "cacheHitRatio": 0.618606916707,
+          "cacheReadTokens": 12700,
+          "costUsd": 0.049705,
+          "inputTokens": 6310,
+          "key": "2026-07-06",
+          "messageCount": 9,
+          "outputTokens": 635,
+          "totalTokens": 21165
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.659340659341,
+          "cacheReadTokens": 6000,
+          "costUsd": 0.02148,
+          "inputTokens": 3100,
+          "key": "2026-07-21",
+          "messageCount": 5,
+          "outputTokens": 505,
+          "totalTokens": 9605
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005785,
+          "inputTokens": 700,
+          "key": "2026-07-25",
+          "messageCount": 1,
+          "outputTokens": 90,
+          "totalTokens": 860
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005535,
+          "inputTokens": 700,
+          "key": "2026-07-24",
+          "messageCount": 1,
+          "outputTokens": 80,
+          "totalTokens": 850
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0897435897436,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005341,
+          "inputTokens": 710,
+          "key": "2026-07-23",
+          "messageCount": 2,
+          "outputTokens": 71,
+          "totalTokens": 851
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0,
+          "inputTokens": 0,
+          "key": "2026-07-18",
+          "messageCount": 2,
+          "outputTokens": 0,
+          "totalTokens": 0
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 52530,
+        "cacheHitRatio": 0.123690976751,
+        "cacheReadTokens": 296820,
+        "costUsd": 7.8309845,
+        "inputTokens": 2050340,
+        "messageCount": 86,
+        "outputTokens": 35002,
+        "totalTokens": 2434692
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "2026-07-01",
+        "groupBy": "day",
+        "timeZone": "Asia/Tokyo",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "machine": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005785,
+          "inputTokens": 700,
+          "key": "golden-acme-2874b7a7",
+          "messageCount": 1,
+          "outputTokens": 90,
+          "totalTokens": 860
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005535,
+          "inputTokens": 700,
+          "key": "<id of ~/src/atlas>",
+          "messageCount": 1,
+          "outputTokens": 80,
+          "totalTokens": 850
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005285,
+          "inputTokens": 700,
+          "key": "home-ann-lab-7f147621",
+          "messageCount": 1,
+          "outputTokens": 70,
+          "totalTokens": 840
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 0,
+        "cacheHitRatio": 0.0909090909091,
+        "cacheReadTokens": 210,
+        "costUsd": 0.016605,
+        "inputTokens": 2100,
+        "messageCount": 3,
+        "outputTokens": 240,
+        "totalTokens": 2550
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "2026-07-01",
+        "machine": "20000000-0000-4000-8000-000000000002",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "model": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 31220,
+          "cacheHitRatio": 0.0947485065974,
+          "cacheReadTokens": 129110,
+          "costUsd": 6.757855,
+          "inputTokens": 1202330,
+          "key": "claude-opus-4-8",
+          "messageCount": 20,
+          "outputTokens": 18855,
+          "totalTokens": 1381515
+        },
+        {
+          "cacheCreationTokens": 20300,
+          "cacheHitRatio": 0.0854984459856,
+          "cacheReadTokens": 77300,
+          "costUsd": 0.90034,
+          "inputTokens": 806510,
+          "key": "claude-haiku-4-5-20251001",
+          "messageCount": 13,
+          "outputTokens": 12145,
+          "totalTokens": 916255
+        },
+        {
+          "cacheCreationTokens": 820,
+          "cacheHitRatio": 0.748344370861,
+          "cacheReadTokens": 79100,
+          "costUsd": 0.1267,
+          "inputTokens": 25780,
+          "key": "gpt-5.4",
+          "messageCount": 21,
+          "outputTokens": 2550,
+          "totalTokens": 108250
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.666666666667,
+          "cacheReadTokens": 6000,
+          "costUsd": 0.021,
+          "inputTokens": 3000,
+          "key": "grok-4.5",
+          "messageCount": 3,
+          "outputTokens": 500,
+          "totalTokens": 9500
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheHitRatio": 0.114285714286,
+          "cacheReadTokens": 200,
+          "costUsd": 0.0071475,
+          "inputTokens": 1500,
+          "key": "claude-sonnet-4-6",
+          "messageCount": 1,
+          "outputTokens": 160,
+          "totalTokens": 1910
+        },
+        {
+          "cacheCreationTokens": 100,
+          "cacheHitRatio": 0.00990099009901,
+          "cacheReadTokens": 10,
+          "costUsd": 0.005844,
+          "inputTokens": 900,
+          "key": "claude-unknown-9",
+          "messageCount": 1,
+          "outputTokens": 90,
+          "totalTokens": 1100
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.647058823529,
+          "cacheReadTokens": 2200,
+          "costUsd": 0.00452,
+          "inputTokens": 1200,
+          "key": "gemini-3-pro",
+          "messageCount": 3,
+          "outputTokens": 140,
+          "totalTokens": 3540
+        },
+        {
+          "cacheCreationTokens": 40,
+          "cacheHitRatio": 0.432692307692,
+          "cacheReadTokens": 2700,
+          "costUsd": 0.00402,
+          "inputTokens": 3500,
+          "key": "gpt-5.4-mini",
+          "messageCount": 10,
+          "outputTokens": 425,
+          "totalTokens": 6665
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.333333333333,
+          "cacheReadTokens": 200,
+          "costUsd": 0.00255,
+          "inputTokens": 400,
+          "key": "codex-auto-review",
+          "messageCount": 1,
+          "outputTokens": 100,
+          "totalTokens": 700
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0.000536,
+          "inputTokens": 110,
+          "key": "unknown",
+          "messageCount": 4,
+          "outputTokens": 6,
+          "totalTokens": 116
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0.00028,
+          "inputTokens": 50,
+          "key": "",
+          "messageCount": 2,
+          "outputTokens": 5,
+          "totalTokens": 55
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0.000192,
+          "inputTokens": 60,
+          "key": "gemini-3-flash",
+          "messageCount": 1,
+          "outputTokens": 6,
+          "totalTokens": 66
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0,
+          "inputTokens": 0,
+          "key": "<synthetic>",
+          "messageCount": 1,
+          "outputTokens": 0,
+          "totalTokens": 0
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0,
+          "inputTokens": 0,
+          "key": "gpt-5-mini",
+          "messageCount": 3,
+          "outputTokens": 0,
+          "totalTokens": 0
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0,
+          "inputTokens": 0,
+          "key": "grok-4.5-fast",
+          "messageCount": 1,
+          "outputTokens": 0,
+          "totalTokens": 0
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0,
+          "inputTokens": 5000,
+          "key": "qwen3",
+          "messageCount": 1,
+          "outputTokens": 20,
+          "totalTokens": 5020
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 52530,
+        "cacheHitRatio": 0.123690976751,
+        "cacheReadTokens": 296820,
+        "costUsd": 7.8309845,
+        "inputTokens": 2050340,
+        "messageCount": 86,
+        "outputTokens": 35002,
+        "totalTokens": 2434692
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "2026-07-01",
+        "groupBy": "model",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "project": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 32530,
+          "cacheHitRatio": 0.147015716852,
+          "cacheReadTokens": 220680,
+          "costUsd": 5.1392245,
+          "inputTokens": 1247854,
+          "key": "golden-acme-2874b7a7",
+          "messageCount": 70,
+          "outputTokens": 22819,
+          "totalTokens": 1523883
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 32530,
+        "cacheHitRatio": 0.147015716852,
+        "cacheReadTokens": 220680,
+        "costUsd": 5.1392245,
+        "inputTokens": 1247854,
+        "messageCount": 70,
+        "outputTokens": 22819,
+        "totalTokens": 1523883
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "2026-07-01",
+        "project": "golden-acme-2874b7a7",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "unbounded": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 51620,
+          "cacheHitRatio": 0.0906352635369,
+          "cacheReadTokens": 206420,
+          "costUsd": 7.701189,
+          "inputTokens": 2019440,
+          "key": "claude-code",
+          "messageCount": 35,
+          "outputTokens": 31580,
+          "totalTokens": 2309060
+        },
+        {
+          "cacheCreationTokens": 500,
+          "cacheHitRatio": 0.746373750176,
+          "cacheReadTokens": 53000,
+          "costUsd": 0.075781,
+          "inputTokens": 17510,
+          "key": "freehand",
+          "messageCount": 9,
+          "outputTokens": 1401,
+          "totalTokens": 72411
+        },
+        {
+          "cacheCreationTokens": 300,
+          "cacheHitRatio": 0.790513833992,
+          "cacheReadTokens": 20000,
+          "costUsd": 0.0235,
+          "inputTokens": 5000,
+          "key": "copilot",
+          "messageCount": 5,
+          "outputTokens": 400,
+          "totalTokens": 25700
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.615989515072,
+          "cacheReadTokens": 4700,
+          "costUsd": 0.0234125,
+          "inputTokens": 2930,
+          "key": "codex",
+          "messageCount": 13,
+          "outputTokens": 825,
+          "totalTokens": 8455
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.659340659341,
+          "cacheReadTokens": 6000,
+          "costUsd": 0.02148,
+          "inputTokens": 3100,
+          "key": "grok",
+          "messageCount": 5,
+          "outputTokens": 505,
+          "totalTokens": 9605
+        },
+        {
+          "cacheCreationTokens": 20,
+          "cacheHitRatio": 0.190582959641,
+          "cacheReadTokens": 1700,
+          "costUsd": 0.008625,
+          "inputTokens": 7200,
+          "key": "opencode",
+          "messageCount": 5,
+          "outputTokens": 200,
+          "totalTokens": 9120
+        },
+        {
+          "cacheCreationTokens": 50,
+          "cacheHitRatio": 0.0975609756098,
+          "cacheReadTokens": 200,
+          "costUsd": 0.0074975,
+          "inputTokens": 1800,
+          "key": "junie",
+          "messageCount": 2,
+          "outputTokens": 170,
+          "totalTokens": 2220
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.635838150289,
+          "cacheReadTokens": 2200,
+          "costUsd": 0.004712,
+          "inputTokens": 1260,
+          "key": "antigravity",
+          "messageCount": 6,
+          "outputTokens": 146,
+          "totalTokens": 3606
+        },
+        {
+          "cacheCreationTokens": 40,
+          "cacheHitRatio": 0.548523206751,
+          "cacheReadTokens": 2600,
+          "costUsd": 0.0022875,
+          "inputTokens": 2100,
+          "key": "pi",
+          "messageCount": 7,
+          "outputTokens": 275,
+          "totalTokens": 5015
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 52530,
+        "cacheHitRatio": 0.123177670157,
+        "cacheReadTokens": 296820,
+        "costUsd": 7.8684845,
+        "inputTokens": 2060340,
+        "messageCount": 87,
+        "outputTokens": 35502,
+        "totalTokens": 2445192
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "groupBy": "agent"
+      }
+    },
+    "status": 200
+  },
+  "window": {
+    "body": {
+      "rows": [
+        {
+          "cacheCreationTokens": 32530,
+          "cacheHitRatio": 0.147015716852,
+          "cacheReadTokens": 220680,
+          "costUsd": 5.1392245,
+          "inputTokens": 1247854,
+          "key": "golden-acme-2874b7a7",
+          "messageCount": 70,
+          "outputTokens": 22819,
+          "totalTokens": 1523883
+        },
+        {
+          "cacheCreationTokens": 20000,
+          "cacheHitRatio": 0.0848132880103,
+          "cacheReadTokens": 76000,
+          "costUsd": 2.67829,
+          "inputTokens": 800086,
+          "key": "golden-beta-7d910304",
+          "messageCount": 11,
+          "outputTokens": 12023,
+          "totalTokens": 908109
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0395480225989,
+          "cacheReadTokens": 70,
+          "costUsd": 0.008185,
+          "inputTokens": 1700,
+          "key": "<id of ~/src/atlas>",
+          "messageCount": 2,
+          "outputTokens": 90,
+          "totalTokens": 1860
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0.0909090909091,
+          "cacheReadTokens": 70,
+          "costUsd": 0.005285,
+          "inputTokens": 700,
+          "key": "home-ann-lab-7f147621",
+          "messageCount": 1,
+          "outputTokens": 70,
+          "totalTokens": 840
+        },
+        {
+          "cacheCreationTokens": 0,
+          "cacheHitRatio": 0,
+          "cacheReadTokens": 0,
+          "costUsd": 0,
+          "inputTokens": 0,
+          "key": "unknown-Antigravity-a83ac90d",
+          "messageCount": 2,
+          "outputTokens": 0,
+          "totalTokens": 0
+        }
+      ],
+      "totals": {
+        "cacheCreationTokens": 52530,
+        "cacheHitRatio": 0.123690976751,
+        "cacheReadTokens": 296820,
+        "costUsd": 7.8309845,
+        "inputTokens": 2050340,
+        "messageCount": 86,
+        "outputTokens": 35002,
+        "totalTokens": 2434692
+      }
+    },
+    "request": {
+      "path": "/api/analytics",
+      "query": {
+        "from": "2026-07-01",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  }
+}

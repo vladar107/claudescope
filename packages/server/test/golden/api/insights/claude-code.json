@@ -1,0 +1,1662 @@
+{
+  "machine": {
+    "body": {
+      "config": [
+        {
+          "kind": "instructions",
+          "path": "~/.claude/CLAUDE.md",
+          "scope": "global"
+        },
+        {
+          "kind": "instructions",
+          "path": "CLAUDE.md",
+          "scope": "project"
+        },
+        {
+          "kind": "settings",
+          "note": "permissions",
+          "path": "~/.claude/settings.json",
+          "scope": "global"
+        },
+        {
+          "kind": "settings",
+          "note": "permissions",
+          "path": ".claude/settings.json",
+          "scope": "project"
+        },
+        {
+          "kind": "hooks",
+          "note": "hooks",
+          "path": "~/.claude/settings.json",
+          "scope": "global"
+        },
+        {
+          "kind": "hooks",
+          "note": "hooks",
+          "path": ".claude/settings.json",
+          "scope": "project"
+        },
+        {
+          "kind": "skills",
+          "path": "~/.claude/skills",
+          "scope": "global"
+        },
+        {
+          "kind": "subagents",
+          "path": "~/.claude/agents",
+          "scope": "global"
+        },
+        {
+          "kind": "mcp",
+          "note": "mcpServers",
+          "path": "~/.claude.json",
+          "scope": "global"
+        }
+      ],
+      "connectorId": "claude-code",
+      "detectors": [
+        {
+          "available": true,
+          "detector": "repeated-tool-error"
+        },
+        {
+          "available": true,
+          "detector": "denied-calls"
+        },
+        {
+          "available": true,
+          "detector": "interrupts"
+        },
+        {
+          "available": true,
+          "detector": "context-pressure"
+        },
+        {
+          "available": true,
+          "detector": "model-fit"
+        },
+        {
+          "available": true,
+          "detector": "unused-skill"
+        },
+        {
+          "available": true,
+          "detector": "unused-subagent"
+        },
+        {
+          "available": true,
+          "detector": "unused-mcp"
+        }
+      ],
+      "findings": [],
+      "from": "2026-07-01",
+      "label": "Claude Code",
+      "sessions": 3,
+      "to": "2026-07-31"
+    },
+    "request": {
+      "path": "/api/analytics/insights",
+      "query": {
+        "agent": "claude-code",
+        "from": "2026-07-01",
+        "machine": "20000000-0000-4000-8000-000000000002",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "project": {
+    "body": {
+      "config": [
+        {
+          "kind": "instructions",
+          "path": "~/.claude/CLAUDE.md",
+          "scope": "global"
+        },
+        {
+          "kind": "instructions",
+          "path": "CLAUDE.md",
+          "scope": "project"
+        },
+        {
+          "kind": "settings",
+          "note": "permissions",
+          "path": "~/.claude/settings.json",
+          "scope": "global"
+        },
+        {
+          "kind": "settings",
+          "note": "permissions",
+          "path": ".claude/settings.json",
+          "scope": "project"
+        },
+        {
+          "kind": "hooks",
+          "note": "hooks",
+          "path": "~/.claude/settings.json",
+          "scope": "global"
+        },
+        {
+          "kind": "hooks",
+          "note": "hooks",
+          "path": ".claude/settings.json",
+          "scope": "project"
+        },
+        {
+          "kind": "skills",
+          "path": "~/.claude/skills",
+          "scope": "global"
+        },
+        {
+          "kind": "subagents",
+          "path": "~/.claude/agents",
+          "scope": "global"
+        },
+        {
+          "kind": "mcp",
+          "note": "mcpServers",
+          "path": "~/.claude.json",
+          "scope": "global"
+        }
+      ],
+      "connectorId": "claude-code",
+      "detectors": [
+        {
+          "available": true,
+          "detector": "repeated-tool-error"
+        },
+        {
+          "available": true,
+          "detector": "denied-calls"
+        },
+        {
+          "available": true,
+          "detector": "interrupts"
+        },
+        {
+          "available": true,
+          "detector": "context-pressure"
+        },
+        {
+          "available": true,
+          "detector": "model-fit"
+        },
+        {
+          "available": true,
+          "detector": "unused-skill"
+        },
+        {
+          "available": true,
+          "detector": "unused-subagent"
+        },
+        {
+          "available": true,
+          "detector": "unused-mcp"
+        }
+      ],
+      "findings": [
+        {
+          "detail": "8 compactions in 30% of sessions; each one replaces the conversation with a summary and loses detail.",
+          "detector": "context-pressure",
+          "evidence": [
+            {
+              "detail": "4 compactions",
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:00.000Z"
+            },
+            {
+              "detail": "3 compactions",
+              "sessionId": "cc-habit-1",
+              "title": "habit question 1",
+              "ts": "2026-07-09T11:20:00.000Z"
+            },
+            {
+              "detail": "1 compaction",
+              "sessionId": "cc-main",
+              "title": "Add a login form",
+              "ts": "2026-07-06T09:00:00.000Z"
+            }
+          ],
+          "occurrences": 8,
+          "sessions": 3,
+          "severity": "high",
+          "suggestion": "Split long tasks into separate sessions, hand off through a file, delegate exploration to subagents, and trim what loads into every session.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            }
+          ],
+          "title": "3 sessions of 10 compacted their context",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 8,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "The same tool failure 6 times across 6 sessions, after normalizing paths, ids and numbers.",
+          "detector": "repeated-tool-error",
+          "evidence": [
+            {
+              "detail": "/golden/run8/lint.sh: line 8: pnpm: command not found",
+              "sessionId": "cc-habit-8",
+              "title": "habit question 8",
+              "ts": "2026-07-16T13:20:20.000Z",
+              "uuid": "cc-habit-8-u2"
+            },
+            {
+              "detail": "/golden/run7/lint.sh: line 7: pnpm: command not found",
+              "sessionId": "cc-habit-7",
+              "title": "habit question 7",
+              "ts": "2026-07-15T12:20:20.000Z",
+              "uuid": "cc-habit-7-u2"
+            },
+            {
+              "detail": "/golden/run5/lint.sh: line 5: pnpm: command not found",
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:20.000Z",
+              "uuid": "cc-habit-5-u2"
+            },
+            {
+              "detail": "/golden/run4/lint.sh: line 4: pnpm: command not found",
+              "sessionId": "cc-habit-4",
+              "title": "habit question 4",
+              "ts": "2026-07-12T14:20:20.000Z",
+              "uuid": "cc-habit-4-u2"
+            },
+            {
+              "detail": "/golden/run2/lint.sh: line 2: pnpm: command not found",
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:20.000Z",
+              "uuid": "cc-habit-2-u2"
+            }
+          ],
+          "occurrences": 6,
+          "sessions": 6,
+          "severity": "medium",
+          "suggestion": "Add a rule to the instructions that avoids the call that fails, or a pre-tool hook that blocks it with the right alternative.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "hooks",
+              "note": "hooks",
+              "path": "~/.claude/settings.json",
+              "scope": "global"
+            },
+            {
+              "kind": "hooks",
+              "note": "hooks",
+              "path": ".claude/settings.json",
+              "scope": "project"
+            }
+          ],
+          "title": "Fails in 6 sessions: /golden/run8/lint.sh: line 8: pnpm: command not found",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 3,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 3,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "The last prompt of 6 sessions used at least 80% of the model's window; responses degrade and compaction is close.",
+          "detector": "context-pressure",
+          "evidence": [
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-8",
+              "title": "habit question 8",
+              "ts": "2026-07-16T13:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-7",
+              "title": "habit question 7",
+              "ts": "2026-07-15T12:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-4",
+              "title": "habit question 4",
+              "ts": "2026-07-12T14:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:00.000Z"
+            }
+          ],
+          "occurrences": 6,
+          "sessions": 6,
+          "severity": "medium",
+          "suggestion": "Start a fresh session sooner, or move exploration into subagents so their reads stay out of the main context.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            }
+          ],
+          "title": "6 sessions ended with the context window over 80% full",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 3,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 3,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Enabled, but no tool of theirs was called in 10 sessions; every session they are enabled for still carries them in its context.",
+          "detector": "unused-mcp",
+          "evidence": [],
+          "occurrences": 3,
+          "sessions": 0,
+          "severity": "medium",
+          "subjects": [
+            "bundled (plugin pl)",
+            "cc-remote",
+            "scoped (/golden/acme)"
+          ],
+          "suggestion": "Disable or remove the servers you no longer use, or scope them to the projects that need them.",
+          "targets": [
+            {
+              "kind": "mcp",
+              "note": "mcpServers",
+              "path": "~/.claude.json",
+              "scope": "global"
+            }
+          ],
+          "title": "3 MCP servers of 4 never called in the window",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "3 refused calls across 3 sessions; each one costs a turn and usually a retry.",
+          "detector": "denied-calls",
+          "evidence": [
+            {
+              "sessionId": "cc-habit-8",
+              "title": "habit question 8",
+              "ts": "2026-07-16T13:20:40.000Z",
+              "uuid": "cc-habit-8-u3"
+            },
+            {
+              "sessionId": "cc-habit-4",
+              "title": "habit question 4",
+              "ts": "2026-07-12T14:20:40.000Z",
+              "uuid": "cc-habit-4-u3"
+            },
+            {
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:40.000Z",
+              "uuid": "cc-habit-2-u3"
+            }
+          ],
+          "occurrences": 3,
+          "sessions": 3,
+          "severity": "low",
+          "suggestion": "A deny rule keeps blocking Bash: add an instructions rule that names the allowed alternative, so the agent stops trying.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": "~/.claude/settings.json",
+              "scope": "global"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": ".claude/settings.json",
+              "scope": "project"
+            }
+          ],
+          "title": "Refused by permission rule: 3 Bash calls",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 2,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 1,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "3 refused calls across 3 sessions; each one costs a turn and usually a retry.",
+          "detector": "denied-calls",
+          "evidence": [
+            {
+              "sessionId": "cc-habit-7",
+              "title": "habit question 7",
+              "ts": "2026-07-15T12:20:40.000Z",
+              "uuid": "cc-habit-7-u3"
+            },
+            {
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:40.000Z",
+              "uuid": "cc-habit-5-u3"
+            },
+            {
+              "sessionId": "cc-habit-1",
+              "title": "habit question 1",
+              "ts": "2026-07-09T11:20:40.000Z",
+              "uuid": "cc-habit-1-u3"
+            }
+          ],
+          "occurrences": 3,
+          "sessions": 3,
+          "severity": "low",
+          "suggestion": "Read what you refused; if you never want it, add an instructions rule (or a deny rule) so Bash isn't proposed that way, and if you always allow a variant, add an allow rule.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": "~/.claude/settings.json",
+              "scope": "global"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": ".claude/settings.json",
+              "scope": "project"
+            }
+          ],
+          "title": "You refused 3 Bash calls",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 1,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 2,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Median size of the first prompt across 7 sessions on claude-opus-4-8: the fixed cost of system prompt, instructions, tool and MCP schemas, and skill descriptions.",
+          "detector": "context-pressure",
+          "evidence": [
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:00.000Z"
+            },
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-4",
+              "title": "habit question 4",
+              "ts": "2026-07-12T14:20:00.000Z"
+            },
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:00.000Z"
+            },
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-1",
+              "title": "habit question 1",
+              "ts": "2026-07-09T11:20:00.000Z"
+            },
+            {
+              "detail": "4k tokens at the first response",
+              "sessionId": "cc-fork",
+              "title": "add a login form",
+              "ts": "2026-07-06T09:00:00.000Z"
+            }
+          ],
+          "occurrences": 7,
+          "sessions": 7,
+          "severity": "low",
+          "suggestion": "Trim the instructions, disable MCP servers and skills that go unused, and move rarely needed detail into files read on demand.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "mcp",
+              "note": "mcpServers",
+              "path": "~/.claude.json",
+              "scope": "global"
+            },
+            {
+              "kind": "skills",
+              "path": "~/.claude/skills",
+              "scope": "global"
+            }
+          ],
+          "title": "Sessions start with 45k tokens of context (23% of claude-opus-4-8's window)",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 5,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 1,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 1,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Installed before the window began and not invoked once in 10 sessions.",
+          "detector": "unused-skill",
+          "estimatedSavings": {
+            "basis": "their descriptions (~16 tokens) are offered in each of 10 sessions",
+            "tokens": 158
+          },
+          "evidence": [],
+          "occurrences": 4,
+          "sessions": 0,
+          "severity": "low",
+          "subjects": [
+            "dusty",
+            "off:review (plugin off)",
+            "off:ship (plugin off)",
+            "pl:ship (plugin pl)"
+          ],
+          "suggestion": "Remove or disable the skills you no longer need; for one you do need, sharpen its description so it triggers.",
+          "targets": [
+            {
+              "kind": "skills",
+              "path": "~/.claude/skills",
+              "scope": "global"
+            }
+          ],
+          "title": "4 skills of 6 never loaded in the window",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Installed before the window began and not invoked once in 10 sessions.",
+          "detector": "unused-subagent",
+          "estimatedSavings": {
+            "basis": "their descriptions (~13 tokens) are offered in each of 10 sessions",
+            "tokens": 125
+          },
+          "evidence": [],
+          "occurrences": 3,
+          "sessions": 0,
+          "severity": "low",
+          "subjects": [
+            "idle",
+            "off:reviewer (plugin off)",
+            "pl:reviewer (plugin pl)"
+          ],
+          "suggestion": "Remove the subagent definitions you no longer need; for one you do need, say in the instructions when to use it.",
+          "targets": [
+            {
+              "kind": "subagents",
+              "path": "~/.claude/agents",
+              "scope": "global"
+            }
+          ],
+          "title": "3 subagents of 4 never spawned in the window",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        }
+      ],
+      "from": "2026-07-01",
+      "label": "Claude Code",
+      "sessions": 10,
+      "to": "2026-07-31"
+    },
+    "request": {
+      "path": "/api/analytics/insights",
+      "query": {
+        "agent": "claude-code",
+        "from": "2026-07-01",
+        "project": "golden-acme-2874b7a7",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  },
+  "window": {
+    "body": {
+      "config": [
+        {
+          "kind": "instructions",
+          "path": "~/.claude/CLAUDE.md",
+          "scope": "global"
+        },
+        {
+          "kind": "instructions",
+          "path": "CLAUDE.md",
+          "scope": "project"
+        },
+        {
+          "kind": "settings",
+          "note": "permissions",
+          "path": "~/.claude/settings.json",
+          "scope": "global"
+        },
+        {
+          "kind": "settings",
+          "note": "permissions",
+          "path": ".claude/settings.json",
+          "scope": "project"
+        },
+        {
+          "kind": "hooks",
+          "note": "hooks",
+          "path": "~/.claude/settings.json",
+          "scope": "global"
+        },
+        {
+          "kind": "hooks",
+          "note": "hooks",
+          "path": ".claude/settings.json",
+          "scope": "project"
+        },
+        {
+          "kind": "skills",
+          "path": "~/.claude/skills",
+          "scope": "global"
+        },
+        {
+          "kind": "subagents",
+          "path": "~/.claude/agents",
+          "scope": "global"
+        },
+        {
+          "kind": "mcp",
+          "note": "mcpServers",
+          "path": "~/.claude.json",
+          "scope": "global"
+        }
+      ],
+      "connectorId": "claude-code",
+      "detectors": [
+        {
+          "available": true,
+          "detector": "repeated-tool-error"
+        },
+        {
+          "available": true,
+          "detector": "denied-calls"
+        },
+        {
+          "available": true,
+          "detector": "interrupts"
+        },
+        {
+          "available": true,
+          "detector": "context-pressure"
+        },
+        {
+          "available": true,
+          "detector": "model-fit"
+        },
+        {
+          "available": true,
+          "detector": "unused-skill"
+        },
+        {
+          "available": true,
+          "detector": "unused-subagent"
+        },
+        {
+          "available": true,
+          "detector": "unused-mcp"
+        }
+      ],
+      "findings": [
+        {
+          "detail": "The same tool failure 10 times across 10 sessions, after normalizing paths, ids and numbers.",
+          "detector": "repeated-tool-error",
+          "evidence": [
+            {
+              "detail": "/golden/run9/lint.sh: line 9: pnpm: command not found",
+              "sessionId": "cc-habit-9",
+              "title": "habit question 9",
+              "ts": "2026-07-17T14:20:20.000Z",
+              "uuid": "cc-habit-9-u2"
+            },
+            {
+              "detail": "/golden/run8/lint.sh: line 8: pnpm: command not found",
+              "sessionId": "cc-habit-8",
+              "title": "habit question 8",
+              "ts": "2026-07-16T13:20:20.000Z",
+              "uuid": "cc-habit-8-u2"
+            },
+            {
+              "detail": "/golden/run7/lint.sh: line 7: pnpm: command not found",
+              "sessionId": "cc-habit-7",
+              "title": "habit question 7",
+              "ts": "2026-07-15T12:20:20.000Z",
+              "uuid": "cc-habit-7-u2"
+            },
+            {
+              "detail": "/golden/run6/lint.sh: line 6: pnpm: command not found",
+              "sessionId": "cc-habit-6",
+              "title": "habit question 6",
+              "ts": "2026-07-14T11:20:20.000Z",
+              "uuid": "cc-habit-6-u2"
+            },
+            {
+              "detail": "/golden/run5/lint.sh: line 5: pnpm: command not found",
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:20.000Z",
+              "uuid": "cc-habit-5-u2"
+            }
+          ],
+          "occurrences": 10,
+          "sessions": 10,
+          "severity": "high",
+          "suggestion": "Add a rule to the instructions that avoids the call that fails, or a pre-tool hook that blocks it with the right alternative.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "hooks",
+              "note": "hooks",
+              "path": "~/.claude/settings.json",
+              "scope": "global"
+            },
+            {
+              "kind": "hooks",
+              "note": "hooks",
+              "path": ".claude/settings.json",
+              "scope": "project"
+            }
+          ],
+          "title": "Fails in 10 sessions: /golden/run9/lint.sh: line 9: pnpm: command not found",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 5,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 5,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "15 compactions in 31% of sessions; each one replaces the conversation with a summary and loses detail.",
+          "detector": "context-pressure",
+          "evidence": [
+            {
+              "detail": "5 compactions",
+              "sessionId": "cc-habit-3",
+              "title": "habit question 3",
+              "ts": "2026-07-11T13:20:00.000Z"
+            },
+            {
+              "detail": "4 compactions",
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:00.000Z"
+            },
+            {
+              "detail": "3 compactions",
+              "sessionId": "cc-habit-1",
+              "title": "habit question 1",
+              "ts": "2026-07-09T11:20:00.000Z"
+            },
+            {
+              "detail": "2 compactions",
+              "sessionId": "cc-habit-0",
+              "title": "habit question 0",
+              "ts": "2026-07-08T10:20:00.000Z"
+            },
+            {
+              "detail": "1 compaction",
+              "sessionId": "cc-main",
+              "title": "Add a login form",
+              "ts": "2026-07-06T09:00:00.000Z"
+            }
+          ],
+          "occurrences": 15,
+          "sessions": 5,
+          "severity": "high",
+          "suggestion": "Split long tasks into separate sessions, hand off through a file, delegate exploration to subagents, and trim what loads into every session.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            }
+          ],
+          "title": "5 sessions of 16 compacted their context",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 15,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "The last prompt of 10 sessions used at least 80% of the model's window; responses degrade and compaction is close.",
+          "detector": "context-pressure",
+          "evidence": [
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-9",
+              "title": "habit question 9",
+              "ts": "2026-07-17T14:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-8",
+              "title": "habit question 8",
+              "ts": "2026-07-16T13:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-7",
+              "title": "habit question 7",
+              "ts": "2026-07-15T12:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-6",
+              "title": "habit question 6",
+              "ts": "2026-07-14T11:20:00.000Z"
+            },
+            {
+              "detail": "179k tokens, 90% of the window",
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:00.000Z"
+            }
+          ],
+          "occurrences": 10,
+          "sessions": 10,
+          "severity": "high",
+          "suggestion": "Start a fresh session sooner, or move exploration into subagents so their reads stay out of the main context.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            }
+          ],
+          "title": "10 sessions ended with the context window over 80% full",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 5,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 5,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "5 refused calls across 5 sessions; each one costs a turn and usually a retry.",
+          "detector": "denied-calls",
+          "evidence": [
+            {
+              "sessionId": "cc-habit-9",
+              "title": "habit question 9",
+              "ts": "2026-07-17T14:20:40.000Z",
+              "uuid": "cc-habit-9-u3"
+            },
+            {
+              "sessionId": "cc-habit-7",
+              "title": "habit question 7",
+              "ts": "2026-07-15T12:20:40.000Z",
+              "uuid": "cc-habit-7-u3"
+            },
+            {
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:40.000Z",
+              "uuid": "cc-habit-5-u3"
+            },
+            {
+              "sessionId": "cc-habit-3",
+              "title": "habit question 3",
+              "ts": "2026-07-11T13:20:40.000Z",
+              "uuid": "cc-habit-3-u3"
+            },
+            {
+              "sessionId": "cc-habit-1",
+              "title": "habit question 1",
+              "ts": "2026-07-09T11:20:40.000Z",
+              "uuid": "cc-habit-1-u3"
+            }
+          ],
+          "occurrences": 5,
+          "sessions": 5,
+          "severity": "medium",
+          "suggestion": "Read what you refused; if you never want it, add an instructions rule (or a deny rule) so Bash isn't proposed that way, and if you always allow a variant, add an allow rule.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": "~/.claude/settings.json",
+              "scope": "global"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": ".claude/settings.json",
+              "scope": "project"
+            }
+          ],
+          "title": "You refused 5 Bash calls",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 2,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 3,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "5 refused calls across 5 sessions; each one costs a turn and usually a retry.",
+          "detector": "denied-calls",
+          "evidence": [
+            {
+              "sessionId": "cc-habit-8",
+              "title": "habit question 8",
+              "ts": "2026-07-16T13:20:40.000Z",
+              "uuid": "cc-habit-8-u3"
+            },
+            {
+              "sessionId": "cc-habit-6",
+              "title": "habit question 6",
+              "ts": "2026-07-14T11:20:40.000Z",
+              "uuid": "cc-habit-6-u3"
+            },
+            {
+              "sessionId": "cc-habit-4",
+              "title": "habit question 4",
+              "ts": "2026-07-12T14:20:40.000Z",
+              "uuid": "cc-habit-4-u3"
+            },
+            {
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:40.000Z",
+              "uuid": "cc-habit-2-u3"
+            },
+            {
+              "sessionId": "cc-habit-0",
+              "title": "habit question 0",
+              "ts": "2026-07-08T10:20:40.000Z",
+              "uuid": "cc-habit-0-u3"
+            }
+          ],
+          "occurrences": 5,
+          "sessions": 5,
+          "severity": "medium",
+          "suggestion": "A deny rule keeps blocking Bash: add an instructions rule that names the allowed alternative, so the agent stops trying.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": "~/.claude/settings.json",
+              "scope": "global"
+            },
+            {
+              "kind": "settings",
+              "note": "permissions",
+              "path": ".claude/settings.json",
+              "scope": "project"
+            }
+          ],
+          "title": "Refused by permission rule: 5 Bash calls",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 3,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 2,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Enabled, but no tool of theirs was called in 16 sessions; every session they are enabled for still carries them in its context.",
+          "detector": "unused-mcp",
+          "evidence": [],
+          "occurrences": 3,
+          "sessions": 0,
+          "severity": "medium",
+          "subjects": [
+            "bundled (plugin pl)",
+            "cc-remote",
+            "scoped (/golden/acme)"
+          ],
+          "suggestion": "Disable or remove the servers you no longer use, or scope them to the projects that need them.",
+          "targets": [
+            {
+              "kind": "mcp",
+              "note": "mcpServers",
+              "path": "~/.claude.json",
+              "scope": "global"
+            }
+          ],
+          "title": "3 MCP servers of 4 never called in the window",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Median size of the first prompt across 11 sessions on claude-opus-4-8: the fixed cost of system prompt, instructions, tool and MCP schemas, and skill descriptions.",
+          "detector": "context-pressure",
+          "evidence": [
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:00.000Z"
+            },
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-4",
+              "title": "habit question 4",
+              "ts": "2026-07-12T14:20:00.000Z"
+            },
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-3",
+              "title": "habit question 3",
+              "ts": "2026-07-11T13:20:00.000Z"
+            },
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:00.000Z"
+            },
+            {
+              "detail": "45k tokens at the first response",
+              "sessionId": "cc-habit-1",
+              "title": "habit question 1",
+              "ts": "2026-07-09T11:20:00.000Z"
+            }
+          ],
+          "occurrences": 11,
+          "sessions": 11,
+          "severity": "low",
+          "suggestion": "Trim the instructions, disable MCP servers and skills that go unused, and move rarely needed detail into files read on demand.",
+          "targets": [
+            {
+              "kind": "instructions",
+              "path": "~/.claude/CLAUDE.md",
+              "scope": "global"
+            },
+            {
+              "kind": "instructions",
+              "path": "CLAUDE.md",
+              "scope": "project"
+            },
+            {
+              "kind": "mcp",
+              "note": "mcpServers",
+              "path": "~/.claude.json",
+              "scope": "global"
+            },
+            {
+              "kind": "skills",
+              "path": "~/.claude/skills",
+              "scope": "global"
+            }
+          ],
+          "title": "Sessions start with 45k tokens of context (23% of claude-opus-4-8's window)",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 7,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 1,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 3,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "claude-opus-4-8 is this harness's most expensive model; these sessions read, searched or answered without editing a file.",
+          "detector": "model-fit",
+          "estimatedSavings": {
+            "basis": "the same tokens priced at claude-haiku-4-5-20251001's list rates; a cheaper model may need more tokens",
+            "costUsd": 5.36
+          },
+          "evidence": [
+            {
+              "detail": "$1.12 on claude-opus-4-8",
+              "sessionId": "cc-habit-5",
+              "title": "habit question 5",
+              "ts": "2026-07-13T10:20:00.000Z"
+            },
+            {
+              "detail": "$1.12 on claude-opus-4-8",
+              "sessionId": "cc-habit-4",
+              "title": "habit question 4",
+              "ts": "2026-07-12T14:20:00.000Z"
+            },
+            {
+              "detail": "$1.12 on claude-opus-4-8",
+              "sessionId": "cc-habit-3",
+              "title": "habit question 3",
+              "ts": "2026-07-11T13:20:00.000Z"
+            },
+            {
+              "detail": "$1.12 on claude-opus-4-8",
+              "sessionId": "cc-habit-2",
+              "title": "habit question 2",
+              "ts": "2026-07-10T12:20:00.000Z"
+            },
+            {
+              "detail": "$1.12 on claude-opus-4-8",
+              "sessionId": "cc-habit-1",
+              "title": "habit question 1",
+              "ts": "2026-07-09T11:20:00.000Z"
+            }
+          ],
+          "occurrences": 6,
+          "sessions": 6,
+          "severity": "low",
+          "suggestion": "Run research and review sessions on claude-haiku-4-5-20251001, or keep claude-opus-4-8 for the main thread and delegate reads and searches to a subagent on claude-haiku-4-5-20251001.",
+          "targets": [
+            {
+              "kind": "settings",
+              "note": "model",
+              "path": "~/.claude/settings.json",
+              "scope": "global"
+            },
+            {
+              "kind": "settings",
+              "note": "model",
+              "path": ".claude/settings.json",
+              "scope": "project"
+            },
+            {
+              "kind": "subagents",
+              "path": "~/.claude/agents",
+              "scope": "global"
+            }
+          ],
+          "title": "$6.70 on claude-opus-4-8 in 6 sessions that changed no files",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 5,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 1,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Installed before the window began and not invoked once in 16 sessions.",
+          "detector": "unused-skill",
+          "estimatedSavings": {
+            "basis": "their descriptions (~16 tokens) are offered in each of 16 sessions",
+            "tokens": 252
+          },
+          "evidence": [],
+          "occurrences": 4,
+          "sessions": 0,
+          "severity": "low",
+          "subjects": [
+            "dusty",
+            "off:review (plugin off)",
+            "off:ship (plugin off)",
+            "pl:ship (plugin pl)"
+          ],
+          "suggestion": "Remove or disable the skills you no longer need; for one you do need, sharpen its description so it triggers.",
+          "targets": [
+            {
+              "kind": "skills",
+              "path": "~/.claude/skills",
+              "scope": "global"
+            }
+          ],
+          "title": "4 skills of 6 never loaded in the window",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        },
+        {
+          "detail": "Installed before the window began and not invoked once in 16 sessions.",
+          "detector": "unused-subagent",
+          "estimatedSavings": {
+            "basis": "their descriptions (~13 tokens) are offered in each of 16 sessions",
+            "tokens": 200
+          },
+          "evidence": [],
+          "occurrences": 3,
+          "sessions": 0,
+          "severity": "low",
+          "subjects": [
+            "idle",
+            "off:reviewer (plugin off)",
+            "pl:reviewer (plugin pl)"
+          ],
+          "suggestion": "Remove the subagent definitions you no longer need; for one you do need, say in the instructions when to use it.",
+          "targets": [
+            {
+              "kind": "subagents",
+              "path": "~/.claude/agents",
+              "scope": "global"
+            }
+          ],
+          "title": "3 subagents of 4 never spawned in the window",
+          "weekly": [
+            {
+              "count": 0,
+              "week": "2026-06-29"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-06"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-13"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-20"
+            },
+            {
+              "count": 0,
+              "week": "2026-07-27"
+            }
+          ]
+        }
+      ],
+      "from": "2026-07-01",
+      "label": "Claude Code",
+      "sessions": 16,
+      "to": "2026-07-31"
+    },
+    "request": {
+      "path": "/api/analytics/insights",
+      "query": {
+        "agent": "claude-code",
+        "from": "2026-07-01",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  }
+}

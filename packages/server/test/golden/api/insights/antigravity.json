@@ -1,0 +1,108 @@
+{
+  "window": {
+    "body": {
+      "config": [
+        {
+          "kind": "instructions",
+          "path": "~/.gemini/GEMINI.md",
+          "scope": "global"
+        },
+        {
+          "kind": "instructions",
+          "path": "~/.gemini/config/rules",
+          "scope": "global"
+        },
+        {
+          "kind": "instructions",
+          "path": "AGENTS.md",
+          "scope": "project"
+        },
+        {
+          "kind": "settings",
+          "note": "permissions",
+          "path": "~/.gemini/antigravity-cli/settings.json",
+          "scope": "global"
+        },
+        {
+          "kind": "hooks",
+          "path": "~/.gemini/config/hooks.json",
+          "scope": "global"
+        },
+        {
+          "kind": "hooks",
+          "path": ".agents/hooks.json",
+          "scope": "project"
+        },
+        {
+          "kind": "skills",
+          "path": "~/.gemini/config/skills",
+          "scope": "global"
+        },
+        {
+          "kind": "subagents",
+          "path": "~/.gemini/config/agents",
+          "scope": "global"
+        },
+        {
+          "kind": "mcp",
+          "note": "mcpServers",
+          "path": "~/.gemini/config/mcp_config.json",
+          "scope": "global"
+        }
+      ],
+      "connectorId": "antigravity",
+      "detectors": [
+        {
+          "available": true,
+          "detector": "repeated-tool-error"
+        },
+        {
+          "available": false,
+          "detector": "denied-calls",
+          "reason": "Claudescope doesn't recognise a refused tool call in Antigravity's transcripts."
+        },
+        {
+          "available": false,
+          "detector": "interrupts",
+          "reason": "Antigravity transcripts don't record a user interrupt."
+        },
+        {
+          "available": true,
+          "detector": "context-pressure"
+        },
+        {
+          "available": true,
+          "detector": "model-fit"
+        },
+        {
+          "available": true,
+          "detector": "unused-skill"
+        },
+        {
+          "available": true,
+          "detector": "unused-subagent"
+        },
+        {
+          "available": false,
+          "detector": "unused-mcp",
+          "reason": "Claudescope doesn't attribute Antigravity's tool calls to an MCP server."
+        }
+      ],
+      "findings": [],
+      "from": "2026-07-01",
+      "label": "Antigravity",
+      "sessions": 2,
+      "to": "2026-07-31"
+    },
+    "request": {
+      "path": "/api/analytics/insights",
+      "query": {
+        "agent": "antigravity",
+        "from": "2026-07-01",
+        "timeZone": "UTC",
+        "to": "2026-07-31"
+      }
+    },
+    "status": 200
+  }
+}

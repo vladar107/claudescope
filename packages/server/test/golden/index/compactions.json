@@ -1,0 +1,212 @@
+[
+  {
+    "file_path": "<home>/.codex/sessions/2026/07/08/rollout-2026-07-08T10-00-00-019c0000-0100-7000-8000-000000000000.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "019c0000-0100-7000-8000-000000000000",
+    "trigger": null,
+    "ts": "2026-07-08T10:00:26.000",
+    "uuid": "019c0000-0100-7000-8000-000000000000-11"
+  },
+  {
+    "file_path": "<home>/.gemini/antigravity-cli/brain/11111111-0000-4000-8000-000000000000/.system_generated/logs/transcript_full.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": 42000,
+    "session_id": "11111111-0000-4000-8000-000000000000",
+    "trigger": null,
+    "ts": "2026-07-17T09:00:08.000",
+    "uuid": "11111111-0000-4000-8000-000000000000-000007"
+  },
+  {
+    "file_path": "<home>/.freehand/sessions/20260722-100000-main01/log/journal.jsonl",
+    "is_sidechain": false,
+    "post_tokens": 5000,
+    "pre_tokens": 61000,
+    "session_id": "20260722-100000-main01",
+    "trigger": "auto",
+    "ts": "2026-07-22T10:00:21.000",
+    "uuid": "20260722-100000-main01-000010"
+  },
+  {
+    "file_path": "<home>/.freehand/sessions/20260722-100000-main01/log/journal.jsonl",
+    "is_sidechain": false,
+    "post_tokens": 4000,
+    "pre_tokens": 9000,
+    "session_id": "20260722-100000-main01",
+    "trigger": "manual",
+    "ts": "2026-07-22T10:00:34.000",
+    "uuid": "20260722-100000-main01-000016"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-beta/cc-habit-0.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-0",
+    "trigger": null,
+    "ts": "2026-07-08T10:21:01.000",
+    "uuid": "cc-habit-0-c1"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-beta/cc-habit-0.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-0",
+    "trigger": null,
+    "ts": "2026-07-08T10:21:02.000",
+    "uuid": "cc-habit-0-c2"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-habit-1.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-1",
+    "trigger": null,
+    "ts": "2026-07-09T11:21:01.000",
+    "uuid": "cc-habit-1-c1"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-habit-1.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-1",
+    "trigger": null,
+    "ts": "2026-07-09T11:21:02.000",
+    "uuid": "cc-habit-1-c2"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-habit-1.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-1",
+    "trigger": null,
+    "ts": "2026-07-09T11:21:03.000",
+    "uuid": "cc-habit-1-c3"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-habit-2.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-2",
+    "trigger": null,
+    "ts": "2026-07-10T12:21:01.000",
+    "uuid": "cc-habit-2-c1"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-habit-2.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-2",
+    "trigger": null,
+    "ts": "2026-07-10T12:21:02.000",
+    "uuid": "cc-habit-2-c2"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-habit-2.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-2",
+    "trigger": null,
+    "ts": "2026-07-10T12:21:03.000",
+    "uuid": "cc-habit-2-c3"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-habit-2.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-2",
+    "trigger": null,
+    "ts": "2026-07-10T12:21:04.000",
+    "uuid": "cc-habit-2-c4"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-beta/cc-habit-3.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-3",
+    "trigger": null,
+    "ts": "2026-07-11T13:21:01.000",
+    "uuid": "cc-habit-3-c1"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-beta/cc-habit-3.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-3",
+    "trigger": null,
+    "ts": "2026-07-11T13:21:02.000",
+    "uuid": "cc-habit-3-c2"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-beta/cc-habit-3.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-3",
+    "trigger": null,
+    "ts": "2026-07-11T13:21:03.000",
+    "uuid": "cc-habit-3-c3"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-beta/cc-habit-3.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-3",
+    "trigger": null,
+    "ts": "2026-07-11T13:21:04.000",
+    "uuid": "cc-habit-3-c4"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-beta/cc-habit-3.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "cc-habit-3",
+    "trigger": null,
+    "ts": "2026-07-11T13:21:05.000",
+    "uuid": "cc-habit-3-c5"
+  },
+  {
+    "file_path": "<home>/.claude/projects/-golden-acme/cc-main.jsonl",
+    "is_sidechain": false,
+    "post_tokens": 4200,
+    "pre_tokens": 155000,
+    "session_id": "cc-main",
+    "trigger": "auto",
+    "ts": "2026-07-06T09:01:20.000",
+    "uuid": "cc-c1"
+  },
+  {
+    "file_path": "<home>/.copilot/session-state/copilot-main/events.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": null,
+    "session_id": "copilot-main",
+    "trigger": null,
+    "ts": "2026-07-13T08:00:16.000",
+    "uuid": "copilot-main-5"
+  },
+  {
+    "file_path": "<home>/.pi/agent/sessions/--golden-acme--/2026-07-10T11-00-00-000Z_pi-main.jsonl",
+    "is_sidechain": false,
+    "post_tokens": null,
+    "pre_tokens": 42000,
+    "session_id": "pi-main",
+    "trigger": null,
+    "ts": "2026-07-10T11:00:50.000",
+    "uuid": "pi-main-7"
+  }
+]

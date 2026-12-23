@@ -1,0 +1,380 @@
+[
+  {
+    "connector_id": "antigravity",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.gemini/antigravity-cli/brain/11111111-0000-4000-8000-000000000000/.system_generated/logs/transcript_full.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "11111111-0000-4000-8000-000000000000",
+    "size_bytes": 2815
+  },
+  {
+    "connector_id": "antigravity",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800001,
+    "path": "<home>/.gemini/antigravity-cli/brain/22222222-0000-4000-8000-000000000000/.system_generated/logs/transcript_full.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "11111111-0000-4000-8000-000000000000",
+    "size_bytes": 426
+  },
+  {
+    "connector_id": "antigravity",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.gemini/antigravity/brain/33333333-0000-4000-8000-000000000000/.system_generated/logs/transcript_full.jsonl",
+    "project_cwd": "(unknown — Antigravity)",
+    "session_id": "33333333-0000-4000-8000-000000000000",
+    "size_bytes": 899
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-fork.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-fork",
+    "size_bytes": 6768
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-beta/cc-habit-0.jsonl",
+    "project_cwd": "/golden/beta",
+    "session_id": "cc-habit-0",
+    "size_bytes": 2986
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-habit-1.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-habit-1",
+    "size_bytes": 3322
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-habit-2.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-habit-2",
+    "size_bytes": 3490
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-beta/cc-habit-3.jsonl",
+    "project_cwd": "/golden/beta",
+    "session_id": "cc-habit-3",
+    "size_bytes": 3826
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-habit-4.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-habit-4",
+    "size_bytes": 2482
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-habit-5.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-habit-5",
+    "size_bytes": 2257
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-beta/cc-habit-6.jsonl",
+    "project_cwd": "/golden/beta",
+    "session_id": "cc-habit-6",
+    "size_bytes": 2204
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-habit-7.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-habit-7",
+    "size_bytes": 2277
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-habit-8.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-habit-8",
+    "size_bytes": 2204
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-beta/cc-habit-9.jsonl",
+    "project_cwd": "/golden/beta",
+    "session_id": "cc-habit-9",
+    "size_bytes": 2277
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-main.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-main",
+    "size_bytes": 9462
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-main/subagents/agent-aaa1.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "cc-main",
+    "size_bytes": 1934
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme/cc-main/subagents/agent-bbb2.jsonl",
+    "project_cwd": "/golden/acme/packages/api",
+    "session_id": "cc-main",
+    "size_bytes": 823
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-beta/cc-old.jsonl",
+    "project_cwd": "/golden/beta",
+    "session_id": "cc-old",
+    "size_bytes": 728
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "20000000-0000-4000-8000-000000000002",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claudescope/mirror/20000000-0000-4000-8000-000000000002/claude-code/projects/-home-ann-src-atlas/cc-remote-home.jsonl",
+    "project_cwd": "/home/ann/src/atlas",
+    "session_id": "cc-remote-home",
+    "size_bytes": 1297
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "20000000-0000-4000-8000-000000000002",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claudescope/mirror/20000000-0000-4000-8000-000000000002/claude-code/projects/-home-ann-lab/cc-remote-only.jsonl",
+    "project_cwd": "/home/ann/lab",
+    "session_id": "cc-remote-only",
+    "size_bytes": 1264
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "20000000-0000-4000-8000-000000000002",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claudescope/mirror/20000000-0000-4000-8000-000000000002/claude-code/projects/-srv-acme-copy/cc-remote-ruled.jsonl",
+    "project_cwd": "/srv/acme-copy",
+    "session_id": "cc-remote-ruled",
+    "size_bytes": 1284
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claude/projects/-golden-acme--claude-worktrees-fix-1/cc-worktree.jsonl",
+    "project_cwd": "/golden/acme/.claude/worktrees/fix-1",
+    "session_id": "cc-worktree",
+    "size_bytes": 1245
+  },
+  {
+    "connector_id": "claude-code",
+    "machine_id": "20000000-0000-4000-8000-000000000002",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.claudescope/mirror/20000000-0000-4000-8000-000000000002/claude-code/projects/-golden-acme/cc-habit-2.jsonl",
+    "project_cwd": null,
+    "session_id": null,
+    "size_bytes": 1230
+  },
+  {
+    "connector_id": "codex",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.codex/sessions/2026/07/08/rollout-2026-07-08T10-00-00-019c0000-0100-7000-8000-000000000000.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "019c0000-0100-7000-8000-000000000000",
+    "size_bytes": 5938
+  },
+  {
+    "connector_id": "codex",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.codex/sessions/2026/07/08/rollout-2026-07-08T10-00-00-019c0000-0150-7000-8000-000000000000.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "019c0000-0100-7000-8000-000000000000",
+    "size_bytes": 1403
+  },
+  {
+    "connector_id": "codex",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.codex/sessions/2026/07/08/rollout-2026-07-08T10-00-00-019c0000-0160-7000-8000-000000000000.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "019c0000-0100-7000-8000-000000000000",
+    "size_bytes": 1208
+  },
+  {
+    "connector_id": "codex",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.codex/sessions/2026/07/09/rollout-2026-07-09T10-00-00-019c0000-0200-7000-8000-000000000000.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "019c0000-0200-7000-8000-000000000000",
+    "size_bytes": 6106
+  },
+  {
+    "connector_id": "codex",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.codex/sessions/2026/07/10/rollout-2026-07-10T10-00-00-codex-no-model.jsonl",
+    "project_cwd": "/golden/beta",
+    "session_id": "codex-no-model",
+    "size_bytes": 1018
+  },
+  {
+    "connector_id": "copilot",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.copilot/session-state/copilot-crash/events.jsonl",
+    "project_cwd": "/golden/beta",
+    "session_id": "copilot-crash",
+    "size_bytes": 849
+  },
+  {
+    "connector_id": "copilot",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.copilot/session-state/copilot-main/events.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "copilot-main",
+    "size_bytes": 4205
+  },
+  {
+    "connector_id": "freehand",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.freehand/sessions/20260722-100000-main01/log/journal.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "20260722-100000-main01",
+    "size_bytes": 3892
+  },
+  {
+    "connector_id": "freehand",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.freehand/sessions/20260722-120000-fork01/log/journal.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "20260722-120000-fork01",
+    "size_bytes": 2958
+  },
+  {
+    "connector_id": "freehand",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.freehand/sessions/20260722-150000-nomodel/log/journal.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "20260722-150000-nomodel",
+    "size_bytes": 365
+  },
+  {
+    "connector_id": "grok",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.grok/sessions/%2Fgolden%2Facme/grok-child/chat_history.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "grok-main",
+    "size_bytes": 406
+  },
+  {
+    "connector_id": "grok",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.grok/sessions/%2Fgolden%2Facme/grok-main/chat_history.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "grok-main",
+    "size_bytes": 3046
+  },
+  {
+    "connector_id": "junie",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.junie/sessions/session-260709-main/events.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "session-260709-main",
+    "size_bytes": 3158
+  },
+  {
+    "connector_id": "opencode",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1784187060000,
+    "path": "<home>/.local/share/opencode/opencode.db#ses_atlas",
+    "project_cwd": "<home>/src/atlas",
+    "session_id": "ses_atlas",
+    "size_bytes": 6
+  },
+  {
+    "connector_id": "opencode",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1783785682000,
+    "path": "<home>/.local/share/opencode/opencode.db#ses_child",
+    "project_cwd": "/golden/acme",
+    "session_id": "ses_main",
+    "size_bytes": 5
+  },
+  {
+    "connector_id": "opencode",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1783785660000,
+    "path": "<home>/.local/share/opencode/opencode.db#ses_main",
+    "project_cwd": "/golden/acme",
+    "session_id": "ses_main",
+    "size_bytes": 17
+  },
+  {
+    "connector_id": "pi",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.pi/agent/sessions/--golden-acme--/2026-07-10T11-00-00-000Z_pi-main.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "pi-main",
+    "size_bytes": 4284
+  },
+  {
+    "connector_id": "pi",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.pi/agent/sessions/--golden-acme--/2026-07-10T11-00-00-000Z_pi-main/run-a/run-0/session.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "pi-main",
+    "size_bytes": 1214
+  },
+  {
+    "connector_id": "pi",
+    "machine_id": "10000000-0000-4000-8000-000000000001",
+    "mtime_ms": 1781956800000,
+    "path": "<home>/.pi/agent/sessions/--golden-acme--/2026-07-10T11-00-00-000Z_pi-main/run-a/run-0/session/run-b/run-0/session.jsonl",
+    "project_cwd": "/golden/acme",
+    "session_id": "pi-main",
+    "size_bytes": 548
+  }
+]

@@ -1,0 +1,653 @@
+{
+  "agent antigravity": {
+    "body": [
+      "33333333-0000-4000-8000-000000000000",
+      "11111111-0000-4000-8000-000000000000"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "antigravity"
+      }
+    },
+    "status": 200,
+    "total": "2"
+  },
+  "agent claude-code": {
+    "body": [
+      "cc-remote-ruled",
+      "cc-remote-home",
+      "cc-remote-only",
+      "cc-habit-9",
+      "cc-habit-8",
+      "cc-habit-7",
+      "cc-worktree",
+      "cc-habit-6",
+      "cc-habit-5",
+      "cc-habit-4",
+      "cc-habit-3",
+      "cc-habit-2",
+      "cc-habit-1",
+      "cc-habit-0",
+      "cc-fork",
+      "cc-main",
+      "cc-old"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "claude-code"
+      }
+    },
+    "status": 200,
+    "total": "17"
+  },
+  "agent codex": {
+    "body": [
+      "codex-no-model",
+      "019c0000-0200-7000-8000-000000000000",
+      "019c0000-0100-7000-8000-000000000000"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "codex"
+      }
+    },
+    "status": 200,
+    "total": "3"
+  },
+  "agent copilot": {
+    "body": [
+      "copilot-crash",
+      "copilot-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "copilot"
+      }
+    },
+    "status": 200,
+    "total": "2"
+  },
+  "agent freehand": {
+    "body": [
+      "20260722-150000-nomodel",
+      "20260722-120000-fork01",
+      "20260722-100000-main01"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "freehand"
+      }
+    },
+    "status": 200,
+    "total": "3"
+  },
+  "agent grok": {
+    "body": [
+      "grok-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "grok"
+      }
+    },
+    "status": 200,
+    "total": "1"
+  },
+  "agent junie": {
+    "body": [
+      "session-260709-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "junie"
+      }
+    },
+    "status": 200,
+    "total": "1"
+  },
+  "agent opencode": {
+    "body": [
+      "ses_atlas",
+      "ses_main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "opencode"
+      }
+    },
+    "status": 200,
+    "total": "2"
+  },
+  "agent pi": {
+    "body": [
+      "pi-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "pi"
+      }
+    },
+    "status": 200,
+    "total": "1"
+  },
+  "branch": {
+    "body": [
+      "cc-fork",
+      "cc-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "branch": "feat/login"
+      }
+    },
+    "status": 200,
+    "total": "2"
+  },
+  "combined": {
+    "body": [
+      "cc-habit-5",
+      "cc-habit-4"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "agent": "claude-code",
+        "limit": 2,
+        "project": "golden-acme-2874b7a7",
+        "sort": "cost"
+      }
+    },
+    "status": 200,
+    "total": "10"
+  },
+  "machine local": {
+    "body": [
+      "cc-old",
+      "cc-fork",
+      "cc-main",
+      "019c0000-0100-7000-8000-000000000000",
+      "cc-habit-0",
+      "019c0000-0200-7000-8000-000000000000",
+      "cc-habit-1",
+      "session-260709-main",
+      "codex-no-model",
+      "pi-main",
+      "cc-habit-2",
+      "cc-habit-3",
+      "ses_main",
+      "cc-habit-4",
+      "copilot-main",
+      "cc-habit-5",
+      "copilot-crash",
+      "cc-habit-6",
+      "cc-worktree",
+      "cc-habit-7",
+      "ses_atlas",
+      "cc-habit-8",
+      "11111111-0000-4000-8000-000000000000",
+      "cc-habit-9",
+      "33333333-0000-4000-8000-000000000000",
+      "grok-main",
+      "20260722-100000-main01",
+      "20260722-120000-fork01",
+      "20260722-150000-nomodel"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "machine": "10000000-0000-4000-8000-000000000001",
+        "sort": "oldest"
+      }
+    },
+    "status": 200,
+    "total": "29"
+  },
+  "machine remote": {
+    "body": [
+      "cc-remote-ruled",
+      "cc-remote-home",
+      "cc-remote-only"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "machine": "20000000-0000-4000-8000-000000000002"
+      }
+    },
+    "status": 200,
+    "total": "3"
+  },
+  "page": {
+    "body": [
+      "cc-remote-only",
+      "20260722-150000-nomodel",
+      "20260722-120000-fork01"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "limit": 3,
+        "offset": 2
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "project": {
+    "body": [
+      "cc-remote-ruled",
+      "20260722-150000-nomodel",
+      "20260722-120000-fork01",
+      "20260722-100000-main01",
+      "grok-main",
+      "11111111-0000-4000-8000-000000000000",
+      "cc-habit-8",
+      "cc-habit-7",
+      "cc-worktree",
+      "cc-habit-5",
+      "copilot-main",
+      "cc-habit-4",
+      "ses_main",
+      "cc-habit-2",
+      "pi-main",
+      "session-260709-main",
+      "cc-habit-1",
+      "019c0000-0200-7000-8000-000000000000",
+      "019c0000-0100-7000-8000-000000000000",
+      "cc-fork",
+      "cc-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "project": "golden-acme-2874b7a7"
+      }
+    },
+    "status": 200,
+    "total": "21"
+  },
+  "project unknown": {
+    "body": [],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "project": "nope"
+      }
+    },
+    "status": 200,
+    "total": "0"
+  },
+  "sort context": {
+    "body": [
+      "cc-habit-9",
+      "cc-habit-8",
+      "cc-habit-7",
+      "cc-habit-6",
+      "cc-habit-5",
+      "cc-habit-4",
+      "cc-habit-3",
+      "cc-habit-2",
+      "cc-habit-1",
+      "cc-habit-0",
+      "copilot-main",
+      "cc-old",
+      "cc-main",
+      "ses_main",
+      "cc-fork",
+      "11111111-0000-4000-8000-000000000000",
+      "cc-worktree",
+      "20260722-100000-main01",
+      "20260722-120000-fork01",
+      "ses_atlas",
+      "pi-main",
+      "cc-remote-home",
+      "cc-remote-only",
+      "cc-remote-ruled",
+      "019c0000-0100-7000-8000-000000000000",
+      "session-260709-main",
+      "019c0000-0200-7000-8000-000000000000",
+      "grok-main",
+      "codex-no-model",
+      "20260722-150000-nomodel",
+      "33333333-0000-4000-8000-000000000000",
+      "copilot-crash"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "sort": "context"
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "sort cost": {
+    "body": [
+      "cc-habit-5",
+      "cc-habit-4",
+      "cc-habit-3",
+      "cc-habit-2",
+      "cc-habit-1",
+      "cc-habit-0",
+      "cc-habit-9",
+      "cc-habit-8",
+      "cc-habit-7",
+      "cc-habit-6",
+      "20260722-100000-main01",
+      "cc-main",
+      "cc-old",
+      "copilot-main",
+      "grok-main",
+      "019c0000-0100-7000-8000-000000000000",
+      "session-260709-main",
+      "019c0000-0200-7000-8000-000000000000",
+      "ses_main",
+      "cc-worktree",
+      "cc-remote-ruled",
+      "cc-remote-home",
+      "cc-remote-only",
+      "11111111-0000-4000-8000-000000000000",
+      "cc-fork",
+      "20260722-120000-fork01",
+      "ses_atlas",
+      "pi-main",
+      "codex-no-model",
+      "20260722-150000-nomodel",
+      "33333333-0000-4000-8000-000000000000",
+      "copilot-crash"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "sort": "cost"
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "sort messages": {
+    "body": [
+      "cc-main",
+      "019c0000-0100-7000-8000-000000000000",
+      "pi-main",
+      "20260722-100000-main01",
+      "019c0000-0200-7000-8000-000000000000",
+      "11111111-0000-4000-8000-000000000000",
+      "20260722-120000-fork01",
+      "cc-fork",
+      "cc-habit-3",
+      "cc-habit-2",
+      "grok-main",
+      "cc-habit-1",
+      "ses_main",
+      "cc-habit-0",
+      "copilot-main",
+      "33333333-0000-4000-8000-000000000000",
+      "cc-habit-4",
+      "cc-habit-5",
+      "cc-habit-6",
+      "cc-habit-7",
+      "cc-habit-8",
+      "cc-habit-9",
+      "codex-no-model",
+      "session-260709-main",
+      "cc-remote-home",
+      "cc-remote-only",
+      "cc-remote-ruled",
+      "cc-worktree",
+      "copilot-crash",
+      "ses_atlas",
+      "20260722-150000-nomodel",
+      "cc-old"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "sort": "messages"
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "sort oldest": {
+    "body": [
+      "cc-old",
+      "cc-fork",
+      "cc-main",
+      "019c0000-0100-7000-8000-000000000000",
+      "cc-habit-0",
+      "019c0000-0200-7000-8000-000000000000",
+      "cc-habit-1",
+      "session-260709-main",
+      "codex-no-model",
+      "pi-main",
+      "cc-habit-2",
+      "cc-habit-3",
+      "ses_main",
+      "cc-habit-4",
+      "copilot-main",
+      "cc-habit-5",
+      "copilot-crash",
+      "cc-habit-6",
+      "cc-worktree",
+      "cc-habit-7",
+      "ses_atlas",
+      "cc-habit-8",
+      "11111111-0000-4000-8000-000000000000",
+      "cc-habit-9",
+      "33333333-0000-4000-8000-000000000000",
+      "grok-main",
+      "20260722-100000-main01",
+      "20260722-120000-fork01",
+      "20260722-150000-nomodel",
+      "cc-remote-only",
+      "cc-remote-home",
+      "cc-remote-ruled"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "sort": "oldest"
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "sort recent": {
+    "body": [
+      "cc-remote-ruled",
+      "cc-remote-home",
+      "cc-remote-only",
+      "20260722-150000-nomodel",
+      "20260722-120000-fork01",
+      "20260722-100000-main01",
+      "grok-main",
+      "33333333-0000-4000-8000-000000000000",
+      "cc-habit-9",
+      "11111111-0000-4000-8000-000000000000",
+      "cc-habit-8",
+      "ses_atlas",
+      "cc-habit-7",
+      "cc-worktree",
+      "cc-habit-6",
+      "copilot-crash",
+      "cc-habit-5",
+      "copilot-main",
+      "cc-habit-4",
+      "ses_main",
+      "cc-habit-3",
+      "cc-habit-2",
+      "pi-main",
+      "codex-no-model",
+      "session-260709-main",
+      "cc-habit-1",
+      "019c0000-0200-7000-8000-000000000000",
+      "cc-habit-0",
+      "019c0000-0100-7000-8000-000000000000",
+      "cc-fork",
+      "cc-main",
+      "cc-old"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "sort": "recent"
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "sort tokens": {
+    "body": [
+      "cc-habit-9",
+      "cc-habit-8",
+      "cc-habit-7",
+      "cc-habit-6",
+      "cc-habit-5",
+      "cc-habit-4",
+      "cc-habit-3",
+      "cc-habit-2",
+      "cc-habit-1",
+      "cc-habit-0",
+      "20260722-100000-main01",
+      "copilot-main",
+      "cc-main",
+      "cc-old",
+      "grok-main",
+      "ses_main",
+      "019c0000-0100-7000-8000-000000000000",
+      "pi-main",
+      "cc-fork",
+      "11111111-0000-4000-8000-000000000000",
+      "019c0000-0200-7000-8000-000000000000",
+      "session-260709-main",
+      "cc-worktree",
+      "20260722-120000-fork01",
+      "ses_atlas",
+      "cc-remote-ruled",
+      "cc-remote-home",
+      "cc-remote-only",
+      "codex-no-model",
+      "20260722-150000-nomodel",
+      "33333333-0000-4000-8000-000000000000",
+      "copilot-crash"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "sort": "tokens"
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "sort unknown": {
+    "body": [
+      "cc-remote-ruled",
+      "cc-remote-home",
+      "cc-remote-only",
+      "20260722-150000-nomodel",
+      "20260722-120000-fork01",
+      "20260722-100000-main01",
+      "grok-main",
+      "33333333-0000-4000-8000-000000000000",
+      "cc-habit-9",
+      "11111111-0000-4000-8000-000000000000",
+      "cc-habit-8",
+      "ses_atlas",
+      "cc-habit-7",
+      "cc-worktree",
+      "cc-habit-6",
+      "copilot-crash",
+      "cc-habit-5",
+      "copilot-main",
+      "cc-habit-4",
+      "ses_main",
+      "cc-habit-3",
+      "cc-habit-2",
+      "pi-main",
+      "codex-no-model",
+      "session-260709-main",
+      "cc-habit-1",
+      "019c0000-0200-7000-8000-000000000000",
+      "cc-habit-0",
+      "019c0000-0100-7000-8000-000000000000",
+      "cc-fork",
+      "cc-main",
+      "cc-old"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "sort": "unknown"
+      }
+    },
+    "status": 200,
+    "total": "32"
+  },
+  "surface": {
+    "body": [
+      "cc-habit-9",
+      "cc-habit-7",
+      "cc-habit-5",
+      "cc-habit-3",
+      "cc-habit-1"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "surface": "claude-desktop"
+      }
+    },
+    "status": 200,
+    "total": "5"
+  },
+  "text in model": {
+    "body": [
+      "grok-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "q": "grok-4.5"
+      }
+    },
+    "status": 200,
+    "total": "1"
+  },
+  "text in title": {
+    "body": [
+      "cc-fork",
+      "cc-main"
+    ],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "q": "LOGIN"
+      }
+    },
+    "status": 200,
+    "total": "2"
+  },
+  "text with a wildcard": {
+    "body": [],
+    "request": {
+      "path": "/api/sessions",
+      "query": {
+        "q": "%"
+      }
+    },
+    "status": 200,
+    "total": "0"
+  }
+}
