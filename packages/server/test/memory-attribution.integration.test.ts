@@ -50,17 +50,17 @@ function writeFixtures(): void {
   writeFileSync(join(unresolvedMemory, 'fact-ghost.md'), factFile('fact-ghost', 'sess-does-not-exist'));
 }
 
-let collectMemory: typeof import('../src/data/memory.js').collectMemory;
-let reindex: typeof import('../src/data/index.js').reindex;
+let collectMemory: typeof import('../src/data/memory/sources.js').collectMemory;
+let reindex: typeof import('../src/data/indexing/index.js').reindex;
 let closeConnection: () => Promise<void>;
-let projectIdFromCwd: typeof import('../src/data/project-id.js').projectIdFromCwd;
+let projectIdFromCwd: typeof import('../src/data/projects/id.js').projectIdFromCwd;
 
 beforeAll(async () => {
   writeFixtures();
-  ({ reindex } = await import('../src/data/index.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
   ({ closeConnection } = await import('../src/db/duckdb.js'));
-  ({ collectMemory } = await import('../src/data/memory.js'));
-  ({ projectIdFromCwd } = await import('../src/data/project-id.js'));
+  ({ collectMemory } = await import('../src/data/memory/sources.js'));
+  ({ projectIdFromCwd } = await import('../src/data/projects/id.js'));
   await reindex();
 });
 

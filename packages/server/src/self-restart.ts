@@ -3,7 +3,7 @@ import { existsSync, openSync, readFileSync, realpathSync, writeFileSync } from 
 import { delimiter, join } from 'node:path';
 import { APP_VERSION, CLAUDESCOPE_HOME, STATE_FILE_MODE, autoRestartEnabled } from './config.js';
 import { LOG_FILE } from './daemon.js';
-import { isIndexReady, isReindexInFlight } from './data/index.js';
+import { isIndexReady, isReindexInFlight } from './data/indexing/index.js';
 import {
   detectInstallMethod,
   installedPackageRoot,

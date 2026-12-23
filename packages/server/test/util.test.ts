@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sqlString } from '../src/db/duckdb.js';
-import { displayNameFromCwd, projectIdFromCwd } from '../src/data/project-id.js';
+import { displayNameFromCwd, projectIdFromCwd } from '../src/data/projects/id.js';
 
 describe('sqlString', () => {
   it('wraps a value in single quotes', () => {

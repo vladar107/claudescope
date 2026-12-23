@@ -8,7 +8,7 @@ import type {
   ProjectSubagentData,
   SubagentsConnectorInfo,
   SubagentUsageIndex,
-} from '../src/data/subagents.js';
+} from '../src/data/extensions/subagents.js';
 import type { SubagentsResponse } from '@claudescope/shared';
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-subagents-')));
@@ -23,7 +23,7 @@ let buildSubagentsResponse: (
 ) => SubagentsResponse;
 
 beforeAll(async () => {
-  ({ buildSubagentsResponse } = await import('../src/data/subagents.js'));
+  ({ buildSubagentsResponse } = await import('../src/data/extensions/subagents.js'));
 });
 
 afterAll(() => {

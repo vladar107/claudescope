@@ -1,9 +1,9 @@
 import type { InsightEvidence, InsightFinding } from '@claudescope/shared';
 import { queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
-import { hasCompactionSignal, hasPromptSizedUsage } from '../agent-capabilities.js';
-import { contextWindowFor } from '../pricing.js';
-import { usageRowsSql } from '../analytics-metrics.js';
+import { hasCompactionSignal, hasPromptSizedUsage } from '../agents/capabilities.js';
+import { contextWindowFor } from '../pricing/rates.js';
+import { usageRowsSql } from '../../db/counting-rules.js';
 import {
   EVIDENCE_CAP,
   isoSql,

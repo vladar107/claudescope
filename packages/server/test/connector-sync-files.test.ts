@@ -17,7 +17,7 @@ import { FREEHAND_T0, bashCall, modelCall, requestOf, writeFreehandSession } fro
 
 const box = sandboxEnv('claudescope-syncfiles-');
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { closeConnection, getConnection, queryRows } = await import('../src/db/duckdb.js');
 const { connectors } = await import('../src/connectors/registry.js');
 type SourceRoot = import('../src/connectors/types.js').SourceRoot;

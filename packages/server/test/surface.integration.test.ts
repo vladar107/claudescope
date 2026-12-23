@@ -103,7 +103,7 @@ const sessions = async (): Promise<Map<string, SessionMeta>> =>
 
 beforeAll(async () => {
   writeFixtures();
-  ({ reindex } = await import('../src/data/index.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
   const duck = await import('../src/db/duckdb.js');
   ({ queryRows, sqlString, closeConnection } = duck);
   conn = await duck.getConnection();

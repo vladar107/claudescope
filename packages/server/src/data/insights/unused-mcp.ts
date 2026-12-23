@@ -3,8 +3,8 @@ import { queryRows } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
 import type { McpServerEntry } from '../../connectors/types.js';
 import { contractHome } from '../../util/paths.js';
-import { hasMcpInvocationSignal } from '../agent-capabilities.js';
-import { toolCallRowsSql } from '../analytics-metrics.js';
+import { hasMcpInvocationSignal } from '../agents/capabilities.js';
+import { toolCallRowsSql } from '../../db/counting-rules.js';
 import { MIN_SESSIONS_FOR_UNUSED } from './unused-extensions.js';
 import { plural, scopedCte, targetsOf, weeklySeries, type Detector, type InsightContext } from './context.js';
 

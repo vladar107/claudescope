@@ -4,7 +4,7 @@ import type { RawEvent } from '@claudescope/shared';
 import { claudeHome, claudeProjectsDir } from '../../settings.js';
 import { eventsSelectList } from '../canonical.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
-import type { SessionData, SubagentSource } from '../../data/session-loader.js';
+import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';

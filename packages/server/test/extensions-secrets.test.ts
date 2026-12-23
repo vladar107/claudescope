@@ -3,8 +3,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
-import { collectExtensions } from '../src/data/extensions.js';
-import { withSecurityChecks } from '../src/data/security/checks.js';
+import { collectExtensions } from '../src/data/extensions/config.js';
+import { withSecurityChecks } from '../src/data/extensions/security/checks.js';
 import type { ProjectRef } from '@claudescope/shared';
 import {
   ALL_PROJECT_HOOK_FILES,

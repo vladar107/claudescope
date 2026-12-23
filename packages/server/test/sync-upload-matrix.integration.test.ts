@@ -36,7 +36,7 @@ const { box, keys, machineId, clock, newBucket, clientFor, newClaudeProject } = 
   passphrase: PASSPHRASE,
 });
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { deriveKeys } = await import('../src/sync/envelope.js');
 const { MAX_SEGMENT_BYTES, machinePrefix, manifestKey, newSegmentId, segmentKey } = await import(
   '../src/sync/format.js'

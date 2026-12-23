@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { SearchQuery, SearchResponse, SnippetFormat } from '@claudescope/shared';
-import { searchLiteral, searchMemory, searchSessions } from '../data/search.js';
+import { searchLiteral, searchMemory, searchSessions } from '../data/sessions/search.js';
 import { localMachine } from '../machine.js';
 import { enumParam, type RawQuery } from '../params.js';
 

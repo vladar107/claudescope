@@ -215,8 +215,8 @@ beforeAll(async () => {
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
   const db = await import('../src/db/duckdb.js');
-  ({ reindex } = await import('../src/data/index.js'));
-  ({ projectIdFromCwd } = await import('../src/data/project-id.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
+  ({ projectIdFromCwd } = await import('../src/data/projects/id.js'));
   closeConnection = db.closeConnection;
   queryRows = db.queryRows as typeof queryRows;
 

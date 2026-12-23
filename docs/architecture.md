@@ -124,15 +124,16 @@ flowchart TB
         end
         subgraph domain["data/ — agent-agnostic domain"]
             direction LR
-            dataindex["<b>index.ts</b><br/><i>incremental indexer</i><br/>skips files unchanged by mtime and size<br/>derived tables · FTS · cost per event"]:::sys
-            loader["<b>parser.ts · session-loader.ts</b><br/><i>threaded view of one session</i><br/>subagent nesting · file edits"]:::sys
-            pricing["<b>pricing.ts · pricing-refresh.ts</b><br/><i>rates and cost estimate</i><br/>fetched snapshot over shipped defaults"]:::sys
-            memory["<b>memory.ts</b><br/><i>agent memory</i><br/>global and project scope"]:::sys
+            dataindex["<b>indexing/</b><br/><i>incremental indexer</i><br/>skips files unchanged by mtime and size<br/>derived tables · FTS · cost per event"]:::sys
+            loader["<b>sessions/</b><br/><i>threaded view of one session</i><br/>subagent nesting · file edits"]:::sys
+            pricing["<b>pricing/</b><br/><i>rates and cost estimate</i><br/>fetched snapshot over shipped defaults"]:::sys
+            queries["<b>projects/ · sessions/ · analytics/ · live/</b><br/><i>lists, search, aggregates</i><br/>the SQL behind the routes"]:::sys
+            memory["<b>memory/</b><br/><i>agent memory</i><br/>global and project scope"]:::sys
         end
         subgraph seam["connectors/ — the only per-agent code"]
             direction LR
             registry["<b>registry.ts · types.ts</b><br/><i>AgentConnector port</i><br/>discover · prepare · projection SQL<br/>loadSession · memory"]:::sys
-            conns["<b>one connector per agent — 8 of them</b><br/>Claude Code projects per row<br/>the others prepare canonical NDJSON first"]:::sys
+            conns["<b>one connector per agent — 9 of them</b><br/>Claude Code projects per row<br/>the others prepare canonical NDJSON first"]:::sys
         end
         db["<b>db/</b><br/><i>DuckDB access — duckdb · schema · row</i><br/>read_ndjson reads the NDJSON natively"]:::sys
     end
@@ -150,7 +151,8 @@ flowchart TB
     routes -- "start stop restart status" --> lifecycle
     routes -- "one threaded session" --> loader
     routes -- "memory per agent" --> memory
-    routes -- "lists searches aggregates [SQL]" --> db
+    routes -- "lists searches aggregates" --> queries
+    queries -- "reads the index [SQL]" --> db
     routes -- "reads and writes settings" --> settings
     lifecycle -- "runs a pass on an interval" --> dataindex
     dataindex -- "discovery and projection SQL per agent" --> registry

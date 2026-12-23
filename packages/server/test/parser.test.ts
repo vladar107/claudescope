@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { RawEvent, SubagentRun, ThreadItem } from '@claudescope/shared';
-import { assembleThread, buildSubagentRuns } from '../src/data/parser.js';
-import type { SubagentSource } from '../src/data/session-loader.js';
+import { assembleThread, buildSubagentRuns } from '../src/data/sessions/parser.js';
+import type { SubagentSource } from '../src/data/sessions/loader.js';
 
 let clock = 0;
 function ts(): string {

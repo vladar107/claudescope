@@ -3,7 +3,7 @@ import type { AgentConnector } from '../../connectors/types.js';
 import { queryRows, sqlString } from '../../db/duckdb.js';
 import { EVENT_COLUMNS } from '../../db/event-columns.js';
 import { EVENTS_ALIAS, PRICED_MODEL, RATES_ALIAS } from './cost-sql.js';
-import { fileMachinesOf } from './machines.js';
+import { fileMachinesOf } from '../projects/machines.js';
 import type { MachineFile } from './mirror-scan.js';
 
 const STAGE_SUFFIX = 'load';

@@ -9,7 +9,7 @@ import { alias, byText, expectGolden, normaliseText } from './golden.js';
 
 sandboxUser();
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { closeConnection, getConnection, queryRows } = await import('../src/db/duckdb.js');
 const { registerRoutes } = await import('../src/routes/index.js');
 

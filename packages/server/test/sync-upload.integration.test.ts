@@ -21,7 +21,7 @@ const { box, keys, machineId, newBucket, newClaudeProject, nextProjectNumber } =
   passphrase: 'test passphrase',
 });
 
-const { reindex } = await import('../src/data/index.js');
+const { reindex } = await import('../src/data/indexing/index.js');
 const { localMachine } = await import('../src/machine.js');
 const { S3Error } = await import('../src/sync/s3.js');
 const { open, seal } = await import('../src/sync/envelope.js');

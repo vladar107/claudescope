@@ -117,7 +117,7 @@ beforeAll(async () => {
   writeFixtures();
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
   app = Fastify();
   await registerRoutes(app);
@@ -179,7 +179,7 @@ describe('GET /api/analytics/sessions', () => {
   });
 
   it('filters by project slug (shared scope resolution; bogus slug matches nothing)', async () => {
-    const { projectIdFromCwd } = await import('../src/data/project-id.js');
+    const { projectIdFromCwd } = await import('../src/data/projects/id.js');
     const slug = projectIdFromCwd(CWD);
     const scoped = await fetchEff(`?minResponses=1&project=${encodeURIComponent(slug)}`);
     const all = await fetchEff('?minResponses=1');

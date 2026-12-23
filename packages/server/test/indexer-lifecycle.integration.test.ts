@@ -35,7 +35,7 @@ let lifecycle: typeof import('../src/indexer-lifecycle.js');
 beforeAll(async () => {
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  ({ reindex, isReindexInFlight } = await import('../src/data/index.js'));
+  ({ reindex, isReindexInFlight } = await import('../src/data/indexing/index.js'));
   lifecycle = await import('../src/indexer-lifecycle.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
 

@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { SystemInfoResponse } from '@claudescope/shared';
 import { APP_VERSION } from '../config.js';
-import { getDataVersion } from '../data/index.js';
+import { getDataVersion } from '../data/indexing/index.js';
 import { detectInstallMethod, updateCommandFor } from '../install-method.js';
 import { getCachedLatest, refreshLatestVersion, updateAvailable } from '../update-check.js';
 

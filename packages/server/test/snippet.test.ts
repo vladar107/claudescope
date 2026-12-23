@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { makeSnippet } from '../src/data/snippet.js';
+import { makeSnippet } from '../src/data/sessions/snippet.js';
 
 describe('makeSnippet', () => {
   const text = 'config uses <env> & "quotes" around the needle here';

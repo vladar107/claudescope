@@ -9,13 +9,12 @@ import { mirrorRoot, rows, sandboxEnv, writeAgentSession, writeMirrorMachine } f
 
 const box = sandboxEnv('claudescope-links-');
 
-const { getLastPass, reindex, requestRelink, resetKnownMachinesForTests, seedKnownMachines } = await import(
-  '../src/data/index.js'
-);
+const { getLastPass, reindex, requestRelink } = await import('../src/data/indexing/index.js');
+const { resetKnownMachinesForTests, seedKnownMachines } = await import('../src/data/projects/machines.js');
 const { deleteProjectLinkRule, getProjectLinks, resetProjectLinksForTests, seedProjectLinks, setProjectLinkRule } =
-  await import('../src/data/project-links.js');
+  await import('../src/data/projects/links.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
-const { projectIdFromCwd } = await import('../src/data/project-id.js');
+const { projectIdFromCwd } = await import('../src/data/projects/id.js');
 const { PROJECT_MAP_PATH } = await import('../src/config.js');
 
 const M1 = randomUUID();

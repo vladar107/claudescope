@@ -1,9 +1,9 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { sqlString } from '../../db/duckdb.js';
-import { projectCwdSql } from '../project-id.js';
-import { applyProjectLinks } from '../project-links.js';
+import { projectCwdSql } from '../projects/id.js';
+import { applyProjectLinks } from '../projects/links.js';
 import { applyFallbackTitles } from './fallback-titles.js';
-import { hasRemoteMachine } from './machines.js';
+import { hasRemoteMachine } from '../projects/machines.js';
 
 export async function electCanonicalUsage(conn: DuckDBConnection): Promise<void> {
   await conn.run(`UPDATE events SET usage_canonical = (message_id IS NULL AND forked_from_session_id IS NULL)`);
@@ -127,7 +127,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
         count(*) FILTER (WHERE NOT usage_only) AS message_count,
         -- Per-row count: fork copies excluded, the usage election NOT applied
         -- (it would drop the tool_use rows of every split message). See THE RULE
-        -- in data/analytics-metrics.ts.
+        -- in db/counting-rules.ts.
         COALESCE(sum(tool_use_count) FILTER (WHERE forked_from_session_id IS NULL), 0) AS tool_call_count,
         -- Usage/cost SUMs filter on usage_canonical so a single billed API call
         -- (written as many content-block rows, or copied by a fork) is counted

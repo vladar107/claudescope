@@ -92,7 +92,7 @@ The settings and sync APIs report secrets only as set or unset.
     (`packages/server/src/update-check.ts`);
   - a daily fetch of model pricing rates from LiteLLM's public table at
     `https://raw.githubusercontent.com/BerriAI/litellm/…/model_prices_and_context_window.json`
-    (`packages/server/src/data/pricing-refresh.ts`), validated and written
+    (`packages/server/src/data/pricing/refresh.ts`), validated and written
     atomically to `~/.claudescope/pricing.fetched.json`. Override the source
     with `LITELLM_PRICING_URL`, or set `PRICING_REFRESH_INTERVAL_MS=0` to
     disable it entirely.

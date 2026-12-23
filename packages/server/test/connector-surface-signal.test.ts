@@ -19,7 +19,7 @@ let queryRows: typeof import('../src/db/duckdb.js').queryRows;
 let closeConnection: () => Promise<void>;
 
 beforeAll(async () => {
-  const capabilities = await import('../src/data/agent-capabilities.js');
+  const capabilities = await import('../src/data/agents/capabilities.js');
   ({ connectors: registry } = await import('../src/connectors/registry.js'));
   withSignal = capabilities.connectorsWithSurfaceSignal();
   withoutSignal = capabilities.connectorsWithoutSurfaceSignal();

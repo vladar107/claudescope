@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { IndexerStatus, RebuildStartedResponse } from '@claudescope/shared';
-import { isRebuildInFlight, rebuildIndex, reindex } from '../data/index.js';
+import { isRebuildInFlight, rebuildIndex, reindex } from '../data/indexing/index.js';
 import { pauseIndexing, restartIndexing, resumeIndexing } from '../indexer-lifecycle.js';
 
 export async function registerIndexerRoutes(app: FastifyInstance): Promise<void> {

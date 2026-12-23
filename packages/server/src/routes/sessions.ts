@@ -9,16 +9,16 @@ import type {
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import { readRow } from '../db/row.js';
 import { BadRequestError, type RawQuery } from '../params.js';
-import { assembleThread, buildSubagentRuns } from '../data/parser.js';
-import { listSessions, sessionRow } from '../data/session-list.js';
-import { loadSessionData } from '../data/session-loader.js';
-import { rowToSessionMeta } from '../data/session-meta.js';
-import { computeSessionFingerprint } from '../data/fingerprint.js';
-import { hasPromptSizedUsage } from '../data/agent-capabilities.js';
+import { assembleThread, buildSubagentRuns } from '../data/sessions/parser.js';
+import { listSessions, sessionRow } from '../data/sessions/list.js';
+import { loadSessionData } from '../data/sessions/loader.js';
+import { rowToSessionMeta } from '../data/sessions/meta.js';
+import { computeSessionFingerprint } from '../data/sessions/fingerprint.js';
+import { hasPromptSizedUsage } from '../data/agents/capabilities.js';
 import { localMachine } from '../machine.js';
 import { connectorById } from '../connectors/registry.js';
 import { buildResumeInfo } from '../connectors/resume.js';
-import { resolveWindow, subagentsInWindow, truncateToolChars } from '../data/window.js';
+import { resolveWindow, subagentsInWindow, truncateToolChars } from '../data/sessions/window.js';
 
 function intParam(v: string | undefined): number | undefined {
   if (v === undefined) return undefined;

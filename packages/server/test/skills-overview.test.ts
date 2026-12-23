@@ -10,7 +10,7 @@ import type {
   SkillNameAliases,
   SkillsConnectorInfo,
   SkillUsageIndex,
-} from '../src/data/skills.js';
+} from '../src/data/extensions/skills.js';
 import type { SkillsResponse } from '@claudescope/shared';
 
 const work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-skills-')));
@@ -33,7 +33,7 @@ let buildSkillsResponse: (
 
 beforeAll(async () => {
   ({ readSkillsDir, parseSkillFrontmatter } = await import('../src/connectors/skill-md.js'));
-  ({ buildSkillsResponse, skillNameAliases, skillNameFoldSql } = await import('../src/data/skills.js'));
+  ({ buildSkillsResponse, skillNameAliases, skillNameFoldSql } = await import('../src/data/extensions/skills.js'));
   ({ claudeCodeSkills } = await import('../src/connectors/claude-code/skills.js'));
   ({ junieSkills } = await import('../src/connectors/junie/skills.js'));
   ({ codexSkills } = await import('../src/connectors/codex/skills.js'));

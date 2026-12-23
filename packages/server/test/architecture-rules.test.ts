@@ -12,7 +12,7 @@ const { connectors } = await import('../src/connectors/registry.js');
 
 const serverRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const AGENT_AGNOSTIC_DIRS = [join(serverRoot, 'src', 'data'), join(serverRoot, 'src', 'routes')];
-const CAPABILITIES_FILE = join(serverRoot, 'src', 'data', 'agent-capabilities.ts');
+const CAPABILITIES_FILE = join(serverRoot, 'src', 'data', 'agents', 'capabilities.ts');
 
 function tsFilesUnder(dir: string): string[] {
   const out: string[] = [];

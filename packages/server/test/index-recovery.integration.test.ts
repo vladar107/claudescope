@@ -34,7 +34,7 @@ async function loadDbModules(dbPath: string) {
   process.env.DUCKDB_PATH = dbPath;
   vi.resetModules();
   const { getConnection, closeConnection, queryRows } = await import('../src/db/duckdb.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   return { getConnection, closeConnection, queryRows, reindex };
 }
 

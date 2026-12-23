@@ -15,7 +15,7 @@ describe.skipIf(!enabled)('sync scheduler against live R2', () => {
   let machineA: string | undefined;
   let cwd: string;
   let mods: {
-    reindex: typeof import('../src/data/index.js').reindex;
+    reindex: typeof import('../src/data/indexing/index.js').reindex;
     closeConnection: typeof import('../src/db/duckdb.js').closeConnection;
     scheduler: typeof import('../src/sync/scheduler.js');
     machinePrefix: typeof import('../src/sync/format.js').machinePrefix;
@@ -33,7 +33,7 @@ describe.skipIf(!enabled)('sync scheduler against live R2', () => {
     process.env.CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY = env.R2_SECRET_ACCESS_KEY ?? '';
     process.env.CLAUDESCOPE_SYNC_DOWNLOAD = '1';
 
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     const { closeConnection } = await import('../src/db/duckdb.js');
     const scheduler = await import('../src/sync/scheduler.js');
     const { machinePrefix } = await import('../src/sync/format.js');

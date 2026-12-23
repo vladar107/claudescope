@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { connectors } from '../src/connectors/registry.js';
-import type { AttributedMemory } from '../src/data/memory.js';
-import { buildConnectorOverviews } from '../src/data/memory.js';
+import type { AttributedMemory } from '../src/data/memory/sources.js';
+import { buildConnectorOverviews } from '../src/data/memory/sources.js';
 
 function allOverviews(items: AttributedMemory[]) {
   return buildConnectorOverviews(items, connectors);

@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import type { PricingRefreshResponse } from '@claudescope/shared';
-import { refreshPricing } from '../data/pricing-refresh.js';
+import { refreshPricing } from '../data/pricing/refresh.js';
 import { contractHome } from '../util/paths.js';
 
 export async function registerPricingRoute(app: FastifyInstance): Promise<void> {

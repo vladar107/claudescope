@@ -58,7 +58,7 @@ function writeGrokSession(id: string): void {
 }
 
 let app: FastifyInstance;
-let reindex: typeof import('../src/data/index.js').reindex;
+let reindex: typeof import('../src/data/indexing/index.js').reindex;
 let closeConnection: () => Promise<void>;
 let queryRows: ReturnType<typeof vi.fn>;
 let loadSession: ReturnType<typeof vi.spyOn>;
@@ -73,7 +73,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  ({ reindex } = await import('../src/data/index.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
   ({ closeConnection } = await import('../src/db/duckdb.js'));
   queryRows = (await import('../src/db/duckdb.js')).queryRows as unknown as ReturnType<typeof vi.fn>;
   const { connectorById } = await import('../src/connectors/registry.js');
@@ -115,13 +115,13 @@ describe('GET /api/live', () => {
   });
 
   it('keeps a figure absent exactly when the agent cannot record it', async () => {
-    const { hasPromptSizedUsage } = await import('../src/data/agent-capabilities.js');
+    const { hasPromptSizedUsage } = await import('../src/data/agents/capabilities.js');
     const s = (await getLive()).sessions[0]!;
     expect(s.meta.contextTokens !== undefined).toBe(hasPromptSizedUsage(s.meta.connectorId));
   });
 
   it('reports no context for an agent without prompt-sized usage', async () => {
-    const { usageGranularity } = await import('../src/data/agent-capabilities.js');
+    const { usageGranularity } = await import('../src/data/agents/capabilities.js');
     const grok = (await getLive()).sessions.find((x) => x.meta.id === 'grokLive')!;
     expect(grok.meta.connectorId).toBe('grok');
     expect(grok.meta.contextTokens).toBeUndefined();
@@ -511,7 +511,7 @@ describe('live activity, compactions and cost', () => {
   });
 
   it('omits cost for an agent without per-response usage', async () => {
-    const { toLiveSession } = await import('../src/data/live-sessions.js');
+    const { toLiveSession } = await import('../src/data/live/sessions.js');
     const meta = { id: 'x', connectorId: 'copilot' } as Parameters<typeof toLiveSession>[0];
     const s = toLiveSession(meta, 0, { state: 'idle', subagents: { running: 0, done: 0 }, runs: [], activity: [] }, Date.now(), [
       { minute: 1, costUsd: 1 },
@@ -520,7 +520,7 @@ describe('live activity, compactions and cost', () => {
   });
 
   it('keeps cost minutes for Antigravity, which records usage per response', async () => {
-    const { toLiveSession } = await import('../src/data/live-sessions.js');
+    const { toLiveSession } = await import('../src/data/live/sessions.js');
     const meta = { id: 'x', connectorId: 'antigravity' } as Parameters<typeof toLiveSession>[0];
     const nowMs = Date.now();
     const minute = Math.floor(nowMs / 60_000);

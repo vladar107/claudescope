@@ -5,7 +5,7 @@ import {
   connectorsWithoutSubagentInvocationSignal,
   connectorsWithSubagentInvocationSignal,
   hasSubagentInvocationSignal,
-} from '../src/data/agent-capabilities.js';
+} from '../src/data/agents/capabilities.js';
 import { antigravitySubagentSession } from './connector-fixtures/antigravity.js';
 import { AGENT, SIGNAL_FIXTURES } from './connector-fixtures/index.js';
 import { opencodeSubagentSession } from './connector-fixtures/opencode.js';

@@ -200,7 +200,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
   app = Fastify();
   await registerRoutes(app);
@@ -331,7 +331,7 @@ describe('freehand legacy apply_patch', () => {
     String(b.input.file_path ?? '') || (String(b.input.patch ?? '').match(/File: (\S+)/)?.[1] ?? '');
 
   it('lists only the files of patches whose result confirms they applied', async () => {
-    const { projectIdFromCwd } = await import('../src/data/project-id.js');
+    const { projectIdFromCwd } = await import('../src/data/projects/id.js');
     const byFile = (await get(`/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(PATCH_CWD)}`)).json();
     expect(byFile.rows.map((r: { key: string }) => r.key).sort()).toEqual(
       ['added.ts', 'edited.ts', 'forked.ts', 'removed.ts', 'single.ts'].map((f) => `${PATCH_CWD}/${f}`),
@@ -339,7 +339,7 @@ describe('freehand legacy apply_patch', () => {
   });
 
   it("counts a fork's copied edits once, and keeps its own edits of one file in one call apart", async () => {
-    const { projectIdFromCwd } = await import('../src/data/project-id.js');
+    const { projectIdFromCwd } = await import('../src/data/projects/id.js');
     const byFile = (await get(`/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(PATCH_CWD)}`)).json();
     const edits = Object.fromEntries(
       byFile.rows.map((r: { key: string; edits: number; sessions: number }) => [
@@ -413,8 +413,8 @@ describe('freehand interrupts', () => {
 
   it('reads a session that ends on an interrupt as idle', async () => {
     const { parseFreehandSession } = await import('../src/connectors/freehand/normalize.js');
-    const { assembleThread, buildSubagentRuns } = await import('../src/data/parser.js');
-    const { deriveLiveState } = await import('../src/data/live-state.js');
+    const { assembleThread, buildSubagentRuns } = await import('../src/data/sessions/parser.js');
+    const { deriveLiveState } = await import('../src/data/live/state.js');
     const session = parseFreehandSession(join(sessionsDir, INTR, 'log', 'journal.jsonl'))!;
     const thread = assembleThread(session.events as never);
     const live = deriveLiveState({
@@ -480,7 +480,7 @@ describe('freehand forks on a sync mirror', () => {
       { info: { interactive: false }, created: '2026-08-01T09:25:00+0000' },
     );
 
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     await reindex();
   });
 
@@ -515,7 +515,7 @@ describe('freehand files that land after the journal reading them', () => {
       modelCall(3301, 1, { input_tokens: 10, output_tokens: 1 }),
       ...bashCall(3302, 1, 'false', { sessionsDir, id: LATE, file: 't001_c1.txt', exitCode: 1 }),
     ]);
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     const search = async () =>
       (await get('/api/search?q=latearrivalfailure&literal=true')).json().sessions.map((s: { sessionId: string }) => s.sessionId);
     await reindex();
@@ -542,7 +542,7 @@ describe('freehand files that land after the journal reading them', () => {
       [...journal, { ts: t(7700), turn: 2, kind: 'user', text: 'and the slope', images: 0 }],
       { created: '2026-08-01T11:10:00+0000' },
     );
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     const { getConnection, queryRows } = await import('../src/db/duckdb.js');
     const copied = async () =>
       Number(

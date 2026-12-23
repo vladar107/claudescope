@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { GlobalMemory, MemoryResponse, MemorySource, ProjectMemoryResponse } from '@claudescope/shared';
 import { detectedConnectors } from '../connectors/registry.js';
-import { buildConnectorOverviews, collectMemory, type AttributedMemory } from '../data/memory.js';
+import { buildConnectorOverviews, collectMemory, type AttributedMemory } from '../data/memory/sources.js';
 
 function projectBuckets(items: AttributedMemory[]) {
   const buckets = new Map<string, Map<string, { label: string; sources: MemorySource[] }>>();

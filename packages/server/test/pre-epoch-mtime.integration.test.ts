@@ -47,7 +47,7 @@ describe('a transcript dated before 1970', () => {
 
     const duck = await import('../src/db/duckdb.js');
     closeConnection = duck.closeConnection;
-    const { reindex } = await import('../src/data/index.js');
+    const { reindex } = await import('../src/data/indexing/index.js');
     await reindex();
 
     appendFileSync(preEpoch, jsonl([turn('pre-epoch', 2)]));

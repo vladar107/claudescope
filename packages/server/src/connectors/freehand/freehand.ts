@@ -2,7 +2,7 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
 import { freehandHome, freehandSessionsDir } from '../../settings.js';
-import type { SessionData } from '../../data/session-loader.js';
+import type { SessionData } from '../../data/sessions/loader.js';
 import { contractHome } from '../../util/paths.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SkillEntry, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';

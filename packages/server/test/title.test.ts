@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cleanFallbackTitle, cleanFallbackTitleCandidate, TITLE_MAX_LENGTH } from '../src/data/title.js';
+import { cleanFallbackTitle, cleanFallbackTitleCandidate, TITLE_MAX_LENGTH } from '../src/data/sessions/title.js';
 
 describe('cleanFallbackTitle', () => {
   it('returns empty for empty/nullish input', () => {

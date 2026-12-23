@@ -9,8 +9,8 @@ const { box, keys, machineId, newBucket } = await uploadHarness({
   passphrase: 'roundtrip passphrase',
 });
 
-const { reindex } = await import('../src/data/index.js');
-const { loadSessionData } = await import('../src/data/session-loader.js');
+const { reindex } = await import('../src/data/indexing/index.js');
+const { loadSessionData } = await import('../src/data/sessions/loader.js');
 const { localMachine, resetLocalMachineForTests } = await import('../src/machine.js');
 const { MACHINE_IDENTITY_PATH, MIRROR_DIR } = await import('../src/config.js');
 const { pullAll } = await import('../src/sync/download.js');

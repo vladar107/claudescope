@@ -83,7 +83,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
   app = Fastify();
   await registerRoutes(app);
@@ -99,7 +99,7 @@ afterAll(async () => {
 
 describe('GET /api/analytics/tools', () => {
   it('scopes to a project slug (shared resolution; bogus slug matches nothing)', async () => {
-    const { projectIdFromCwd } = await import('../src/data/project-id.js');
+    const { projectIdFromCwd } = await import('../src/data/projects/id.js');
     const slug = projectIdFromCwd('/tmp/tools');
     const scoped = (await app.inject({ method: 'GET', url: `/api/analytics/tools?project=${encodeURIComponent(slug)}` })).json() as { rows: unknown[] };
     const all = (await app.inject({ method: 'GET', url: '/api/analytics/tools' })).json() as { rows: unknown[] };

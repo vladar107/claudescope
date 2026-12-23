@@ -7,8 +7,8 @@ import type {
   SkillOrigin,
   SkillPlugin,
 } from '@claudescope/shared';
-import type { AgentId } from '../data/agent-capabilities.js';
-import type { SessionData } from '../data/session-loader.js';
+import type { AgentId } from '../data/agents/capabilities.js';
+import type { SessionData } from '../data/sessions/loader.js';
 
 export interface InterAgentCall {
   kind: 'message' | 'wait' | 'stop';

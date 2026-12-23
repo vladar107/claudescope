@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { SubagentRun, ThreadItem } from '@claudescope/shared';
-import { resolveWindow, subagentsInWindow, truncateToolChars } from '../src/data/window.js';
+import { resolveWindow, subagentsInWindow, truncateToolChars } from '../src/data/sessions/window.js';
 
 const item = (uuid: string, blocks: ThreadItem['blocks'] = []): ThreadItem => ({
   uuid,

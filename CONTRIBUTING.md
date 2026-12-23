@@ -154,7 +154,7 @@ forget and silently render nothing in the UI.
      same call (forks, resumes, split rows) are billed once.
 
 6. **★ Add the connector's entry to the table in
-   [`data/agent-capabilities.ts`](./packages/server/src/data/agent-capabilities.ts)**:
+   [`data/agents/capabilities.ts`](./packages/server/src/data/agents/capabilities.ts)**:
    usage granularity, prompt-sized usage, compactions, tool errors,
    interrupts, refusals, live state, inter-agent messages, session end, subagent
    linkage, skill, subagent and MCP invocation, surface, and fork-stable tool

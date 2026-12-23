@@ -138,7 +138,7 @@ beforeAll(async () => {
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   const { getConnection } = await import('../src/db/duckdb.js');
   ({ closeConnection } = await import('../src/db/duckdb.js'));
 

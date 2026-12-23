@@ -63,7 +63,7 @@ beforeAll(async () => {
   writeFixtures();
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
-  const { reindex } = await import('../src/data/index.js');
+  const { reindex } = await import('../src/data/indexing/index.js');
   const duck = await import('../src/db/duckdb.js');
   ({ closeConnection, queryRows } = duck);
   app = Fastify();

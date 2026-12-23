@@ -5,7 +5,7 @@ import {
   connectorsWithoutSkillInvocationSignal,
   connectorsWithSkillInvocationSignal,
   hasSkillInvocationSignal,
-} from '../src/data/agent-capabilities.js';
+} from '../src/data/agents/capabilities.js';
 import { SIGNAL_FIXTURES, SKILL } from './connector-fixtures/index.js';
 
 const registryIds = connectors.map((c) => c.id);

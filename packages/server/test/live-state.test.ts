@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import type { RawEvent } from '@claudescope/shared';
-import { assembleThread, buildSubagentRuns } from '../src/data/parser.js';
-import type { SubagentSource } from '../src/data/session-loader.js';
-import { connectorsWithoutToolErrorSignal } from '../src/data/agent-capabilities.js';
-import { deriveLiveState, trimMinutes, ACTIVITY_WINDOW_MS } from '../src/data/live-state.js';
+import { assembleThread, buildSubagentRuns } from '../src/data/sessions/parser.js';
+import type { SubagentSource } from '../src/data/sessions/loader.js';
+import { connectorsWithoutToolErrorSignal } from '../src/data/agents/capabilities.js';
+import { deriveLiveState, trimMinutes, ACTIVITY_WINDOW_MS } from '../src/data/live/state.js';
 
 const NOW = Date.parse('2026-01-01T01:00:00.000Z');
 const WINDOW = 15 * 60_000;

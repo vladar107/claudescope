@@ -64,7 +64,7 @@ beforeAll(async () => {
   fileA = writeRollout('aaaaaaaa-0000-4000-8000-00000000000a', 'codex-cache-a', SECRET);
   fileB = writeRollout('bbbbbbbb-0000-4000-8000-00000000000b', 'codex-cache-b', 'nothing secret here');
 
-  ({ reindex } = await import('../src/data/index.js'));
+  ({ reindex } = await import('../src/data/indexing/index.js'));
   ({ closeConnection } = await import('../src/db/duckdb.js'));
   await reindex();
 });
