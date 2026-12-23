@@ -1,12 +1,13 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { RawEvent } from '@claudescope/shared';
 import { claudeHome, claudeProjectsDir } from '../../settings.js';
 import { eventsSelectList } from '../canonical.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
-import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
+import { SERVED_IMAGE_TYPES } from '../safe-image.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
 import { globalMemory, memorySlugForCwd, projectMemory } from './memory.js';
 import {
@@ -199,12 +200,18 @@ function eventsProjectionSql(filePath: string): string {
     entrypoint: "NULLIF(entrypoint, '')",
   });
 
+  // Each extraction below copies `message`, so images left in it use many times their size in memory.
   return `
     SELECT
       ${columns}
-    FROM ${readFn}
-    ${BLOCK_AGG_LATERAL}
-    WHERE type IN ('user', 'assistant')`;
+    FROM (
+      SELECT * REPLACE (
+        regexp_replace(message::VARCHAR, '"data":"[A-Za-z0-9+/=]{1000,}"', '"data":""', 'g')::JSON AS message
+      )
+      FROM ${readFn}
+      WHERE type IN ('user', 'assistant')
+    )
+    ${BLOCK_AGG_LATERAL}`;
 }
 
 function auxProjections(filePath: string): AuxProjections {
@@ -262,21 +269,71 @@ function auxProjections(filePath: string): AuxProjections {
   };
 }
 
-function parseJsonl(path: string): RawEvent[] {
+const NEWLINE = 0x0a;
+
+// One JSON response holds about 536 million characters, text included.
+const DEFAULT_IMAGE_CHARS = 400_000_000;
+
+interface ImageBudget {
+  chars: number;
+}
+
+function limitImages(value: unknown, budget: ImageBudget): void {
+  if (Array.isArray(value)) {
+    for (const part of value) limitImages(part, budget);
+    return;
+  }
+  if (!value || typeof value !== 'object') return;
+  const { type, content, source } = value as Partial<{
+    type: string;
+    content: unknown;
+    source: { type?: string; media_type?: string; data?: unknown };
+  }>;
+  if (type === 'tool_result') limitImages(content, budget);
+  if (type !== 'image' || source?.type !== 'base64' || typeof source.data !== 'string') return;
+  if (!SERVED_IMAGE_TYPES.has(source.media_type ?? '')) return;
+  const { length } = source.data;
+  if (length > budget.chars) source.data = '';
+  else budget.chars -= length;
+}
+
+// Screenshots are nearly all of a multi-gigabyte session, and `toolUseResult` repeats each one.
+// Keeping them would exceed the heap limit, which ends the process.
+function dropUnusedData(event: RawEvent, budget: ImageBudget): void {
+  const record = event as { toolUseResult?: unknown; message?: { content?: unknown }; attachment?: { prompt?: unknown } };
+  delete record.toolUseResult;
+  limitImages(record.message?.content, budget);
+  limitImages(record.attachment, budget);
+  limitImages(record.attachment?.prompt, budget);
+}
+
+// Read in chunks: a transcript can exceed Node's longest string, and other requests run between chunks.
+async function parseJsonl(path: string, budget: ImageBudget): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
-  let raw: string;
-  try {
-    raw = readFileSync(path, 'utf8');
-  } catch {
-    return out;
-  }
-  for (const line of raw.split('\n')) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
+  const push = (parts: Buffer[]): void => {
     try {
-      out.push(JSON.parse(trimmed) as RawEvent);
+      const line = Buffer.concat(parts).toString('utf8').trim();
+      if (!line) return;
+      const event = JSON.parse(line) as RawEvent;
+      dropUnusedData(event, budget);
+      out.push(event);
     } catch {}
+  };
+  let pending: Buffer[] = [];
+  try {
+    for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>) {
+      let start = 0;
+      for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
+        push([...pending, chunk.subarray(start, end)]);
+        pending = [];
+        start = end + 1;
+      }
+      pending.push(chunk.subarray(start));
+    }
+  } catch {
+    return [];
   }
+  push(pending);
   return out;
 }
 
@@ -351,7 +408,12 @@ function deriveLabel(prompt: string): string {
   return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
-async function loadSession(sessionId: string, paths: string[]): Promise<SessionData> {
+async function loadSession(
+  sessionId: string,
+  paths: string[],
+  opts: LoadSessionOptions = {},
+): Promise<SessionData> {
+  const budget = { chars: opts.imageChars ?? DEFAULT_IMAGE_CHARS };
   const present = paths.filter((p) => existsSync(p));
   if (present.length === 0) return { mainEvents: [], subagents: [] };
 
@@ -360,11 +422,11 @@ async function loadSession(sessionId: string, paths: string[]): Promise<SessionD
   const subFiles = present.filter((p) => p.includes(marker)).sort();
 
   const mainEvents: RawEvent[] = [];
-  for (const p of mainFiles) mainEvents.push(...parseJsonl(p));
+  for (const p of mainFiles) for (const e of await parseJsonl(p, budget)) mainEvents.push(e);
 
   const subagents: SubagentSource[] = [];
   for (const p of subFiles) {
-    const events = parseJsonl(p);
+    const events = await parseJsonl(p, budget);
     events.sort((a, b) => timestampOf(a).localeCompare(timestampOf(b)));
     const meta = readSubagentMeta(p);
     const slug = firstSlug(events);

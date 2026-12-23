@@ -50,6 +50,8 @@ async function main(): Promise<void> {
   initStateDir();
 
   const app = Fastify({
+    // Some connectors build turn ids longer than the default of 100 characters.
+    routerOptions: { maxParamLength: 512 },
     logger: true,
     disableRequestLogging: true,
   });

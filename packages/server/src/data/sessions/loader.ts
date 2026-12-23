@@ -22,6 +22,9 @@ export interface SessionData {
 
 export interface LoadSessionOptions {
   resolveImages?: boolean;
+  /** Base64 characters to keep. An image beyond it keeps its type and place, with empty data.
+   *  Only a connector whose sessions can outgrow the heap has to honour it. */
+  imageChars?: number;
 }
 
 export async function loadSessionData(

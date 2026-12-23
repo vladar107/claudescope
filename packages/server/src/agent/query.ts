@@ -173,6 +173,7 @@ export async function querySession(client: ApiClient, id: string, args: SessionA
   const data = await client.session(id, {
     ...resolveWindowArgs(args),
     maxToolChars: args.maxToolChars ?? DEFAULT_MAX_TOOL_CHARS,
+    ...(args.json ? {} : { images: 'url' }), // the text shows no images
   });
   if (args.json) return json(data);
   return shapeSessionMarkdown(data, args.redact ?? false);

@@ -238,6 +238,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
       const data = await client.session(args.sessionId, {
         ...resolveWindowArgs(args),
         maxToolChars: args.maxToolChars ?? DEFAULT_MAX_TOOL_CHARS,
+        images: 'url', // the text shows no images
       });
       return frameRecorded(shapeSessionMarkdown(data, args.redact ?? false));
     }),

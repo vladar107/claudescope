@@ -155,7 +155,7 @@ export const api = {
   },
 
   getSession(id: string, signal?: AbortSignal): Promise<SessionDetailResponse> {
-    return request<SessionDetailResponse>(`/sessions/${encodeURIComponent(id)}`, { signal });
+    return request<SessionDetailResponse>(`/sessions/${encodeURIComponent(id)}?images=url`, { signal });
   },
 
   sessionFingerprint(id: string, signal?: AbortSignal): Promise<SessionFingerprintResponse> {

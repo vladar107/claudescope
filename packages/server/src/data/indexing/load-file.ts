@@ -1,12 +1,10 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { AgentConnector } from '../../connectors/types.js';
-import { queryRows, sqlString } from '../../db/duckdb.js';
+import { STAGE_DB, getLoaderConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { EVENT_COLUMNS } from '../../db/event-columns.js';
 import { EVENTS_ALIAS, PRICED_MODEL, RATES_ALIAS } from './cost-sql.js';
 import { fileMachinesOf } from '../projects/machines.js';
 import type { MachineFile } from './mirror-scan.js';
-
-const STAGE_SUFFIX = 'load';
 
 export async function deleteFileRows(conn: DuckDBConnection, path: string): Promise<void> {
   const p = sqlString(path);
@@ -93,13 +91,14 @@ export async function loadFile(
   await connector.prepare?.(file.path);
 
   // Stage before deleting old rows because a transaction would also capture concurrent HTTP queries.
-  const stagedEvents = `stage_events_${STAGE_SUFFIX}`;
-  const stagedTitles = `stage_titles_${STAGE_SUFFIX}`;
-  const stagedPrLinks = `stage_pr_links_${STAGE_SUFFIX}`;
-  const stagedCompactions = `stage_compactions_${STAGE_SUFFIX}`;
+  const loader = await getLoaderConnection();
+  const stagedEvents = `${STAGE_DB}.events`;
+  const stagedTitles = `${STAGE_DB}.titles`;
+  const stagedPrLinks = `${STAGE_DB}.pr_links`;
+  const stagedCompactions = `${STAGE_DB}.compactions`;
 
-  await conn.run(`
-    CREATE OR REPLACE TEMP TABLE ${stagedEvents} AS
+  await loader.run(`
+    CREATE OR REPLACE TABLE ${stagedEvents} AS
     SELECT
       ${eventColumnsSql(costExpr)}
     FROM (
@@ -112,13 +111,13 @@ export async function loadFile(
 
   const aux = connector.auxProjections(file.path);
   if (aux.titles) {
-    await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedTitles} AS SELECT * FROM (${aux.titles}) AS t(session_id)`);
+    await loader.run(`CREATE OR REPLACE TABLE ${stagedTitles} AS SELECT * FROM (${aux.titles}) AS t(session_id)`);
   }
   if (aux.prLinks) {
-    await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedPrLinks} AS SELECT * FROM (${aux.prLinks}) AS p(session_id)`);
+    await loader.run(`CREATE OR REPLACE TABLE ${stagedPrLinks} AS SELECT * FROM (${aux.prLinks}) AS p(session_id)`);
   }
   if (aux.compactions) {
-    await conn.run(`CREATE OR REPLACE TEMP TABLE ${stagedCompactions} AS ${aux.compactions}`);
+    await loader.run(`CREATE OR REPLACE TABLE ${stagedCompactions} AS ${aux.compactions}`);
   }
 
   const shadowing: Shadowing = shadowCheck
