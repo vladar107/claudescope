@@ -37,21 +37,26 @@ export function sanitizeUrl(raw: string): string | undefined {
   return `${u.protocol}//${u.host}${path === '/' ? '' : path}`;
 }
 
-const URL_RUN = /[A-Za-z][A-Za-z0-9+.-]*:\/\/[^\s"'<>`]+/g;
+// The bounded repeat keeps redaction linear: a repository can commit a megabyte-long word.
+const URL_RUN = /[A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/[^\s"'<>`]+/g;
 
 function isSecretFlag(arg: string): boolean {
   const m = /^-{1,2}([A-Za-z0-9][\w-]*)$/.exec(arg.replace(/^(["'])(.*)\1$/, '$2'));
   return !!m && SECRET_NAME.test(m[1]!);
 }
 
-function redactToken(tok: string): string {
+const MAX_NESTING = 8;
+
+function redactToken(tok: string, depth = 0): string {
+  // A word of thousands of nested quotes would overflow the stack.
+  if (depth > MAX_NESTING) return REDACTED;
   const q = /^(["'])(.*)\1$/s.exec(tok);
-  if (q) return `${q[1]}${redactToken(q[2]!)}${q[1]}`;
+  if (q) return `${q[1]}${redactToken(q[2]!, depth + 1)}${q[1]}`;
 
   const flag = /^(-{1,2}[A-Za-z0-9][\w-]*)=(.*)$/s.exec(tok);
   if (flag) {
     const name = flag[1]!.replace(/^-+/, '');
-    return SECRET_NAME.test(name) ? `${flag[1]}=${REDACTED}` : `${flag[1]}=${redactToken(flag[2]!)}`;
+    return SECRET_NAME.test(name) ? `${flag[1]}=${REDACTED}` : `${flag[1]}=${redactToken(flag[2]!, depth + 1)}`;
   }
 
   // A Python requirement pin (`pkg==1.2.3`) is a package version, not an assignment.
@@ -86,16 +91,34 @@ export function redactArgs(args: readonly string[]): string[] {
   return out;
 }
 
+// `name: value`, up to the closing quote or the end of the line. The lookbehind keeps it linear:
+// a long word is tried once, not once per character.
+function redactNamedValues(text: string): string {
+  const names = /(?<![\w-])([\w-]+)\s*:\s*(?!\s|Bearer\b|Basic\b|Token\b)(?=[^"'\n])/g;
+  let out = '';
+  let end = 0;
+  for (const m of text.matchAll(names)) {
+    const letter = m[1]!.search(/\b[A-Za-z]/);
+    if (m.index < end || letter < 0) continue;
+    const start = m.index + m[0].length;
+    const stop = start + text.slice(start).search(/["'\n]|$/);
+    out += text.slice(end, start) + (SECRET_NAME.test(m[1]!.slice(letter)) ? REDACTED : text.slice(start, stop));
+    end = stop;
+  }
+  return out + text.slice(end);
+}
+
+const MAX_COMMAND_CHARS = 16 * 1024;
+
 export function redactCommandLine(cmd: string): string {
+  // Replaced whole: cutting it could split a credential into a part no pattern recognises.
+  if (cmd.length > MAX_COMMAND_CHARS) return REDACTED;
   const headerSafe = cmd
     .replace(/("([\w-]+)"\s*:\s*")([^"]*)(")/g, (m, open: string, name: string, _v: string, close: string) =>
       SECRET_NAME.test(name) ? `${open}${REDACTED}${close}` : m,
     )
-    .replace(/\b(Bearer|Basic|Token)\s+[^\s"']+/gi, `$1 ${REDACTED}`)
-    .replace(/\b([A-Za-z][\w-]*)(\s*:\s*)(?!\s|Bearer\b|Basic\b|Token\b)([^"'\n]+)/g, (m, name: string, sep: string) =>
-      SECRET_NAME.test(name) ? `${name}${sep}${REDACTED}` : m,
-    );
-  const parts = headerSafe.match(/(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+|\s+/g) ?? [];
+    .replace(/\b(Bearer|Basic|Token)\s+[^\s"']+/gi, `$1 ${REDACTED}`);
+  const parts = redactNamedValues(headerSafe).match(/(?:[^\s"']+|"[^"]*"|'[^']*'|["'])+|\s+/g) ?? [];
   let prevWord = '';
   return parts
     .map((part) => {

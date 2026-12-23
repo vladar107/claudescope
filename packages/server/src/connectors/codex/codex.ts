@@ -14,11 +14,17 @@ import {
   toCanonicalRows,
   type CodexSession,
 } from './normalize.js';
-import { codexHooks, codexMcpServers, codexPlugins } from './extensions.js';
+import {
+  codexHooks,
+  codexMcpServers,
+  codexPlugins,
+  codexProjectHooks,
+  codexProjectPlugins,
+} from './extensions.js';
 import { codexInterAgentSignals } from './inter-agent.js';
 import { codexRefusalKindSql } from './refusals.js';
 import { codexSkills } from './skills.js';
-import { codexSubagents } from './subagents.js';
+import { codexProjectSubagents, codexSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectMcpKey, projectSkillsIn } from '../project-extensions.js';
 
@@ -126,12 +132,15 @@ export const codexConnector: AgentConnector = {
   skills: codexSkills,
   projectSkills: (dir) => projectSkillsIn(dir, ['.agents/skills']),
   subagents: codexSubagents,
+  projectSubagents: codexProjectSubagents,
   mcpServers: codexMcpServers,
   projectMcpServers: (dir) => projectMcpKey(dir, ['.codex/config.toml'], 'mcp_servers'),
   mcpToolPrefix,
   refusalKindSql: codexRefusalKindSql,
   hooks: codexHooks,
+  projectHooks: codexProjectHooks,
   plugins: codexPlugins,
+  projectPlugins: codexProjectPlugins,
   harnessConfig: () => [
     g('instructions', join(codexHome(), 'AGENTS.md')),
     p('instructions', 'AGENTS.md'),

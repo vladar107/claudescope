@@ -4,6 +4,7 @@ import type {
   AgentExtensions,
   AgentSkills,
   AgentSubagents,
+  ExtensionScope,
   ExtensionsResponse,
   InstalledHook,
   InstalledMcpServer,
@@ -21,8 +22,10 @@ import { formatDate, formatDateTime } from '../browse/format.js';
 import { isBenignError } from '../memory/shared.js';
 import {
   AgentsCell,
-  Clip,
-  DISABLED_CHIP,
+  HookEventCell,
+  HookHandlerCell,
+  HookMatcherCell,
+  HookTimeoutCell,
   LastUsed,
   LocationCell,
   McpCheckCell,
@@ -30,10 +33,15 @@ import {
   McpLaunchCell,
   McpNameCell,
   McpSourceCell,
+  ModelCell,
   plural,
+  PluginContentsCell,
+  PluginNameCell,
+  PluginStatusCell,
   SecurityChecksOff,
   SkillCheckCell,
   SkillNameCell,
+  SourceCell,
   UsesCell,
 } from './cells.js';
 import { usePendingChecks } from './usePendingChecks.js';
@@ -44,6 +52,10 @@ type SortKey = 'name' | 'uses' | 'lastUsed';
 interface SortState {
   key: SortKey;
   dir: 'asc' | 'desc';
+}
+
+interface SubagentRow extends InstalledSubagent {
+  project?: ProjectRef;
 }
 
 interface UsageRow {
@@ -124,7 +136,12 @@ export function AgentExtensionsPage() {
     [extData, connectorId],
   );
 
-  const subagents = useMemo(() => sortRows(subAgent?.subagents ?? [], sort), [subAgent, sort]);
+  const subagents = useMemo(() => {
+    const inProjects = subAgent?.projects.flatMap((p) =>
+      p.subagents.map((s): SubagentRow => ({ ...s, project: p.project })),
+    );
+    return sortRows<SubagentRow>([...(subAgent?.subagents ?? []), ...(inProjects ?? [])], sort);
+  }, [subAgent, sort]);
 
   const onSort = (key: SortKey) =>
     setSort((prev) =>
@@ -147,7 +164,7 @@ export function AgentExtensionsPage() {
   const homeSkillCount = agent?.skills.length ?? 0;
   const projectSkillCount = agent?.projects.reduce((n, p) => n + p.skills.length, 0) ?? 0;
   const skillCount = homeSkillCount + projectSkillCount;
-  const subagentCount = subAgent?.subagents.length ?? 0;
+  const subagentCount = subagents.length;
   const lists = { mcp: mcpServers, hooks, plugins };
 
   const [searchParams, setSearchParams] = useSearchParams();
@@ -522,7 +539,9 @@ function ExtPanel<T>({
           {label} doesn&rsquo;t support {noun}.
         </p>
       ) : items.length === 0 ? (
-        <p className="tv-muted">None configured in {label}&rsquo;s global config.</p>
+        <p className="tv-muted">
+          None configured in {label}&rsquo;s global config or in the projects indexed here.
+        </p>
       ) : (
         <div className="tv-skills__scroll">{children(items)}</div>
       )}
@@ -539,7 +558,7 @@ function SubagentsPanel({
 }: {
   agent: AgentSubagents;
   label: string;
-  rows: InstalledSubagent[];
+  rows: SubagentRow[];
   sort: SortState;
   onSort: (key: SortKey) => void;
 }) {
@@ -558,7 +577,7 @@ function SubagentsPanel({
             <thead>
               <tr>
                 <SortHeader label="Subagent" sortKey="name" sort={sort} onSort={onSort} />
-                <th>Origin</th>
+                <th>Scope</th>
                 <th>Model</th>
                 <th>Location</th>
                 <th>Visible to</th>
@@ -581,56 +600,20 @@ function SubagentsPanel({
             <tbody>
               {rows.map((s) => (
                 <tr key={`${s.sourcePath}:${s.name}`} className="tv-skills__row">
-                  <td className="tv-skills__skill">
-                    <span className="tv-skills__name">{s.name}</span>
-                    {s.description ? <span className="tv-skills__desc tv-muted">{s.description}</span> : null}
-                  </td>
-                  <td>
+                  <SkillNameCell skill={s} />
+                  <td className="tv-ext__scope">
                     <OriginChip skill={s} />
-                  </td>
-                  <td>
-                    {s.model ? (
-                      <span className="tv-mono">{s.model}</span>
-                    ) : (
-                      <span className="tv-muted">—</span>
-                    )}
-                  </td>
-                  <td className="tv-skills__loc">
-                    <span className="tv-mono" title={s.sourcePath}>
-                      {s.sourcePath}
-                    </span>
-                    {s.realPath ? (
-                      <span
-                        className="tv-mono tv-skills__real tv-muted"
-                        title={`Symlink target: ${s.realPath}`}
-                      >
-                        → {s.realPath}
-                      </span>
+                    {s.project ? (
+                      <>
+                        {' '}
+                        <ProjectLink project={s.project} />
+                      </>
                     ) : null}
                   </td>
-                  <td className="tv-skills__visible">
-                    {s.visibleTo.length > 0 ? (
-                      s.visibleTo.map((id) => <AgentBadge key={id} connectorId={id} />)
-                    ) : (
-                      <span className="tv-muted">—</span>
-                    )}
-                  </td>
-                  <td className="tv-skills__num">
-                    {!agent.usageSignal ? (
-                      <span className="tv-skills__na" title={naTitle}>
-                        n/a
-                      </span>
-                    ) : s.usage ? (
-                      <>
-                        {formatCount(s.usage.calls)}{' '}
-                        <span className="tv-muted">
-                          · {formatCount(s.usage.sessions)} session{s.usage.sessions === 1 ? '' : 's'}
-                        </span>
-                      </>
-                    ) : (
-                      <span className="tv-muted">never</span>
-                    )}
-                  </td>
+                  <ModelCell model={s.model} />
+                  <LocationCell skill={s} project={s.project} />
+                  <AgentsCell connectorIds={s.visibleTo} />
+                  <UsesCell usage={s.usage} usageSignal={agent.usageSignal} naTitle={naTitle} />
                   <td className="tv-skills__num">
                     <LastUsed iso={s.usage?.lastUsedAt} />
                   </td>
@@ -640,14 +623,17 @@ function SubagentsPanel({
           </table>
         </div>
       ) : (
-        <p className="tv-muted">No subagents defined in {label}&rsquo;s home directory.</p>
+        <p className="tv-muted">
+          No subagents defined in {label}&rsquo;s home directory or in the projects indexed here.
+        </p>
       )}
 
       {agent.unlocated.length > 0 ? (
         <section className="tv-skills__section">
-          <h2 className="tv-skills__section-title">Used but not defined globally</h2>
+          <h2 className="tv-skills__section-title">Used but not defined</h2>
           <p className="tv-skills__note tv-muted">
-            Built-in agents, project-level definitions, or definitions removed since.
+            Spawned in transcripts, but defined in neither the home directory nor the project that used them:
+            built-in agents, definitions removed since, or ones used on another machine.
           </p>
           <div className="tv-skills__scroll">
             <table className="tv-skills__table">
@@ -681,26 +667,30 @@ function SubagentsPanel({
   );
 }
 
-function ScopeChip({
+function ScopeCell({
   scope,
   project,
+  projectRef,
   plugin,
 }: {
-  scope: string;
+  scope: ExtensionScope;
   project?: string;
+  projectRef?: ProjectRef;
   plugin?: { name: string };
 }) {
-  if (scope === 'project') {
-    return (
-      <span className="tv-chip tv-ext__chip" title={project}>
-        project
+  return (
+    <td className="tv-ext__scope">
+      <span className="tv-chip tv-ext__chip" title={project ?? projectRef?.cwd}>
+        {scope === 'plugin' ? `plugin: ${plugin?.name ?? '?'}` : scope}
       </span>
-    );
-  }
-  if (scope === 'plugin') {
-    return <span className="tv-chip tv-ext__chip">plugin: {plugin?.name ?? '?'}</span>;
-  }
-  return null;
+      {projectRef ? (
+        <>
+          {' '}
+          <ProjectLink project={projectRef} />
+        </>
+      ) : null}
+    </td>
+  );
 }
 
 function McpTable({ rows, securityChecks }: { rows: InstalledMcpServer[]; securityChecks: boolean }) {
@@ -724,19 +714,7 @@ function McpTable({ rows, securityChecks }: { rows: InstalledMcpServer[]; securi
             className="tv-skills__row"
           >
             <McpNameCell server={m} />
-            <td className="tv-ext__scope">
-              {m.scope === 'user' ? (
-                <span className="tv-chip">user</span>
-              ) : (
-                <ScopeChip scope={m.scope} project={m.project} plugin={m.plugin} />
-              )}
-              {m.scope === 'project' && m.projectRef ? (
-                <>
-                  {' '}
-                  <ProjectLink project={m.projectRef} />
-                </>
-              ) : null}
-            </td>
+            <ScopeCell scope={m.scope} project={m.project} projectRef={m.projectRef} plugin={m.plugin} />
             <td>{m.transport}</td>
             <McpLaunchCell server={m} />
             {securityChecks ? <McpCheckCell server={m} /> : null}
@@ -755,6 +733,7 @@ function HooksTable({ rows }: { rows: InstalledHook[] }) {
       <thead>
         <tr>
           <th>Event</th>
+          <th>Scope</th>
           <th>Matcher</th>
           <th>Type</th>
           <th>Handler</th>
@@ -763,48 +742,20 @@ function HooksTable({ rows }: { rows: InstalledHook[] }) {
         </tr>
       </thead>
       <tbody>
-        {rows.map((h, i) => {
-          const handler = h.command ?? h.url;
-          return (
-            <tr key={`${h.sourcePath}:${h.event}:${h.matcher ?? ''}:${i}`} className="tv-skills__row">
-              <td>
-                <span className="tv-skills__name">{h.event}</span>
-              </td>
-              <td>
-                {h.matcher ? (
-                  <span className="tv-mono">{h.matcher}</span>
-                ) : (
-                  <span className="tv-muted">—</span>
-                )}
-              </td>
-              <td>{h.type}</td>
-              <td>{handler ? <Clip text={handler} /> : <span className="tv-muted">—</span>}</td>
-              <td>{h.timeoutSec != null ? `${h.timeoutSec} s` : <span className="tv-muted">—</span>}</td>
-              <td className="tv-skills__loc">
-                {h.enabled === false ? DISABLED_CHIP : null}
-                <ScopeChip scope={h.scope} plugin={h.plugin} />
-                <span className="tv-mono tv-muted" title={h.sourcePath}>
-                  {h.sourcePath}
-                </span>
-              </td>
-            </tr>
-          );
-        })}
+        {rows.map((h, i) => (
+          <tr key={`${h.sourcePath}:${h.event}:${h.matcher ?? ''}:${i}`} className="tv-skills__row">
+            <HookEventCell hook={h} />
+            <ScopeCell scope={h.scope} projectRef={h.projectRef} plugin={h.plugin} />
+            <HookMatcherCell hook={h} />
+            <td>{h.type}</td>
+            <HookHandlerCell hook={h} />
+            <HookTimeoutCell hook={h} />
+            <SourceCell item={h} />
+          </tr>
+        ))}
       </tbody>
     </table>
   );
-}
-
-function contentsText(p: InstalledPlugin): string | null {
-  if (p.kind !== 'bundle' || !p.contents) return null;
-  const parts = [
-    p.contents.skills > 0 ? `${p.contents.skills} skill${p.contents.skills === 1 ? '' : 's'}` : null,
-    p.contents.mcpServers > 0
-      ? `${p.contents.mcpServers} MCP server${p.contents.mcpServers === 1 ? '' : 's'}`
-      : null,
-    p.contents.hooks > 0 ? `${p.contents.hooks} hook${p.contents.hooks === 1 ? '' : 's'}` : null,
-  ].filter(Boolean);
-  return parts.length > 0 ? parts.join(' · ') : null;
 }
 
 function PluginsTable({ rows }: { rows: InstalledPlugin[] }) {
@@ -813,6 +764,7 @@ function PluginsTable({ rows }: { rows: InstalledPlugin[] }) {
       <thead>
         <tr>
           <th>Plugin</th>
+          <th>Scope</th>
           <th>Kind</th>
           <th>Contents</th>
           <th>Status</th>
@@ -820,29 +772,16 @@ function PluginsTable({ rows }: { rows: InstalledPlugin[] }) {
         </tr>
       </thead>
       <tbody>
-        {rows.map((p, i) => {
-          const contents = contentsText(p);
-          return (
-            <tr key={`${p.sourcePath}:${p.name}:${i}`} className="tv-skills__row">
-              <td className="tv-skills__skill">
-                <span className="tv-skills__name">
-                  {p.name}
-                  {p.marketplace ? <span className="tv-muted">@{p.marketplace}</span> : null}
-                  {p.version ? <span className="tv-muted"> v{p.version}</span> : null}
-                </span>
-                {p.description ? <span className="tv-skills__desc tv-muted">{p.description}</span> : null}
-              </td>
-              <td>{p.kind}</td>
-              <td>{contents ?? <span className="tv-muted">—</span>}</td>
-              <td>{p.enabled === false ? DISABLED_CHIP : <span className="tv-muted">—</span>}</td>
-              <td className="tv-skills__loc">
-                <span className="tv-mono tv-muted" title={p.sourcePath}>
-                  {p.sourcePath}
-                </span>
-              </td>
-            </tr>
-          );
-        })}
+        {rows.map((p, i) => (
+          <tr key={`${p.sourcePath}:${p.name}:${i}`} className="tv-skills__row">
+            <PluginNameCell plugin={p} />
+            <ScopeCell scope={p.projectRef ? 'project' : (p.scope ?? 'user')} projectRef={p.projectRef} />
+            <td>{p.kind}</td>
+            <PluginContentsCell plugin={p} />
+            <PluginStatusCell plugin={p} />
+            <SourceCell item={p} />
+          </tr>
+        ))}
       </tbody>
     </table>
   );

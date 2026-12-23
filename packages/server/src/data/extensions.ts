@@ -9,6 +9,7 @@ import type {
 } from '@claudescope/shared';
 import { existsSync } from 'node:fs';
 import { connectors, detectedConnectors } from '../connectors/registry.js';
+import { resolveReal } from '../connectors/skill-md.js';
 import type { AgentConnector } from '../connectors/types.js';
 import { contractHome } from '../util/paths.js';
 import { projectCwdFromCwd } from './project-id.js';
@@ -39,20 +40,23 @@ function safeList<T>(c: AgentConnector, kind: string, read: (() => T[]) | undefi
   }
 }
 
-function mcpWithProjects(
+function withProjects<T extends { sourcePath: string; projectRef?: ProjectRef }>(
   c: AgentConnector,
-  home: InstalledMcpServer[] | null,
+  kind: string,
+  home: T[] | null,
+  read: ((projectDir: string) => T[]) | undefined,
   installed: boolean,
   projects: ProjectRef[],
-): InstalledMcpServer[] | null {
-  const read = c.projectMcpServers?.bind(c);
+): T[] | null {
   // An agent that is not installed must not appear because a repository holds a file it would read.
   if (!read || !installed) return home;
   // With the home directory itself indexed as a project, its "in-repo" file is the agent's home config.
-  const homeFiles = new Set((home ?? []).map((s) => s.sourcePath));
-  const inRepo = projects
-    .flatMap((p) => safeList(c, 'projectMcpServers', () => read(p.cwd)) ?? [])
-    .filter((s) => !homeFiles.has(s.sourcePath));
+  const homeFiles = new Set((home ?? []).map((s) => resolveReal(s.sourcePath)));
+  const inRepo = projects.flatMap((p) =>
+    (safeList(c, kind, () => read(p.cwd)) ?? [])
+      .filter((s) => !homeFiles.has(resolveReal(s.sourcePath)))
+      .map((s) => ({ ...s, projectRef: { ...p, cwd: contractHome(p.cwd) } })),
+  );
   return [...(home ?? []), ...inRepo];
 }
 
@@ -72,9 +76,11 @@ export function collectInstalledExtensions(projects: ProjectRef[] = []): Connect
     return {
       connectorId: c.id,
       mcpServers:
-        mcpWithProjects(c, home, installed, projects)?.map((s) => withProjectRef(s, byCwd)) ?? null,
-      hooks,
-      plugins,
+        withProjects(c, 'projectMcpServers', home, c.projectMcpServers?.bind(c), installed, projects)?.map(
+          (s) => withProjectRef(s, byCwd),
+        ) ?? null,
+      hooks: withProjects(c, 'projectHooks', hooks, c.projectHooks?.bind(c), installed, projects),
+      plugins: withProjects(c, 'projectPlugins', plugins, c.projectPlugins?.bind(c), installed, projects),
     };
   });
 }
@@ -98,6 +104,7 @@ function hooksSorted(list: InstalledHook[]): InstalledHook[] {
     .sort(
       (a, b) =>
         SCOPE_ORDER[a.scope] - SCOPE_ORDER[b.scope] ||
+        cmp(a.projectRef?.cwd, b.projectRef?.cwd) ||
         cmp(a.event, b.event) ||
         cmp(a.matcher, b.matcher) ||
         cmp(a.command, b.command),
@@ -107,7 +114,12 @@ function hooksSorted(list: InstalledHook[]): InstalledHook[] {
 function pluginsSorted(list: InstalledPlugin[]): InstalledPlugin[] {
   return list
     .map((p) => ({ ...p, sourcePath: contractHome(p.sourcePath) }))
-    .sort((a, b) => cmp(a.name, b.name) || cmp(a.marketplace, b.marketplace));
+    .sort(
+      (a, b) =>
+        cmp(a.projectRef?.cwd, b.projectRef?.cwd) ||
+        cmp(a.name, b.name) ||
+        cmp(a.marketplace, b.marketplace),
+    );
 }
 
 export function buildExtensionsResponse(

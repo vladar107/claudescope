@@ -3,10 +3,10 @@ import { basename, extname, isAbsolute, join } from 'node:path';
 import { piHome } from '../../settings.js';
 import { rec } from '../json.js';
 import type { McpServerEntry, PluginEntry } from '../types.js';
-import { filesIn, readJsonFile, subdirsOf } from '../extensions/config-files.js';
+import { filesIn, readJsonFile, repoFilesIn, subdirsOf } from '../extensions/config-files.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
 import { sanitizeSource } from '../extensions/redact.js';
-import { projectMcpFrom } from '../project-extensions.js';
+import { projectMcpFrom, readRepoConfig } from '../project-extensions.js';
 import { contractHome } from '../../util/paths.js';
 
 export function piMcpConfigPath(): string {
@@ -29,12 +29,11 @@ export function piProjectMcpServers(projectDir: string): McpServerEntry[] {
   return projectMcpFrom(projectDir, ['.pi/mcp.json'], piServerMap);
 }
 
-export function piPlugins(): PluginEntry[] {
-  const home = piHome();
+function pluginsIn(dir: string, listFiles = filesIn): PluginEntry[] {
   const out: PluginEntry[] = [];
 
-  const settingsPath = join(home, 'settings.json');
-  const packages = rec(readJsonFile(settingsPath)).packages;
+  const settingsPath = join(dir, 'settings.json');
+  const packages = readRepoConfig(settingsPath).packages;
   if (Array.isArray(packages)) {
     for (const p of packages) {
       const source = typeof p === 'string' ? p : rec(p).source;
@@ -43,15 +42,23 @@ export function piPlugins(): PluginEntry[] {
     }
   }
 
-  const extDir = join(home, 'extensions');
+  const extDir = join(dir, 'extensions');
   for (const ext of ['.ts', '.js']) {
-    for (const file of filesIn(extDir, ext)) {
+    for (const file of listFiles(extDir, ext)) {
       out.push({ name: basename(file, extname(file)), kind: 'file', sourcePath: file });
     }
   }
-  for (const dir of subdirsOf(extDir)) {
-    const index = ['index.ts', 'index.js'].map((f) => join(extDir, dir, f)).find((f) => existsSync(f));
-    if (index) out.push({ name: dir, kind: 'file', sourcePath: index });
+  for (const sub of subdirsOf(extDir)) {
+    const index = ['index.ts', 'index.js'].map((f) => join(extDir, sub, f)).find((f) => existsSync(f));
+    if (index) out.push({ name: sub, kind: 'file', sourcePath: index });
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function piPlugins(): PluginEntry[] {
+  return pluginsIn(piHome());
+}
+
+export function piProjectPlugins(projectDir: string): PluginEntry[] {
+  return pluginsIn(join(projectDir, '.pi'), repoFilesIn);
 }

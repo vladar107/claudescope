@@ -6,6 +6,7 @@ import { readJsonFile } from '../extensions/config-files.js';
 import { readClaudeStyleHooksFile } from '../extensions/hooks.js';
 import { readMcpJsonFile } from '../extensions/mcp.js';
 import { readPluginBundle, type PluginBundle } from '../extensions/plugin-bundle.js';
+import { projectPluginToggles, type PluginToggle } from '../extensions/plugin-toggles.js';
 import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
 
 function isSafeSegment(s: string): boolean {
@@ -61,4 +62,26 @@ export function junieHooks(): HookEntry[] {
 
 export function juniePlugins(): PluginEntry[] {
   return bundles().map((b) => b.plugin);
+}
+
+function enabledExtensions(config: Record<string, unknown>): PluginToggle[] {
+  return Object.entries(config).flatMap(([marketplace, entry]) => {
+    const { extensions } = rec(entry);
+    if (!Array.isArray(extensions)) return [];
+    return extensions
+      .filter((name): name is string => typeof name === 'string')
+      .map((name) => ({ key: `${name}@${marketplace}`, enabled: true }));
+  });
+}
+
+export function junieProjectPlugins(projectDir: string): PluginEntry[] {
+  return projectPluginToggles(projectDir, {
+    files: ['.junie/extensions.json'],
+    read: enabledExtensions,
+    installed: (name, marketplace) => {
+      const root = join(junieHome(), 'extensions', marketplace ?? '', name);
+      if (!marketplace || !existsSync(root)) return undefined;
+      return readPluginBundle(root, { name, marketplace }).plugin;
+    },
+  });
 }

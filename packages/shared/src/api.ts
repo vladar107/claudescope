@@ -717,7 +717,13 @@ export interface AgentSubagents {
   usageSignal: boolean;
   usageNote?: string;
   subagents: InstalledSubagent[];
+  projects: ProjectSubagents[];
   unlocated: UnlocatedSubagent[];
+}
+
+export interface ProjectSubagents {
+  project: ProjectRef;
+  subagents: InstalledSubagent[];
 }
 
 export interface SubagentsConnectorOverview {
@@ -825,6 +831,9 @@ export interface InstalledHook {
   timeoutSec?: number;
   enabled?: boolean;
   scope: ExtensionScope;
+  projectRef?: ProjectRef;
+  /** From a machine-local settings file (`*.local.json`), which the agent keeps out of git. */
+  uncommitted?: boolean;
   plugin?: SkillPlugin;
   sourcePath: string;
 }
@@ -843,8 +852,16 @@ export interface InstalledPlugin {
   version?: string;
   description?: string;
   kind: PluginKind;
+  /** On a project row, what the repository's config sets; absent when it only holds the plugin. */
   enabled?: boolean;
+  /** False when a repository names a plugin with no installed copy that loads there. */
+  installed?: boolean;
   contents?: PluginContents;
+  /** `project` on a home row when every install was made for a single project. */
+  scope?: 'project';
+  projectRef?: ProjectRef;
+  /** From a machine-local settings file (`*.local.json`), which the agent keeps out of git. */
+  uncommitted?: boolean;
   sourcePath: string;
 }
 

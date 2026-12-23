@@ -2,8 +2,11 @@ import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type {
   ExtensionCheck,
+  InstalledHook,
   InstalledMcpServer,
+  InstalledPlugin,
   InstalledSkill,
+  InstalledSubagent,
   ProjectRef,
   SkillAudit,
   SkillUsage,
@@ -110,6 +113,93 @@ export function Clip({ text }: { text: string }) {
     <span className="tv-mono tv-ext__clip" title={text}>
       {text}
     </span>
+  );
+}
+
+export function ModelCell({ model }: { model: InstalledSubagent['model'] }) {
+  return <td>{model ? <span className="tv-mono">{model}</span> : <span className="tv-muted">—</span>}</td>;
+}
+
+export function HookEventCell({ hook }: { hook: InstalledHook }) {
+  return (
+    <td className="tv-ext__name-cell">
+      <span className="tv-skills__name">{hook.event}</span>
+      {hook.enabled === false ? DISABLED_CHIP : null}
+    </td>
+  );
+}
+
+export function HookMatcherCell({ hook }: { hook: InstalledHook }) {
+  return (
+    <td>
+      {hook.matcher ? <span className="tv-mono">{hook.matcher}</span> : <span className="tv-muted">—</span>}
+    </td>
+  );
+}
+
+export function HookHandlerCell({ hook }: { hook: InstalledHook }) {
+  const handler = hook.command ?? hook.url;
+  return <td>{handler ? <Clip text={handler} /> : <span className="tv-muted">—</span>}</td>;
+}
+
+export function HookTimeoutCell({ hook }: { hook: InstalledHook }) {
+  return <td>{hook.timeoutSec != null ? `${hook.timeoutSec} s` : <span className="tv-muted">—</span>}</td>;
+}
+
+export function PluginNameCell({ plugin }: { plugin: InstalledPlugin }) {
+  return (
+    <td className="tv-skills__skill">
+      <span className="tv-skills__name">
+        {plugin.name}
+        {plugin.marketplace ? <span className="tv-muted">@{plugin.marketplace}</span> : null}
+        {plugin.version ? <span className="tv-muted"> v{plugin.version}</span> : null}
+      </span>
+      {plugin.description ? <span className="tv-skills__desc tv-muted">{plugin.description}</span> : null}
+    </td>
+  );
+}
+
+export function PluginContentsCell({ plugin }: { plugin: InstalledPlugin }) {
+  const { skills = 0, mcpServers = 0, hooks = 0 } = plugin.contents ?? {};
+  const parts = [
+    skills > 0 ? plural(skills, 'skill') : null,
+    mcpServers > 0 ? plural(mcpServers, 'MCP server') : null,
+    hooks > 0 ? plural(hooks, 'hook') : null,
+  ].filter(Boolean);
+  return <td>{parts.length > 0 ? parts.join(' · ') : <span className="tv-muted">—</span>}</td>;
+}
+
+export function PluginStatusCell({ plugin }: { plugin: InstalledPlugin }) {
+  if (!plugin.projectRef) {
+    return <td>{plugin.enabled === false ? DISABLED_CHIP : <span className="tv-muted">—</span>}</td>;
+  }
+  return (
+    <td>
+      {plugin.enabled === undefined ? (
+        <span className="tv-muted">—</span>
+      ) : (
+        `${plugin.enabled ? 'enabled' : 'disabled'} for this project`
+      )}
+      {plugin.installed === false ? (
+        <span className="tv-ext__sub">not installed for this project</span>
+      ) : null}
+    </td>
+  );
+}
+
+export function SourceCell({ item }: { item: InstalledHook | InstalledPlugin }) {
+  const { sourcePath, projectRef, uncommitted } = item;
+  return (
+    <td className="tv-skills__loc">
+      <span className="tv-mono tv-muted" title={sourcePath}>
+        {projectRef ? pathInProject(sourcePath, projectRef) : sourcePath}
+      </span>
+      {uncommitted ? (
+        <span className="tv-muted" title="A machine-local settings file, which the agent keeps out of git">
+          not committed
+        </span>
+      ) : null}
+    </td>
   );
 }
 
@@ -308,7 +398,7 @@ export function McpSourceCell({ server }: { server: InstalledMcpServer }) {
       <span className="tv-mono tv-muted" title={sourcePath}>
         {repo ? pathInProject(sourcePath, repo) : sourcePath}
       </span>
-      {scope === 'project' ? (
+      {repo || scope === 'project' ? (
         <span className="tv-muted">{repo ? 'in the repository' : 'local to this project'}</span>
       ) : null}
     </td>

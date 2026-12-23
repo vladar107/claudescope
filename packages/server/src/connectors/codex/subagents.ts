@@ -1,11 +1,11 @@
 import { basename, join } from 'node:path';
 import { codexHome } from '../../settings.js';
-import { filesIn, readTomlFile } from '../extensions/config-files.js';
+import { filesIn, readTomlFile, repoConfigsIn } from '../extensions/config-files.js';
 import { rec, str } from '../json.js';
 import { isoMtime, resolveReal } from '../skill-md.js';
 import type { SubagentEntry } from '../types.js';
 
-function entryFor(file: string): SubagentEntry | null {
+function entryFor(file: string, origin: SubagentEntry['origin']): SubagentEntry | null {
   const parsed = readTomlFile(file);
   if (parsed === undefined) return null;
   const toml = rec(parsed);
@@ -19,7 +19,7 @@ function entryFor(file: string): SubagentEntry | null {
       aliases: name === stem ? [] : [stem],
       ...(description ? { description } : {}),
       ...(model ? { model } : {}),
-      origin: 'user',
+      origin,
       path: file,
       realPath: resolveReal(file),
       updatedAt: isoMtime(file),
@@ -30,5 +30,9 @@ function entryFor(file: string): SubagentEntry | null {
 }
 
 export function codexSubagents(): SubagentEntry[] {
-  return filesIn(join(codexHome(), 'agents'), '.toml').flatMap((file) => entryFor(file) ?? []);
+  return filesIn(join(codexHome(), 'agents'), '.toml').flatMap((file) => entryFor(file, 'user') ?? []);
+}
+
+export function codexProjectSubagents(projectDir: string): SubagentEntry[] {
+  return repoConfigsIn(join(projectDir, '.codex', 'agents'), '.toml').flatMap((file) => entryFor(file, 'project') ?? []);
 }

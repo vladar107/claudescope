@@ -8,12 +8,13 @@ import { ndjsonCache } from '../ndjson-cache.js';
 import { listSessions, readSession, statSession } from './db.js';
 import { buildEvents, taskSpawns, toCanonicalRows } from './normalize.js';
 import { opencodeSkills } from './skills.js';
-import { opencodeSubagents } from './subagents.js';
+import { opencodeProjectSubagents, opencodeSubagents } from './subagents.js';
 import {
   opencodeMcpServers,
   opencodeMcpToolPrefix,
   opencodePlugins,
   opencodeProjectMcpServers,
+  opencodeProjectPlugins,
   opencodeRefusalKindSql,
 } from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
@@ -97,11 +98,13 @@ export const opencodeConnector: AgentConnector = {
   projectSkills: (dir) =>
     projectSkillsIn(dir, ['.opencode/skills', '.opencode/skill', '.claude/skills', '.agents/skills']),
   subagents: opencodeSubagents,
+  projectSubagents: opencodeProjectSubagents,
   mcpServers: opencodeMcpServers,
   projectMcpServers: opencodeProjectMcpServers,
   mcpToolPrefix: opencodeMcpToolPrefix,
   refusalKindSql: opencodeRefusalKindSql,
   plugins: opencodePlugins,
+  projectPlugins: opencodeProjectPlugins,
   statFile: (filePath) => {
     const { dbPath, sessionId } = parseKey(filePath);
     return sessionId ? statSession(dbPath, sessionId) : null;

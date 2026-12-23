@@ -2,8 +2,9 @@ import { statSync } from 'node:fs';
 import { isAbsolute, join } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
 import { claudeHome } from '../../settings.js';
-import { readAgentDir, readAgentFile, type AgentDirSpec } from '../agent-md.js';
+import { readAgentDir, readAgentFile, type AgentDirSpec, type AgentFrontmatter } from '../agent-md.js';
 import { manifestPaths, readManifests } from '../plugin-skills.js';
+import { projectAgentsIn } from '../project-extensions.js';
 import type { SubagentEntry } from '../types.js';
 import { readInstalledPlugins } from './skills.js';
 
@@ -56,12 +57,16 @@ function pluginAgents(): SubagentEntry[] {
   return out;
 }
 
+const DEFINITIONS = { recursive: true, include: (fm: AgentFrontmatter) => fm.name !== undefined };
+
+// A definition is spawned by its frontmatter name only, never by its file name.
+const byNameOnly = (e: SubagentEntry): SubagentEntry => ({ ...e, aliases: [] });
+
 export function claudeCodeSubagents(): SubagentEntry[] {
-  const user = readAgentDir({
-    dir: join(claudeHome(), 'agents'),
-    origin: 'user',
-    recursive: true,
-    include: (fm) => fm.name !== undefined,
-  });
-  return [...user.map((e) => ({ ...e, aliases: [] })), ...pluginAgents()];
+  const user = readAgentDir({ ...DEFINITIONS, dir: join(claudeHome(), 'agents'), origin: 'user' });
+  return [...user.map(byNameOnly), ...pluginAgents()];
+}
+
+export function claudeCodeProjectSubagents(projectDir: string): SubagentEntry[] {
+  return projectAgentsIn(projectDir, ['.claude/agents'], DEFINITIONS).map(byNameOnly);
 }

@@ -1,13 +1,14 @@
-import { existsSync, readdirSync } from 'node:fs';
+import { readdirSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
 import { antigravityHome } from '../../settings.js';
-import { readJsonFile } from '../extensions/config-files.js';
+import { isReadableRepoConfig, readJsonFile, subdirsOf } from '../extensions/config-files.js';
 import { agentPluginHooks, antigravityHooks } from '../extensions/hooks.js';
 import { readMcpJsonFile } from '../extensions/mcp.js';
 import type { PluginBundle } from '../extensions/plugin-bundle.js';
 import { rec, str } from '../json.js';
 import { manifestPaths } from '../plugin-skills.js';
+import { readRepoConfig } from '../project-extensions.js';
 import { readSkillDirs, readSkillFile, SKILL_FILE } from '../skill-md.js';
 import type { SkillEntry } from '../types.js';
 
@@ -32,13 +33,11 @@ function pluginDirNames(dir: string): string[] {
   }
 }
 
-export function antigravityInstalledPlugins(): AntigravityPlugin[] {
-  const config = join(antigravityHome(), 'config');
-  const states = rec(rec(readJsonFile(join(config, 'config.json'))).plugins);
+function pluginsUnder(dir: string, names: string[], states: Record<string, unknown> = {}): AntigravityPlugin[] {
   const out: AntigravityPlugin[] = [];
-  for (const name of pluginDirNames(join(config, 'plugins'))) {
-    const root = join(config, 'plugins', name);
-    const manifestPath = MANIFESTS.map((m) => join(root, m)).find((p) => existsSync(p));
+  for (const name of names) {
+    const root = join(dir, name);
+    const manifestPath = MANIFESTS.map((m) => join(root, m)).find(isReadableRepoConfig);
     if (!manifestPath) continue;
     const manifest = rec(readJsonFile(manifestPath));
     const version = str(manifest.version);
@@ -51,6 +50,17 @@ export function antigravityInstalledPlugins(): AntigravityPlugin[] {
     });
   }
   return out;
+}
+
+export function antigravityInstalledPlugins(): AntigravityPlugin[] {
+  const config = join(antigravityHome(), 'config');
+  const dir = join(config, 'plugins');
+  return pluginsUnder(dir, pluginDirNames(dir), rec(rec(readJsonFile(join(config, 'config.json'))).plugins));
+}
+
+export function antigravityRepoPlugins(projectDir: string): AntigravityPlugin[] {
+  const dir = join(projectDir, '.agents', 'plugins');
+  return pluginsUnder(dir, subdirsOf(dir));
 }
 
 // agy loads no skill or subagent of a disabled plugin, and neither row can say it is off.
@@ -74,10 +84,11 @@ export function antigravityBundle(installed: AntigravityPlugin): PluginBundle {
   const portable = str(manifest.$schema).startsWith(AGENT_PLUGINS_SCHEMA);
   const src = { scope: 'plugin' as const, plugin };
 
-  const mcpServers = readMcpJsonFile(join(root, portable ? 'mcp.json' : 'mcp_config.json'), src);
+  const mcpPath = join(root, portable ? 'mcp.json' : 'mcp_config.json');
+  const mcpServers = isReadableRepoConfig(mcpPath) ? readMcpJsonFile(mcpPath, src) : [];
   const hooksPath = join(root, 'hooks.json');
   const parseHooks = portable ? agentPluginHooks : antigravityHooks;
-  const hooks = parseHooks(readJsonFile(hooksPath), { ...src, sourcePath: hooksPath });
+  const hooks = parseHooks(readRepoConfig(hooksPath), { ...src, sourcePath: hooksPath });
 
   const description = str(manifest.description);
   return {

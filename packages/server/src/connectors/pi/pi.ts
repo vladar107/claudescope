@@ -15,8 +15,14 @@ import {
   type PiSubagentRun,
 } from './normalize.js';
 import { piSkills } from './skills.js';
-import { piSubagents } from './subagents.js';
-import { piMcpConfigPath, piMcpServers, piPlugins, piProjectMcpServers } from './extensions.js';
+import { piProjectSubagents, piSubagents } from './subagents.js';
+import {
+  piMcpConfigPath,
+  piMcpServers,
+  piPlugins,
+  piProjectMcpServers,
+  piProjectPlugins,
+} from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectSkillsIn } from '../project-extensions.js';
 
@@ -126,9 +132,11 @@ export const piConnector: AgentConnector = {
     ...projectSkillsIn(dir, ['.agents/skills']),
   ],
   subagents: piSubagents,
+  projectSubagents: piProjectSubagents,
   mcpServers: piMcpServers,
   projectMcpServers: piProjectMcpServers,
   plugins: piPlugins,
+  projectPlugins: piProjectPlugins,
   harnessConfig: () => [
     g('instructions', join(piHome(), 'AGENTS.md')),
     p('instructions', 'AGENTS.md'),

@@ -350,15 +350,18 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `connectors/skill-md.ts` reads every `SKILL.md` dir a connector's `skills()`
   hook names, and `connectors/plugin-skills.ts` every skill an installed
   plugin ships (default `skills/`, the manifest `skills` paths, `commands/*.md`,
-  a root `SKILL.md`) — agent home dirs and the shared `~/.agents/skills`. Skills
-  and MCP config kept in a repository come through the `projectSkills` /
-  `projectMcpServers` hooks, called only for the local-machine `project_cwd`s
+  a root `SKILL.md`) — agent home dirs and the shared `~/.agents/skills`. Skills,
+  subagents, MCP config, hooks and plugins kept in a repository come through
+  the `projectSkills` / `projectSubagents` / `projectMcpServers` /
+  `projectHooks` / `projectPlugins` hooks, called only for the local-machine `project_cwd`s
   the index already knows (`data/local-projects.ts`) and only at the project
   root — never a directory walk, never a remote machine's project. Those paths
   are written by whoever wrote the repository: read an in-repo config only
   after `isReadableRepoConfig` (a committed link to a device or FIFO never
   returns from a sync read), and never recurse into a dir whose real path
-  leaves the project. A project row appears only for a detected agent. A
+  leaves the project, nor into one twice or above the scan (committed links
+  can loop). A pattern in `extensions/redact.ts` must stay linear: a quadratic
+  one blocks the server on one long word. A project row appears only for a detected agent. A
   project skill's usage counts that project's sessions alone. Installs are
   deduped across agents by `realPath`, so a symlinked or shared dir shows once
   per agent with `visibleTo`. Invocation counts join `events.skill_names` by name (plugin
@@ -371,7 +374,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   (`data/agent-capabilities.ts`); an unclassified format gets an absent
   `usage`, never 0. `connector-skill-signal.test.ts` walks the registry.
 - **Subagent definitions follow the skills rules.** Read live through the
-  `subagents?()` hook (home dirs only; primary-only/disabled definitions and
+  `subagents?()` and `projectSubagents?()` hooks (primary-only/disabled definitions and
   Claude Code user files without a frontmatter `name` are left out). Usage
   is `events.subagent_names` — one entry per canonical `Task`/`Agent` spawn's
   `subagent_type`, never deduped, and an untyped spawn records nothing (no

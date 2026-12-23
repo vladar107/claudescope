@@ -9,6 +9,7 @@ import type { SkillEntry } from '../types.js';
 interface PluginInstall {
   scope?: string;
   installPath?: string;
+  projectPath?: string;
   version?: string;
 }
 

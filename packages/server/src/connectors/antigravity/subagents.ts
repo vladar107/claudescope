@@ -1,21 +1,24 @@
 import { join } from 'node:path';
 import { antigravityHome } from '../../settings.js';
-import { readAgentDirs, type AgentDirSpec } from '../agent-md.js';
+import { readAgentDirs, type AgentFrontmatter } from '../agent-md.js';
+import { projectAgentsIn } from '../project-extensions.js';
 import type { SubagentEntry } from '../types.js';
 import { antigravityEnabledPlugins } from './plugins.js';
 
+const DEFINITIONS = { dirFile: 'agent.md', include: (fm: AgentFrontmatter) => fm.subagent !== 'false' };
+
 export function antigravitySubagents(): SubagentEntry[] {
-  const base: Omit<AgentDirSpec, 'dir' | 'origin'> = {
-    dirFile: 'agent.md',
-    include: (fm) => fm.subagent !== 'false',
-  };
   return readAgentDirs([
-    { ...base, dir: join(antigravityHome(), 'config', 'agents'), origin: 'user' },
+    { ...DEFINITIONS, dir: join(antigravityHome(), 'config', 'agents'), origin: 'user' },
     ...antigravityEnabledPlugins().map(({ root, plugin }) => ({
-      ...base,
+      ...DEFINITIONS,
       dir: join(root, 'agents'),
       origin: 'plugin' as const,
       plugin,
     })),
   ]);
+}
+
+export function antigravityProjectSubagents(projectDir: string): SubagentEntry[] {
+  return projectAgentsIn(projectDir, ['.agents/agents'], DEFINITIONS);
 }

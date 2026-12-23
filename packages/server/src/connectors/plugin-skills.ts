@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
+import { isReadableRepoConfig } from './extensions/config-files.js';
 import { readSkillDirs, readSkillFile, SKILL_FILE, type SkillDirSpec } from './skill-md.js';
 import type { SkillEntry } from './types.js';
 
@@ -28,8 +29,10 @@ export function manifestPaths(root: string, value: unknown): string[] {
 export function readManifests(root: string): Manifest[] {
   const out: Manifest[] = [];
   for (const name of MANIFESTS) {
+    const path = join(root, name);
+    if (!isReadableRepoConfig(path)) continue;
     try {
-      const m = JSON.parse(readFileSync(join(root, name), 'utf8')) as Manifest | null;
+      const m = JSON.parse(readFileSync(path, 'utf8')) as Manifest | null;
       if (m && typeof m === 'object') out.push(m);
     } catch {}
   }

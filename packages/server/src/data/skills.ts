@@ -15,6 +15,7 @@ import { localProjects } from './local-projects.js';
 import type { AgentConnector, SkillEntry } from '../connectors/types.js';
 import { contractHome } from '../util/paths.js';
 import { toolCallRowsSql } from './analytics-metrics.js';
+import { getOrSet, loadProjectUsage, mergeUsage, type ProjectUsageIndex } from './project-usage.js';
 import {
   DEFAULT_CONNECTOR_ID,
   hasSkillInvocationSignal,
@@ -40,12 +41,9 @@ export interface ConnectorProjectSkills {
   entries: SkillEntry[];
 }
 
-// agent -> project cwd ('' when a session has none) -> skill name -> usage
-export type ProjectSkillUsageIndex = Map<string, Map<string, Map<string, SkillUsage>>>;
-
 export interface ProjectSkillData {
   collected: ConnectorProjectSkills[];
-  usage: ProjectSkillUsageIndex;
+  usage: ProjectUsageIndex;
   detected: ReadonlySet<string>;
 }
 
@@ -110,59 +108,6 @@ export function collectProjectSkills(
     }
   }
   return out;
-}
-
-function getOrSet<K, V>(map: Map<K, V>, key: K, make: () => V): V {
-  let value = map.get(key);
-  if (value === undefined) {
-    value = make();
-    map.set(key, value);
-  }
-  return value;
-}
-
-export async function loadProjectSkillUsage(): Promise<ProjectSkillUsageIndex> {
-  const conn = await getConnection();
-  const rows = await queryRows(
-    conn,
-    `SELECT COALESCE(s.connector_id, ${sqlString(DEFAULT_CONNECTOR_ID)}) AS agent,
-            COALESCE(s.project_cwd, '') AS project,
-            t.skill AS skill,
-            count(*) AS calls,
-            count(DISTINCT t.session_id) AS sessions,
-            strftime(max(t.ts), '%Y-%m-%dT%H:%M:%S.%gZ') AS last_used
-     FROM (
-       SELECT unnest(string_split(e.skill_names, ',')) AS skill, e.session_id, e.ts
-       FROM events e
-       WHERE e.type = 'assistant' AND ${toolCallRowsSql()} AND e.skill_names <> ''
-     ) t
-     JOIN sessions s ON t.session_id = s.id
-     WHERE t.skill <> ''
-     GROUP BY 1, 2, 3`,
-  );
-  const index: ProjectSkillUsageIndex = new Map();
-  for (const r of rows) {
-    const rd = readRow(r, 'skills-project-usage');
-    const lastUsedAt = rd.str('last_used');
-    const byProject = getOrSet(index, rd.str('agent'), () => new Map<string, Map<string, SkillUsage>>());
-    const byName = getOrSet(byProject, rd.str('project'), () => new Map<string, SkillUsage>());
-    byName.set(rd.str('skill'), {
-      calls: rd.num('calls'),
-      sessions: rd.num('sessions'),
-      ...(lastUsedAt ? { lastUsedAt } : {}),
-    });
-  }
-  return index;
-}
-
-function mergeUsage(hits: SkillUsage[]): SkillUsage | undefined {
-  if (hits.length <= 1) return hits[0];
-  const lastUsedAt = hits.map((u) => u.lastUsedAt).filter((t): t is string => !!t).sort().at(-1);
-  return {
-    calls: hits.reduce((n, u) => n + u.calls, 0),
-    sessions: hits.reduce((n, u) => n + u.sessions, 0),
-    ...(lastUsedAt ? { lastUsedAt } : {}),
-  };
 }
 
 const entryKeys = (entry: SkillEntry): string[] =>
@@ -430,7 +375,7 @@ export async function collectSkills(): Promise<SkillsResponse> {
   const detected = new Set(infos.map((i) => i.id));
   const projectData: ProjectSkillData = {
     collected: collectProjectSkills(await localProjects(), detected),
-    usage: await loadProjectSkillUsage(),
+    usage: await loadProjectUsage('skill_names'),
     detected,
   };
   return buildSkillsResponse(infos, collected, usage, projectData);

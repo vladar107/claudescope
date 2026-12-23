@@ -9,9 +9,9 @@ import { filterJsonlEntries, segmentsUnder, sharedFileAt } from '../sync-files.j
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { parseSession, toCanonicalRows } from './normalize.js';
-import { junieHooks, junieMcpServers, juniePlugins } from './extensions.js';
+import { junieHooks, junieMcpServers, juniePlugins, junieProjectPlugins } from './extensions.js';
 import { junieSkills } from './skills.js';
-import { junieSubagents } from './subagents.js';
+import { junieProjectSubagents, junieSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
@@ -117,10 +117,12 @@ export const junieConnector: AgentConnector = {
   skills: junieSkills,
   projectSkills: (dir) => projectSkillsIn(dir, ['.junie/skills', '.agents/skills']),
   subagents: junieSubagents,
+  projectSubagents: junieProjectSubagents,
   mcpServers: junieMcpServers,
   projectMcpServers: (dir) => projectMcpJson(dir, ['.junie/mcp/mcp.json']),
   hooks: junieHooks,
   plugins: juniePlugins,
+  projectPlugins: junieProjectPlugins,
   harnessConfig: () => [
     g('instructions', join(junieHome(), 'AGENTS.md')),
     p('instructions', '.junie/AGENTS.md'),

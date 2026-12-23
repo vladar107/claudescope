@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { opencodeConfigDir } from '../../settings.js';
-import { readAgentDirs, type AgentFrontmatter } from '../agent-md.js';
-import { readJsonFile } from '../extensions/config-files.js';
+import { readAgentDirs, type AgentDirSpec, type AgentFrontmatter } from '../agent-md.js';
 import { rec, str } from '../json.js';
+import { projectAgentsIn, readRepoConfig } from '../project-extensions.js';
 import { isoMtime, resolveReal } from '../skill-md.js';
 import type { SubagentEntry } from '../types.js';
+import { OPENCODE_PROJECT_CONFIGS } from './extensions.js';
 
 const CONFIG_FILES = ['opencode.json', 'opencode.jsonc'];
 
@@ -17,10 +18,10 @@ interface ConfigAgent {
   excluded: boolean;
 }
 
-function configAgents(): ConfigAgent[] {
+function configAgents(paths: string[]): ConfigAgent[] {
   const out: ConfigAgent[] = [];
-  for (const path of CONFIG_FILES.map((f) => join(opencodeConfigDir(), f))) {
-    for (const [key, value] of Object.entries(rec(rec(readJsonFile(path)).agent))) {
+  for (const path of paths) {
+    for (const [key, value] of Object.entries(rec(readRepoConfig(path).agent))) {
       const agent = rec(value);
       out.push({
         key,
@@ -35,14 +36,14 @@ function configAgents(): ConfigAgent[] {
   return out;
 }
 
-function configEntry(agent: ConfigAgent): SubagentEntry | null {
+function configEntry(agent: ConfigAgent, origin: SubagentEntry['origin']): SubagentEntry | null {
   try {
     return {
       name: agent.key,
       aliases: [],
       ...(agent.description ? { description: agent.description } : {}),
       ...(agent.model ? { model: agent.model } : {}),
-      origin: 'user',
+      origin,
       path: agent.path,
       realPath: resolveReal(agent.path),
       updatedAt: isoMtime(agent.path),
@@ -52,19 +53,21 @@ function configEntry(agent: ConfigAgent): SubagentEntry | null {
   }
 }
 
-export function opencodeSubagents(): SubagentEntry[] {
-  const config = configAgents();
+type ReadFiles = (opts: Pick<AgentDirSpec, 'recursive' | 'nameFromFile' | 'include'>) => SubagentEntry[];
+
+function subagentsFrom(
+  configPaths: string[],
+  origin: SubagentEntry['origin'],
+  readFiles: ReadFiles,
+): SubagentEntry[] {
+  const config = configAgents(configPaths);
   const excluded = new Set(config.filter((a) => a.excluded).map((a) => a.key));
   const include = (fm: AgentFrontmatter, id: string): boolean => {
     if (fm.mode !== 'primary' && fm.disable !== 'true') return true;
     excluded.add(id);
     return false;
   };
-  const base = { origin: 'user' as const, recursive: true, nameFromFile: true, include };
-  const files = readAgentDirs([
-    { ...base, dir: join(opencodeConfigDir(), 'agent') },
-    { ...base, dir: join(opencodeConfigDir(), 'agents') },
-  ]);
+  const files = readFiles({ recursive: true, nameFromFile: true, include });
 
   const out: SubagentEntry[] = [];
   const named = new Set<string>();
@@ -81,10 +84,28 @@ export function opencodeSubagents(): SubagentEntry[] {
   for (const agent of config) {
     if (excluded.has(agent.key) || named.has(agent.key)) continue;
     if (!agent.description && !agent.prompt) continue;
-    const entry = configEntry(agent);
+    const entry = configEntry(agent, origin);
     if (!entry) continue;
     named.add(agent.key);
     out.push(entry);
   }
   return out;
+}
+
+export function opencodeSubagents(): SubagentEntry[] {
+  const home = opencodeConfigDir();
+  return subagentsFrom(
+    CONFIG_FILES.map((f) => join(home, f)),
+    'user',
+    (opts) =>
+      readAgentDirs(['agent', 'agents'].map((d) => ({ ...opts, dir: join(home, d), origin: 'user' as const }))),
+  );
+}
+
+export function opencodeProjectSubagents(projectDir: string): SubagentEntry[] {
+  return subagentsFrom(
+    OPENCODE_PROJECT_CONFIGS.map((rel) => join(projectDir, rel)),
+    'project',
+    (opts) => projectAgentsIn(projectDir, ['.opencode/agent', '.opencode/agents'], opts),
+  );
 }

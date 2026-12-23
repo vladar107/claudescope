@@ -2,12 +2,18 @@ import { basename, extname, join } from 'node:path';
 import { opencodeConfigDir } from '../../settings.js';
 import { rec, str } from '../json.js';
 import type { McpServerEntry, PluginEntry } from '../types.js';
-import { filesIn, readJsonFile } from '../extensions/config-files.js';
+import { filesIn, readJsonFile, repoFilesIn } from '../extensions/config-files.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
-import { projectMcpFrom } from '../project-extensions.js';
 import { sanitizeSource } from '../extensions/redact.js';
+import { projectMcpFrom, readRepoConfig } from '../project-extensions.js';
 
 const CONFIG_FILES = ['opencode.json', 'opencode.jsonc'];
+export const OPENCODE_PROJECT_CONFIGS = [
+  'opencode.json',
+  'opencode.jsonc',
+  '.opencode/opencode.json',
+  '.opencode/opencode.jsonc',
+];
 const PLUGIN_DIRS = ['plugins', 'plugin'];
 
 function configs(): { path: string; config: Record<string, unknown> }[] {
@@ -41,11 +47,7 @@ function opencodeServerMap(config: Record<string, unknown>): Record<string, unkn
 }
 
 export function opencodeProjectMcpServers(projectDir: string): McpServerEntry[] {
-  return projectMcpFrom(
-    projectDir,
-    ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'],
-    opencodeServerMap,
-  );
+  return projectMcpFrom(projectDir, OPENCODE_PROJECT_CONFIGS, opencodeServerMap);
 }
 
 export function opencodeMcpServers(): McpServerEntry[] {
@@ -57,23 +59,48 @@ function pluginSpec(entry: unknown): string {
   return str(Array.isArray(entry) ? entry[0] : entry) || str(rec(entry).package);
 }
 
-export function opencodePlugins(): PluginEntry[] {
+interface PluginSources {
+  configs: { path: string; config: Record<string, unknown> }[];
+  dirs: string[];
+  listFiles: typeof filesIn;
+}
+
+function pluginsFrom({ configs, dirs, listFiles }: PluginSources): PluginEntry[] {
   const out: PluginEntry[] = [];
-  for (const { path, config } of configs()) {
+  for (const { path, config } of configs) {
     for (const entry of [config.plugin, config.plugins].flatMap((list) => (Array.isArray(list) ? list : []))) {
       const spec = pluginSpec(entry);
       if (!spec) continue;
       out.push({ ...splitSpec(sanitizeSource(spec)), kind: 'package', sourcePath: path });
     }
   }
-  for (const dir of PLUGIN_DIRS) {
+  for (const dir of dirs) {
     for (const ext of ['.js', '.ts']) {
-      for (const file of filesIn(join(opencodeConfigDir(), dir), ext)) {
+      for (const file of listFiles(dir, ext)) {
         out.push({ name: basename(file, extname(file)), kind: 'file', sourcePath: file });
       }
     }
   }
   return out.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+export function opencodePlugins(): PluginEntry[] {
+  return pluginsFrom({
+    configs: configs(),
+    dirs: PLUGIN_DIRS.map((d) => join(opencodeConfigDir(), d)),
+    listFiles: filesIn,
+  });
+}
+
+export function opencodeProjectPlugins(projectDir: string): PluginEntry[] {
+  return pluginsFrom({
+    configs: OPENCODE_PROJECT_CONFIGS.map((rel) => join(projectDir, rel)).map((path) => ({
+      path,
+      config: readRepoConfig(path),
+    })),
+    dirs: PLUGIN_DIRS.map((d) => join(projectDir, '.opencode', d)),
+    listFiles: repoFilesIn,
+  });
 }
 
 export function opencodeMcpToolPrefix(server: McpServerEntry): string {

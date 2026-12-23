@@ -17,8 +17,14 @@ import {
 } from './normalize.js';
 import { copilotGlobalMemory } from './memory.js';
 import { copilotSkills } from './skills.js';
-import { copilotSubagents } from './subagents.js';
-import { copilotHookEntries, copilotMcpServers, copilotPlugins } from './extensions.js';
+import { copilotProjectSubagents, copilotSubagents } from './subagents.js';
+import {
+  copilotHookEntries,
+  copilotMcpServers,
+  copilotPlugins,
+  copilotProjectHooks,
+  copilotProjectPlugins,
+} from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
@@ -130,12 +136,15 @@ export const copilotConnector: AgentConnector = {
   skills: copilotSkills,
   projectSkills: (dir) => projectSkillsIn(dir, ['.github/skills', '.agents/skills', '.claude/skills']),
   subagents: copilotSubagents,
+  projectSubagents: copilotProjectSubagents,
   mcpServers: copilotMcpServers,
   projectMcpServers: (dir) => projectMcpJson(dir, ['.mcp.json', '.github/mcp.json']),
   mcpToolPrefix,
   refusalKindSql: copilotRefusalKindSql,
   hooks: copilotHookEntries,
+  projectHooks: copilotProjectHooks,
   plugins: copilotPlugins,
+  projectPlugins: copilotProjectPlugins,
   harnessConfig: () => [
     g('instructions', join(copilotHome(), 'copilot-instructions.md')),
     p('instructions', '.github/copilot-instructions.md'),

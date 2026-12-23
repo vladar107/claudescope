@@ -13,12 +13,14 @@ import {
   claudeCodeMcpServers,
   claudeCodeMcpToolPrefix,
   claudeCodePlugins,
+  claudeCodeProjectHooks,
+  claudeCodeProjectPlugins,
   claudeCodeRefusalKindSql,
   claudeJsonPath,
 } from './extensions.js';
 import { claudeInterAgentSignals } from './inter-agent.js';
 import { claudeCodeSkills } from './skills.js';
-import { claudeCodeSubagents } from './subagents.js';
+import { claudeCodeProjectSubagents, claudeCodeSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
@@ -409,12 +411,15 @@ export const claudeCodeConnector: AgentConnector = {
   skills: claudeCodeSkills,
   projectSkills: (dir) => projectSkillsIn(dir, ['.claude/skills']),
   subagents: claudeCodeSubagents,
+  projectSubagents: claudeCodeProjectSubagents,
   mcpServers: claudeCodeMcpServers,
   projectMcpServers: (dir) => projectMcpJson(dir, ['.mcp.json']),
   mcpToolPrefix: claudeCodeMcpToolPrefix,
   refusalKindSql: claudeCodeRefusalKindSql,
   hooks: claudeCodeHooks,
+  projectHooks: claudeCodeProjectHooks,
   plugins: claudeCodePlugins,
+  projectPlugins: claudeCodeProjectPlugins,
   harnessConfig: () => [
     g('instructions', join(claudeHome(), 'CLAUDE.md')),
     p('instructions', 'CLAUDE.md'),

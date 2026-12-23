@@ -15,8 +15,15 @@ import {
   type GrokSubagentMeta,
 } from './normalize.js';
 import { grokSkills } from './skills.js';
-import { grokHookEntries, grokMcpServers, grokPlugins, grokProjectMcpServers } from './extensions.js';
-import { grokSubagents } from './subagents.js';
+import {
+  grokHookEntries,
+  grokMcpServers,
+  grokPlugins,
+  grokProjectHooks,
+  grokProjectMcpServers,
+  grokProjectPlugins,
+} from './extensions.js';
+import { grokProjectSubagents, grokSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectSkillsIn } from '../project-extensions.js';
 
@@ -167,10 +174,13 @@ export const grokConnector: AgentConnector = {
   skills: grokSkills,
   projectSkills: (dir) => projectSkillsIn(dir, ['.grok/skills', '.agents/skills', '.claude/skills']),
   subagents: grokSubagents,
+  projectSubagents: grokProjectSubagents,
   mcpServers: grokMcpServers,
   projectMcpServers: grokProjectMcpServers,
   hooks: grokHookEntries,
+  projectHooks: grokProjectHooks,
   plugins: grokPlugins,
+  projectPlugins: grokProjectPlugins,
   prepare,
   eventsProjectionSql,
   auxProjections,
