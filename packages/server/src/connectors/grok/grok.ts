@@ -15,9 +15,10 @@ import {
   type GrokSubagentMeta,
 } from './normalize.js';
 import { grokSkills } from './skills.js';
-import { grokHookEntries, grokMcpServers, grokPlugins } from './extensions.js';
+import { grokHookEntries, grokMcpServers, grokPlugins, grokProjectMcpServers } from './extensions.js';
+import { grokSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
-import { projectMcpKey, projectSkillsIn } from '../project-extensions.js';
+import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('grok');
 
@@ -165,8 +166,9 @@ export const grokConnector: AgentConnector = {
   discover,
   skills: grokSkills,
   projectSkills: (dir) => projectSkillsIn(dir, ['.grok/skills', '.agents/skills', '.claude/skills']),
+  subagents: grokSubagents,
   mcpServers: grokMcpServers,
-  projectMcpServers: (dir) => projectMcpKey(dir, ['.grok/config.toml'], 'mcp_servers'),
+  projectMcpServers: grokProjectMcpServers,
   hooks: grokHookEntries,
   plugins: grokPlugins,
   prepare,
@@ -182,6 +184,7 @@ export const grokConnector: AgentConnector = {
     p('settings', '.grok/config.toml', '[permission]'),
     g('hooks', join(grokHome(), 'hooks')),
     g('skills', join(grokHome(), 'skills')),
+    g('subagents', join(grokHome(), 'agents')),
     g('mcp', join(grokHome(), 'config.toml'), '[mcp_servers]'),
   ],
   resumeSpec: (id) => ({

@@ -16,7 +16,7 @@ import {
 } from './normalize.js';
 import { piSkills } from './skills.js';
 import { piSubagents } from './subagents.js';
-import { piPlugins } from './extensions.js';
+import { piMcpConfigPath, piMcpServers, piPlugins, piProjectMcpServers } from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectSkillsIn } from '../project-extensions.js';
 
@@ -126,6 +126,8 @@ export const piConnector: AgentConnector = {
     ...projectSkillsIn(dir, ['.agents/skills']),
   ],
   subagents: piSubagents,
+  mcpServers: piMcpServers,
+  projectMcpServers: piProjectMcpServers,
   plugins: piPlugins,
   harnessConfig: () => [
     g('instructions', join(piHome(), 'AGENTS.md')),
@@ -133,6 +135,7 @@ export const piConnector: AgentConnector = {
     g('hooks', join(piHome(), 'extensions'), 'a tool_call handler in an extension'),
     g('skills', join(piHome(), 'skills')),
     g('subagents', join(piHome(), 'agents')),
+    g('mcp', piMcpConfigPath(), 'mcpServers'),
   ],
   resumeSpec: (id) => ({
     resumeArgv: ['pi', '--session', id],

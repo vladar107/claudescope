@@ -2,10 +2,32 @@ import { existsSync } from 'node:fs';
 import { basename, extname, isAbsolute, join } from 'node:path';
 import { piHome } from '../../settings.js';
 import { rec } from '../json.js';
-import type { PluginEntry } from '../types.js';
+import type { McpServerEntry, PluginEntry } from '../types.js';
 import { filesIn, readJsonFile, subdirsOf } from '../extensions/config-files.js';
+import { mcpServersFrom } from '../extensions/mcp.js';
 import { sanitizeSource } from '../extensions/redact.js';
+import { projectMcpFrom } from '../project-extensions.js';
 import { contractHome } from '../../util/paths.js';
+
+export function piMcpConfigPath(): string {
+  return join(piHome(), 'mcp.json');
+}
+
+// An entry without these only overrides a server defined in another file; it is not a server itself.
+function piServerMap(config: Record<string, unknown>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(rec(config.mcpServers)).filter(([, v]) => ['command', 'url', 'type'].some((k) => k in rec(v))),
+  );
+}
+
+export function piMcpServers(): McpServerEntry[] {
+  const path = piMcpConfigPath();
+  return mcpServersFrom(piServerMap(rec(readJsonFile(path))), { scope: 'user', sourcePath: path });
+}
+
+export function piProjectMcpServers(projectDir: string): McpServerEntry[] {
+  return projectMcpFrom(projectDir, ['.pi/mcp.json'], piServerMap);
+}
 
 export function piPlugins(): PluginEntry[] {
   const home = piHome();

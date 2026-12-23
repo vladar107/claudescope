@@ -9,9 +9,15 @@ import { listSessions, readSession, statSession } from './db.js';
 import { buildEvents, taskSpawns, toCanonicalRows } from './normalize.js';
 import { opencodeSkills } from './skills.js';
 import { opencodeSubagents } from './subagents.js';
-import { opencodeMcpServers, opencodeMcpToolPrefix, opencodePlugins, opencodeRefusalKindSql } from './extensions.js';
+import {
+  opencodeMcpServers,
+  opencodeMcpToolPrefix,
+  opencodePlugins,
+  opencodeProjectMcpServers,
+  opencodeRefusalKindSql,
+} from './extensions.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
-import { projectMcpKey, projectSkillsIn } from '../project-extensions.js';
+import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('opencode');
 
@@ -92,12 +98,7 @@ export const opencodeConnector: AgentConnector = {
     projectSkillsIn(dir, ['.opencode/skills', '.opencode/skill', '.claude/skills', '.agents/skills']),
   subagents: opencodeSubagents,
   mcpServers: opencodeMcpServers,
-  projectMcpServers: (dir) =>
-    projectMcpKey(
-      dir,
-      ['opencode.json', 'opencode.jsonc', '.opencode/opencode.json', '.opencode/opencode.jsonc'],
-      'mcp',
-    ),
+  projectMcpServers: opencodeProjectMcpServers,
   mcpToolPrefix: opencodeMcpToolPrefix,
   refusalKindSql: opencodeRefusalKindSql,
   plugins: opencodePlugins,

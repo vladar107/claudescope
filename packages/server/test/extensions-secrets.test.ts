@@ -141,16 +141,28 @@ function antigravityServers(ctx: Ctx, tag: string): Record<string, unknown> {
   };
 }
 
+function antigravityHookFile(ctx: Ctx, tag: string): Record<string, unknown> {
+  return {
+    guard: claudeHooks(ctx, `${tag}group`),
+    flat: {
+      enabled: false,
+      Stop: [{ command: `TOKEN=${ctx.secret(`${tag}flatprefix`)} ./stop.sh --password ${ctx.secret(`${tag}flatflag`)}` }],
+    },
+  };
+}
+
 const PROJECT_MCP_CONTENT: Record<string, (ctx: Ctx, tag: string) => string | object> = {
   '.mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
   '.github/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
+  '.cursor/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
+  '.pi/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
   '.junie/mcp/mcp.json': (ctx, tag) => ({ mcpServers: jsonServers(ctx, tag) }),
   '.agents/mcp_config.json': (ctx, tag) => ({ mcpServers: antigravityServers(ctx, tag) }),
   '.codex/config.toml': tomlServers,
   '.grok/config.toml': tomlServers,
   'opencode.json': (ctx, tag) => ({ mcp: opencodeServers(ctx, tag) }),
   'opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify({ mcp: opencodeServers(ctx, tag) })}`,
-  '.opencode/opencode.json': (ctx, tag) => ({ mcp: opencodeServers(ctx, tag) }),
+  '.opencode/opencode.json': (ctx, tag) => ({ mcp: { timeout: { startup: 5 }, servers: opencodeServers(ctx, tag) } }),
   '.opencode/opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify({ mcp: opencodeServers(ctx, tag) })}`,
 };
 
@@ -282,16 +294,25 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
           'some-plugin@1.2.3',
           `git+https://user:${ctx.secret('ocspecpw')}@github.test/o/p.git`,
           `https://${ctx.secret('ocspectok')}@pkgs.test/p.tgz`,
+          [`https://${ctx.secret('ocpairtok')}@pkgs.test/pair.tgz`, { apiKey: ctx.secret('ocpairoption') }],
+        ],
+      });
+      ctx.file(join(dir, 'opencode.jsonc'), {
+        mcp: { timeout: { startup: 5 }, servers: opencodeServers(ctx, 'ocv2') },
+        plugins: [
+          `https://${ctx.secret('ocv2spectok')}@pkgs.test/v2.tgz`,
+          { package: `https://${ctx.secret('ocv2pkgtok')}@pkgs.test/obj.tgz`, options: { apiKey: ctx.secret('ocv2option') } },
         ],
       });
       ctx.file(join(dir, 'plugins', 'local.ts'), 'export default {}');
     },
   },
   pi: {
-    supports: { mcpServers: false, hooks: false, plugins: true },
+    supports: { mcpServers: true, hooks: false, plugins: true },
     env: (r) => ({ PI_SESSIONS_DIR: join(r, 'pi', 'sessions') }),
     build: (ctx) => {
       const home = join(ctx.root, 'pi');
+      ctx.file(join(home, 'mcp.json'), { mcpServers: jsonServers(ctx, 'pi') });
       ctx.file(join(home, 'settings.json'), {
         packages: [
           `git:https://user:${ctx.secret('pigit')}@git.test/org/repo`,
@@ -303,7 +324,7 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
     },
   },
   antigravity: {
-    supports: { mcpServers: true, hooks: false, plugins: false },
+    supports: { mcpServers: true, hooks: true, plugins: true },
     env: (r) => ({
       ANTIGRAVITY_CLI_DIR: join(r, 'gemini', 'antigravity-cli'),
       ANTIGRAVITY_DIR: join(r, 'gemini', 'antigravity'),
@@ -313,6 +334,38 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
       mkdirSync(join(ctx.root, 'gemini', 'antigravity'), { recursive: true });
       ctx.file(join(ctx.root, 'gemini', 'config', 'mcp_config.json'), {
         mcpServers: antigravityServers(ctx, 'ag'),
+      });
+      ctx.file(join(ctx.root, 'gemini', 'config', 'hooks.json'), antigravityHookFile(ctx, 'ag'));
+      const plugin = (name: string, files: Record<string, object>): void => {
+        for (const [rel, content] of Object.entries(files)) {
+          ctx.file(join(ctx.root, 'gemini', 'config', 'plugins', name, rel), content, { bundle: true });
+        }
+      };
+      plugin('native', {
+        'plugin.json': { version: '1.0.0', settings: { apiKey: ctx.secret('agmanifest') } },
+        'mcp_config.json': { mcpServers: antigravityServers(ctx, 'agnative') },
+        'hooks.json': antigravityHookFile(ctx, 'agnative'),
+      });
+      plugin('portable', {
+        'plugin.json': { $schema: 'https://agent-plugins.org/schemas/plugin.json' },
+        'mcp.json': { mcpServers: jsonServers(ctx, 'agportable') },
+        'hooks.json': {
+          hooks: {
+            Stop: [
+              {
+                command: `TOKEN=${ctx.secret('agportableprefix')} node`,
+                args: [
+                  '--token',
+                  ctx.secret('agportableflag'),
+                  `--api-key=${ctx.secret('agportableapikey')}`,
+                  '-H',
+                  `Authorization: Bearer ${ctx.secret('agportablebearer')}`,
+                  `https://hooks.test/${ctx.secret('agportablepath')}?k=${ctx.secret('agportablequery')}`,
+                ],
+              },
+            ],
+          },
+        },
       });
     },
   },
@@ -426,7 +479,7 @@ describe('extensions never leak secrets', () => {
     }
     const cc = agent(res, 'claude-code');
     expect(cc.mcpServers!.some((s) => s.scope === 'project' && s.project === '/work/proj')).toBe(true);
-    for (const id of ['claude-code', 'codex', 'junie', 'copilot', 'grok']) {
+    for (const id of ['claude-code', 'codex', 'junie', 'copilot', 'grok', 'antigravity']) {
       const a = agent(res, id);
       expect(a.mcpServers!.some((s) => s.scope === 'plugin'), `${id} bundled mcp`).toBe(true);
       expect(a.hooks!.some((h) => h.scope === 'plugin'), `${id} bundled hook`).toBe(true);
