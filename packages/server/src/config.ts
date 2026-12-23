@@ -99,6 +99,13 @@ export const PRICING_REFRESH_INTERVAL_MS = resolveIntervalMs(
 export const SECURITY_CHECKS_PATH =
   process.env.SECURITY_CHECKS_PATH ?? join(CLAUDESCOPE_HOME, 'security-checks.json');
 
+export const SKILL_AUDITS_PATH =
+  process.env.SKILL_AUDITS_PATH ?? join(CLAUDESCOPE_HOME, 'skill-audits.json');
+
+export const SKILLS_SH_API_URL = process.env.SKILLS_SH_API_URL ?? 'https://skills.sh';
+
+export const GITHUB_API_URL = process.env.GITHUB_API_URL ?? 'https://api.github.com';
+
 export const OSV_API_URL = process.env.OSV_API_URL ?? 'https://api.osv.dev';
 
 export const SECURITY_CHECK_INTERVAL_MS = resolveIntervalMs(

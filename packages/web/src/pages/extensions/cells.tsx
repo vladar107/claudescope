@@ -1,9 +1,11 @@
+import type { ReactNode } from 'react';
 import { Link } from 'react-router';
 import type {
   ExtensionCheck,
   InstalledMcpServer,
   InstalledSkill,
   ProjectRef,
+  SkillAudit,
   SkillUsage,
   UncheckableReason,
 } from '@claudescope/shared';
@@ -141,7 +143,25 @@ const UNCHECKABLE_TEXT: Record<UncheckableReason, string> = {
   'no-registry': 'no registry source',
   'custom-registry': 'custom registry',
   unrecognized: 'launch line not understood',
+  'no-source': 'not installed from a registry',
+  'unsupported-source': 'source is not on GitHub',
+  'private-source': 'private repository',
+  'no-audit': 'no audit on skills.sh',
 };
+
+function CheckSub({ url, title, children }: { url?: string; title?: string; children: ReactNode }) {
+  return (
+    <span className="tv-ext__sub" title={title}>
+      {url ? (
+        <a href={url} target="_blank" rel="noreferrer noopener">
+          {children}
+        </a>
+      ) : (
+        children
+      )}
+    </span>
+  );
+}
 
 function CheckVerdict({ check }: { check: ExtensionCheck }) {
   switch (check.state) {
@@ -179,7 +199,7 @@ function CheckVerdict({ check }: { check: ExtensionCheck }) {
       return (
         <>
           <span className="tv-muted">not checkable</span>
-          {check.reason ? <span className="tv-ext__sub">{UNCHECKABLE_TEXT[check.reason]}</span> : null}
+          {check.reason ? <CheckSub url={check.url}>{UNCHECKABLE_TEXT[check.reason]}</CheckSub> : null}
         </>
       );
   }
@@ -195,10 +215,65 @@ export function McpCheckCell({ server }: { server: InstalledMcpServer }) {
   );
 }
 
+function auditLine(a: SkillAudit): string {
+  const risk = a.riskLevel ? ` (${a.riskLevel.toLowerCase()})` : '';
+  return `${a.provider}: ${a.status}${risk}${a.summary ? ` — ${a.summary}` : ''}`;
+}
+
+// With no audit date from any provider, the date is when this app asked, and it says so.
+function auditDate(check: ExtensionCheck, audits: SkillAudit[]): string {
+  const dates = audits.map((a) => a.auditedAt).filter((d): d is string => !!d);
+  const newest = dates.sort((a, b) => Date.parse(a) - Date.parse(b)).at(-1);
+  return newest ? `audited ${formatDate(newest)}` : `checked ${formatDate(check.checkedAt)}`;
+}
+
+function SkillVerdict({ check }: { check: ExtensionCheck }) {
+  if (check.state !== 'flagged' && check.state !== 'clear') return <CheckVerdict check={check} />;
+  const audits = check.audits ?? [];
+  const details = audits.map(auditLine).join('\n') || undefined;
+  const total = plural(audits.length, 'provider');
+  const audited = <span className="tv-ext__audited">{auditDate(check, audits)}</span>;
+  if (check.state === 'clear') {
+    return (
+      <>
+        <span title={details}>no provider flagged it</span>
+        <CheckSub url={check.url} title={details}>
+          {total} · {audited}
+        </CheckSub>
+      </>
+    );
+  }
+  const flaggedBy = audits.filter((a) => a.status !== 'pass').map((a) => a.provider);
+  const notPassing = audits.filter((a) => a.status !== 'pass').length;
+  return (
+    <>
+      <span
+        className={`tv-chip ${check.severity === 'warn' ? 'tv-ext__verdict--warn' : 'tv-ext__verdict--bad'}`}
+        title={details}
+      >
+        flagged by {flaggedBy.join(', ')}
+      </span>
+      <CheckSub url={check.url} title={details}>
+        {formatCount(notPassing)} of {total} · {audited}
+      </CheckSub>
+    </>
+  );
+}
+
+export function SkillCheckCell({ skill }: { skill: InstalledSkill }) {
+  const { check } = skill;
+  return (
+    <td className="tv-ext__check" title={check?.skill ? `${check.skill.source}/${check.skill.slug}` : undefined}>
+      {check ? <SkillVerdict check={check} /> : <span className="tv-muted">—</span>}
+      {check?.skill ? <span className="tv-ext__sub tv-mono">{check.skill.source}</span> : null}
+    </td>
+  );
+}
+
 export function SecurityChecksOff() {
   return (
     <div className="tv-ext__banner">
-      <span>Security checks are off. Known-malicious packages are not marked.</span>
+      <span>Security checks are off. Known-malicious packages and skills are not marked.</span>
       <Link to="/settings#security" className="tv-btn tv-btn--primary tv-btn--sm">
         Turn on in Settings
       </Link>

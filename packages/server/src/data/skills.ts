@@ -416,7 +416,7 @@ export function buildSkillsResponse(
     .map((o) => byConnector.get(o.connectorId))
     .filter((a): a is AgentSkills => a !== undefined);
 
-  return { connectors: overviews, agents };
+  return { connectors: overviews, agents, securityChecks: false };
 }
 
 export async function collectSkills(): Promise<SkillsResponse> {

@@ -1,9 +1,18 @@
-import type { CheckedPackage, ExtensionCheck, ExtensionsResponse, InstalledMcpServer } from '@claudescope/shared';
+import type {
+  CheckedPackage,
+  ExtensionCheck,
+  ExtensionsResponse,
+  InstalledMcpServer,
+  ProjectRef,
+  SkillsResponse,
+} from '@claudescope/shared';
 import { securityChecks } from '../../settings.js';
 import { collectExtensions } from '../extensions.js';
 import { localProjects } from '../local-projects.js';
+import { collectSkills } from '../skills.js';
 import { mcpPackageOf, packageKey } from './mcp-package.js';
 import { ChecksTurnedOff, queryOsvMalware, toAdvisories } from './osv.js';
+import { annotateSkills, refreshSkillAudits } from './skill-audits.js';
 import { readCheckStore, writeCheckStore, type CheckStore } from './store.js';
 
 const MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -52,6 +61,16 @@ export function withSecurityChecks(res: ExtensionsResponse): ExtensionsResponse 
   return { securityChecks: true, agents };
 }
 
+export async function withSkillSecurityChecks(
+  res: SkillsResponse,
+  projects: () => Promise<ProjectRef[]>,
+): Promise<SkillsResponse> {
+  if (!securityChecks()) return { ...res, securityChecks: false };
+  const annotated = annotateSkills(res, await projects());
+  if (annotated.pending) requestSecurityRefresh();
+  return annotated.res;
+}
+
 let lastRequestAt = 0;
 
 function requestSecurityRefresh(now: number = Date.now()): void {
@@ -79,13 +98,39 @@ export interface SecurityRefreshResult {
   packages: number;
   queried: number;
   flagged: number;
+  skills: number;
+  skillsFlagged: number;
 }
 
-let inFlight: Promise<SecurityRefreshResult | null> | null = null;
+type PackageRefreshResult = Pick<SecurityRefreshResult, 'packages' | 'queried' | 'flagged'>;
+
+// One run per source at a time. They are kept apart so that a slow skills pass does not make a
+// newly added MCP server wait for it.
+let packagesInFlight: Promise<PackageRefreshResult | null> | null = null;
+let skillsInFlight: ReturnType<typeof refreshSkillAudits> | null = null;
 
 async function runRefresh(now: number): Promise<SecurityRefreshResult | null> {
   if (!securityChecks()) return null;
-  const wanted = listedPackages(collectExtensions(await localProjects()));
+  // Both are claimed before the first await, so calls made together share one run of each.
+  packagesInFlight ??= localProjects()
+    .then((projects) => refreshPackages(projects, now))
+    .finally(() => {
+      packagesInFlight = null;
+    });
+  skillsInFlight ??= Promise.all([collectSkills(), localProjects()])
+    .then(([listed, projects]) => refreshSkillAudits(listed, projects, now))
+    .finally(() => {
+      skillsInFlight = null;
+    });
+  const [packages, skills] = await Promise.allSettled([packagesInFlight, skillsInFlight]);
+  if (packages.status === 'rejected') throw packages.reason;
+  if (skills.status === 'rejected') throw skills.reason;
+  if (!packages.value || !skills.value) return null;
+  return { ...packages.value, skills: skills.value.skills, skillsFlagged: skills.value.flagged };
+}
+
+async function refreshPackages(projects: ProjectRef[], now: number): Promise<PackageRefreshResult | null> {
+  const wanted = listedPackages(collectExtensions(projects));
   const store = readCheckStore();
   const next: CheckStore = new Map();
   // The list can be short for a moment (index not built yet, a config half-written), and a
@@ -133,8 +178,5 @@ async function runRefresh(now: number): Promise<SecurityRefreshResult | null> {
 
 /** Looks up packages with no answer newer than a day. Sends package names and pinned versions only. */
 export function refreshSecurityChecks(now: number = Date.now()): Promise<SecurityRefreshResult | null> {
-  inFlight ??= runRefresh(now).finally(() => {
-    inFlight = null;
-  });
-  return inFlight;
+  return runRefresh(now);
 }
