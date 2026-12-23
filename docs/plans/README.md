@@ -160,3 +160,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0133 | [skills.sh audit flags for skills](./0133-skills-sh-audit-flags.md) | done |
 | 0134 | [Project-scoped subagents, hooks and plugins](./0134-project-scoped-subagents-hooks-plugins.md) | done |
 | 0135 | [Home-directory extension sources](./0135-home-extension-sources.md) | done |
+| 0136 | [Domain modules: fewer files per feature](./0136-domain-modules-refactoring.md) | in-progress |
