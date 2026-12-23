@@ -1,8 +1,16 @@
 # 0136 — Domain modules: fewer files per feature
 
-- **Status:** in-progress
+- **Status:** done
 - **Date:** 2026-12-23
-- **PR:** [#194](https://github.com/vladar107/claudescope/pull/194) (tests), and the PRs stacked on it
+- **PR:** [#194](https://github.com/vladar107/claudescope/pull/194),
+  [#195](https://github.com/vladar107/claudescope/pull/195),
+  [#196](https://github.com/vladar107/claudescope/pull/196),
+  [#197](https://github.com/vladar107/claudescope/pull/197),
+  [#198](https://github.com/vladar107/claudescope/pull/198),
+  [#199](https://github.com/vladar107/claudescope/pull/199),
+  [#200](https://github.com/vladar107/claudescope/pull/200),
+  [#201](https://github.com/vladar107/claudescope/pull/201),
+  [#202](https://github.com/vladar107/claudescope/pull/202)
 
 ## Context
 
@@ -69,7 +77,7 @@ and, where a page exists, `web/src/pages/`:
 `insights` is its own module because `extensions` needs the counting rules of
 `analytics` and the unused-extension findings need `extensions`; inside
 `analytics` that would be a circle. `analytics-metrics.ts` holds rules, not
-queries, and moves to a shared module below all of them.
+queries, and moves below all of them, to `db/counting-rules.ts`.
 
 `sync/`, `connectors/`, `db/`, `agent/` (CLI and MCP) keep their places.
 
@@ -79,10 +87,10 @@ queries, and moves to a shared module below all of them.
   `db/duckdb.ts`, which imports `db/schema.ts`, so a spec in `canonical.ts` would
   be an import cycle. The DDL text is hashed and any difference rebuilds every
   user's index, so the generated DDL must be byte-identical.
-- **A projection may omit a column that has a default** — `loadFile` fills it from
-  the spec. Without this, Claude Code's hand-written SQL changes for every
-  column it never records. Columns without a default stay mandatory, and the
-  contract test checks both.
+- **A connector may leave out a column** — `eventsSelectList` and the cache
+  projection fill it with the default the DDL declares, or NULL. Without this,
+  Claude Code's hand-written SQL changes for every column it never records. A
+  test compares the fields of `EventRow` with the columns.
 - **Capabilities stay in one file, turned by agent** —
   `Record<AgentId, AgentCapabilities>` with every field required, so a missing
   answer is a type error and the `NO_X` sets go. Rejected: a required field on
@@ -125,19 +133,27 @@ did not drop, stop and rethink.
 
 ### Part 2: readability
 
-1. **Extensions.** A declarative table of directories and files per agent and
-   kind, since the readers are where the edits happen; then one inventory engine
-   for skills and subagents with a strategy per kind.
+1. **Extensions.** One inventory engine for skills and subagents with a strategy
+   per kind. A declarative table of directories and files per agent and kind was
+   planned too and dropped: the connectors already name their paths in one-line
+   calls (`projectSkillsIn(dir, ['.agents/skills'])`), and the hook and plugin
+   readers differ in parsing, not in paths, so a table would add a second place
+   to look.
 2. **Thin routes.** SQL and the shared helpers (`toIso`, `makeSnippet`,
    `rowToSessionMeta`, `computeStreaks`, `errorSignalsByAgent`) move to `data/`.
 3. **Split the indexer.** Cost SQL, machines, load, sessions rebuild, titles and
    the FTS SQL move out. The pass keeps its latches and sets them after the
-   call, because a module cannot assign an imported binding. `data/index.ts`
-   keeps re-exporting, since most integration tests import it.
+   call, because a module cannot assign an imported binding.
 4. **Domain folders**, and `shared/src/api.ts` split behind the same export.
+   The pass itself becomes `data/indexing/index.ts`. The known machines belong to
+   `projects`: with them in `indexing`, both `projects` and `sessions` imported
+   `indexing` back.
 5. **Web.** A `useApi` hook with an `enabled` flag that keeps previous data, then
-   split the large pages. Today three Analytics fetches keep an old error while
-   reloading and the others clear it; the hook has to pick one.
+   split the large pages. The hook clears an old error when it reloads. The three
+   Analytics fetches that kept it never displayed it. `AnalyticsPage`,
+   `AgentExtensionsPage` and `LivePage` are split by component. `SyncTab` and
+   `SettingsPage` are each one component over shared state and stay whole, and so
+   do pages with polling or paging, which `useApi` does not cover.
 
 ## Architecture tests
 
@@ -145,16 +161,16 @@ Plain Vitest over the TypeScript parser already in the repo, no new dependency.
 A rule that does not hold yet starts with a list of known exceptions that may
 only shrink.
 
-| Rule | Today |
-| ---- | ----- |
-| No value-import cycles | holds |
-| `connectors/` imports no value from `data/` or `routes/` | holds |
-| No agent ids in `agent/`, `sync/` | holds |
-| Agent ids in `web/` only in the identity file | 3 exceptions, gone after step 4 |
-| Event columns declared once | after step 2 |
-| `routes/` runs no queries | 14 exceptions |
-| No route imports another route | 8 exceptions |
-| Only the listed imports between domain modules | with the domain folders |
+| Rule | On `main` before | Now |
+| ---- | ---------------- | --- |
+| No value-import cycles | held | holds |
+| `connectors/` imports no value from `data/` or `routes/` | held | holds |
+| No agent ids in `agent/`, `sync/` | held | holds |
+| Agent ids in `web/` only in the identity file | 3 exceptions | holds |
+| The fields of `EventRow` are the event columns | not checked | holds |
+| `routes/` runs no queries | 14 exceptions | holds |
+| No route imports another route | 8 exceptions | holds |
+| Only the listed imports between domain modules, without circles | not checked | holds |
 
 No file-length limit: it invites splitting by size instead of by domain.
 
@@ -175,6 +191,10 @@ No file-length limit: it invites splitting by size instead of by domain.
   for the event row and the indexer split.
 - An index built on `main` opens without a rebuild after step 2.
 - Web changes: Playwright screenshots of the touched pages before and after.
+
+Results: the goldens are identical at every step. The benchmark shows no
+regression over five alternating runs, and 134 captured page states differ only
+in rendering noise and in the order of tied rows.
 
 ## Risks and decisions
 
