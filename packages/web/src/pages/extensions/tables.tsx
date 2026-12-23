@@ -82,7 +82,7 @@ export function SkillsTable({
       <table
         className={[
           'tv-skills__table',
-          project ? 'tv-ext__project-skills' : '',
+          project ? 'tv-ext__project-skills' : 'tv-ext__home-skills',
           securityChecks ? 'tv-ext__checked' : '',
         ]
           .filter(Boolean)
@@ -91,9 +91,9 @@ export function SkillsTable({
         <thead>
           <tr>
             <SortHeader label="Skill" sortKey="name" sort={sort} onSort={onSort} />
+            <th>Loaded by</th>
             {project ? null : <th>Origin</th>}
             <th>{project ? 'Location in project' : 'Location'}</th>
-            <th>Visible to</th>
             {securityChecks ? <th>Check</th> : null}
             <SortHeader label="Uses" sortKey="uses" sort={sort} onSort={onSort} className="tv-skills__num" />
             <SortHeader
@@ -109,13 +109,13 @@ export function SkillsTable({
           {sorted.map((s) => (
             <tr key={`${s.sourcePath}:${s.name}`} className="tv-skills__row">
               <SkillNameCell skill={s} />
+              <AgentsCell connectorIds={s.visibleTo} />
               {project ? null : (
                 <td>
                   <OriginChip skill={s} />
                 </td>
               )}
               <LocationCell skill={s} project={project} />
-              <AgentsCell connectorIds={s.visibleTo} />
               {securityChecks ? <SkillCheckCell skill={s} /> : null}
               <UsesCell usage={s.usage} usageSignal={agent.usageSignal} naTitle={naTitle} />
               <td className="tv-skills__num">
@@ -157,10 +157,10 @@ export function SubagentsPanel({
             <thead>
               <tr>
                 <SortHeader label="Subagent" sortKey="name" sort={sort} onSort={onSort} />
+                <th>Loaded by</th>
                 <th>Scope</th>
                 <th>Model</th>
                 <th>Location</th>
-                <th>Visible to</th>
                 <SortHeader
                   label="Uses"
                   sortKey="uses"
@@ -181,6 +181,7 @@ export function SubagentsPanel({
               {rows.map((s) => (
                 <tr key={`${s.sourcePath}:${s.name}`} className="tv-skills__row">
                   <SkillNameCell skill={s} />
+                  <AgentsCell connectorIds={s.visibleTo} />
                   <td className="tv-ext__scope">
                     <OriginChip skill={s} />
                     {s.project ? (
@@ -192,7 +193,6 @@ export function SubagentsPanel({
                   </td>
                   <ModelCell model={s.model} />
                   <LocationCell skill={s} project={s.project} />
-                  <AgentsCell connectorIds={s.visibleTo} />
                   <UsesCell usage={s.usage} usageSignal={agent.usageSignal} naTitle={naTitle} />
                   <td className="tv-skills__num">
                     <LastUsed iso={s.usage?.lastUsedAt} />
