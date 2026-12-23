@@ -1,7 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { ProjectLinkRequest, ProjectLinkResponse } from '@claudescope/shared';
 import { PROJECT_MAP_PATH } from '../config.js';
-import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { getKnownMachines, requestRelink } from '../data/index.js';
 import { projectIdFromCwd } from '../data/project-id.js';
 import {
@@ -14,6 +13,7 @@ import {
   validLinkPath,
   type ProjectLink,
 } from '../data/project-links.js';
+import { isLocalProject } from '../data/projects.js';
 import { isMachineId, localMachine } from '../machine.js';
 import { BadRequestError } from '../params.js';
 import { contractHome } from '../util/paths.js';
@@ -36,16 +36,6 @@ function remoteProject(machineIdRaw: unknown, remoteCwdRaw: unknown): ProjectLin
   const link = getProjectLinks().find((l) => l.machineId === machineId && l.remoteCwd === remoteCwd);
   if (link === undefined) throw new BadRequestError('remoteCwd is not a project of that machine');
   return link;
-}
-
-async function isLocalProject(cwd: string): Promise<boolean> {
-  const rows = await queryRows(
-    await getConnection(),
-    `SELECT 1 FROM sessions
-     WHERE machine_id = ${sqlString(localMachine().id)} AND project_cwd = ${sqlString(cwd)}
-     LIMIT 1`,
-  );
-  return rows.length > 0;
 }
 
 function resultingProjectId(machineId: string, remoteCwd: string, fallbackCwd: string): ProjectLinkResponse {

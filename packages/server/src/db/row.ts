@@ -30,3 +30,16 @@ export function readRow(row: Record<string, unknown>, ctx: string): RowReader {
     bool: (col) => Boolean(req(col)),
   };
 }
+
+// DuckDB timestamps arrive as Date, as a value object or as text.
+export function toIso(value: unknown): string {
+  if (value instanceof Date) return value.toISOString();
+  if (value && typeof value === 'object' && 'toString' in value) {
+    const s = String(value);
+    const parsed = new Date(s.replace(' ', 'T') + (s.includes('Z') ? '' : 'Z'));
+    if (!Number.isNaN(parsed.getTime())) return parsed.toISOString();
+    return s;
+  }
+  if (typeof value === 'string') return value;
+  return '';
+}

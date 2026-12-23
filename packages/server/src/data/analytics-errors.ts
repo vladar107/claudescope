@@ -1,11 +1,10 @@
-import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { ErrorAnalyticsResponse, ErrorAnalyticsRow, AnalyticsScopeQuery } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { readRow } from '../db/row.js';
-import { scopeFilters } from '../data/analytics-scope.js';
-import { toolCallRowsSql } from '../data/analytics-metrics.js';
-import { errorAvailabilityNote, hasInterruptSignal, INTERRUPT_PREFIX } from '../data/agent-capabilities.js';
+import { scopeFilters } from './analytics-scope.js';
+import { toolCallRowsSql } from './analytics-metrics.js';
+import { errorAvailabilityNote, hasInterruptSignal, INTERRUPT_PREFIX } from './agent-capabilities.js';
 import type { RawQuery } from '../params.js';
 
 export interface ErrorScope {
@@ -66,26 +65,24 @@ export async function errorSignalsByAgent(
   });
 }
 
-export async function registerErrorsRoute(app: FastifyInstance): Promise<void> {
-  app.get<{ Querystring: RawQuery<AnalyticsScopeQuery> }>('/api/analytics/errors', async (req): Promise<ErrorAnalyticsResponse> => {
-    const conn = await getConnection();
-    const signals = await errorSignalsByAgent(conn, req.query);
+export async function analyticsErrors(query: RawQuery<AnalyticsScopeQuery>): Promise<ErrorAnalyticsResponse> {
+  const conn = await getConnection();
+  const signals = await errorSignalsByAgent(conn, query);
 
-    const rows: ErrorAnalyticsRow[] = signals.map((s) => {
-      const interrupted = hasInterruptSignal(s.connectorId);
-      const note = errorAvailabilityNote(s.connectorId);
-      return {
-        connectorId: s.connectorId,
-        sessions: s.sessions,
-        toolCalls: s.toolCalls,
-        toolErrors: s.toolErrors,
-        errorRate: s.toolErrors === null || s.toolCalls === 0 ? null : s.toolErrors / s.toolCalls,
-        interrupts: interrupted ? s.interrupts : null,
-        interruptsPerSession: interrupted && s.sessions > 0 ? s.interrupts / s.sessions : null,
-        ...(note ? { availabilityNote: note } : {}),
-      };
-    });
-
-    return { rows };
+  const rows: ErrorAnalyticsRow[] = signals.map((s) => {
+    const interrupted = hasInterruptSignal(s.connectorId);
+    const note = errorAvailabilityNote(s.connectorId);
+    return {
+      connectorId: s.connectorId,
+      sessions: s.sessions,
+      toolCalls: s.toolCalls,
+      toolErrors: s.toolErrors,
+      errorRate: s.toolErrors === null || s.toolCalls === 0 ? null : s.toolErrors / s.toolCalls,
+      interrupts: interrupted ? s.interrupts : null,
+      interruptsPerSession: interrupted && s.sessions > 0 ? s.interrupts / s.sessions : null,
+      ...(note ? { availabilityNote: note } : {}),
+    };
   });
+
+  return { rows };
 }
