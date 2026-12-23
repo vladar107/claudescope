@@ -193,7 +193,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   stores plaintext reasoning *summaries* next to its encrypted content, so
   their reasoning renders in full.
 - **Codex sessions have no stored title** — the session title falls back to the
-  first user message (see `first_user` in `data/index.ts`). Same for **pi**.
+  first user message (see `data/indexing/fallback-titles.ts`). Same for **pi**.
 - **Codex subagents & apply_patch** — subagent rollouts are separate files whose
   `session_meta` carries `thread_source: "subagent"` + the parent thread id; they
   re-key under their ROOT thread (`is_sidechain`) and nest via a canonical `Task`
