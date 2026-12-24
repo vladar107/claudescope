@@ -9,9 +9,29 @@ describe('error signatures', () => {
   it('picks the last error line of a log, not its header', () => {
     const body = ['Traceback (most recent call last):', '  File "/a/b.py", line 3, in <module>', "KeyError: 'name'"].join('\n');
     expect(errorLine(body)).toBe("KeyError: 'name'");
-    expect(errorLine('Traceback (most recent call last):')).toBe('Traceback (most recent call last):');
     expect(errorLine('\u001b[31merror\u001b[0m: build failed\nsee log')).toBe('error: build failed');
     expect(errorLine('   \n\n')).toBeNull();
+  });
+
+  it('finds no error line in plain output, a bare exit code or a contentless header', () => {
+    const bodies = [
+      'Exit code 1\n./src/History.sln\n./src/History.csproj',
+      '000',
+      'Exit code 1',
+      'Traceback (most recent call last):',
+      'FAIL',
+      'Exit code 1\n\u001b[31mFAIL\u001b[0m',
+    ];
+    expect(bodies.map(errorLine)).toEqual(bodies.map(() => null));
+  });
+
+  it.each([
+    'File does not exist.',
+    '(eval):1: no matches found: --include=*.go',
+    'connect ECONNREFUSED 127.0.0.1:80',
+    "Couldn't determine which page this action targets",
+  ])('counts "%s" as an error line, whatever follows it', (line) => {
+    expect(errorLine(`Exit code 1\n${line}\n000`)).toBe(line);
   });
 
   it('folds paths, ids, hashes and numbers but keeps different failures apart', () => {

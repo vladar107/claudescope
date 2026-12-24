@@ -31,7 +31,14 @@ interface Occurrence {
   ts: string | null;
   week: string | null;
   title: string | null;
+  tool: string;
   line: string;
+}
+
+// Parallel calls share one row in some formats, so the failed one is known only when all use one tool.
+function toolOf(callTools: string | null): string {
+  const names = new Set((callTools ?? '').split(',').filter(Boolean));
+  return [...names].sort().join(' or ') || 'unknown tool';
 }
 
 async function failedRows(ctx: InsightContext): Promise<Occurrence[]> {
@@ -40,8 +47,9 @@ async function failedRows(ctx: InsightContext): Promise<Occurrence[]> {
     ctx.conn,
     `${scopedCte(ctx)}
      SELECT e.session_id, e.uuid, ${isoSql('e.ts')} AS ts, ${weekSql(ctx, 'e.ts')} AS week,
-            sc.title, e.tool_error_text
+            sc.title, e.tool_error_text, p.tool_names AS call_tools
      FROM events e JOIN scoped sc ON e.session_id = sc.id
+     LEFT JOIN events p ON p.file_path = e.file_path AND p.uuid = e.parent_uuid
      WHERE e.tool_error_count > 0 AND ${toolCallRowsSql()}
        AND e.tool_error_text IS NOT NULL
        AND NOT starts_with(ltrim(e.tool_error_text), ${sqlString(INTERRUPT_PREFIX)})
@@ -60,6 +68,7 @@ async function failedRows(ctx: InsightContext): Promise<Occurrence[]> {
       ts: optStr(rd, 'ts'),
       week: optStr(rd, 'week'),
       title: optStr(rd, 'title'),
+      tool: toolOf(optStr(rd, 'call_tools')),
       line,
     });
   }
@@ -69,7 +78,7 @@ async function failedRows(ctx: InsightContext): Promise<Occurrence[]> {
 export function groupFailures(ctx: InsightContext, occurrences: Occurrence[]): InsightFinding[] {
   const groups = new Map<string, Occurrence[]>();
   for (const o of occurrences) {
-    const key = errorSignature(o.line);
+    const key = `${o.tool}\u0000${errorSignature(o.line)}`;
     const list = groups.get(key);
     if (list) list.push(o);
     else groups.set(key, [o]);
@@ -93,12 +102,13 @@ export function groupFailures(ctx: InsightContext, occurrences: Occurrence[]): I
       });
       if (evidence.length >= EVIDENCE_CAP) break;
     }
+    const { tool } = list[0]!;
     const line = displayLine(list[0]!.line);
     findings.push({
       detector: 'repeated-tool-error',
       severity: severityOf(sessions.size, 5, 10),
-      title: `Fails in ${plural(sessions.size, 'session')}: ${line}`,
-      detail: `The same tool failure ${plural(list.length, 'time')} across ${plural(sessions.size, 'session')}, after normalizing paths, ids and numbers.`,
+      title: `${tool} fails in ${plural(sessions.size, 'session')}: ${line}`,
+      detail: `The same ${tool} failure ${plural(list.length, 'time')} across ${plural(sessions.size, 'session')}, after normalizing paths, ids and numbers.`,
       suggestion:
         'Add a rule to the instructions that avoids the call that fails, or a pre-tool hook that blocks it with the right alternative.',
       occurrences: list.length,
