@@ -11,11 +11,13 @@ import { bashSession } from './connector-fixtures/freehand.js';
 const projectsDir = process.env.CLAUDE_PROJECTS_DIR!;
 const CWD = '/tmp/insightsproj';
 const RANGE = 'from=2026-01-01&to=2026-01-31&timeZone=UTC';
+const GROUPING_RANGE = 'from=2026-03-01&to=2026-03-31&timeZone=UTC';
 
 interface Failure {
   text: string;
   forkedFrom?: string;
   tool?: string;
+  alongside?: string;
   meanwhile?: string;
   thenInterrupt?: boolean;
 }
@@ -43,7 +45,10 @@ function writeSession(id: string, day: string, failures: Failure[], calls: Call[
           id: `msg-${id}-${i}`,
           role: 'assistant',
           model: 'claude-sonnet-4-5',
-          content: [{ type: 'tool_use', id: `${id}-t${i}`, name: f.tool ?? 'Bash', input: { command: 'run' } }],
+          content: [
+            { type: 'tool_use', id: `${id}-t${i}`, name: f.tool ?? 'Bash', input: { command: 'run' } },
+            ...(f.alongside ? [{ type: 'tool_use', id: `${id}-p${i}`, name: f.alongside, input: {} }] : []),
+          ],
           usage: { input_tokens: 10, output_tokens: 5 },
         },
       },
@@ -72,7 +77,13 @@ function writeSession(id: string, day: string, failures: Failure[], calls: Call[
         uuid: `${id}-r${i}`,
         parentUuid: `${id}-a${i}`,
         timestamp: ts(4 * i + 3),
-        message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: `${id}-t${i}`, is_error: true, content: f.text }] },
+        message: {
+          role: 'user',
+          content: [
+            ...(f.alongside ? [{ type: 'tool_result', tool_use_id: `${id}-p${i}`, content: 'ok' }] : []),
+            { type: 'tool_result', tool_use_id: `${id}-t${i}`, is_error: true, content: f.text },
+          ],
+        },
       },
     );
     if (f.thenInterrupt) {
@@ -169,6 +180,18 @@ beforeAll(async () => {
     ['mcp__plugin_pl_bundled__search', { q: 'x' }],
   ];
   for (let n = 0; n < 7; n++) writeSession(`ins-quiet-${n}`, '2026-01-27', [], n === 0 ? calls : []);
+  const missing = 'File does not exist.';
+  for (const n of [1, 2, 3]) {
+    writeSession(`ins-group-${n}`, `2026-03-0${n + 1}`, [
+      { text: missing, tool: 'Read' },
+      { text: missing, tool: 'Bash', alongside: n === 1 ? 'Bash' : undefined },
+      { text: `connect ECONNREFUSED 127.0.0.1:${n}`, tool: 'Bash', alongside: 'Read' },
+      { text: 'Exit code 1\n./src/History.sln' },
+      { text: 'Exit code 1\n000' },
+      { text: 'Exit code 1' },
+      { text: 'Exit code 1\nFAIL' },
+    ]);
+  }
   writeExtensions();
   writeFileSync(
     join(projectsDir, '..', '..', '.claude.json'),
@@ -227,6 +250,28 @@ describe('/api/analytics/insights', () => {
     expect(errors[0]!.occurrences).toBe(3);
     expect(errors[0]!.evidence.map((e) => e.sessionId)).toEqual(['ins-3', 'ins-2', 'ins-1']);
     expect(errors[0]!.targets.map((t) => t.kind)).toEqual(['instructions', 'instructions', 'hooks', 'hooks']);
+  });
+
+  it('keeps failures of different tools apart and forms none from output that names no error', async () => {
+    const res = await insights(`agent=claude-code&${GROUPING_RANGE}`);
+    const errors = res.findings.filter((f) => f.detector === 'repeated-tool-error');
+    const group = (tool: string, line: string) =>
+      errors.filter((f) => f.title.startsWith(`${tool} `) && f.title.includes(line)).map((f) => [f.occurrences, f.sessions]);
+    expect(errors).toHaveLength(3);
+    expect(group('Read', 'File does not exist.')).toEqual([[3, 3]]);
+    expect(group('Bash', 'File does not exist.')).toEqual([[3, 3]]);
+    expect(group('Bash or Read', 'ECONNREFUSED')).toEqual([[3, 3]]);
+  });
+
+  it('gives evidence that opens the turn that made the failed call', async () => {
+    const res = await insights(`agent=claude-code&${GROUPING_RANGE}`);
+    const finding = res.findings.find((f) => f.detector === 'repeated-tool-error' && f.title.includes('ECONNREFUSED'))!;
+    expect(finding.evidence).toHaveLength(3);
+    for (const { sessionId, uuid } of finding.evidence) {
+      const detail = await app!.inject({ method: 'GET', url: `/api/sessions/${sessionId}?around=${uuid}&radius=0` });
+      const { window, thread } = detail.json() as { window: { anchorFound: boolean }; thread: { uuid: string }[] };
+      expect([window.anchorFound, thread.map((t) => t.uuid)]).toEqual([true, [`${sessionId}-a2`]]);
+    }
   });
 
   it('counts refusals once, under the refused call\'s own tool', async () => {
