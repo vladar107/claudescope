@@ -360,11 +360,16 @@ export function SubagentBlock({
 }) {
   const anchor = subagentAnchor(run.agentId);
   const hashTarget = useHashTarget();
-  const { subagentIds } = useContext(SessionSearchContext);
+  const { subagentIds, hashRunIds } = useContext(SessionSearchContext);
   const depth = useContext(NestDepthContext);
   const forceOpen = subagentIds.has(run.agentId);
-  const [open, setOpen] = useState(false);
+  const holdsHashTurn = hashRunIds.has(run.agentId);
+  const [open, setOpen] = useState(holdsHashTurn);
   const ref = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (holdsHashTurn) setOpen(true);
+  }, [holdsHashTurn]);
 
   useEffect(() => {
     if (hashTarget !== anchor) return;

@@ -54,7 +54,14 @@ export interface ThreadItem {
   usage?: MessageUsage;
   isSidechain: boolean;
   blocks: ThreadBlock[];
+  /** Messages holding this turn's tool results; search and insights link to them. */
+  resultUuids?: string[];
   compaction?: CompactionInfo;
+}
+
+export function findTurnIndex(thread: readonly ThreadItem[], uuid: string): number {
+  const own = thread.findIndex((t) => t.uuid === uuid);
+  return own >= 0 ? own : thread.findIndex((t) => t.resultUuids?.includes(uuid));
 }
 
 export interface SubagentRun {

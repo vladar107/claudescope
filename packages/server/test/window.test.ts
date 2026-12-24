@@ -44,6 +44,14 @@ describe('resolveWindow', () => {
     });
   });
 
+  it('resolves a merged tool-result uuid to its calling turn, unless the uuid is a turn of its own', () => {
+    const merged = thread.map((t) => (t.uuid === 'm2' ? { ...t, resultUuids: ['r1', 'm4'] } : t));
+    expect(resolveWindow(merged, [], { around: 'r1', radius: 0 })).toEqual({
+      offset: 2, limit: 1, total: 6, anchorFound: true,
+    });
+    expect(resolveWindow(merged, [], { around: 'm4', radius: 0 }).offset).toBe(4);
+  });
+
   it('falls back to the thread start with anchorFound=false for an unknown uuid', () => {
     expect(resolveWindow(thread, [], { around: 'nope', radius: 1 })).toEqual({
       offset: 0, limit: 3, total: 6, anchorFound: false,

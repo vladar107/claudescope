@@ -107,6 +107,12 @@ function writeFixtures(): void {
       { ...asst('c1-a1', 'c1-u1', '2026-04-01T10:00:15.000Z', [
         { type: 'text', text: 'grandchild kaleidoscope report' },
       ]), ...inRun('c1') },
+      { ...asst('c1-a2', 'c1-a1', '2026-04-01T10:00:16.000Z', [
+        { type: 'tool_use', id: 'toolu_fail', name: 'Bash', input: { command: 'run' } },
+      ]), ...inRun('c1') },
+      { ...user('c1-r2', 'c1-a2', '2026-04-01T10:00:17.000Z', [
+        { type: 'tool_result', tool_use_id: 'toolu_fail', is_error: true, content: 'boom' },
+      ]), ...inRun('c1') },
     ],
   );
 
@@ -214,6 +220,13 @@ describe('nested Claude Code subagents', () => {
 
   it('anchors a window on a depth-2 turn at the main-thread spawn of its chain', async () => {
     const detail = (await get(`/api/sessions/${SESSION}?around=c1-a1&radius=0`)).json();
+    expect(detail.window.anchorFound).toBe(true);
+    expect(detail.thread.map((t: { uuid: string }) => t.uuid)).toEqual(['m-a1']);
+    expect(detail.subagents.map((r: Run) => r.agentId).sort()).toEqual(['c1', 'c2', 'p1']);
+  });
+
+  it.each(['m-u2', 'c1-r2'])('anchors a window on the merged tool-result message %s', async (uuid) => {
+    const detail = (await get(`/api/sessions/${SESSION}?around=${uuid}&radius=0`)).json();
     expect(detail.window.anchorFound).toBe(true);
     expect(detail.thread.map((t: { uuid: string }) => t.uuid)).toEqual(['m-a1']);
     expect(detail.subagents.map((r: Run) => r.agentId).sort()).toEqual(['c1', 'c2', 'p1']);
