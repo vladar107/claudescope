@@ -22,7 +22,7 @@ import {
   useHashTarget,
 } from './ThreadView.js';
 import { useProgressiveMount } from './useProgressiveMount.js';
-import { useScrollRestore } from './useScrollRestore.js';
+import { holdAnchor, useScrollRestore } from './useScrollRestore.js';
 import { holdBottom, isNearBottom, useLiveSession } from './useLiveSession.js';
 import { ChangesetPanel } from './ChangesetPanel.js';
 import { buildChangeset } from './changeset.js';
@@ -38,6 +38,7 @@ import {
 } from './search.js';
 import { SessionFinder } from './SessionFinder.js';
 import { highlightMatchInBlock, clearHighlights } from './finderDom.js';
+import { resolveHash, type HashAnchor } from './hashAnchor.js';
 import './session.css';
 
 export function SessionPage() {
@@ -191,40 +192,55 @@ function SessionView({
   }, [items, subagents, subagentsByToolUseId, runById]);
 
   const hashTarget = useHashTarget();
+  const hashAnchor = useMemo(() => resolveHash(hashTarget, thread, subagents), [hashTarget, thread, subagents]);
+  const hashIsRun = hashTarget.startsWith('subagent-');
+  const mountHashAnchor = useCallback(
+    ({ elementId, runId }: HashAnchor) => {
+      const turn = runId === undefined ? elementId : spawnTurnBySubagentId.get(runId);
+      if (turn) ensureMounted(turn);
+    },
+    [spawnTurnBySubagentId, ensureMounted],
+  );
   useEffect(() => {
-    if (!hashTarget || allMounted) return;
-    if (document.getElementById(hashTarget)) return;
-    const agentId = hashTarget.startsWith('subagent-')
-      ? hashTarget.slice('subagent-'.length)
-      : undefined;
-    const target = agentId ? spawnTurnBySubagentId.get(agentId) : hashTarget;
-    if (target) ensureMounted(target);
-  }, [hashTarget, allMounted, mounted, spawnTurnBySubagentId, ensureMounted]);
+    if (!hashAnchor || allMounted) return;
+    if (!document.getElementById(hashAnchor.elementId)) mountHashAnchor(hashAnchor);
+  }, [hashAnchor, allMounted, mounted, mountHashAnchor]);
 
   const hashScrolledForId = useRef<string | null>(null);
   useEffect(() => {
     if (hashScrolledForId.current === meta.id) return;
-    const hash = window.location.hash.slice(1);
-    if (!hash) {
+    if (!hashAnchor) {
       hashScrolledForId.current = meta.id;
       return;
     }
-    const el = document.getElementById(hash);
+    const el = document.getElementById(hashAnchor.elementId);
     if (!el) {
       if (allMounted) {
         hashScrolledForId.current = meta.id;
         return;
       }
-      const agentId = hash.startsWith('subagent-') ? hash.slice('subagent-'.length) : undefined;
-      const target = agentId ? spawnTurnBySubagentId.get(agentId) : hash;
-      if (target) ensureMounted(target);
+      mountHashAnchor(hashAnchor);
       return;
     }
     hashScrolledForId.current = meta.id;
-    el.scrollIntoView({ block: 'center' });
+    const scroller = el.closest('main.tv-main');
+    if (hashIsRun || !(scroller instanceof HTMLElement)) {
+      el.scrollIntoView({ block: 'center' });
+    } else {
+      // An off-screen turn keeps its placeholder height, so a turn nested in it has no usable position.
+      for (
+        let outer = el.parentElement?.closest<HTMLElement>('article.tv-turn');
+        outer;
+        outer = outer.parentElement?.closest<HTMLElement>('article.tv-turn')
+      ) {
+        outer.style.contentVisibility = 'visible';
+      }
+      const centered = () => Math.max(24, (scroller.clientHeight - el.getBoundingClientRect().height) / 2);
+      holdAnchor(scroller, el, centered, () => false);
+    }
     el.classList.add('is-targeted');
     window.setTimeout(() => el.classList.remove('is-targeted'), 2400);
-  }, [meta.id, mounted, allMounted, spawnTurnBySubagentId, ensureMounted]);
+  }, [meta.id, mounted, allMounted, hashAnchor, hashIsRun, mountHashAnchor]);
 
   const changes = useMemo(() => buildChangeset(thread, subagents), [thread, subagents]);
   const [tab, setTab] = useState<'conversation' | 'changes'>(() =>
@@ -263,19 +279,19 @@ function SessionView({
   useEffect(() => setActiveIndex(0), [matches]);
 
   const activeMatch = count > 0 ? matches[Math.min(activeIndex, count - 1)] : undefined;
-  const hashRunId = hashTarget.startsWith('subagent-')
-    ? hashTarget.slice('subagent-'.length)
-    : undefined;
+  const hashRunId = hashAnchor?.runId;
   const reveal = useMemo(() => {
     const base = revealForMatch(activeMatch);
     const subagentIds = new Set(base.subagentIds);
-    const targets = [...base.subagentIds, ...(hashRunId ? [hashRunId] : [])];
+    const targets = [...base.subagentIds, ...(hashRunId && hashIsRun ? [hashRunId] : [])];
     for (const id of targets) {
       const run = runById.get(id);
       if (run) for (const ancestor of ancestorRunIds(run, runById)) subagentIds.add(ancestor);
     }
-    return { blockIds: base.blockIds, subagentIds };
-  }, [activeMatch, hashRunId, runById]);
+    const hashRun = hashRunId && !hashIsRun ? runById.get(hashRunId) : undefined;
+    const hashRunIds = new Set(hashRun ? [hashRun.agentId, ...ancestorRunIds(hashRun, runById)] : []);
+    return { blockIds: base.blockIds, subagentIds, hashRunIds };
+  }, [activeMatch, hashIsRun, hashRunId, runById]);
 
   // Scrolling on every mount would pull the reader back to the active match.
   const highlighted = useRef<{ match: FinderMatch; query: string } | null>(null);

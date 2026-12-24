@@ -5,7 +5,7 @@ import type {
   ThreadBlock,
   ThreadItem,
 } from '@claudescope/shared';
-import { truncateText } from '@claudescope/shared';
+import { findTurnIndex, truncateText } from '@claudescope/shared';
 
 export interface WindowParams {
   offset?: number;
@@ -28,10 +28,11 @@ export function resolveWindow(
 
   if (params.around !== undefined) {
     const radius = params.radius !== undefined && params.radius >= 0 ? params.radius : DEFAULT_RADIUS;
-    let idx = thread.findIndex((t) => t.uuid === params.around);
+    const { around } = params;
+    let idx = findTurnIndex(thread, around);
     let anchorFound = idx >= 0;
     if (!anchorFound) {
-      let run = subagents.find((r) => r.thread.some((t) => t.uuid === params.around));
+      let run = subagents.find((r) => findTurnIndex(r.thread, around) >= 0);
       for (let hop = 0; run?.spawnUuid !== undefined && hop < MAX_PARENT_HOPS; hop++) {
         const spawnUuid = run.spawnUuid;
         idx = thread.findIndex((t) => t.uuid === spawnUuid);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { RawEvent, SubagentRun, ThreadItem } from '@claudescope/shared';
+import { findTurnIndex } from '@claudescope/shared';
 import { assembleThread, buildSubagentRuns } from '../src/data/sessions/parser.js';
 import type { SubagentSource } from '../src/data/sessions/loader.js';
 
@@ -93,6 +94,24 @@ describe('assembleThread', () => {
       isError: false,
       content: [{ type: 'text', text: 'file.txt' }],
     });
+  });
+
+  it('records the uuid of every merged result message on the turn that made the call', () => {
+    const thread = assembleThread([
+      assistant('a1', [
+        { type: 'tool_use', id: 't1', name: 'Bash', input: {} },
+        { type: 'tool_use', id: 't2', name: 'Read', input: {} },
+      ]),
+      assistant('a2', [{ type: 'tool_use', id: 't3', name: 'Bash', input: {} }]),
+      user('r2', [{ type: 'tool_result', tool_use_id: 't2', is_error: true, content: 'boom' }]),
+      user('r1', [{ type: 'tool_result', tool_use_id: 't1', content: 'ok' }]),
+      user('u1', [
+        { type: 'tool_result', tool_use_id: 't3', content: 'ok' },
+        { type: 'text', text: 'and now this' },
+      ]),
+    ]);
+    const turnOf = (uuid: string) => thread[findTurnIndex(thread, uuid)]?.uuid;
+    expect(['r1', 'r2', 'u1', 'nope'].map(turnOf)).toEqual(['a1', 'a1', 'u1', undefined]);
   });
 
   it('normalizes a block-array tool_result and preserves is_error', () => {

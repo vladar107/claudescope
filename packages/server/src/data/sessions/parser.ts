@@ -97,6 +97,7 @@ export function assembleThread(events: RawEvent[], opts: AssembleOptions = {}): 
     string,
     { isError: boolean; content: ContentBlock[] }
   >();
+  const resultUuidsByToolUseId = new Map<string, string[]>();
   for (const event of convo) {
     const content = messageContent(event);
     if (!Array.isArray(content)) continue;
@@ -106,6 +107,9 @@ export function assembleThread(events: RawEvent[], opts: AssembleOptions = {}): 
           isError: block.is_error ?? false,
           content: normalizeResultContent(block.content),
         });
+        const uuids = resultUuidsByToolUseId.get(block.tool_use_id);
+        if (uuids) uuids.push(event.uuid);
+        else resultUuidsByToolUseId.set(block.tool_use_id, [event.uuid]);
       }
     }
   }
@@ -139,6 +143,10 @@ export function assembleThread(events: RawEvent[], opts: AssembleOptions = {}): 
       isSidechain: event.isSidechain ?? false,
       blocks,
     };
+    const resultUuids = new Set(
+      blocks.flatMap((b) => (b.kind === 'tool' ? (resultUuidsByToolUseId.get(b.id) ?? []) : [])),
+    );
+    if (resultUuids.size > 0) item.resultUuids = [...resultUuids];
     if (event.type === 'assistant') {
       if (event.message.model !== undefined) item.model = event.message.model;
       if (event.message.usage !== undefined) item.usage = event.message.usage;
