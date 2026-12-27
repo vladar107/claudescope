@@ -167,6 +167,22 @@ describe('readSkillsDir — frontmatter and entry shapes', () => {
     expect(only!.plugin).toEqual({ name: 'myplug', marketplace: 'mkt' });
   });
 
+  it('reads frontmatter from the first 16 KB alone, however many links lead to one large file', () => {
+    const root = caseDir('large');
+    const store = join(root, 'skills');
+    const head = (pad: number) => `---\nname: read\ndescription: Read\npad: ${'x'.repeat(pad)}\n---\n`;
+    const late = writeSkill(root, 'late', head(16 * 1024).padEnd(1024 * 1024, '\n'));
+    mkdirSync(store);
+    for (let i = 0; i < 300; i++) symlinkSync(late, join(store, `link${i}`), 'dir');
+    const links = readSkillsDir({ dir: store, origin: 'project' });
+    expect(links).toHaveLength(300);
+    expect(links.filter((e) => e.name !== e.dirName || e.description !== undefined)).toEqual([]);
+
+    const big = join(root, 'big');
+    writeSkill(big, 'dir-name', head(15 * 1024).padEnd(3 * 1024 * 1024, 'é'));
+    expect(readSkillsDir({ dir: big, origin: 'project' })).toMatchObject([{ name: 'read', dirName: 'dir-name', description: 'Read' }]);
+  });
+
   it('returns [] for an absent dir', () => {
     expect(readSkillsDir({ dir: join(work, 'nope', 'skills'), origin: 'user' })).toEqual([]);
   });

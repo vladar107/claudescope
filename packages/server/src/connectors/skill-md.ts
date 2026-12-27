@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
+import { readdirSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { SkillOrigin, SkillPlugin } from '@claudescope/shared';
-import { isReadableRepoConfig } from './extensions/config-files.js';
+import { isReadableRepoConfig, readHead } from './extensions/config-files.js';
 import type { SkillEntry } from './types.js';
 
 export const SKILL_FILE = 'SKILL.md';
@@ -78,7 +78,7 @@ function entryFor(
   spec: SkillDirSpec,
 ): SkillEntry | null {
   try {
-    const fm = parseSkillFrontmatter(readFileSync(file, 'utf8'));
+    const fm = parseSkillFrontmatter(readHead(file));
     return {
       name: `${spec.namePrefix ?? ''}${fm.name ?? fallbackName}`,
       dirName: fallbackName,

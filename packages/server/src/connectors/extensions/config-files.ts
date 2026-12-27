@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, readFileSync, readSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { parse as parseToml } from 'smol-toml';
 
@@ -54,6 +54,19 @@ export function isReadableRepoConfig(path: string): boolean {
     return st.isFile() && st.size <= MAX_REPO_CONFIG_BYTES;
   } catch {
     return false;
+  }
+}
+
+const HEAD_BYTES = 16 * 1024;
+
+// Enough for frontmatter. A repository can link hundreds of names to one large file, so its whole text is never read.
+export function readHead(path: string): string {
+  const fd = openSync(path, 'r');
+  try {
+    const head = Buffer.alloc(HEAD_BYTES);
+    return head.toString('utf8', 0, readSync(fd, head, 0, HEAD_BYTES, 0));
+  } finally {
+    closeSync(fd);
   }
 }
 

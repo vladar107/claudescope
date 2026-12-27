@@ -169,7 +169,7 @@ const PROJECT_MCP_CONTENT: Record<string, (ctx: Ctx, tag: string) => string | ob
   '.agents/mcp_config.json': (ctx, tag) => ({ mcpServers: antigravityServers(ctx, tag) }),
   '.codex/config.toml': (ctx, tag) => `${tomlServers(ctx, tag)}${tomlHooksAndPlugins(ctx, tag)}`,
   '.grok/config.toml': (ctx, tag) =>
-    `${tomlServers(ctx, tag)}\n[plugins]\nenabled = ["pl", "https://u:${ctx.secret(`${tag}pluginname`)}@git.test/p"]\n`,
+    `${tomlServers(ctx, tag)}\n[plugins]\nenabled = ["gone", "https://u:${ctx.secret(`${tag}pluginname`)}@git.test/p"]\ndisabled = ["pl"]\n`,
   'opencode.json': opencodeConfig,
   'opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify(opencodeConfig(ctx, tag))}`,
   '.opencode/opencode.json': (ctx, tag) => ({
@@ -370,7 +370,21 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
     env: (r) => ({ GROK_SESSIONS_DIR: join(r, 'grok', 'sessions') }),
     build: (ctx) => {
       const home = join(ctx.root, 'grok');
-      ctx.file(join(home, 'config.toml'), tomlServers(ctx, 'gk'));
+      const extra = join(ctx.root, 'grok-extra', 'configured');
+      ctx.file(join(home, 'config.toml'), `${tomlServers(ctx, 'gk')}\n[plugins]\npaths = [${JSON.stringify(extra)}]\n`);
+      bundle(ctx, extra, 'gkpath');
+      const installed = join(home, 'installed-plugins', 'repo-1');
+      ctx.file(join(home, 'installed-plugins', 'registry.json'), {
+        version: 1,
+        repos: {
+          'repo-1': {
+            path: installed,
+            source: `https://u:${ctx.secret('gkregsource')}@git.test/p`,
+            plugins: { installed: { version: '1.0.0', subdir: 'plugins/installed', token: ctx.secret('gkregtoken') } },
+          },
+        },
+      });
+      bundle(ctx, join(installed, 'plugins', 'installed'), 'gkinst');
       ctx.file(join(home, 'hooks', 'h.json'), { hooks: claudeHooks(ctx, 'gk') });
       const fromClaude = Object.entries(jsonServers(ctx, 'gkcc')).map(([name, server]) => [`claude-${name}`, server]);
       ctx.file(join(ctx.root, '.claude.json'), {
@@ -574,6 +588,7 @@ function buildFixture(): Ctx {
     ctx.file(join(work, 'repo', rel), projectFileContent(ctx, rel, `kind${i}`));
   });
   bundle(ctx, join(work, 'repo', '.grok/plugins/kept'), 'gkept');
+  bundle(ctx, join(work, 'repo', '.claude/plugins/also-kept'), 'gclaude');
   antigravityPlugin(ctx, join(work, 'repo', '.agents/plugins/kept'), 'akept');
   antigravityPlugin(ctx, join(work, 'repo', 'tools/registered'), 'areg');
   ctx.file(join(work, 'repo', '.agents/plugins.json'), {
@@ -634,6 +649,12 @@ describe('extensions never leak secrets', () => {
     expect(grokUser.map((s) => s.name)).toEqual(['claude-remote', 'claude-stdio', 'claude-webhook']);
     const grokCursor = agent(res, 'grok').mcpServers!.filter((s) => s.sourcePath === join(work, '.cursor', 'mcp.json'));
     expect(grokCursor.map((s) => s.name)).toEqual(['cursor-remote', 'cursor-stdio', 'cursor-webhook']);
+    for (const name of ['installed', 'configured', 'also-kept']) {
+      const grok = agent(res, 'grok');
+      expect(grok.plugins!.some((p) => p.name === name), `grok plugin ${name}`).toBe(true);
+      expect(grok.mcpServers!.some((s) => s.plugin?.name === name), `grok ${name} server`).toBe(true);
+      expect(grok.hooks!.some((h) => h.plugin?.name === name), `grok ${name} hook`).toBe(true);
+    }
     const antigravity = agent(res, 'antigravity');
     for (const kind of ['mcpServers', 'hooks'] as const) {
       expect(antigravity[kind]!.some((e) => e.plugin?.name === 'regplugin'), `registered plugin ${kind}`).toBe(true);

@@ -1,7 +1,7 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, statSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import type { SkillOrigin, SkillPlugin } from '@claudescope/shared';
-import { isReadableRepoConfig } from './extensions/config-files.js';
+import { isReadableRepoConfig, readHead } from './extensions/config-files.js';
 import { isoMtime, parseFrontmatterFields, resolveReal } from './skill-md.js';
 import type { SubagentEntry } from './types.js';
 
@@ -33,7 +33,7 @@ function entryFor(file: string, id: string, segments: string[], spec: Omit<Agent
   let fm: AgentFrontmatter;
   let updatedAt: string;
   try {
-    fm = parseAgentFrontmatter(readFileSync(file, 'utf8'));
+    fm = parseAgentFrontmatter(readHead(file));
     updatedAt = isoMtime(file);
   } catch {
     return null;

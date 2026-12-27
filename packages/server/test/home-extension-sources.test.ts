@@ -1,10 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { connectors } from '../src/connectors/registry.js';
-import type { AgentConnector, HookEntry, McpServerEntry } from '../src/connectors/types.js';
+import type { AgentConnector, HookEntry, McpServerEntry, PluginEntry } from '../src/connectors/types.js';
 import { connectorsWithoutMcpInvocationSignal } from '../src/data/agents/capabilities.js';
 import { collectExtensions } from '../src/data/extensions/config.js';
 import { SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
@@ -337,13 +339,335 @@ describe('Grok plugin switches', () => {
     manifests.forEach((_, first) => {
       manifests.slice(first).forEach((m, i) => write(join(root(first), m), { name: i === 0 ? `first-${first}` : 'later' }));
     });
-    mkdirSync(root(4));
+    mkdirSync(join(root(4), 'skills'), { recursive: true });
     const enabledBy = (list: string[]): string[] => {
       write(join(home, '.grok', 'config.toml'), `[plugins]\nenabled = ${JSON.stringify(list)}\n`);
       return connector('grok').plugins!().filter((p) => p.enabled !== false).map((p) => basename(p.sourcePath)).sort();
     };
     expect(enabledBy(['later', 'p0', 'p1', 'p2', 'p3'])).toEqual([]);
     expect(enabledBy(['first-0', 'first-1', 'first-2', 'first-3', 'p4'])).toEqual(['p0', 'p1', 'p2', 'p3', 'p4']);
+    expect(names(connector('grok').plugins!())).toEqual(['first-0', 'first-1', 'first-2', 'first-3', 'p4']);
+  });
+});
+
+const grokConfigIn = (dir: string, lists: Record<string, string[]>): void => {
+  const toml = Object.entries(lists).map(([key, list]) => `${key} = ${JSON.stringify(list)}\n`);
+  write(join(dir, '.grok', 'config.toml'), `[plugins]\n${toml.join('')}`);
+};
+
+const grokPluginId = (scope: string, root: string, name: string): string =>
+  `${scope}/${createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 8)}/${name}`;
+
+// A server and a hook, and a manifest only when it is given.
+function grokPlugin(root: string, manifest?: object): void {
+  if (manifest) write(join(root, 'plugin.json'), manifest);
+  write(join(root, '.mcp.json'), { mcpServers: { srv: { command: 'npx' } } });
+  write(join(root, 'hooks', 'hooks.json'), { hooks: { Stop: [{ hooks: [{ type: 'command', command: './stop.sh' }] }] } });
+}
+
+type GrokRow = [name: string, root: string, on: boolean];
+
+// Every plugin here brings one server and one hook, which must carry its name and its state.
+function grokRows(plugins: PluginEntry[], servers: McpServerEntry[], hooks: HookEntry[]): GrokRow[] {
+  const states = (list: { plugin?: { name: string }; enabled?: boolean }[]) =>
+    list.map((e) => [e.plugin?.name, e.enabled !== false]);
+  expect(states(servers)).toEqual(plugins.map((p) => [p.name, p.enabled !== false]));
+  expect(states(hooks)).toEqual(states(servers));
+  return plugins.map((p) => [p.name, p.sourcePath, p.enabled !== false]);
+}
+
+describe('Grok plugins of the home directory', () => {
+  const grokDir = () => join(home, '.grok');
+  const installed = (...rel: string[]) => join(grokDir(), 'installed-plugins', ...rel);
+  const rows = (): GrokRow[] => {
+    const grok = connector('grok');
+    return grokRows(grok.plugins!(), grok.mcpServers!(), grok.hooks!());
+  };
+  const registry = (repos: object): void => write(installed('registry.json'), { version: 1, repos });
+
+  it('are the installed ones that the registry names, off until a list enables them', () => {
+    const second = installed('b', 'plugins', 'second');
+    grokPlugin(installed('a'), { name: 'first' });
+    grokPlugin(second, { name: 'second' });
+    grokPlugin(installed('b', 'plugins', 'third'), { name: 'third' });
+    grokPlugin(installed('b', 'plugins', 'unnamed'), { name: 'unnamed' });
+    grokPlugin(installed('stray'), { name: 'stray' });
+    registry({
+      b: { path: installed('b'), plugins: { second: { subdir: 'plugins/second' }, third: { subdir: 'plugins/third' } } },
+      a: { path: installed('a'), plugins: { first: { version: '1.0.0' } } },
+      relative: { path: 'stray', plugins: { stray: {} } },
+      broken: null,
+    });
+    const listed = (on: string[]): GrokRow[] => [
+      ['first', installed('a'), on.includes('first')],
+      ['second', second, on.includes('second')],
+      ['third', installed('b', 'plugins', 'third'), on.includes('third')],
+    ];
+    expect(rows()).toEqual(listed([]));
+    grokConfigIn(home, {
+      enabled: ['first', grokPluginId('user', second, 'second'), 'third'],
+      disabled: [grokPluginId('user', installed('b', 'plugins', 'third'), 'third')],
+    });
+    expect(rows()).toEqual(listed(['first', 'second']));
+  });
+
+  it.each(['{ bad', '[]', '{"repos":[7,null]}', '{"repos":{"a":{"path":7,"plugins":[]}}}'])('survive the registry %s', (content) => {
+    grokPlugin(join(grokDir(), 'plugins', 'own'));
+    write(installed('registry.json'), content);
+    expect(names(connector('grok').plugins!())).toEqual(['own']);
+  });
+
+  it.each<[string, () => string, () => string, boolean | undefined]>([
+    ['~/', () => '~/code/kit', () => join(home, 'code', 'kit'), true],
+    ['$HOME/', () => '$HOME/code/kit', () => join(home, 'code', 'kit'), true],
+    ['${HOME}/', () => '${HOME}/code/kit', () => join(home, 'code', 'kit'), true],
+    ['an absolute path in the home directory', () => join(home, 'code', 'kit'), () => join(home, 'code', 'kit'), true],
+    ['a link from elsewhere into the home directory', () => join(work, 'alias'), () => join(work, 'alias'), true],
+    ['an absolute path outside', () => join(work, 'outside', 'kit'), () => join(work, 'outside', 'kit'), false],
+    ['a link that leads outside', () => '~/leaves', () => join(home, 'leaves'), false],
+    ['a path relative to the home or to ~/.grok', () => 'code/kit', () => '', undefined],
+    ['another variable', () => '$CLAUDE_PROJECTS_DIR/kit', () => '', undefined],
+    ['a variable that only starts with HOME', () => '$HOMES/code/kit', () => '', undefined],
+  ])('from [plugins].paths, given as %s', (_case, path, root, on) => {
+    for (const dir of [join(home, 'code'), join(grokDir(), 'code'), join(home, '.claude', 'projects'), join(work, 'outside')]) {
+      grokPlugin(join(dir, 'kit'));
+    }
+    symlinkSync(join(work, 'outside', 'kit'), join(home, 'leaves'), 'dir');
+    symlinkSync(join(home, 'code', 'kit'), join(work, 'alias'), 'dir');
+    grokConfigIn(home, { paths: [path()] });
+    const name = basename(root());
+    expect(rows()).toEqual(on === undefined ? [] : [[name, root(), on]]);
+    if (on !== false) return;
+    grokConfigIn(home, { paths: [path()], enabled: [name] });
+    expect(rows(), 'no list turns it on').toEqual([[name, root(), false]]);
+  });
+
+  it('from [plugins].paths are on when the home directory itself is reached through a link', () => {
+    grokPlugin(join(home, 'code', 'kit'));
+    symlinkSync(home, join(work, 'home-link'), 'dir');
+    for (const name of HOME_ENV) process.env[name] = join(work, 'home-link');
+    grokConfigIn(home, { paths: ['~/code/kit', join(home, 'code', 'kit')] });
+    expect(rows()).toEqual([['kit', join(work, 'home-link', 'code', 'kit'), true]]);
+  });
+
+  it('are only directories that hold something Grok loads, wherever they are', () => {
+    const contents = ['skills/s/SKILL.md', 'commands/c.md', 'agents/a.md', 'hooks/hooks.json', '.mcp.json', '.lsp.json'];
+    const nothing = ['README.md', 'hooks/other.json', 'mcp.json', '.codex-plugin/plugin.json', 'SKILL.md'];
+    const places = [join(grokDir(), 'plugins'), installed('repo'), join(home, 'code'), join(repo, '.grok', 'plugins'), join(repo, '.claude', 'plugins')];
+    places.forEach((place, p) => {
+      contents.forEach((file, i) => write(join(place, `with-${p}-${i}`, file), '{}'));
+      nothing.forEach((file, i) => write(join(place, `without-${p}-${i}`, file), '{"name":"no"}'));
+      mkdirSync(join(place, `empty-${p}`));
+    });
+    const all = (p: number) => [...contents.map((_, i) => `with-${p}-${i}`), ...nothing.map((_, i) => `without-${p}-${i}`), `empty-${p}`];
+    registry({ repo: { path: installed('repo'), plugins: Object.fromEntries(all(1).map((n) => [n, { subdir: n }])) } });
+    grokConfigIn(home, { paths: all(2).map((n) => `~/code/${n}`) });
+    const found = (list: number[]) => list.flatMap((p) => contents.map((_, i) => `with-${p}-${i}`)).sort();
+    expect(names(connector('grok').plugins!())).toEqual(found([0, 1, 2]));
+    expect(names(connector('grok').projectPlugins!(repo))).toEqual(found([3, 4]));
+  });
+
+  it.each([
+    ['v1.2', 'v1-2'],
+    ['Dir_Name', 'dir-name'],
+    ['__trim me__', 'trim-me'],
+    ['___', undefined],
+  ])('without a manifest take their name from the directory %s', (dir, name) => {
+    const root = join(grokDir(), 'plugins', dir);
+    grokPlugin(root);
+    expect(rows()).toEqual(name === undefined ? [] : [[name, root, false]]);
+    if (name === undefined) return;
+    grokConfigIn(home, { enabled: [name] });
+    expect(rows()).toEqual([[name, root, true]]);
+  });
+
+  it.each<[string, string | object, string?]>([
+    ['one letter', { name: 'a' }, 'a'],
+    ['digits and an inner hyphen', { name: '0-1' }, '0-1'],
+    ['64 characters', { name: 'x'.repeat(64) }, 'x'.repeat(64)],
+    ['65 characters', { name: 'x'.repeat(65) }],
+    ['a capital', { name: 'Kit' }],
+    ['an underscore', { name: 'my_kit' }],
+    ['a leading hyphen', { name: '-kit' }],
+    ['a trailing hyphen', { name: 'kit-' }],
+    ['a trailing line break', { name: 'kit\n' }],
+    ['an empty name', { name: '' }],
+    ['no name', { description: 'nameless' }],
+    ['a name that is no string', { name: 7 }],
+    ['broken JSON', '{ bad'],
+  ])('with a manifest go by its name alone: %s', (_case, manifest, name) => {
+    for (const root of [join(grokDir(), 'plugins', 'dir'), join(repo, '.grok', 'plugins', 'dir')]) {
+      grokPlugin(root);
+      write(join(root, '.grok-plugin', 'plugin.json'), manifest);
+      write(join(root, '.claude-plugin', 'plugin.json'), { name: 'later' });
+    }
+    const expected = (root: string): GrokRow[] => (name === undefined ? [] : [[name, root, false]]);
+    expect(rows()).toEqual(expected(join(grokDir(), 'plugins', 'dir')));
+    const grok = connector('grok');
+    expect(grokRows(grok.projectPlugins!(repo), grok.projectMcpServers!(repo), grok.projectHooks!(repo))).toEqual(
+      expected(join(repo, '.grok', 'plugins', 'dir')),
+    );
+  });
+
+  it('are one per name: ~/.grok/plugins, then the registry by key, then paths, even when the first is off', () => {
+    const roots = [join(grokDir(), 'plugins', 'z'), installed('a'), installed('b'), join(home, 'code', 'one'), join(home, 'code', 'two')];
+    for (const root of roots) grokPlugin(root, { name: 'kit' });
+    registry(Object.fromEntries(['b', 'a'].map((key) => [key, { path: installed(key), plugins: { kit: {} } }])));
+    grokConfigIn(home, { paths: ['~/code/one', '~/code/two'] });
+    roots.forEach((root, i) => {
+      expect(rows()).toEqual([['kit', root, i > 2]]);
+      rmSync(root, { recursive: true });
+    });
+    expect(rows()).toEqual([]);
+  });
+
+  it('are one per real folder, under the first of the directory names that lead to it', () => {
+    const [kit, alias] = [join(grokDir(), 'plugins', 'kit'), join(home, 'code', 'alias')];
+    grokPlugin(kit);
+    mkdirSync(dirname(alias), { recursive: true });
+    symlinkSync(kit, alias, 'dir');
+    grokConfigIn(home, { paths: ['~/code/alias'] });
+    expect(rows()).toEqual([['kit', kit, false]]);
+
+    const moved = join(home, 'code', 'kit');
+    renameSync(kit, moved);
+    rmSync(alias);
+    symlinkSync(moved, alias, 'dir');
+    grokConfigIn(home, { paths: ['~/code/alias', '~/code/kit'] });
+    expect(rows()).toEqual([['alias', alias, true]]);
+  });
+});
+
+describe('Grok plugins of a repository', () => {
+  const grok = () => connector('grok');
+  const rows = (dir = repo): GrokRow[] => grokRows(grok().projectPlugins!(dir), grok().projectMcpServers!(dir), grok().projectHooks!(dir));
+
+  describe.each(['.grok', '.claude'])('in %s/plugins', (agent) => {
+    const root = () => join(repo, agent, 'plugins', 'dir-name');
+    const id = (scope = 'project') => grokPluginId(scope, root(), 'kit');
+
+    it.each<[string, () => Record<string, string[]>, () => Record<string, string[]>, boolean]>([
+      ['no list', () => ({}), () => ({}), false],
+      ['its name enabled in the home config', () => ({ enabled: ['kit'] }), () => ({}), true],
+      ['its ID enabled in the home config', () => ({ enabled: [id()] }), () => ({}), true],
+      ['its name enabled in the repository', () => ({}), () => ({ enabled: ['kit'] }), true],
+      ['its ID enabled in the repository', () => ({}), () => ({ enabled: [id()] }), true],
+      ['its ID of another scope enabled', () => ({ enabled: [id('user')] }), () => ({ enabled: [id('config')] }), false],
+      ['its directory name enabled', () => ({ enabled: ['dir-name'] }), () => ({}), false],
+      ['the home config disabling what the repository enables', () => ({ disabled: [id()] }), () => ({ enabled: ['kit'] }), false],
+      ['the repository disabling what the home config enables', () => ({ enabled: ['kit'] }), () => ({ disabled: [id()] }), false],
+      ['its name in both lists of the repository', () => ({}), () => ({ enabled: ['kit'], disabled: ['kit'] }), false],
+    ])('with %s', (_case, own, inRepo, on) => {
+      grokPlugin(root(), { name: 'kit' });
+      grokConfigIn(home, own());
+      grokConfigIn(repo, inRepo());
+      expect(rows()).toEqual([['kit', root(), on]]);
+      expect(grok().projectPlugins!(repo)[0]!.enabled, 'stated either way').toBe(on);
+    });
+
+    it('are not turned on by the repository when their folder is a link out of it', () => {
+      const outside = join(work, 'outside');
+      grokPlugin(join(outside, 'dir-name'), { name: 'kit' });
+      mkdirSync(join(repo, agent), { recursive: true });
+      symlinkSync(outside, join(repo, agent, 'plugins'), 'dir');
+      grokConfigIn(repo, { enabled: ['kit', id()] });
+      expect(rows()).toEqual([['kit', root(), false]]);
+      grokConfigIn(home, { enabled: ['kit'] });
+      expect(rows()).toEqual([['kit', root(), true]]);
+    });
+  });
+
+  it('are turned on by the repository also when it is reached through a link', () => {
+    grokPlugin(join(repo, '.claude', 'plugins', 'kit'));
+    grokConfigIn(repo, { enabled: ['kit'] });
+    const alias = join(work, 'alias');
+    symlinkSync(repo, alias, 'dir');
+    expect(rows(alias)).toEqual([['kit', join(alias, '.claude', 'plugins', 'kit'), true]]);
+  });
+
+  it('are one per name: .grok before .claude, then by directory', () => {
+    const roots = [['.grok', 'b'], ['.grok', 'c'], ['.claude', 'a'], ['.claude', 'd']].map(([agent, dir]) => join(repo, agent!, 'plugins', dir!));
+    for (const root of roots) grokPlugin(root, { name: 'kit' });
+    for (const root of roots) {
+      expect(rows()).toEqual([['kit', root, false]]);
+      rmSync(root, { recursive: true });
+    }
+  });
+
+  it('are none when the project is the home directory', () => {
+    for (const agent of ['.grok', '.claude']) grokPlugin(join(home, agent, 'plugins', `of${agent.replace('.', '-')}`));
+    grokConfigIn(home, { enabled: ['of-grok', 'of-claude', 'gone'] });
+    expect(rows(home)).toEqual([]);
+  });
+
+  // A read of the FIFO never returns, so the child process is killed when the home plugins are read.
+  it.skipIf(process.platform === 'win32').each([
+    ['no config', undefined],
+    ['a config without switches', '[mcp_servers.srv]\ncommand = "npx"\n'],
+  ])('are listed without a look at the home plugins when it has %s', (_case, config) => {
+    grokPlugin(join(repo, '.grok', 'plugins', 'kept'));
+    if (config) write(join(repo, '.grok', 'config.toml'), config);
+    const registry = join(home, '.grok', 'installed-plugins', 'registry.json');
+    mkdirSync(dirname(registry), { recursive: true });
+    execFileSync('mkfifo', [registry]);
+    const source = pathToFileURL(join(import.meta.dirname, '../src/connectors/registry.ts')).href;
+    const script = `
+      import { connectors } from ${JSON.stringify(source)};
+      const rows = connectors.find((c) => c.id === 'grok').projectPlugins(${JSON.stringify(repo)});
+      console.log(JSON.stringify(rows.map((p) => p.name)));
+      process.exit(0);
+    `;
+    const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
+      cwd: import.meta.dirname,
+      encoding: 'utf8',
+      timeout: 15_000,
+      killSignal: 'SIGKILL',
+    });
+    expect(run.error, run.stderr).toBeUndefined();
+    expect(run.status, run.stderr).toBe(0);
+    expect(JSON.parse(run.stdout)).toEqual(['kept']);
+  }, 25_000);
+
+  describe('named in its config', () => {
+    const switched = () =>
+      grok().projectPlugins!(repo).map((p) => [p.name, p.enabled, p.installed, p.description, p.contents?.mcpServers, p.sourcePath]);
+    const config = () => join(repo, '.grok', 'config.toml');
+
+    beforeEach(() => {
+      const inRegistry = join(home, '.grok', 'installed-plugins', 'r');
+      grokPlugin(join(home, '.grok', 'plugins', 'folder'), { name: 'own', description: 'own copy' });
+      grokPlugin(inRegistry, { name: 'fetched', description: 'fetched copy' });
+      grokPlugin(join(home, 'code', 'x'), { name: 'configured', description: 'configured copy' });
+      write(join(home, '.grok', 'installed-plugins', 'registry.json'), { version: 1, repos: { r: { path: inRegistry, plugins: { fetched: {} } } } });
+      grokConfigIn(home, { paths: ['~/code/x'] });
+    });
+
+    it('have no row when enabled there but kept in the home directory', () => {
+      grokConfigIn(repo, { enabled: ['own', 'fetched', 'configured', 'folder', 'gone'] });
+      expect(switched()).toEqual([
+        ['folder', true, false, undefined, undefined, config()],
+        ['gone', true, false, undefined, undefined, config()],
+      ]);
+    });
+
+    it('are described from the home copy when disabled there', () => {
+      grokConfigIn(repo, { enabled: ['own'], disabled: ['own', 'fetched', 'configured', 'folder'] });
+      expect(switched()).toEqual([
+        ['own', false, undefined, 'own copy', 1, config()],
+        ['fetched', false, undefined, 'fetched copy', 1, config()],
+        ['configured', false, undefined, 'configured copy', 1, config()],
+        ['folder', false, false, undefined, undefined, config()],
+      ]);
+    });
+
+    it('have only the row of the copy that the repository keeps, if any', () => {
+      const kept = join(repo, '.grok', 'plugins', 'k');
+      grokPlugin(kept, { name: 'own', description: 'repository copy' });
+      for (const list of ['enabled', 'disabled']) {
+        grokConfigIn(repo, { [list]: ['own'] });
+        expect(switched()).toEqual([['own', list === 'enabled', undefined, 'repository copy', 1, kept]]);
+      }
+    });
   });
 });
 

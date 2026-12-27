@@ -6,7 +6,7 @@ import { projectSkillsIn } from '../project-extensions.js';
 import type { SkillEntry } from '../types.js';
 import { readSkillDirs, readSkillFile, SKILL_FILE } from '../skill-md.js';
 import { registeredDirs, repoRegisteredDirs } from './manifests.js';
-import { antigravityEnabledPlugins, antigravityPluginSkills } from './plugins.js';
+import { antigravityEnabledPlugins, antigravityEnabledRepoPlugins, antigravityPluginSkills, firstToRead } from './plugins.js';
 
 export function antigravityCliSkillDirs(): string[] {
   return [join(antigravityCliDir(), 'skills'), join(antigravityHome(), 'skills')];
@@ -33,7 +33,7 @@ export function antigravitySkills(): SkillEntry[] {
   const shared = readSkillDirs([{ dir: sharedSkillsDirBeside(antigravityHome()), origin: 'shared' }]);
 
   const visible = own.filter((s) => !hides(s.path));
-  const anywhere = [...registeredSkills(dirs, 'user', visible), ...antigravityEnabledPlugins().flatMap(antigravityPluginSkills)];
+  const anywhere = [...registeredSkills(dirs, 'user', visible), ...antigravityEnabledPlugins().flatMap((p) => antigravityPluginSkills(p))];
 
   return [
     ...cli,
@@ -47,5 +47,10 @@ export function antigravitySkills(): SkillEntry[] {
 export function antigravityProjectSkills(projectDir: string): SkillEntry[] {
   const { dirs, hides } = repoRegisteredDirs(projectDir, 'skills.json', [SKILL_FILE]);
   const visible = projectSkillsIn(projectDir, ['.agents/skills']).filter((s) => !hides(s.path));
-  return [...visible, ...registeredSkills(dirs, 'project', visible).map(withUsageSignal)];
+  const unread = firstToRead();
+  const anywhere = [
+    ...registeredSkills(dirs, 'project', visible),
+    ...antigravityEnabledRepoPlugins(projectDir).flatMap((p) => antigravityPluginSkills(p, unread)),
+  ];
+  return [...visible, ...anywhere.map(withUsageSignal)];
 }

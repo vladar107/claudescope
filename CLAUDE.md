@@ -369,7 +369,8 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   root — never a directory walk, never a remote machine's project. Those paths
   are written by whoever wrote the repository: read an in-repo config only
   after `isReadableRepoConfig` (a committed link to a device or FIFO never
-  returns from a sync read), and never recurse into a dir whose real path
+  returns from a sync read), read frontmatter only through `readHead` (hundreds
+  of committed links can name one large file), and never recurse into a dir whose real path
   leaves the project, nor into one twice or above the scan (committed links
   can loop). A path that Antigravity's in-repo `.agents/plugins.json` or
   `skills.json` names must resolve inside the repository, checked by its text
@@ -410,8 +411,11 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `~/.claude.json` also holds OAuth data, so only its `mcpServers` subtrees are
   read. Grok loads that file too: its reader takes the top-level `mcpServers`
   alone, and only when `~/.grok` exists, or another agent's servers would make
-  Grok look installed; `~/.cursor/mcp.json` follows the same rule. A plugin in
-  `~/.grok/plugins` is off until `[plugins] enabled` names it. `extensions-secrets.test.ts` plants a secret in every source shape of
+  Grok look installed; `~/.cursor/mcp.json` follows the same rule. A Grok plugin
+  goes by its manifest name (`grok/plugins.ts`), and one in `~/.grok/plugins`,
+  in the registry of `~/.grok/installed-plugins` or in a repository is off until
+  `[plugins] enabled` names it; a repository's own list turns on only plugins
+  kept in that repository. `extensions-secrets.test.ts` plants a secret in every source shape of
   every connector; extend its fixture table when adding a connector or source.
   A `null` list means the agent has no such concept (method absent) — Codex's
   `[hooks.state]` is trust state, not hooks.

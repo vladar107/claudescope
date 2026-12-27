@@ -7,11 +7,11 @@ import { agentPluginHooks, antigravityHooks } from '../extensions/hooks.js';
 import { readMcpJsonFile } from '../extensions/mcp.js';
 import type { PluginBundle } from '../extensions/plugin-bundle.js';
 import { rec, str } from '../json.js';
-import { manifestPaths } from '../plugin-skills.js';
-import { readRepoConfig } from '../project-extensions.js';
-import { readSkillDirs, readSkillFile, SKILL_FILE } from '../skill-md.js';
+import { distinctPaths, manifestPaths } from '../plugin-skills.js';
+import { contains, readRepoConfig } from '../project-extensions.js';
+import { readSkillDirs, readSkillFile, resolveReal, SKILL_FILE } from '../skill-md.js';
 import type { SkillEntry } from '../types.js';
-import { registeredDirs, repoRegisteredDirs, type RegisteredDirs } from './manifests.js';
+import { registeredDirs, repoRegisteredDirs, repositoryRoot, type RegisteredDirs } from './manifests.js';
 
 const MANIFESTS = ['.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json', 'plugin.json'];
 const AGENT_PLUGINS_SCHEMA = 'https://agent-plugins.org/';
@@ -21,6 +21,8 @@ export interface AntigravityPlugin {
   plugin: SkillPlugin;
   manifest: Record<string, unknown>;
   enabled: boolean;
+  // Set for a plugin kept in a repository: the paths its manifest names may not lead out of here.
+  repository?: string;
 }
 
 // Unlike `subdirsOf` this keeps linked entries: agy installs some plugins as symbolic links.
@@ -73,7 +75,8 @@ export function antigravityInstalledPlugins(): AntigravityPlugin[] {
 export function antigravityRepoPlugins(projectDir: string): AntigravityPlugin[] {
   const dir = join(projectDir, '.agents', 'plugins');
   const own = subdirsOf(dir).map((name) => join(dir, name));
-  return pluginsIn(own, repoRegisteredDirs(projectDir, 'plugins.json', MANIFESTS));
+  const repository = resolveReal(repositoryRoot(projectDir));
+  return pluginsIn(own, repoRegisteredDirs(projectDir, 'plugins.json', MANIFESTS)).map((p) => ({ ...p, repository }));
 }
 
 // agy loads no skill or subagent of a disabled plugin, and neither row can say it is off.
@@ -81,9 +84,28 @@ export function antigravityEnabledPlugins(): AntigravityPlugin[] {
   return antigravityInstalledPlugins().filter((p) => p.enabled);
 }
 
-export function antigravityPluginSkills({ root, plugin, manifest }: AntigravityPlugin): SkillEntry[] {
+export function antigravityEnabledRepoPlugins(projectDir: string): AntigravityPlugin[] {
+  return antigravityRepoPlugins(projectDir).filter((p) => p.enabled);
+}
+
+// Many small plugins of a repository can link to one large folder: it is read for the first of them.
+export function firstToRead(): (dir: string) => boolean {
+  const read = new Set<string>();
+  return (dir) => {
+    const real = resolveReal(dir);
+    return !read.has(real) && !!read.add(real);
+  };
+}
+
+export function antigravityPluginSkills(
+  { root, plugin, manifest, repository }: AntigravityPlugin,
+  accepts: (dir: string) => boolean = () => true,
+): SkillEntry[] {
   const base = { origin: 'plugin' as const, plugin, namePrefix: `${plugin.name}:` };
-  const dirs = [...new Set([join(root, 'skills'), ...manifestPaths(root, manifest.skills)])];
+  const declared = manifestPaths(root, manifest.skills).filter(
+    (dir) => repository === undefined || contains(repository, resolveReal(dir)),
+  );
+  const dirs = distinctPaths([join(root, 'skills'), ...declared]).filter(accepts);
   const entries = dirs.flatMap((dir) => {
     const single = readSkillFile(join(dir, SKILL_FILE), basename(dir), base);
     return single ? [single] : readSkillDirs([{ ...base, dir }]);

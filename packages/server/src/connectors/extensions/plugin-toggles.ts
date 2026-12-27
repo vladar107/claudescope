@@ -38,7 +38,7 @@ interface PluginSwitch {
   path: string;
 }
 
-export function pluginSwitches(projectDir: string, opts: Omit<ToggleOptions, 'installed'>): PluginSwitch[] {
+function pluginSwitches(projectDir: string, opts: Omit<ToggleOptions, 'installed'>): PluginSwitch[] {
   const home = opts.homeConfig ? resolveReal(opts.homeConfig) : undefined;
   const winners = new Map<string, PluginSwitch>();
   for (const rel of opts.files) {
