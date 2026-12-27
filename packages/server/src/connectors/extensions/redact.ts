@@ -76,10 +76,16 @@ function redactToken(tok: string, depth = 0): string {
 }
 
 // One argument is one value: a secret may hold spaces, so nothing after the name may stay.
+// Only a flag is stepped through (`--env=API_KEY=two words`): what follows any other name is a
+// value, and one ending in `=` (base64) would pass for a name and be shown.
 function redactNamedValue(arg: string): string | undefined {
   if (!/\s/.test(arg)) return undefined;
-  const m = /^(-{0,2}([A-Za-z_][\w-]*)(?:=|\s*:\s*)(?:(?:Bearer|Basic|Token)\s+)?)/i.exec(arg);
-  return m && SECRET_NAME.test(m[2]!) ? `${m[1]}${REDACTED}` : undefined;
+  const names = /\s*(-{0,2})([A-Za-z_][\w-]*)(=|\s*:\s*)(?:(?:Bearer|Basic|Token)\s+)?/iy;
+  for (let m = names.exec(arg); m; m = names.exec(arg)) {
+    if (SECRET_NAME.test(m[2]!)) return `${arg.slice(0, names.lastIndex)}${REDACTED}`;
+    if (!m[1] || m[3] !== '=') return undefined;
+  }
+  return undefined;
 }
 
 export function redactArgs(args: readonly string[]): string[] {
