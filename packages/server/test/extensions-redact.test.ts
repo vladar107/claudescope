@@ -71,6 +71,10 @@ describe('one argument holding whitespace', () => {
     ['Authorization: Bearer hush hush', 'Authorization: Bearer •••'],
     ['Authorization: Basic hush hush', 'Authorization: Basic •••'],
     ['Authorization: Token hush hush', 'Authorization: Token •••'],
+    ['--env=API_KEY=hush hush', '--env=API_KEY=•••'],
+    ['--docker-arg=--env=API_KEY=hush\nhush', '--docker-arg=--env=API_KEY=•••'],
+    ['--header=Authorization: Bearer hush hush', '--header=Authorization: Bearer •••'],
+    [' --token=hush hush', ' --token=•••'],
   ])('loses everything after a secret name: %j', (arg, expected) => {
     expect(redactArgs(['run', arg, 'ok'])).toEqual(['run', expected, 'ok']);
     const servers = mcpServersFrom({ a: { command: 'npx', args: [arg] }, b: { command: ['npx', arg] } }, { scope: 'user', sourcePath: '/h' });
@@ -80,16 +84,22 @@ describe('one argument holding whitespace', () => {
   it.each([
     ['run --token hush now', 'run --token ••• now'],
     ['run --api-key=hush now', 'run --api-key=••• now'],
+    ['ENCRYPTION_KEY=gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab-_cd= API_TOKEN=abc node server.js', 'ENCRYPTION_KEY=••• API_TOKEN=••• node server.js'],
+    ['--env=ENCRYPTION_KEY=gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab-_cd= API_TOKEN=abc node', '--env=ENCRYPTION_KEY=••• API_TOKEN=••• node'],
   ])('keeps the harmless words of a shell line: %j', (arg, expected) => {
     expect(redactArgs(['-c', arg])).toEqual(['-c', expected]);
   });
 
-  it.each(['two words', '--title=hello big world', 'Accept: text/plain, text/html', "echo it's done"])(
-    'stays readable without a secret: %j',
-    (arg) => {
-      expect(redactArgs([arg])).toEqual([arg]);
-    },
-  );
+  it.each([
+    'two words',
+    '--title=hello big world',
+    ' --title=hello big world',
+    '--filter=status: open issues',
+    'Accept: text/plain, text/html',
+    "echo it's done",
+  ])('stays readable without a secret: %j', (arg) => {
+    expect(redactArgs([arg])).toEqual([arg]);
+  });
 });
 
 describe('Python requirement pins', () => {
@@ -268,7 +278,7 @@ describe('text a repository made very long', () => {
         const [server] = mcpServersFrom({ s: { command: text, args: [text, '--x', text], url: 'https://h.test/' + text } }, from);
         return [hook.command, server.command, ...server.args.filter((a) => a !== '--x')];
       };
-      for (const c of ['a', 'A', '1', '-', '_', '.', '=', ':', '/', ' ', '+', '\\\\', 'a:', 'a ', '"', "'", '"a', '--a=']) {
+      for (const c of ['a', 'A', '1', '-', '_', '.', '=', ':', '/', ' ', '+', '\\\\', 'a:', 'a ', '"', "'", '"a', '--a=', ' --a=']) {
         for (const text of read(c.repeat(Math.ceil(1024 * 1024 / c.length)))) shown.add(text);
         // As many words as fit in one file, each short enough to be shown.
         for (let i = 0; i < 16; i++) read(c.repeat(Math.floor(16 * 1024 / c.length)));
