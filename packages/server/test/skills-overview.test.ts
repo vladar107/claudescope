@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -20,6 +20,7 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 let claudeCodeSkills: () => SkillEntry[];
 let junieSkills: () => SkillEntry[];
 let codexSkills: () => SkillEntry[];
+let antigravitySkills: () => SkillEntry[];
 let readSkillsDir: (spec: SkillDirSpec) => SkillEntry[];
 let parseSkillFrontmatter: (raw: string) => { name?: string; description?: string };
 let skillNameAliases: (collected: ConnectorSkillEntries[]) => SkillNameAliases;
@@ -37,6 +38,7 @@ beforeAll(async () => {
   ({ claudeCodeSkills } = await import('../src/connectors/claude-code/skills.js'));
   ({ junieSkills } = await import('../src/connectors/junie/skills.js'));
   ({ codexSkills } = await import('../src/connectors/codex/skills.js'));
+  ({ antigravitySkills } = await import('../src/connectors/antigravity/skills.js'));
 });
 
 afterAll(() => {
@@ -353,6 +355,94 @@ describe('buildSkillsResponse — usage attribution', () => {
   });
 });
 
+describe('buildSkillsResponse — a registered skill whose load leaves no trace', () => {
+  const USED = { calls: 2, sessions: 1 };
+
+  const config = join(dirname(process.env.ANTIGRAVITY_CLI_DIR!), 'config');
+  const register = (file: string, paths: string[]): void => {
+    mkdirSync(config, { recursive: true });
+    writeFileSync(join(config, file), JSON.stringify({ entries: paths.map((path) => ({ path })) }));
+  };
+  afterEach(() => rmSync(config, { recursive: true, force: true }));
+
+  function respond(registered: string[], usage: Record<string, typeof USED>): SkillsResponse {
+    register('skills.json', registered);
+    return buildSkillsResponse(
+      [info('antigravity', 'Antigravity')],
+      [{ connectorId: 'antigravity', entries: antigravitySkills() }],
+      usageIndex({ antigravity: usage }),
+    );
+  }
+  const plant = (dir: string, name: string): string => writeSkill(dir, name, `---\nname: ${name}\n---\n`);
+
+  it('has unknown usage and is not counted as never used, unlike one under a skills/ folder', () => {
+    const root = caseDir('registered');
+    const res = respond(
+      [
+        plant(join(root, 'tools'), 'loose'),
+        plant(join(root, 'my-skills'), 'near-miss'),
+        plant(join(root, 'kit', 'skills'), 'idle'),
+        plant(join(root, 'kit', 'skills'), 'busy'),
+        plant(join(root, 'kit', 'skills', 'group'), 'nested'),
+      ],
+      { busy: USED },
+    );
+    const rows = res.agents[0]!.skills.map((s) => [s.name, s.usageUnknown, s.usage]);
+    expect(rows).toEqual([
+      ['busy', undefined, USED],
+      ['idle', undefined, undefined],
+      ['loose', true, undefined],
+      ['near-miss', true, undefined],
+      ['nested', undefined, undefined],
+    ]);
+    expect(res.connectors[0]).toMatchObject({ installed: 5, used: 1, neverUsed: 2 });
+  });
+
+  it('covers plugin skills, whose loads are recorded with or without the plugin name', () => {
+    const plugin = (root: string): string => {
+      mkdirSync(root, { recursive: true });
+      writeFileSync(join(root, 'plugin.json'), JSON.stringify({ skills: ['./more'] }));
+      for (const name of ['busy', 'idle']) plant(join(root, 'skills'), name);
+      plant(join(root, 'more'), 'aside');
+      return root;
+    };
+    plugin(join(config, 'plugins', 'inside'));
+    register('plugins.json', [plugin(join(caseDir('registered-plugin'), 'outside'))]);
+
+    const res = respond([], { 'inside:busy': USED, busy: { calls: 1, sessions: 1 } });
+    const rows = new Map(res.agents[0]!.skills.map((s) => [s.name, s]));
+    expect([...rows.keys()].sort()).toEqual(
+      ['inside', 'outside'].flatMap((p) => ['aside', 'busy', 'idle'].map((name) => `${p}:${name}`)),
+    );
+    expect(rows.get('inside:busy')!.usage!.calls).toBeGreaterThanOrEqual(2);
+    expect(rows.get('outside:busy')!.usage).toEqual({ calls: 1, sessions: 1 });
+    expect([...rows.values()].filter((s) => s.usageUnknown).map((s) => s.name).sort()).toEqual(['inside:aside', 'outside:aside']);
+    expect(res.connectors[0]).toMatchObject({ installed: 6, used: 2, neverUsed: 2 });
+    expect(res.agents[0]!.unlocated).toEqual([]);
+  });
+
+  it('is not credited with the loads of another skill of its name', () => {
+    const res = respond([plant(join(caseDir('registered-twin'), 'tools'), 'twin')], { twin: USED });
+    expect(res.agents[0]!.skills).toEqual([expect.objectContaining({ name: 'twin', usageUnknown: true })]);
+    expect(res.agents[0]!.skills[0]!.usage).toBeUndefined();
+    expect(res.connectors[0]).toMatchObject({ used: 0, neverUsed: 0 });
+    expect(res.agents[0]!.unlocated).toEqual([{ name: 'twin', usage: USED }]);
+  });
+
+  it('leaves the loads of its name to an installed skill that has it', () => {
+    const desktop = join(process.env.ANTIGRAVITY_DIR!, 'skills');
+    plant(desktop, 'twin');
+    try {
+      const res = respond([plant(join(caseDir('registered-beside-twin'), 'tools'), 'twin')], { twin: USED });
+      const rows = res.agents[0]!.skills.map((s) => [s.sourcePath.startsWith(desktop), s.usageUnknown, s.usage]);
+      expect(rows.sort()).toEqual([[false, true, undefined], [true, undefined, USED]]);
+      expect(res.agents[0]!.unlocated).toEqual([]);
+    } finally {
+      rmSync(desktop, { recursive: true, force: true });
+    }
+  });
+});
+
 describe('buildSkillsResponse — project skills', () => {
   it('leaves project usage absent for an agent whose format records no invocation', () => {
     const cwd = join(work, 'repo');
@@ -425,6 +515,14 @@ describe('skillNameAliases', () => {
     expect(skillNameFoldSql('agent', 'skill', aliases)).toBe(
       "CASE WHEN agent = 'codex' AND skill = 'history' THEN 'claudescope:history' WHEN agent = 'pi' AND skill = 'pr-review' THEN 'PR Review' ELSE skill END",
     );
+  });
+
+  it('leaves a directory name to the standalone skill that goes by it', () => {
+    const plugin = entry({ name: 'p:foo', dirName: 'foo', path: '/g/plugins/p/skills/foo' });
+    const fold = (standalone: SkillEntry) =>
+      skillNameAliases([{ connectorId: 'antigravity', entries: [plugin, standalone] }]).get('antigravity')?.get('foo');
+    expect(fold(entry({ name: 'foo', path: '/g/skills/foo' }))).toBeUndefined();
+    expect(fold(entry({ name: 'foo', path: '/tools/foo', usageUnknown: true }))).toBe('p:foo');
   });
 });
 

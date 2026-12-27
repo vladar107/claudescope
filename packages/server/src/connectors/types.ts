@@ -138,6 +138,8 @@ export interface SkillEntry {
   path: string;
   realPath: string;
   updatedAt: string;
+  /** A load of this skill leaves no recognisable trace in a transcript. */
+  usageUnknown?: true;
 }
 
 export interface SubagentEntry {

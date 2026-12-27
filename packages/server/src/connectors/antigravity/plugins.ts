@@ -11,6 +11,7 @@ import { manifestPaths } from '../plugin-skills.js';
 import { readRepoConfig } from '../project-extensions.js';
 import { readSkillDirs, readSkillFile, SKILL_FILE } from '../skill-md.js';
 import type { SkillEntry } from '../types.js';
+import { registeredDirs } from './manifests.js';
 
 const MANIFESTS = ['.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json', 'plugin.json'];
 const AGENT_PLUGINS_SCHEMA = 'https://agent-plugins.org/';
@@ -23,20 +24,21 @@ export interface AntigravityPlugin {
 }
 
 // Unlike `subdirsOf` this keeps linked entries: agy installs some plugins as symbolic links.
-function pluginDirNames(dir: string): string[] {
+function pluginDirs(dir: string): string[] {
   try {
     return readdirSync(dir)
       .filter((name) => !name.startsWith('.'))
-      .sort();
+      .sort()
+      .map((name) => join(dir, name));
   } catch {
     return [];
   }
 }
 
-function pluginsUnder(dir: string, names: string[], states: Record<string, unknown> = {}): AntigravityPlugin[] {
+function pluginsAt(roots: string[], states: Record<string, unknown> = {}): AntigravityPlugin[] {
   const out: AntigravityPlugin[] = [];
-  for (const name of names) {
-    const root = join(dir, name);
+  for (const root of roots) {
+    const name = basename(root);
     const manifestPath = MANIFESTS.map((m) => join(root, m)).find(isReadableRepoConfig);
     if (!manifestPath) continue;
     const manifest = rec(readJsonFile(manifestPath));
@@ -54,13 +56,22 @@ function pluginsUnder(dir: string, names: string[], states: Record<string, unkno
 
 export function antigravityInstalledPlugins(): AntigravityPlugin[] {
   const config = join(antigravityHome(), 'config');
-  const dir = join(config, 'plugins');
-  return pluginsUnder(dir, pluginDirNames(dir), rec(rec(readJsonFile(join(config, 'config.json'))).plugins));
+  const { dirs, hides } = registeredDirs('plugins.json', MANIFESTS);
+  const states = rec(rec(readJsonFile(join(config, 'config.json'))).plugins);
+  const own = pluginDirs(join(config, 'plugins'));
+  // agy loads one plugin per name, its own folder first.
+  const names = new Set<string>();
+  const loaded = pluginsAt([...own.filter((root) => !hides(root)), ...dirs], states).filter(
+    ({ plugin }) => !names.has(plugin.name) && names.add(plugin.name),
+  );
+  // An excluded plugin loads nothing, so it keeps its row the way a disabled one does.
+  const excluded = pluginsAt(own.filter(hides), states).map((p) => ({ ...p, enabled: false }));
+  return [...loaded, ...excluded];
 }
 
 export function antigravityRepoPlugins(projectDir: string): AntigravityPlugin[] {
   const dir = join(projectDir, '.agents', 'plugins');
-  return pluginsUnder(dir, subdirsOf(dir));
+  return pluginsAt(subdirsOf(dir).map((name) => join(dir, name)));
 }
 
 // agy loads no skill or subagent of a disabled plugin, and neither row can say it is off.
@@ -69,7 +80,7 @@ export function antigravityEnabledPlugins(): AntigravityPlugin[] {
 }
 
 export function antigravityPluginSkills({ root, plugin, manifest }: AntigravityPlugin): SkillEntry[] {
-  const base = { origin: 'plugin' as const, plugin };
+  const base = { origin: 'plugin' as const, plugin, namePrefix: `${plugin.name}:` };
   const dirs = [...new Set([join(root, 'skills'), ...manifestPaths(root, manifest.skills)])];
   const entries = dirs.flatMap((dir) => {
     const single = readSkillFile(join(dir, SKILL_FILE), basename(dir), base);

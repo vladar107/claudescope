@@ -30,6 +30,8 @@ export interface InstalledSkill {
   updatedAt: string;
   visibleTo: string[];
   usage?: SkillUsage;
+  /** Set when a missing `usage` does not mean "never used". */
+  usageUnknown?: true;
   /** Absent while security checks are off. */
   check?: ExtensionCheck;
 }

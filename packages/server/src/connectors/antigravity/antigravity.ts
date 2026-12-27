@@ -169,6 +169,7 @@ export const antigravityConnector: AgentConnector = {
     g('hooks', antigravityHooksPath()),
     p('hooks', '.agents/hooks.json'),
     g('skills', join(antigravityHome(), 'config', 'skills')),
+    g('skills', join(antigravityHome(), 'config', 'skills.json')),
     g('subagents', join(antigravityHome(), 'config', 'agents')),
     g('mcp', antigravityMcpConfigPath(), 'mcpServers'),
   ],

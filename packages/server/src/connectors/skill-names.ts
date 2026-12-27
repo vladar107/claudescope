@@ -1,3 +1,6 @@
+import { join } from 'node:path';
+import type { SkillEntry } from './types.js';
+
 const SKILL_FILE_RE = /(?<![^"'\s\\\/])skills(?:\\\\|\/)([^"'\s*?,$]+?)(?:\\\\|\/)SKILL\.md(?![\w.])/g;
 
 const PLUGIN_PATH_RE =
@@ -10,6 +13,12 @@ function dirNameOf(between: string): string | null {
   const last = segments.at(-1);
   if (!last || last === '.' || last === '..') return null;
   return last;
+}
+
+// Whether reading this skill's file is recorded under a name the skill goes by.
+export function isLoadRecorded({ name, dirName, path }: SkillEntry): boolean {
+  const recorded = skillNamesCsv([{ type: 'tool_use', input: { path: join(path, 'SKILL.md') } }]);
+  return recorded === name || recorded === dirName;
 }
 
 export function skillNamesCsv(

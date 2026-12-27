@@ -117,7 +117,11 @@ export function SkillsTable({
               )}
               <LocationCell skill={s} project={project} />
               {securityChecks ? <SkillCheckCell skill={s} /> : null}
-              <UsesCell usage={s.usage} usageSignal={agent.usageSignal} naTitle={naTitle} />
+              <UsesCell
+                usage={s.usage}
+                usageSignal={agent.usageSignal && !s.usageUnknown}
+                naTitle={s.usageUnknown ? 'Transcripts record a load only from a skills/ folder.' : naTitle}
+              />
               <td className="tv-skills__num">
                 <LastUsed iso={s.usage?.lastUsedAt} />
               </td>

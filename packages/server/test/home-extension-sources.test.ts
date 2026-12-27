@@ -1,11 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
 import type { AgentConnector, HookEntry, McpServerEntry } from '../src/connectors/types.js';
 import { connectorsWithoutMcpInvocationSignal } from '../src/data/agents/capabilities.js';
+import { collectExtensions } from '../src/data/extensions/config.js';
 import { SANDBOXED_SOURCE_ENV } from './sandbox-env.js';
+
+const HOME_ENV = ['HOME', 'USERPROFILE'];
 
 let work: string;
 let home: string;
@@ -16,12 +19,16 @@ beforeEach(() => {
   work = realpathSync(mkdtempSync(join(tmpdir(), 'claudescope-home-sources-')));
   home = join(work, 'home');
   repo = join(work, 'repo');
-  saved = Object.fromEntries(Object.keys(SANDBOXED_SOURCE_ENV).map((k) => [k, process.env[k]]));
+  saved = Object.fromEntries([...Object.keys(SANDBOXED_SOURCE_ENV), ...HOME_ENV].map((k) => [k, process.env[k]]));
   for (const [name, path] of Object.entries(SANDBOXED_SOURCE_ENV)) process.env[name] = join(home, path);
+  for (const name of HOME_ENV) process.env[name] = home;
 });
 
 afterEach(() => {
-  Object.assign(process.env, saved);
+  for (const [name, value] of Object.entries(saved)) {
+    if (value === undefined) delete process.env[name];
+    else process.env[name] = value;
+  }
   rmSync(work, { recursive: true, force: true });
 });
 
@@ -171,6 +178,60 @@ describe('Grok in-repo MCP files of other agents', () => {
   });
 });
 
+describe("Claude Code's user servers in Grok", () => {
+  const claudeJson = () => join(home, '.claude.json');
+  const grokConfig = (toml: string): void => write(join(home, '.grok', 'config.toml'), toml);
+
+  beforeEach(() => {
+    write(claudeJson(), {
+      mcpServers: { fromClaude: { command: 'npx' }, both: { command: 'claude-side' } },
+      projects: { [repo]: { mcpServers: { scoped: { command: 'npx' } } } },
+      oauthAccount: { emailAddress: 'someone@x.test' },
+    });
+  });
+
+  it('are the top-level ones only, and config.toml wins a clash', () => {
+    grokConfig('[mcp_servers.both]\ncommand = "grok-side"\n');
+    const list = connector('grok').mcpServers!();
+    expect(names(list)).toEqual(['both', 'fromClaude']);
+    expect(named(list, 'both')).toMatchObject({ command: 'grok-side', sourcePath: join(home, '.grok', 'config.toml') });
+    expect(named(list, 'fromClaude')).toMatchObject({ scope: 'user', sourcePath: claudeJson() });
+    expect(JSON.stringify(list)).not.toMatch(/scoped|someone/);
+  });
+
+  it.each([
+    ['[compat.claude]\nmcps = false\n', []],
+    ['[compat.claude]\nskills = false\n[compat.cursor]\nmcps = false\n', ['both', 'fromClaude']],
+    ['= not toml', ['both', 'fromClaude']],
+  ])('follow the switch in %j', (toml, expected) => {
+    grokConfig(toml);
+    expect(names(connector('grok').mcpServers!())).toEqual(expected);
+  });
+
+  it.each([
+    ['names of every source', 'disabled_mcp_servers = ["own", "fromClaude", "fromPlugin", "gone"]\n', ['fromClaude', 'fromPlugin', 'own']],
+    ['a string instead of an array', 'disabled_mcp_servers = "fromClaude"\n', []],
+    ['no such key', '', []],
+  ])('are off, like any other server, when disabled_mcp_servers holds their name: %s', (_case, toml, off) => {
+    grokConfig(`${toml}[mcp_servers.own]\ncommand = "npx"\n[mcp_servers.ownKept]\ncommand = "npx"\n`);
+    write(join(home, '.grok', 'plugins', 'p', '.mcp.json'), {
+      mcpServers: { fromPlugin: { command: 'npx' }, pluginKept: { command: 'npx' } },
+    });
+    const list = connector('grok').mcpServers!();
+    expect(names(list)).toEqual(['both', 'fromClaude', 'fromPlugin', 'own', 'ownKept', 'pluginKept']);
+    expect(names(list.filter((s) => s.enabled === false))).toEqual(off);
+    expect(names(list.filter((s) => !('enabled' in s)))).toEqual(names(list).filter((n) => !off.includes(n)));
+  });
+
+  it('do not make Grok appear where it is not installed', () => {
+    const agents = () => collectExtensions().agents.map((a) => a.connectorId);
+    mkdirSync(join(home, '.claude', 'projects'), { recursive: true });
+    expect(agents()).toEqual(['claude-code']);
+    mkdirSync(join(home, '.grok'), { recursive: true });
+    expect(agents().sort()).toEqual(['claude-code', 'grok']);
+  });
+});
+
 const antigravity = () => connector('antigravity');
 const configDir = () => join(home, '.gemini', 'config');
 const pluginDir = (name: string) => join(configDir(), 'plugins', name);
@@ -238,7 +299,7 @@ describe('Antigravity plugins', () => {
     ]);
     expect(c.mcpServers!()).toEqual([expect.objectContaining({ name: 'real-srv', scope: 'plugin', plugin })]);
     expect(c.hooks!()).toEqual([expect.objectContaining({ command: './real.sh', scope: 'plugin', plugin })]);
-    expect(c.skills!()).toEqual([expect.objectContaining({ name: 'real-skill', origin: 'plugin', plugin })]);
+    expect(c.skills!()).toEqual([expect.objectContaining({ name: 'real:real-skill', origin: 'plugin', plugin })]);
     expect(c.subagents!()).toEqual([expect.objectContaining({ name: 'real-agent', origin: 'plugin', plugin })]);
   });
 
@@ -257,7 +318,7 @@ describe('Antigravity plugins', () => {
     ]);
     expect(names(c.mcpServers!())).toEqual(['linked-srv']);
     expect(c.hooks!().map((h) => h.command)).toEqual(['./linked.sh']);
-    expect(names(c.skills!())).toEqual(['linked-skill']);
+    expect(names(c.skills!())).toEqual(['linked:linked-skill']);
     expect(names(c.subagents!())).toEqual(['linked-agent']);
   });
 
@@ -297,7 +358,7 @@ describe('Antigravity plugins', () => {
     }
     expect(plugins.map((p) => p.contents)).toEqual(cases.map(() => ({ skills: 1, mcpServers: 1, hooks: 1 })));
     const listed = cases.filter(([, , , on]) => on).map(([name]) => name).sort();
-    expect(names(antigravity().skills!())).toEqual(listed.map((name) => `${name}-skill`));
+    expect(names(antigravity().skills!())).toEqual(listed.map((name) => `${name}:${name}-skill`));
     expect(names(antigravity().subagents!())).toEqual(listed.map((name) => `${name}-agent`));
   });
 
@@ -326,7 +387,7 @@ describe('Antigravity plugins', () => {
     skill(join(root, 'extra', 'two'), 'two');
     skill(join(configDir(), 'plugins', 'outside', 'leaked'), 'leaked');
 
-    expect(names(antigravity().skills!())).toEqual(expected);
+    expect(names(antigravity().skills!())).toEqual(expected.map((name) => `p:${name}`));
     expect(antigravity().plugins!()[0]!.contents!.skills).toBe(expected.length);
   });
 });
@@ -392,5 +453,155 @@ describe('Antigravity plugins in the Agent Plugins layout', () => {
     write(join(pluginDir('p'), 'hooks.json'), { $schema: 'x', guard: { Stop: [{ command: './native.sh' }] } });
     expect(names(antigravity().mcpServers!())).toEqual(['native']);
     expect(antigravity().hooks!().map((h) => [h.event, h.command])).toEqual([['Stop', './native.sh']]);
+  });
+});
+
+describe('Antigravity manifests', () => {
+  const ext = () => join(home, 'ext');
+  const elsewhere = () => join(work, 'elsewhere', 'more.json');
+  const plugin = (root: string, description = 'd'): void => {
+    const name = basename(root);
+    write(join(root, 'plugin.json'), { description });
+    skill(join(root, 'skills', `${name}-skill`), `${name}-skill`);
+    write(join(root, 'agents', `${name}-agent.md`), `---\nname: ${name}-agent\n---\n`);
+  };
+  const looseSkill = (root: string, description = 'd'): void =>
+    write(join(root, 'SKILL.md'), `---\nname: ${basename(root)}\ndescription: ${description}\n---\n`);
+
+  const KINDS = [
+    { file: 'plugins.json', itemFile: 'plugin.json', plant: plugin, listed: () => names(antigravity().plugins!()) },
+    { file: 'skills.json', itemFile: 'SKILL.md', plant: looseSkill, listed: () => names(antigravity().skills!()) },
+  ];
+
+  describe.each(KINDS)('$file', ({ file, itemFile, plant, listed }) => {
+    const manifest = (content: string | object): void => write(join(configDir(), file), content);
+
+    beforeEach(() => {
+      for (const rel of ['one', 'two', 'team/x']) plant(join(ext(), rel));
+      write(join(ext(), 'notes', 'README.md'), 'not an item');
+    });
+
+    it.each<[string, object, string[]]>([
+      ['a folder, one level deep', { path: '~/ext' }, ['one', 'two']],
+      ['a path relative to the config folder', { path: '../../ext/one' }, ['one']],
+      ['the file of one item', { path: `~/ext/one/${itemFile}` }, ['one']],
+      ['an item that its own filter leaves out', { path: '~/ext/one', include_only: ['two'] }, []],
+      ['include_only with a nested item', { path: '~/ext', include_only: ['one', 'team/x'] }, ['one', 'x']],
+      ['include_only patterns with a leading / or a ..', { path: '~/ext', include_only: ['/one', '../ext/two', 'team/x'] }, ['x']],
+      ['include_only without the folder of a nested item', { path: '~/ext', include_only: ['x'] }, []],
+      ['an empty include_only', { path: '~/ext', include_only: [] }, ['one', 'two']],
+      ['exclude over include_only', { path: '~/ext', include_only: ['one', 'team/x'], exclude: ['x'] }, ['one']],
+      ['a name pattern that is only part of a name', { path: '~/ext', exclude: ['ne', 'on'] }, ['one', 'two']],
+      ['a path pattern that starts inside a name', { path: '~/ext', exclude: ['xt/one'] }, ['two']],
+      ['a folder that is missing', { path: '~/gone' }, []],
+    ])('takes from an entry: %s', (_case, entry, expected) => {
+      manifest({ entries: [entry] });
+      expect(listed()).toEqual(expected);
+    });
+
+    it('takes absolute paths, and applies its own exclude to what it registers', () => {
+      manifest({ entries: [{ path: ext() }], exclude: ['two'] });
+      expect(listed()).toEqual(['one']);
+    });
+
+    it.each<[string, object, string[]]>([
+      ['no filter', {}, ['one', 'two']],
+      ['include_only', { include_only: ['one'] }, ['one']],
+      ['a raw path suffix in include_only', { include_only: ['xt/one'] }, ['one']],
+      ['exclude over include_only', { include_only: ['one', 'two'], exclude: ['ext/two'] }, ['one']],
+    ])('reads an inherited manifest from the config folder too, with %s', (_case, filter, expected) => {
+      manifest({ inherits: [{ path: elsewhere(), ...filter }] });
+      write(elsewhere(), { entries: [{ path: '../../ext' }] });
+      expect(listed()).toEqual(expected);
+    });
+
+    it('ignores a relative inherits', () => {
+      manifest({ inherits: [{ path: 'more.json' }, { path: './more.json' }] });
+      write(join(configDir(), 'more.json'), { entries: [{ path: '~/ext' }] });
+      expect(listed()).toEqual([]);
+    });
+
+    it('ends a cycle, keeping what each manifest registers', () => {
+      manifest({ entries: [{ path: '~/ext/one' }], inherits: [{ path: elsewhere() }] });
+      write(elsewhere(), {
+        entries: [{ path: '~/ext/two' }],
+        inherits: [{ path: elsewhere() }, { path: `~/.gemini/config/${file}` }],
+      });
+      expect(listed()).toEqual(['one', 'two']);
+    });
+
+    it.each(['{ bad', '[]', '{"entries":"~/ext","inherits":{},"exclude":"one"}', '{"entries":[null,7,{"path":5},{}]}'])(
+      'survives %s',
+      (content) => {
+        manifest(content);
+        expect(listed()).toEqual([]);
+      },
+    );
+  });
+
+  it.each(['.antigravity-plugin', '.gemini-plugin'])('an entry may name the manifest a plugin keeps in %s', (dir) => {
+    const root = join(ext(), 'p1');
+    write(join(root, dir, 'plugin.json'), { version: '1.0.0' });
+    skill(join(root, 'skills', 'inner'), 'inner');
+    const path = `~/ext/p1/${dir}/plugin.json`;
+    write(join(configDir(), 'plugins.json'), { entries: [{ path, include_only: ['p1'] }] });
+    expect(antigravity().plugins!()).toEqual([expect.objectContaining({ name: 'p1', version: '1.0.0', sourcePath: root })]);
+    expect(names(antigravity().skills!())).toEqual(['p1:inner']);
+  });
+
+  it.each(['own', 'inherited'])('an %s top-level exclude switches a default plugin off', (from) => {
+    for (const name of ['kept', 'dropped']) plugin(pluginDir(name));
+    const exclude = ['dropped'];
+    write(join(configDir(), 'plugins.json'), from === 'own' ? { exclude } : { inherits: [{ path: elsewhere() }] });
+    write(elsewhere(), { exclude });
+
+    const rows = antigravity().plugins!();
+    expect(names(rows)).toEqual(['dropped', 'kept']);
+    expect([named(rows, 'dropped').enabled, named(rows, 'kept').enabled]).toEqual([false, undefined]);
+    expect(names(antigravity().skills!())).toEqual(['kept:kept-skill']);
+    expect(names(antigravity().subagents!())).toEqual(['kept-agent']);
+  });
+
+  it.each(['own', 'inherited'])('an %s top-level exclude hides default skills, but not desktop ones', (from) => {
+    const folders = {
+      config: join(configDir(), 'skills'),
+      shared: join(home, '.agents', 'skills'),
+      desktop: join(home, '.gemini', 'antigravity', 'skills'),
+    };
+    for (const [id, dir] of Object.entries(folders)) for (const name of ['kept', 'dropped']) skill(join(dir, name), `${id}-${name}`);
+    const exclude = ['dropped'];
+    write(join(configDir(), 'skills.json'), from === 'own' ? { exclude } : { inherits: [{ path: elsewhere() }] });
+    write(elsewhere(), { exclude });
+    expect(names(antigravity().skills!())).toEqual(['config-kept', 'desktop-dropped', 'desktop-kept', 'shared-kept']);
+  });
+
+  it('a default item wins over a registered one of its name', () => {
+    plugin(pluginDir('same'), 'default');
+    plugin(join(ext(), 'same'), 'registered');
+    looseSkill(join(configDir(), 'skills', 'twin'), 'default');
+    looseSkill(join(ext(), 'twin'), 'registered');
+    write(join(configDir(), 'plugins.json'), { entries: [{ path: '~/ext' }] });
+    write(join(configDir(), 'skills.json'), { entries: [{ path: '~/ext' }] });
+    expect(named(antigravity().plugins!(), 'same').description).toBe('default');
+    expect(named(antigravity().skills!(), 'twin').description).toBe('default');
+  });
+
+  it('a default plugin excluded by its path leaves its name to a registered one', () => {
+    plugin(pluginDir('same'));
+    plugin(join(ext(), 'same'));
+    write(join(configDir(), 'plugins.json'), { entries: [{ path: '~/ext' }], exclude: ['plugins/same'] });
+    const rows = antigravity().plugins!().map((p) => [p.sourcePath, p.enabled]);
+    expect(rows.sort()).toEqual([[pluginDir('same'), false], [join(ext(), 'same'), undefined]].sort());
+    expect(antigravity().skills!().map((s) => s.path)).toEqual([join(ext(), 'same', 'skills', 'same-skill')]);
+  });
+
+  it('config.json switches a registered plugin off by its folder name', () => {
+    for (const name of ['on', 'off']) plugin(join(ext(), name));
+    write(join(configDir(), 'plugins.json'), { entries: [{ path: '~/ext' }] });
+    write(join(configDir(), 'config.json'), { plugins: { off: { enabled: false } } });
+    const rows = antigravity().plugins!();
+    expect([named(rows, 'off').enabled, named(rows, 'on').enabled]).toEqual([false, undefined]);
+    expect(names(antigravity().skills!())).toEqual(['on:on-skill']);
+    expect(names(antigravity().subagents!())).toEqual(['on-agent']);
   });
 });

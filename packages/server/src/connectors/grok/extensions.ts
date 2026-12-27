@@ -1,9 +1,9 @@
-import { realpathSync } from 'node:fs';
-import { basename, isAbsolute, join, relative } from 'node:path';
+import { existsSync, realpathSync } from 'node:fs';
+import { basename, dirname, isAbsolute, join, relative } from 'node:path';
 import { grokHome } from '../../settings.js';
 import { rec } from '../json.js';
 import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
-import { filesIn, readTomlFile, subdirsOf } from '../extensions/config-files.js';
+import { filesIn, readJsonFile, readTomlFile, subdirsOf } from '../extensions/config-files.js';
 import { readClaudeStyleHooksFile } from '../extensions/hooks.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
 import { readPluginBundle, type PluginBundle } from '../extensions/plugin-bundle.js';
@@ -50,19 +50,37 @@ function bundles(): PluginBundle[] {
     .map((dir) => readPluginBundle(dir, { name: basename(dir) }));
 }
 
+function scansMcpsOf(vendor: string): boolean {
+  const compat = rec(rec(readTomlFile(join(grokHome(), 'config.toml'))).compat);
+  return rec(compat[vendor]).mcps !== false;
+}
+
+// Grok looks beside its own home, not in CLAUDE_CONFIG_DIR. The file also holds OAuth data: take only this one key.
+function claudeJsonServers(): McpServerEntry[] {
+  // Without this, Claude Code's servers alone would make Grok look installed.
+  if (!existsSync(grokHome()) || !scansMcpsOf('claude')) return [];
+  const path = join(dirname(grokHome()), '.claude.json');
+  return mcpServersFrom(rec(readJsonFile(path)).mcpServers, { scope: 'user', sourcePath: path });
+}
+
 export function grokMcpServers(): McpServerEntry[] {
   const path = join(grokHome(), 'config.toml');
-  const user = mcpServersFrom(rec(readTomlFile(path)).mcp_servers, { scope: 'user', sourcePath: path });
-  return [...user, ...bundles().flatMap((b) => b.mcpServers)];
+  const config = rec(readTomlFile(path));
+  const user = mcpServersFrom(config.mcp_servers, { scope: 'user', sourcePath: path });
+  const own = new Set(user.map((s) => s.name));
+  const claude = claudeJsonServers().filter((s) => !own.has(s.name));
+  // `grok mcp disable` can only record a server defined in another file here.
+  const off = new Set(Array.isArray(config.disabled_mcp_servers) ? config.disabled_mcp_servers : []);
+  return [...user, ...claude, ...bundles().flatMap((b) => b.mcpServers)].map((s) =>
+    off.has(s.name) ? { ...s, enabled: false } : s,
+  );
 }
 
 export function grokProjectMcpServers(projectDir: string): McpServerEntry[] {
-  const compat = rec(rec(readTomlFile(join(grokHome(), 'config.toml'))).compat);
-  const reads = (vendor: string): boolean => rec(compat[vendor]).mcps !== false;
   return [
     ...projectMcpKey(projectDir, ['.grok/config.toml'], 'mcp_servers'),
-    ...(reads('claude') ? projectMcpJson(projectDir, ['.mcp.json']) : []),
-    ...(reads('cursor') ? projectMcpJson(projectDir, ['.cursor/mcp.json']) : []),
+    ...(scansMcpsOf('claude') ? projectMcpJson(projectDir, ['.mcp.json']) : []),
+    ...(scansMcpsOf('cursor') ? projectMcpJson(projectDir, ['.cursor/mcp.json']) : []),
     ...repoBundles(projectDir).flatMap((b) => b.mcpServers),
   ];
 }

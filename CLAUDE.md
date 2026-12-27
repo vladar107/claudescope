@@ -379,6 +379,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   block. A connector must declare `skillInvocation`
   (`data/agents/capabilities.ts`); an unclassified format gets an absent
   `usage`, never 0. `connector-skill-signal.test.ts` walks the registry.
+  A single skill whose path the second shape can't match (one that
+  Antigravity's `skills.json` registers outside a `skills/` folder) carries
+  `usageUnknown` and is left out of the "never used" count and insight.
 - **Subagent definitions follow the skills rules.** Read live through the
   `subagents?()` and `projectSubagents?()` hooks (primary-only/disabled definitions and
   Claude Code user files without a frontmatter `name` are left out). Usage
@@ -397,7 +400,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   command lines, args, and URLs go through `redact.ts`. Never copy a config
   field through unfiltered, and never log a parsed config or its parse error —
   `~/.claude.json` also holds OAuth data, so only its `mcpServers` subtrees are
-  read. `extensions-secrets.test.ts` plants a secret in every source shape of
+  read. Grok loads that file too: its reader takes the top-level `mcpServers`
+  alone, and only when `~/.grok` exists, or another agent's servers would make
+  Grok look installed. `extensions-secrets.test.ts` plants a secret in every source shape of
   every connector; extend its fixture table when adding a connector or source.
   A `null` list means the agent has no such concept (method absent) — Codex's
   `[hooks.state]` is trust state, not hooks.

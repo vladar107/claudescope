@@ -163,3 +163,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0136 | [Domain modules: fewer files per feature](./0136-domain-modules-refactoring.md) | done |
 | 0137 | [Insight evidence links and failure groups](./0137-insight-evidence-and-failure-groups.md) | done |
 | 0138 | [Sync: merge projects that exist only on other machines](./0138-merge-remote-only-projects.md) | done |
+| 0139 | [opencode V2 agents, Grok's Claude servers, Antigravity manifests](./0139-extension-config-gaps.md) | done |

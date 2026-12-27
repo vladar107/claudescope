@@ -142,6 +142,7 @@ export interface Installed<Origin> {
   updatedAt: string;
   visibleTo: string[];
   usage?: SkillUsage;
+  usageUnknown?: true;
 }
 
 function toInstalled<E extends DefinitionEntry>(entry: E, visibleTo: string[], usage?: SkillUsage): Installed<E['origin']> {
@@ -157,7 +158,7 @@ function toInstalled<E extends DefinitionEntry>(entry: E, visibleTo: string[], u
     ...(realPath ? { realPath } : {}),
     updatedAt: entry.updatedAt,
     visibleTo,
-    ...(usage ? { usage } : {}),
+    ...(usage ? { usage } : 'usageUnknown' in entry && entry.usageUnknown ? { usageUnknown: true } : {}),
   };
 }
 
@@ -290,6 +291,7 @@ export const allItems = <E extends DefinitionEntry>(agent: AgentInventory<E>): I
 function toOverview<E extends DefinitionEntry>(info: ConnectorInfo, agent: AgentInventory<E>): InventoryOverview {
   const all = allItems(agent);
   const used = all.filter((s) => (s.usage?.calls ?? 0) > 0).length;
+  const unknown = all.filter((s) => s.usageUnknown).length;
   return {
     connectorId: info.id,
     label: info.label,
@@ -297,7 +299,7 @@ function toOverview<E extends DefinitionEntry>(info: ConnectorInfo, agent: Agent
     usageSignal: agent.usageSignal,
     installed: all.length,
     used,
-    neverUsed: agent.usageSignal ? all.length - used : 0,
+    neverUsed: agent.usageSignal ? all.length - used - unknown : 0,
     unlocated: agent.unlocated.length,
   };
 }
