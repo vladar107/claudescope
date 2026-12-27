@@ -8,6 +8,7 @@ import { stripJsonc } from '../src/connectors/extensions/config-files.js';
 import { redactArgs, redactCommandLine, sanitizeUrl } from '../src/connectors/extensions/redact.js';
 
 const SECRET = 'S3cr3tValue9f8e7d6c5b4a3210zz';
+const PADDED_KEY = 'gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab-_cd=';
 
 describe('redactArgs', () => {
   it.each([
@@ -75,6 +76,20 @@ describe('one argument holding whitespace', () => {
     ['--docker-arg=--env=API_KEY=hush\nhush', '--docker-arg=--env=API_KEY=•••'],
     ['--header=Authorization: Bearer hush hush', '--header=Authorization: Bearer •••'],
     [' --token=hush hush', ' --token=•••'],
+    ['--header="Authorization: Bearer hush hush"', '--header="Authorization: Bearer •••"'],
+    ["--header='H: Authorization: Bearer hush hush'", "--header='H: Authorization: Bearer •••'"],
+    ['--header="Authorization: Bearer hush" hush', '--header="Authorization: Bearer •••'],
+    ['--header="Authorization: Bearer hush hush', '--header="Authorization: Bearer •••'],
+    ['-e API_KEY=hush hush', '-e API_KEY=•••'],
+    ['-e "API_KEY = hush hush"', '-e "API_KEY = •••"'],
+    ['--env=FOO=1,API_KEY=hush hush', '--env=FOO=•••'],
+    ['--env=FOO=a b, BAR, auth.token = hush hush', '--env=FOO=•••'],
+    [`--env=ENCRYPTION_KEY=${PADDED_KEY},API_KEY=hush hush`, '--env=ENCRYPTION_KEY=•••'],
+    ['H: Authorization: Bearer hush hush', 'H: Authorization: Bearer •••'],
+    ['H: X-Api-Key: hush hush', 'H: X-Api-Key: •••'],
+    ['--set=auth.token=hush hush', '--set=auth.token=•••'],
+    ['--set=db.key=hush hush', '--set=db.key=•••'],
+    ['--env=API_KEY = hush hush', '--env=API_KEY = •••'],
   ])('loses everything after a secret name: %j', (arg, expected) => {
     expect(redactArgs(['run', arg, 'ok'])).toEqual(['run', expected, 'ok']);
     const servers = mcpServersFrom({ a: { command: 'npx', args: [arg] }, b: { command: ['npx', arg] } }, { scope: 'user', sourcePath: '/h' });
@@ -82,7 +97,26 @@ describe('one argument holding whitespace', () => {
   });
 
   it.each([
+    '--header=" Authorization: Bearer hush hush"',
+    '--env=FOO,API_KEY=hush hush',
+    'FOO,API_KEY=hush hush',
+    '--spring.datasource.dsn=a1b2c3d4e5f6g7h8i9j0',
+  ])('leaves no part of the secret in %j', (arg) => {
+    expect(redactArgs([arg]).join()).not.toMatch(/hush|a1b2|9j0/);
+  });
+
+  it.each(['-phunter2 --token=x', '-uroot -phunter2 --password=x', '-phunter2 -e API_KEY=hush hush', '-pS3cr.t=9x'])(
+    'hides a password glued to -p, whatever follows it: %j',
+    (arg) => {
+      const [out] = redactArgs([arg]);
+      expect(out).toContain('-p•••');
+      expect(out).not.toMatch(/hunter2|S3cr|9x|hush/);
+    },
+  );
+
+  it.each([
     ['run --token hush now', 'run --token ••• now'],
+    ['run --auth.token hush now', 'run --auth.token ••• now'],
     ['run --api-key=hush now', 'run --api-key=••• now'],
     ['ENCRYPTION_KEY=gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab-_cd= API_TOKEN=abc node server.js', 'ENCRYPTION_KEY=••• API_TOKEN=••• node server.js'],
     ['--env=ENCRYPTION_KEY=gAbCdEfGhIjKlMnOpQrStUvWxYz0123456789ab-_cd= API_TOKEN=abc node', '--env=ENCRYPTION_KEY=••• API_TOKEN=••• node'],
@@ -97,8 +131,33 @@ describe('one argument holding whitespace', () => {
     '--filter=status: open issues',
     'Accept: text/plain, text/html',
     "echo it's done",
+    '-m http.server 8000',
+    '--port = 80 or more',
+    '--note=Reminder: buy milk, eggs: two',
   ])('stays readable without a secret: %j', (arg) => {
     expect(redactArgs([arg])).toEqual([arg]);
+  });
+});
+
+describe('dotted names, padded flags and base64 values', () => {
+  it.each([
+    [['--auth.token', 'hush hush'], ['--auth.token', '•••']],
+    [['--db.key', 'hush'], ['--db.key', '•••']],
+    [['--set=auth.token=hush'], ['--set=auth.token=•••']],
+    [['--auth.token=hush'], ['--auth.token=•••']],
+    [[' --token', 'hush hush'], [' --token', '•••']],
+    [['" --token"', 'hush hush'], ['" --token"', '•••']],
+    [[`--data=${PADDED_KEY}`], ['--data=•••']],
+    [[`--data="${PADDED_KEY}"`], ['--data="•••"']],
+    [['--data=q83vEjRWeJCrze8SNFZ4kA=='], ['--data=•••']],
+    [['--data=q83v/jRWeJCr+e8SNFZ4kA=='], ['--data=•••']],
+  ])('hides the secret of %j and keeps its name', (args, expected) => {
+    expect(redactArgs(['run', ...args, 'ok'])).toEqual(['run', ...expected, 'ok']);
+  });
+
+  it('keeps a dotted flag without a secret name, and its value', () => {
+    const args = ['--log.level', 'debug', '--log.level=debug', '--monkey.name', 'x'];
+    expect(redactArgs(args)).toEqual(args);
   });
 });
 
@@ -278,7 +337,7 @@ describe('text a repository made very long', () => {
         const [server] = mcpServersFrom({ s: { command: text, args: [text, '--x', text], url: 'https://h.test/' + text } }, from);
         return [hook.command, server.command, ...server.args.filter((a) => a !== '--x')];
       };
-      for (const c of ['a', 'A', '1', '-', '_', '.', '=', ':', '/', ' ', '+', '\\\\', 'a:', 'a ', '"', "'", '"a', '--a=', ' --a=']) {
+      for (const c of ['a', 'A', '1', '-', '_', '.', '=', ':', '/', ' ', '+', '\\\\', 'a:', 'a ', '"', "'", '"a', '--a=', ' --a=', ', a: ', 'a.', 'a = ', '"a:']) {
         for (const text of read(c.repeat(Math.ceil(1024 * 1024 / c.length)))) shown.add(text);
         // As many words as fit in one file, each short enough to be shown.
         for (let i = 0; i < 16; i++) read(c.repeat(Math.floor(16 * 1024 / c.length)));
@@ -288,13 +347,13 @@ describe('text a repository made very long', () => {
     const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
       cwd: import.meta.dirname,
       encoding: 'utf8',
-      timeout: 15_000,
+      timeout: 30_000,
       killSignal: 'SIGKILL',
     });
     expect(run.error, run.stderr).toBeUndefined();
     expect(run.status, run.stderr).toBe(0);
     expect(JSON.parse(run.stdout)).toEqual(['•••']);
-  }, 25_000);
+  }, 40_000);
 
   it.each(['"', "'"])('never throws on a command of nothing but %s, which would drop every other hook of the file', (quote) => {
     const stop = [{ hooks: [{ command: quote.repeat(16 * 1024) }, { command: './real.sh' }] }];
