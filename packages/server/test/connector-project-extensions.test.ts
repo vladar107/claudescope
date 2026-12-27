@@ -183,7 +183,7 @@ function repoFile(rel: string): string | object {
   if (rel.includes('opencode.json')) return { agent: { [id]: { description: 'd' } }, plugin: [`pkg-${id}`] };
   if (rel.endsWith('.pi/settings.json')) return { packages: ['npm:left-pad'] };
   if (rel.endsWith('.junie/extensions.json')) return { mk: { extensions: [id] } };
-  if (rel.includes('.agents/')) return { guard: { Stop: [{ command: './stop.sh' }] } };
+  if (rel.includes('.agents/') || rel.includes('tools/registered')) return { guard: { Stop: [{ command: './stop.sh' }] } };
   if (rel.includes('.github/')) return { version: 1, hooks: flat, enabledPlugins: { [`${id}@mk`]: true } };
   if (rel.endsWith('.json')) return { hooks: nested, enabledPlugins: { [`${id}@mk`]: true } };
   return 'export default {}';
@@ -225,6 +225,8 @@ describe('subagents, hooks and plugins kept in a repository', () => {
   beforeAll(() => {
     for (const rel of [...REPO_FILES, ...UNREAD_FILES]) plant(join(dir, rel), repoFile(rel));
     plant(join(dir, '.agents/plugins/kept/plugin.json'), {});
+    plant(join(dir, '.agents/plugins.json'), { entries: [{ path: 'tools' }] });
+    plant(join(dir, 'tools/registered/plugin.json'), {});
     plant(join(dir, '.claude/agents/nameless.md'), '---\ndescription: d\n---\n');
   });
 
@@ -242,7 +244,7 @@ describe('subagents, hooks and plugins kept in a repository', () => {
     const hooks = c.projectHooks?.(dir) ?? [];
     expect(sources(hooks)).toEqual([...(hookFiles ?? [])].map((f) => join(f)).sort());
     for (const h of hooks) {
-      const bundled = h.sourcePath.includes('plugins');
+      const bundled = /plugins|tools/.test(h.sourcePath);
       expect(h).toMatchObject({ command: './stop.sh', scope: bundled ? 'plugin' : 'project' });
       expect(h.uncommitted, h.sourcePath).toBe(h.sourcePath.endsWith('.local.json') ? true : undefined);
     }
@@ -296,7 +298,7 @@ describe('subagents, hooks and plugins kept in a repository', () => {
     expect(grok.projectHooks!(own).map((h) => [h.scope, h.plugin?.name])).toEqual([['plugin', 'kept']]);
   });
 
-  it("lists what plugins kept in Antigravity's repository dir bring, by their own manifest alone", () => {
+  it("lists what plugins kept in Antigravity's repository dir bring, switched by config.json, then by their own manifest", () => {
     const own = join(work, 'antigravity-kept');
     const plugins = join(own, '.agents', 'plugins');
     const hooksOf = (command: string) => ({ guard: { Stop: [{ command }] } });
@@ -315,20 +317,20 @@ describe('subagents, hooks and plugins kept in a repository', () => {
     try {
       const c = connector('antigravity');
       expect(c.projectPlugins!(own).map((p) => [p.name, p.version, p.description, p.enabled, p.contents])).toEqual([
-        ['gemini', '1.2', 'gemini', false, { skills: 0, mcpServers: 1, hooks: 1 }],
-        ['native', '1.2', 'native', undefined, { skills: 0, mcpServers: 1, hooks: 1 }],
+        ['gemini', '1.2', 'gemini', undefined, { skills: 0, mcpServers: 1, hooks: 1 }],
+        ['native', '1.2', 'native', false, { skills: 0, mcpServers: 1, hooks: 1 }],
         ['plain', '1.2', 'plain', undefined, { skills: 0, mcpServers: 1, hooks: 1 }],
       ]);
       expect(c.projectHooks!(own).map((h) => [h.command, h.scope, h.plugin?.name, h.enabled]).sort()).toEqual([
-        ['./gemini.sh', 'plugin', 'gemini', false],
-        ['./native.sh', 'plugin', 'native', undefined],
+        ['./gemini.sh', 'plugin', 'gemini', undefined],
+        ['./native.sh', 'plugin', 'native', false],
         ['./off.sh', 'project', undefined, false],
         ['./on.sh', 'project', undefined, undefined],
         ['./plain.sh', 'plugin', 'plain', undefined],
       ]);
       expect(c.projectMcpServers!(own).map((m) => [m.name, m.scope, m.plugin?.name, m.enabled])).toEqual([
-        ['geminiSrv', 'plugin', 'gemini', false],
-        ['nativeSrv', 'plugin', 'native', undefined],
+        ['geminiSrv', 'plugin', 'gemini', undefined],
+        ['nativeSrv', 'plugin', 'native', false],
         ['plainSrv', 'plugin', 'plain', undefined],
       ]);
     } finally {
@@ -504,8 +506,9 @@ describe('repository files that must not be read', () => {
         ...['.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json', 'plugin.json'].map((f) => `no-manifest/${f}`),
         ...['hooks.json', 'mcp_config.json'].map((f) => `half/${f}`),
       ];
+      const badSkill = 'registered/bad/SKILL.md';
       const paths = [
-        ...[...bad, `${PLUGIN}/commands/run.md`].map((rel) => join(dir, rel)),
+        ...[...bad, badSkill, `${PLUGIN}/commands/run.md`].map((rel) => join(dir, rel)),
         ...agyPlugins.flatMap((root) => agyBad.map((rel) => join(root, rel))),
       ];
       for (const path of paths) {
@@ -521,6 +524,8 @@ describe('repository files that must not be read', () => {
       const good = ['.claude/agents/ok.md', '.codex/agents/ok.toml', '.github/hooks/ok.json', '.grok/hooks/ok.json'];
       for (const rel of good) plant(join(dir, rel), repoFile(rel));
       for (const root of agyPlugins) plant(join(root, 'half/plugin.json'), {});
+      plant(join(dir, 'registered/ok/SKILL.md'), agentMd('ok'));
+      plant(join(dir, '.agents/skills.json'), { entries: [{ path: 'registered' }] });
 
       let read: ReturnType<typeof readRepo>;
       try {
@@ -537,7 +542,7 @@ describe('repository files that must not be read', () => {
         plugins: [{ name: 'kept', contents: { skills: 0, mcpServers: 0, hooks: 0 } }],
       });
       const half = [{ name: 'half', contents: { skills: 0, mcpServers: 0, hooks: 0 } }];
-      expect(read.antigravity).toMatchObject({ subagents: [], hooks: [], plugins: half, homePlugins: half });
+      expect(read.antigravity).toMatchObject({ subagents: [], hooks: [], plugins: half, homePlugins: half, skills: ['ok'] });
       for (const id of ['opencode', 'pi', 'junie', 'freehand']) expect(read[id], id).toMatchObject(none);
     },
     25_000,

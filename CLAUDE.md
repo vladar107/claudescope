@@ -371,7 +371,10 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   after `isReadableRepoConfig` (a committed link to a device or FIFO never
   returns from a sync read), and never recurse into a dir whose real path
   leaves the project, nor into one twice or above the scan (committed links
-  can loop). A pattern in `extensions/redact.ts` must stay linear: a quadratic
+  can loop). A path that Antigravity's in-repo `.agents/plugins.json` or
+  `skills.json` names must resolve inside the repository, checked by its text
+  before any disk access, and the scan has fixed limits
+  (`repoRegisteredDirs`). A pattern in `extensions/redact.ts` must stay linear: a quadratic
   one blocks the server on one long word. A project row appears only for a detected agent. A
   project skill's usage counts that project's sessions alone. Installs are
   deduped across agents by `realPath`, so a symlinked or shared dir shows once
@@ -407,7 +410,8 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `~/.claude.json` also holds OAuth data, so only its `mcpServers` subtrees are
   read. Grok loads that file too: its reader takes the top-level `mcpServers`
   alone, and only when `~/.grok` exists, or another agent's servers would make
-  Grok look installed. `extensions-secrets.test.ts` plants a secret in every source shape of
+  Grok look installed; `~/.cursor/mcp.json` follows the same rule. A plugin in
+  `~/.grok/plugins` is off until `[plugins] enabled` names it. `extensions-secrets.test.ts` plants a secret in every source shape of
   every connector; extend its fixture table when adding a connector or source.
   A `null` list means the agent has no such concept (method absent) — Codex's
   `[hooks.state]` is trust state, not hooks.

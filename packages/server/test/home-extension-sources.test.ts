@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
@@ -213,7 +214,7 @@ describe("Claude Code's user servers in Grok", () => {
     ['a string instead of an array', 'disabled_mcp_servers = "fromClaude"\n', []],
     ['no such key', '', []],
   ])('are off, like any other server, when disabled_mcp_servers holds their name: %s', (_case, toml, off) => {
-    grokConfig(`${toml}[mcp_servers.own]\ncommand = "npx"\n[mcp_servers.ownKept]\ncommand = "npx"\n`);
+    grokConfig(`${toml}[mcp_servers.own]\ncommand = "npx"\n[mcp_servers.ownKept]\ncommand = "npx"\n[plugins]\nenabled = ["p"]\n`);
     write(join(home, '.grok', 'plugins', 'p', '.mcp.json'), {
       mcpServers: { fromPlugin: { command: 'npx' }, pluginKept: { command: 'npx' } },
     });
@@ -232,6 +233,120 @@ describe("Claude Code's user servers in Grok", () => {
   });
 });
 
+describe("Cursor's user servers in Grok", () => {
+  const grokConfig = (toml: string): void => write(join(home, '.grok', 'config.toml'), toml);
+  const cursorJson = () => join(home, '.cursor', 'mcp.json');
+  const origins = () => connector('grok').mcpServers!().map((s) => [s.name, s.command, s.enabled]).sort();
+  const servers = (command: string, list: string[]) => Object.fromEntries(list.map((name) => [name, { command }]));
+
+  beforeEach(() => {
+    write(join(home, '.claude.json'), { mcpServers: servers('claude', ['inAll', 'inClaude']) });
+    write(cursorJson(), `{
+      // Cursor accepts comments
+      "mcpServers": { "inAll": { "command": "cursor" }, "inClaude": { "command": "cursor" }, "inCursor": { "command": "cursor", }, },
+    }`);
+  });
+
+  it.each([
+    ['config.toml, then Claude Code, then Cursor', '', [['inAll', 'grok'], ['inClaude', 'claude'], ['inCursor', 'cursor']]],
+    ['Cursor, once Claude Code is off', '[compat.claude]\nmcps = false\n', [['inAll', 'grok'], ['inClaude', 'cursor'], ['inCursor', 'cursor']]],
+    ['Claude Code, once Cursor is off', '[compat.cursor]\nmcps = false\n', [['inAll', 'grok'], ['inClaude', 'claude']]],
+    ['Cursor with another switch off', '[compat.cursor]\nskills = false\n', [['inAll', 'grok'], ['inClaude', 'claude'], ['inCursor', 'cursor']]],
+  ])('go by name to %s', (_case, toml, expected) => {
+    grokConfig(`${toml}[mcp_servers.inAll]\ncommand = "grok"\n`);
+    expect(origins()).toEqual(expected.map((row) => [...row, undefined]));
+  });
+
+  it('are user servers of their own file, off when disabled_mcp_servers names them', () => {
+    grokConfig('disabled_mcp_servers = ["inCursor"]\n');
+    expect(named(connector('grok').mcpServers!(), 'inCursor')).toMatchObject({ scope: 'user', sourcePath: cursorJson(), enabled: false });
+  });
+
+  it('are not read without ~/.grok', () => {
+    expect(connector('grok').mcpServers!()).toEqual([]);
+    expect(collectExtensions().agents.map((a) => a.connectorId)).not.toContain('grok');
+  });
+
+  it.each([
+    ['some of them load', ''],
+    ['each lost its name to another source', '[mcp_servers.inCursor]\ncommand = "grok"\n[mcp_servers.inAll]\ncommand = "grok"\n'],
+  ])('are no project servers of an indexed home directory, when %s', (_case, toml) => {
+    grokConfig(toml);
+    write(join(repo, '.cursor', 'mcp.json'), { mcpServers: servers('repo', ['inRepo']) });
+    const projects = [home, repo].map((cwd) => ({ id: basename(cwd), cwd, displayName: basename(cwd) }));
+    const grok = collectExtensions(projects).agents.find((a) => a.connectorId === 'grok')!;
+    expect(grok.mcpServers!.filter((s) => s.scope === 'project').map((s) => [s.name, s.projectRef?.id])).toEqual([['inRepo', 'repo']]);
+  });
+});
+
+describe('Grok plugin switches', () => {
+  const inHome = () => join(home, '.grok', 'plugins', 'dir-name');
+  const inPaths = () => join(home, '.grok', 'extra', 'dir-name');
+  const id = (scope: string, root: string): string =>
+    `${scope}/${createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 8)}/kit`;
+
+  function bundle(root: string, manifest = 'plugin.json'): void {
+    write(join(root, manifest), { name: 'kit' });
+    write(join(root, '.mcp.json'), { mcpServers: { srv: { command: 'npx' } } });
+    write(join(root, 'hooks', 'hooks.json'), { hooks: { Stop: [{ hooks: [{ type: 'command', command: './stop.sh' }] }] } });
+  }
+
+  function isOn(root: string, lists: { enabled?: string[]; disabled?: string[]; paths?: string[] }): boolean {
+    const toml = Object.entries(lists).map(([key, list]) => `${key} = ${JSON.stringify(list)}\n`);
+    write(join(home, '.grok', 'config.toml'), `[plugins]\n${toml.join('')}`);
+    const grok = connector('grok');
+    const [plugins, servers, hooks] = [grok.plugins!(), grok.mcpServers!(), grok.hooks!()];
+    expect(plugins).toEqual([expect.objectContaining({ sourcePath: root, contents: { skills: 0, mcpServers: 1, hooks: 1 } })]);
+    const states = [...plugins, ...servers, ...hooks].map((e) => e.enabled);
+    expect(states).toHaveLength(3);
+    expect(new Set(states).size, 'the plugin, its server and its hook agree').toBe(1);
+    return states[0] !== false;
+  }
+
+  it.each<[string, () => Parameters<typeof isOn>[1], boolean]>([
+    ['no list', () => ({}), false],
+    ['its name enabled', () => ({ enabled: ['kit'] }), true],
+    ['its ID enabled', () => ({ enabled: [id('user', inHome())] }), true],
+    ['its ID of the other scope enabled', () => ({ enabled: [id('config', inHome())] }), false],
+    ['its directory name enabled', () => ({ enabled: ['dir-name'] }), false],
+    ['its name in another case enabled', () => ({ enabled: ['Kit'] }), false],
+    ['its name in both lists', () => ({ enabled: ['kit'], disabled: ['kit'] }), false],
+    ['its name enabled and its ID disabled', () => ({ enabled: ['kit'], disabled: [id('user', inHome())] }), false],
+    ['its ID enabled and its name disabled', () => ({ enabled: [id('user', inHome())], disabled: ['kit'] }), false],
+    ['its folder in paths too', () => ({ paths: [inHome()] }), false],
+    ['its folder in paths too, and its user ID enabled', () => ({ paths: [inHome()], enabled: [id('user', inHome())] }), true],
+  ])('a plugin in ~/.grok/plugins with %s', (_case, lists, on) => {
+    bundle(inHome());
+    expect(isOn(inHome(), lists())).toBe(on);
+  });
+
+  it.each<[string, () => Parameters<typeof isOn>[1], boolean]>([
+    ['no other list', () => ({}), true],
+    ['its name disabled', () => ({ disabled: ['kit'] }), false],
+    ['its ID disabled', () => ({ disabled: [id('config', inPaths())] }), false],
+    ['its ID of the other scope disabled', () => ({ disabled: [id('user', inPaths())] }), true],
+    ['its name in both lists', () => ({ enabled: ['kit'], disabled: ['kit'] }), false],
+  ])('a plugin from [plugins].paths with %s', (_case, lists, on) => {
+    bundle(inPaths());
+    expect(isOn(inPaths(), { paths: [inPaths()], ...lists() })).toBe(on);
+  });
+
+  it('takes the name from the first manifest that exists, else from the directory', () => {
+    const manifests = ['plugin.json', '.grok-plugin/plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json'];
+    const root = (n: number) => join(home, '.grok', 'plugins', `p${n}`);
+    manifests.forEach((_, first) => {
+      manifests.slice(first).forEach((m, i) => write(join(root(first), m), { name: i === 0 ? `first-${first}` : 'later' }));
+    });
+    mkdirSync(root(4));
+    const enabledBy = (list: string[]): string[] => {
+      write(join(home, '.grok', 'config.toml'), `[plugins]\nenabled = ${JSON.stringify(list)}\n`);
+      return connector('grok').plugins!().filter((p) => p.enabled !== false).map((p) => basename(p.sourcePath)).sort();
+    };
+    expect(enabledBy(['later', 'p0', 'p1', 'p2', 'p3'])).toEqual([]);
+    expect(enabledBy(['first-0', 'first-1', 'first-2', 'first-3', 'p4'])).toEqual(['p0', 'p1', 'p2', 'p3', 'p4']);
+  });
+});
+
 const antigravity = () => connector('antigravity');
 const configDir = () => join(home, '.gemini', 'config');
 const pluginDir = (name: string) => join(configDir(), 'plugins', name);
@@ -240,6 +355,33 @@ const byCommand = (hooks: HookEntry[], command: string) => {
   expect(found, `hooks running ${command}`).toHaveLength(1);
   return found[0]!;
 };
+
+describe("Antigravity's CLI skill folders", () => {
+  const cli = () => join(home, '.gemini', 'antigravity-cli', 'skills');
+  const gemini = () => join(home, '.gemini', 'skills');
+
+  it('are listed as user skills whatever `exclude` or another folder says', () => {
+    skill(join(cli(), 'dropped'), 'cli-only');
+    skill(join(gemini(), 'dropped'), 'gemini-only');
+    for (const dir of [cli(), gemini(), join(configDir(), 'skills')]) skill(join(dir, 'twin'), 'twin');
+    write(join(configDir(), 'skills.json'), { exclude: ['dropped'] });
+    const found = antigravity().skills!().map((s) => [s.name, s.origin, dirname(s.path)]);
+    expect(found.sort()).toEqual([
+      ['cli-only', 'user', cli()],
+      ['gemini-only', 'user', gemini()],
+      ...[cli(), gemini(), join(configDir(), 'skills')].sort().map((dir) => ['twin', 'user', dir]),
+    ]);
+  });
+
+  it('do not make Antigravity appear where only Gemini CLI is installed', () => {
+    skill(join(gemini(), 'one'), 'one');
+    expect(antigravity().skills!()).toEqual([]);
+    mkdirSync(join(home, '.gemini', 'antigravity'), { recursive: true });
+    expect(antigravity().skills!()).toEqual([]);
+    mkdirSync(join(home, '.gemini', 'antigravity-cli'));
+    expect(names(antigravity().skills!())).toEqual(['one']);
+  });
+});
 
 describe('Antigravity hooks', () => {
   it('reads matcher groups and flat handlers, keyed by hook name', () => {

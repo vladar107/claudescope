@@ -7,7 +7,7 @@ import { mcpServersFrom, readMcpJsonFile } from './extensions/mcp.js';
 import { readSkillDirs, resolveReal } from './skill-md.js';
 import type { HookEntry, McpServerEntry, SkillEntry, SubagentEntry } from './types.js';
 
-function contains(outer: string, inner: string): boolean {
+export function contains(outer: string, inner: string): boolean {
   const rel = relative(outer, inner);
   return !rel.startsWith('..') && !isAbsolute(rel);
 }
