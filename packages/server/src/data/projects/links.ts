@@ -11,6 +11,8 @@ export const MAX_PROJECT_LINK_RULES = 1000;
 export const MAX_PROJECT_LINK_PATH = 4096;
 
 const PROJECT_MAP_VERSION = 1;
+// Bump when resolveProjectLinks changes, so an existing index regroups on upgrade.
+const LINK_RESOLVER_VERSION = 2;
 
 export interface ProjectLinkRule {
   machineId: string;
@@ -183,17 +185,35 @@ export function resolveProjectLinks(input: {
   rules: readonly ProjectLinkRule[];
 }): ProjectLink[] {
   const rules = new Map(input.rules.map((r) => [ruleKey(r.machineId, r.remoteCwd), r]));
-  return input.remote.map(({ machineId, home, projectCwd }) => {
+  const homeMatches = new Map<string, { machines: Set<string>; cwds: Set<string> }>();
+  const resolved = input.remote.map(({ machineId, home, projectCwd }): { link: ProjectLink; homeCwd: string | null } => {
     const rule = rules.get(ruleKey(machineId, projectCwd));
     const base = { machineId, remoteCwd: projectCwd, rule: rule ? (rule.localCwd === null ? 'separate' : 'link') : null } as const;
+    const unlinked: ProjectLink = { ...base, localCwd: null, link: null };
     if (rule?.localCwd != null && rule.localCwd !== projectCwd && input.localProjects.has(rule.localCwd)) {
-      return { ...base, localCwd: rule.localCwd, link: 'manual' };
+      return { link: { ...base, localCwd: rule.localCwd, link: 'manual' }, homeCwd: null };
     }
-    if (input.localProjects.has(projectCwd)) return { ...base, localCwd: null, link: null };
-    if (rule && rule.localCwd === null) return { ...base, localCwd: null, link: null };
-    const auto = home === undefined ? null : homeRelativeCwd(home, projectCwd, input.localHome, input.localSep);
-    if (auto !== null && input.localProjects.has(auto)) return { ...base, localCwd: auto, link: 'home-path' };
-    return { ...base, localCwd: null, link: null };
+    if (input.localProjects.has(projectCwd)) return { link: unlinked, homeCwd: null };
+    if (rule && rule.localCwd === null) return { link: unlinked, homeCwd: null };
+    const homeCwd = home === undefined ? null : homeRelativeCwd(home, projectCwd, input.localHome, input.localSep);
+    if (homeCwd !== null) {
+      const match = homeMatches.get(homeCwd) ?? { machines: new Set(), cwds: new Set() };
+      match.machines.add(machineId);
+      match.cwds.add(projectCwd);
+      homeMatches.set(homeCwd, match);
+    }
+    return { link: unlinked, homeCwd };
+  });
+
+  // Remotes that already share one raw cwd group without a link, so their project id stays as it is.
+  const mergesRemotes = (homeCwd: string): boolean => {
+    const match = homeMatches.get(homeCwd)!;
+    return match.machines.size > 1 && match.cwds.size > 1;
+  };
+  return resolved.map(({ link, homeCwd }) => {
+    if (homeCwd === null || homeCwd === link.remoteCwd) return link;
+    if (!input.localProjects.has(homeCwd) && !mergesRemotes(homeCwd)) return link;
+    return { ...link, localCwd: homeCwd, link: 'home-path' };
   });
 }
 
@@ -249,7 +269,7 @@ function linkInputsDigest(homes: ReadonlyMap<string, string>, rules: readonly Pr
   const byKey = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
   const entries = [...homes].map((e) => JSON.stringify(e)).sort(byKey);
   const ruleEntries = rules.map((r) => JSON.stringify([r.machineId, r.remoteCwd, r.localCwd])).sort(byKey);
-  return createHash('sha256').update(JSON.stringify([entries, ruleEntries])).digest('hex');
+  return createHash('sha256').update(JSON.stringify([LINK_RESOLVER_VERSION, entries, ruleEntries])).digest('hex');
 }
 
 const EMPTY_INPUTS_DIGEST = linkInputsDigest(new Map(), []);

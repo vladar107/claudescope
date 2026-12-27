@@ -615,10 +615,14 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
 - **A remote session's `project_cwd` is rewritten after the rebuild.**
   `applyProjectLinks` (`data/projects/links.ts`) moves remote sessions into the
   local project at the same path under home, or the one a manual rule in
-  `project-map.json` names. The raw remote cwd then lives only in the
+  `project-map.json` names. Remotes of two machines that match only each other
+  move to that path too, so a `project_cwd` under the local home may have no
+  local session and no directory. The raw remote cwd then lives only in the
   `project_links` snapshot in `meta`, so read remote project paths from
   there. A rule or home change goes through `requestRelink()` (the
   `relinkOwed` latch, which rebuilds only `sessions`), never `derivedDirty`.
+  Bump `LINK_RESOLVER_VERSION` when the matching changes, or an existing
+  index keeps the old grouping.
 - **Release is maintainer-only** and tag-triggered (npm Trusted Publishing /
   OIDC). See `CONTRIBUTING.md`.
 

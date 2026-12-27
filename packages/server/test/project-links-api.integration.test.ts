@@ -161,6 +161,59 @@ describe('PUT and DELETE /api/project-links', () => {
   });
 });
 
+describe('a merge of projects that exist only on other machines', () => {
+  const M3 = randomUUID();
+  const PAIR_1 = `${REMOTE_HOME}/src/pair`;
+  const PAIR_3 = '/Users/other-user/src/pair';
+  const LOCAL_PAIR = join(homedir(), 'src', 'pair');
+  const LOCAL_TRIO = join(homedir(), 'src', 'trio');
+  const onM3 = (cwd: string, extra: Partial<ProjectSource> = {}) => remote(cwd, { machineId: M3, machineName: 'studio', ...extra });
+
+  beforeAll(async () => {
+    const root = (id: string) => mirrorRoot(box.mirrorDir, id, 'claude-code');
+    writeMirrorMachine(box.mirrorDir, M3, JSON.stringify({ id: M3, name: 'studio', home: '/Users/other-user' }));
+    writeAgentSession('claude-code', root(M1), { sessionId: 'rem-pair', cwd: PAIR_1 });
+    writeAgentSession('claude-code', root(M3), { sessionId: 'rem3-pair', cwd: PAIR_3 });
+    writeAgentSession('claude-code', root(M1), { sessionId: 'rem-trio', cwd: `${REMOTE_HOME}/src/trio` });
+    writeAgentSession('claude-code', root(M2), { sessionId: 'rem2-trio', cwd: LOCAL_TRIO });
+    await reindex();
+  });
+
+  it('is one project under the local home, with every remote in its sources', async () => {
+    const list = await projects();
+    const pair = byCwd(list, LOCAL_PAIR)!;
+    expect(pair.id).toBe(projectIdFromCwd(LOCAL_PAIR));
+    expect(pair.sessionCount).toBe(2);
+    expect(pair.sources).toEqual([remote(PAIR_1, { link: 'home-path' }), onM3(PAIR_3, { link: 'home-path' })]);
+    expect(byCwd(list, PAIR_1)).toBeUndefined();
+    expect(byCwd(list, PAIR_3)).toBeUndefined();
+  });
+
+  it('reports no link for the remote already at the merged path', async () => {
+    const trio = byCwd(await projects(), LOCAL_TRIO)!;
+    expect(trio.sessionCount).toBe(2);
+    expect(trio.sources).toEqual([
+      { machineId: M2, machineName: 'desktop', isLocal: false, cwd: LOCAL_TRIO },
+      remote(`${REMOTE_HOME}/src/trio`, { link: 'home-path' }),
+    ]);
+  });
+
+  it('PUT keep-separate gives both remotes their own paths back, and DELETE merges them again', async () => {
+    const res = await put({ machineId: M1, remoteCwd: PAIR_1, localCwd: null });
+    expect(res.statusCode).toBe(200);
+    expect(res.json()).toEqual({ projectId: projectIdFromCwd(PAIR_1) });
+    const split = await projects();
+    expect(byCwd(split, LOCAL_PAIR)).toBeUndefined();
+    expect(byCwd(split, PAIR_1)!.sources).toEqual([remote(PAIR_1, { rule: 'separate' })]);
+    expect(byCwd(split, PAIR_3)!.sources).toEqual([onM3(PAIR_3)]);
+
+    const cleared = await del({ machineId: M1, remoteCwd: PAIR_1 });
+    expect(cleared.statusCode).toBe(200);
+    expect(cleared.json()).toEqual({ projectId: projectIdFromCwd(LOCAL_PAIR) });
+    expect(byCwd(await projects(), LOCAL_PAIR)!.sessionCount).toBe(2);
+  });
+});
+
 describe('invalid requests', () => {
   const long = `/${'x'.repeat(MAX_PROJECT_LINK_PATH)}`;
   const valid = () => ({ machineId: M1, remoteCwd: REMOTE_OTHER, localCwd: LOCAL_FOO });
