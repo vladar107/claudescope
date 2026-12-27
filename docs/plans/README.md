@@ -162,3 +162,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0135 | [Home-directory extension sources](./0135-home-extension-sources.md) | done |
 | 0136 | [Domain modules: fewer files per feature](./0136-domain-modules-refactoring.md) | done |
 | 0137 | [Insight evidence links and failure groups](./0137-insight-evidence-and-failure-groups.md) | done |
+| 0138 | [Sync: merge projects that exist only on other machines](./0138-merge-remote-only-projects.md) | done |

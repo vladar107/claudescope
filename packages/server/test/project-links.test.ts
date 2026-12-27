@@ -13,6 +13,7 @@ import {
   resolveProjectLinks,
   setProjectLinkRule,
   type ProjectLinkRule,
+  type RemoteProject,
 } from '../src/data/projects/links.js';
 
 const M = randomUUID();
@@ -152,6 +153,65 @@ describe('rules', () => {
       link: 'home-path',
       rule: null,
     });
+  });
+});
+
+describe('remotes that match each other with no local project', () => {
+  const A = randomUUID();
+  const B = randomUUID();
+  const C = randomUUID();
+  const foo = '/Users/alice/src/foo';
+  const bar = '/Users/alice/src/bar';
+  const a = { machineId: A, home: '/home/alice', projectCwd: '/home/alice/src/foo' };
+  const b = { machineId: B, home: '/Users/a.smith', projectCwd: '/Users/a.smith/src/foo' };
+  const c = { machineId: C, home: '/home/carol', projectCwd: '/home/carol/src/foo' };
+  const ruleOf = (r: RemoteProject, localCwd: string | null): ProjectLinkRule => ({
+    machineId: r.machineId,
+    remoteCwd: r.projectCwd,
+    localCwd,
+  });
+  const targets = (remote: RemoteProject[], rules: ProjectLinkRule[] = [], localProjects: string[] = []) =>
+    resolveProjectLinks({ localHome: LOCAL_HOME, localSep: '/', localProjects: new Set(localProjects), remote, rules }).map(
+      ({ localCwd, link }) => [localCwd, link],
+    );
+  const merged = [foo, 'home-path'];
+  const unlinked = [null, null];
+
+  it('merge under the local home, also between a Windows and a POSIX home', () => {
+    expect(targets([a, b])).toEqual([merged, merged]);
+    const win = { machineId: C, home: 'C:\\Users\\carol', projectCwd: 'c:/Users/carol/src/foo' };
+    expect(targets([a, win])).toEqual([merged, merged]);
+  });
+
+  it('never merge two paths of one machine, a path outside the home, or a machine with no home', () => {
+    expect(targets([a, { ...a, projectCwd: '/home/alice//src/foo' }])).toEqual([unlinked, unlinked]);
+    expect(targets([a, { ...b, projectCwd: '/srv/src/foo' }])).toEqual([unlinked, unlinked]);
+    expect(targets([a, { ...b, home: undefined }])).toEqual([unlinked, unlinked]);
+  });
+
+  it('keep a shared raw path unlinked until a machine with another home matches it', () => {
+    const twin = { ...a, machineId: C };
+    expect(targets([a, twin])).toEqual([unlinked, unlinked]);
+    expect(targets([a, twin, b])).toEqual([merged, merged, merged]);
+  });
+
+  it('merge onto a remote already at the merged path, which is itself no link', () => {
+    const atTarget = { machineId: C, home: LOCAL_HOME, projectCwd: foo };
+    expect(targets([a, atTarget])).toEqual([merged, unlinked]);
+    expect(targets([atTarget, a, b])).toEqual([unlinked, merged, merged]);
+    expect(targets([a, atTarget], [ruleOf(atTarget, null)])).toEqual([unlinked, unlinked]);
+  });
+
+  it('do not count a keep-separate rule or an active manual link towards a merge', () => {
+    expect(targets([a, b], [ruleOf(a, null)])).toEqual([unlinked, unlinked]);
+    expect(targets([a, b, c], [ruleOf(a, null)])).toEqual([unlinked, merged, merged]);
+    expect(targets([a, b], [ruleOf(a, bar)], [bar])).toEqual([[bar, 'manual'], unlinked]);
+    expect(targets([a, b, c], [ruleOf(a, bar)], [bar])).toEqual([[bar, 'manual'], merged, merged]);
+  });
+
+  it('merge despite a manual rule whose target is no local project', () => {
+    expect(targets([a, b], [ruleOf(a, '/Users/alice/gone')])).toEqual([merged, merged]);
+    expect(targets([a, b], [ruleOf(a, foo)])).toEqual([merged, merged]);
   });
 });
 

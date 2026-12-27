@@ -50,30 +50,31 @@ export function ProjectSources({ project, projects, machines }: Props) {
   const reset = (s: ProjectSource) => run([{ source: s, call: () => api.clearProjectLink(s.machineId, s.cwd) }]);
   const errorBox = error ? <ErrorBox title={error.title} error={error.err} /> : null;
 
+  const localCwds = new Set(projects.filter((p) => p.sources?.some((s) => s.isLocal)).map((p) => p.cwd));
+  const linkedRows = remotes.filter(isLinked).map((s) => (
+    <div key={`${s.machineId}:${s.cwd}`} className="tv-project-sources__row">
+      <span>{hasLocal ? 'Also from' : 'From'}</span>
+      <MachineBadge machineId={s.machineId} machineName={s.machineName} machines={machines} />
+      <span className="tv-mono">{s.cwd}</span>
+      <span>· {LINK_LABEL[s.link]} ·</span>
+      {localCwds.has(s.cwd) ? null : (
+        <button type="button" className="tv-linkbtn" disabled={busy} onClick={() => void unlink(s)}>
+          Unlink
+        </button>
+      )}
+      {s.link === 'manual' ? (
+        <button type="button" className="tv-linkbtn" disabled={busy} onClick={() => void reset(s)}>
+          Reset
+        </button>
+      ) : null}
+    </div>
+  ));
+
   if (hasLocal) {
-    const linked = remotes.filter(isLinked);
-    const localCwds = new Set(projects.filter((p) => p.sources?.some((s) => s.isLocal)).map((p) => p.cwd));
-    if (linked.length === 0) return null;
+    if (linkedRows.length === 0) return null;
     return (
       <div className="tv-project-sources">
-        {linked.map((s) => (
-          <div key={`${s.machineId}:${s.cwd}`} className="tv-project-sources__row">
-            <span>Also from</span>
-            <MachineBadge machineId={s.machineId} machineName={s.machineName} machines={machines} />
-            <span className="tv-mono">{s.cwd}</span>
-            <span>· {LINK_LABEL[s.link]} ·</span>
-            {localCwds.has(s.cwd) ? null : (
-              <button type="button" className="tv-linkbtn" disabled={busy} onClick={() => void unlink(s)}>
-                Unlink
-              </button>
-            )}
-            {s.link === 'manual' ? (
-              <button type="button" className="tv-linkbtn" disabled={busy} onClick={() => void reset(s)}>
-                Reset
-              </button>
-            ) : null}
-          </div>
-        ))}
+        {linkedRows}
         {errorBox}
       </div>
     );
@@ -94,6 +95,7 @@ export function ProjectSources({ project, projects, machines }: Props) {
 
   return (
     <div className="tv-project-sources">
+      {linkedRows}
       <div className="tv-project-sources__row">
         {targets.length > 0 ? (
           <select

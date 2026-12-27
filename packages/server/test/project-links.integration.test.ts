@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -228,5 +228,68 @@ describe('the stored snapshot', () => {
     await seedKnownMachines();
     await seedProjectLinks();
     expect(getProjectLinks()).toEqual([]);
+  });
+});
+
+describe('two remote machines with the same project and no local session', () => {
+  const M2 = randomUUID();
+  const M3 = randomUUID();
+  const HOMES: [string, string][] = [
+    [M2, '/home/second-user'],
+    [M3, '/Users/third-user'],
+  ];
+  const PAIR_2 = '/home/second-user/src/pair';
+  const PAIR_3 = '/Users/third-user/src/pair';
+  const LOCAL_PAIR = join(homedir(), 'src', 'pair');
+  const pairProjects = async () => [(await projectOf('rem2-pair')).project, (await projectOf('rem3-pair')).project];
+
+  beforeAll(async () => {
+    for (const [id, home] of HOMES) writeMirrorMachine(box.mirrorDir, id, JSON.stringify({ id, name: id.slice(0, 4), home }));
+    writeAgentSession('claude-code', mirrorRoot(box.mirrorDir, M2, 'claude-code'), { sessionId: 'rem2-pair', cwd: PAIR_2 });
+    writeAgentSession('claude-code', mirrorRoot(box.mirrorDir, M3, 'claude-code'), { sessionId: 'rem3-pair', cwd: PAIR_3 });
+    await reindex();
+  });
+
+  it('regroups an index written by the previous version, with no transcript changing', async () => {
+    const rule = { machineId: M2, remoteCwd: '/home/second-user/src/other', localCwd: null };
+    setProjectLinkRule(rule.machineId, rule.remoteCwd, rule.localCwd);
+    await requestRelink();
+
+    // The state the previous version left: raw paths, no links, and a digest without a resolver version.
+    const entries = HOMES.map((e) => JSON.stringify(e)).sort();
+    const ruleEntries = [JSON.stringify([rule.machineId, rule.remoteCwd, rule.localCwd])];
+    const digest = createHash('sha256').update(JSON.stringify([entries, ruleEntries])).digest('hex');
+    const links = [
+      { machineId: M2, remoteCwd: PAIR_2, localCwd: null, link: null, rule: null },
+      { machineId: M3, remoteCwd: PAIR_3, localCwd: null, link: null, rule: null },
+    ];
+    await rows(`UPDATE sessions SET project_cwd = cwd WHERE id IN ('rem2-pair', 'rem3-pair')`);
+    await rows(`UPDATE meta SET value = '${JSON.stringify(links)}' WHERE key = 'project_links'`);
+    await rows(`UPDATE meta SET value = '${digest}' WHERE key = 'project_links_inputs'`);
+    await closeConnection();
+    resetKnownMachinesForTests();
+    resetProjectLinksForTests();
+    await seedKnownMachines();
+    await seedProjectLinks();
+    expect(getProjectLinks()).toEqual(links);
+    expect(await pairProjects()).toEqual([PAIR_2, PAIR_3]);
+
+    expect((await reindex()).reindexed).toBe(0);
+    expect(await pairProjects()).toEqual([LOCAL_PAIR, LOCAL_PAIR]);
+    expect(getProjectLinks().map((l) => l.link)).toEqual(['home-path', 'home-path']);
+  });
+
+  it('keeps the project when a local session appears there later', async () => {
+    expect(await pairProjects()).toEqual([LOCAL_PAIR, LOCAL_PAIR]);
+    writeAgentSession('claude-code', box.localRoots['claude-code'], { sessionId: 'loc-pair', cwd: LOCAL_PAIR });
+    await reindex();
+    expect([...(await pairProjects()), (await projectOf('loc-pair')).project]).toEqual([LOCAL_PAIR, LOCAL_PAIR, LOCAL_PAIR]);
+  });
+
+  it('gives the remaining project its own path back when the other machine goes', async () => {
+    rmSync(join(box.localRoots['claude-code'], LOCAL_PAIR.replace(/[^a-zA-Z0-9]/g, '-')), { recursive: true, force: true });
+    rmSync(join(box.mirrorDir, M3), { recursive: true, force: true });
+    await reindex();
+    expect((await projectOf('rem2-pair')).project).toBe(PAIR_2);
   });
 });

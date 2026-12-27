@@ -85,10 +85,13 @@ On a machine with download on, other machines' transcripts are decrypted into
 
 A remote project merges into a local one when its path under its machine's
 home dir matches: `/Users/alice/src/app` on a Mac joins `/home/alice/src/app`
-on Linux. For anything else, use **Same project as…** in the project header
-to map a remote project onto a local one by hand. **Unlink** keeps a remote
-project apart from the local one it matched, and **Reset** returns it to the
-automatic match. Rules are saved in `~/.claudescope/project-map.json`.
+on Linux. Projects of two or more other machines that match each other this way
+merge too, under this machine's home dir, even when this machine has no session
+there. If their full paths are the same, they are already one project and keep
+that path. For anything else, use **Same project as…** in the project header to
+map a remote project onto a local one by hand. **Unlink** keeps a remote project
+apart from the one it matched, and **Reset** or **Automatic matching** returns it
+to the automatic match. Rules are saved in `~/.claudescope/project-map.json`.
 
 ## Stop syncing
 
