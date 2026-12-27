@@ -165,3 +165,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0138 | [Sync: merge projects that exist only on other machines](./0138-merge-remote-only-projects.md) | done |
 | 0139 | [opencode V2 agents, Grok's Claude servers, Antigravity manifests](./0139-extension-config-gaps.md) | done |
 | 0140 | [Unused-MCP insights for Grok and Antigravity](./0140-mcp-attribution-grok-antigravity.md) | done |
+| 0141 | [Antigravity repository manifests and CLI skills, Grok switches](./0141-extension-sources-and-switches.md) | done |

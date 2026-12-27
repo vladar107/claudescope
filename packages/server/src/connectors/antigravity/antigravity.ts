@@ -29,10 +29,9 @@ import {
   antigravityProjectPlugins,
 } from './extensions.js';
 import { antigravityGlobalMemory } from './memory.js';
-import { antigravitySkills } from './skills.js';
+import { antigravityCliSkillDirs, antigravityProjectSkills, antigravitySkills } from './skills.js';
 import { antigravityProjectSubagents, antigravitySubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
-import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('antigravity');
 
@@ -153,7 +152,7 @@ export const antigravityConnector: AgentConnector = {
   sync,
   globalMemory,
   skills: antigravitySkills,
-  projectSkills: (dir) => projectSkillsIn(dir, ['.agents/skills']),
+  projectSkills: antigravityProjectSkills,
   subagents: antigravitySubagents,
   projectSubagents: antigravityProjectSubagents,
   mcpServers: antigravityMcpServers,
@@ -172,6 +171,7 @@ export const antigravityConnector: AgentConnector = {
     p('hooks', '.agents/hooks.json'),
     g('skills', join(antigravityHome(), 'config', 'skills')),
     g('skills', join(antigravityHome(), 'config', 'skills.json')),
+    ...antigravityCliSkillDirs().map((dir) => g('skills', dir)),
     g('subagents', join(antigravityHome(), 'config', 'agents')),
     g('mcp', antigravityMcpConfigPath(), 'mcpServers'),
   ],
