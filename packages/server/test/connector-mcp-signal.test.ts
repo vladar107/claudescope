@@ -6,8 +6,10 @@ import { connectorsWithMcpInvocationSignal } from '../src/data/agents/capabiliti
 import { callsPerServer } from '../src/data/insights/unused-mcp.js';
 import { at } from './helpers.js';
 import { rollout } from './connector-fixtures/codex.js';
+import { antigravityMcpSession } from './connector-fixtures/antigravity.js';
 import { session as copilotSession } from './connector-fixtures/copilot.js';
 import { bashSession } from './connector-fixtures/freehand.js';
+import { grokMcpUpdates, grokUseToolSession } from './connector-fixtures/grok.js';
 import { MCP_SERVER, MCP_TOOL, SIGNAL_FIXTURES } from './connector-fixtures/index.js';
 
 const server = (name: string): McpServerEntry => ({ name, transport: 'stdio', scope: 'user', sourcePath: '/cfg' });
@@ -16,12 +18,17 @@ const csv = (v: string | undefined): string[] => (v ? v.split(',') : []);
 const toolNames = (rows: CanonicalRow[]): string[] => rows.flatMap((r) => csv(r.tool_names));
 const nestedNames = (rows: CanonicalRow[]): string[] => rows.flatMap((r) => csv(r.nested_tool_names));
 
-function credited(id: string, rows: CanonicalRow[], names: string[]): Record<string, number> {
+function callsOf(id: string, rows: CanonicalRow[], servers: McpServerEntry[]): number[] {
   const c = connectors.find((x) => x.id === id)!;
   const counts = new Map<string, number>();
   for (const t of [...toolNames(rows), ...nestedNames(rows)]) counts.set(t, (counts.get(t) ?? 0) + 1);
-  const per = callsPerServer(names.map(server), c.mcpToolPrefix!.bind(c), counts);
-  return Object.fromEntries([...per].map(([s, n]) => [s.name, n]));
+  const per = callsPerServer(servers, c.mcpToolPrefix!.bind(c), counts);
+  return servers.map((s) => per.get(s)!);
+}
+
+function credited(id: string, rows: CanonicalRow[], names: string[]): Record<string, number> {
+  const calls = callsOf(id, rows, names.map(server));
+  return Object.fromEntries(names.map((name, i) => [name, calls[i]!]));
 }
 
 const DECLARED = connectorsWithMcpInvocationSignal().filter((id) => id in SIGNAL_FIXTURES).sort();
@@ -41,8 +48,9 @@ describe('connectors that declare an MCP-invocation signal', () => {
   });
 
   it.each(DECLARED)('credits the one call to its configured server (%s)', (id) => {
-    expect(credited(id, rowsByConnector.get(id)!, [MCP_SERVER, 'team', 'other'])).toEqual({
-      [MCP_SERVER]: 1,
+    const name = SIGNAL_FIXTURES[id]!.mcpServer ?? MCP_SERVER;
+    expect(credited(id, rowsByConnector.get(id)!, [name, 'team', 'other'])).toEqual({
+      [name]: 1,
       team: 0,
       other: 0,
     });
@@ -126,5 +134,61 @@ describe('FreeHand', () => {
     ['myfreehand mcp call docs search', []],
   ])('%s', async (command, expected) => {
     expect(await namesOf(command)).toEqual(expected);
+  });
+});
+
+describe('Grok', () => {
+  it('names every use_tool form by its server, a failed call included', async () => {
+    const rows = await grokUseToolSession('grok-mcp-forms', [
+      { tool_name: 'probe-docs__echo_text', tool_input: { text: 'one' } },
+      { tool_name: 'probe-docs__echo_text', tool_input_file: '/abs/args.json' },
+      { file: '/abs/call.json' },
+      { file: '/abs/bad.json' },
+    ], [
+      ...grokMcpUpdates('call-g0', 'probe-docs', 'echo_text'),
+      ...grokMcpUpdates('call-g1', 'probe-docs', 'echo_text'),
+      ...grokMcpUpdates('call-g2', 'kit-docs', 'echo_text'),
+      ...grokMcpUpdates('call-g3', 'kit-docs', 'fail', true),
+    ]);
+    expect(toolNames(rows)).toEqual([
+      'mcp__probe-docs__echo_text', 'mcp__probe-docs__echo_text', 'mcp__kit-docs__echo_text', 'mcp__kit-docs__fail',
+    ]);
+  });
+
+  it('names an inline call that never ran, and leaves a call file whose target nothing records raw', async () => {
+    const rows = await grokUseToolSession('grok-mcp-unrun', [
+      { tool_name: 'probe-docs__echo_text', tool_input: { text: 'one' } },
+      { file: '/abs/probe-docs__echo_text.json' },
+    ], grokMcpUpdates('call-g1', 'probe-docs', 'echo_text').slice(0, 1));
+    expect(toolNames(rows)).toEqual(['mcp__probe-docs__echo_text', 'use_tool']);
+  });
+
+  it('credits a plugin\'s server under its plain name', async () => {
+    const rows = await grokUseToolSession('grok-mcp-plugin', [{ tool_name: 'kit-docs__echo_text', tool_input: {} }]);
+    const bundled: McpServerEntry = { ...server('kit-docs'), scope: 'plugin', plugin: { name: 'probe-kit' } };
+    expect(callsOf('grok', rows, [bundled, server('probe-kit'), server('kit')])).toEqual([1, 0, 0]);
+  });
+});
+
+describe('Antigravity', () => {
+  const bundled: McpServerEntry = { ...server('kit-docs'), scope: 'plugin', plugin: { name: 'probe-kit' } };
+  const project: McpServerEntry = { ...server('repo-docs'), scope: 'project', project: '/tmp/mcpproj' };
+
+  it('counts every call of one response, a failed one included', async () => {
+    const rows = await antigravityMcpSession('99999999-0000-4000-8000-000000000001', [
+      { server: 'probe-docs', tool: 'echo_text' },
+      { server: 'probe-docs', tool: 'echo_text', error: 'echo: two' },
+      { server: 'repo-docs', tool: 'fail', error: 'no' },
+    ]);
+    expect(toolNames(rows)).toEqual(['mcp__probe-docs__echo_text', 'mcp__probe-docs__echo_text', 'mcp__repo-docs__fail']);
+    expect(callsOf('antigravity', rows, [server('probe-docs'), project])).toEqual([2, 1]);
+  });
+
+  it.each([
+    ['probe-kit_kit-docs', [1, 0]],
+    ['kit-docs', [0, 1]],
+  ])('tells a plugin\'s server from a user server of the same name (%s)', async (called, expected) => {
+    const rows = await antigravityMcpSession('99999999-0000-4000-8000-000000000002', [{ server: called, tool: 'echo_text' }]);
+    expect(callsOf('antigravity', rows, [bundled, server('kit-docs')])).toEqual(expected);
   });
 });

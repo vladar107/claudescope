@@ -11,6 +11,8 @@ export interface SignalFixtures {
   skillLoadShape: 'native-call' | 'file-read' | 'none';
   subagentSpawn: () => Promise<CanonicalRow[]>;
   mcpCall?: () => Promise<CanonicalRow[]>;
+  // Set when the agent refuses MCP_SERVER as a server name, so its transcripts can never hold it.
+  mcpServer?: string;
 }
 
 export function sourceDir(envVar: string): string {

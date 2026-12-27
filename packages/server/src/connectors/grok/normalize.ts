@@ -3,6 +3,7 @@ import { basename, dirname, join } from 'node:path';
 import type { AssistantEvent, ContentBlock, MessageUsage, UserEvent } from '@claudescope/shared';
 import { messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
+import { mcpToolInput, mcpToolName } from '../tool-names.js';
 
 export interface GrokSession {
   sessionId: string;
@@ -165,11 +166,12 @@ export function splitUsage(raw: unknown): MessageUsage {
 
 interface UpdatesOverlay {
   toolCallTs: Map<string, number>;
+  mcpTargets: Map<string, string>;
   turns: TurnOverlay[];
 }
 
 function parseUpdates(path: string): UpdatesOverlay {
-  const overlay: UpdatesOverlay = { toolCallTs: new Map(), turns: [] };
+  const overlay: UpdatesOverlay = { toolCallTs: new Map(), mcpTargets: new Map(), turns: [] };
   const lines = readJsonl(path);
   if (!lines) return overlay;
 
@@ -197,6 +199,14 @@ function parseUpdates(path: string): UpdatesOverlay {
       case 'tool_call': {
         const id = str(update.toolCallId);
         if (id && ms && !overlay.toolCallTs.has(id)) overlay.toolCallTs.set(id, ms);
+        break;
+      }
+      case 'tool_call_update': {
+        const id = str(update.toolCallId);
+        const out = rec(update.rawOutput);
+        const server = str(out.server_name);
+        const tool = str(out.tool_name);
+        if (id && out.type === 'MCP' && server && tool) overlay.mcpTargets.set(id, mcpToolName(server, tool));
         break;
       }
       case 'turn_completed': {
@@ -244,9 +254,16 @@ function userBlocks(content: unknown): ContentBlock[] {
   return out;
 }
 
+// Grok qualifies a tool as `server__tool` and admits no name with a second `__`.
+function qualifiedMcpName(name: string): string | undefined {
+  const at = name.indexOf('__');
+  return at > 0 && at + 2 < name.length ? mcpToolName(name.slice(0, at), name.slice(at + 2)) : undefined;
+}
+
 function toolUseBlock(
   raw: Record<string, unknown>,
   agentTypeByDescription: Map<string, string>,
+  mcpTargets: Map<string, string>,
 ): ContentBlock {
   const id = str(raw.id);
   const name = str(raw.name);
@@ -317,6 +334,13 @@ function toolUseBlock(
       return { type: 'tool_use', id, name: 'TodoWrite', input: args };
     case 'skill':
       return { type: 'tool_use', id, name: 'Skill', input: args };
+    case 'use_tool': {
+      const { tool_name, ...rest } = args;
+      // The `{ file }` form keeps the target in that file; only updates.jsonl repeats it.
+      const target = qualifiedMcpName(str(tool_name)) ?? mcpTargets.get(id);
+      if (!target) return { type: 'tool_use', id, name, input: args };
+      return { type: 'tool_use', id, name: target, input: mcpToolInput(rest, 'tool_input') };
+    }
     case 'spawn_subagent': {
       const description = str(args.description);
       return {
@@ -331,7 +355,7 @@ function toolUseBlock(
       };
     }
     default:
-      return { type: 'tool_use', id, name, input: args };
+      return { type: 'tool_use', id, name: mcpTargets.get(id) ?? name, input: args };
   }
 }
 
@@ -447,7 +471,7 @@ export function parseGrokSession(path: string): GrokSession | null {
         const text = str(raw.content);
         if (text) content.push({ type: 'text', text });
         const calls = Array.isArray(raw.tool_calls) ? raw.tool_calls : [];
-        for (const c of calls) content.push(toolUseBlock(rec(c), agentTypeByDescription));
+        for (const c of calls) content.push(toolUseBlock(rec(c), agentTypeByDescription, overlay.mcpTargets));
         lastModel = str(raw.model_id) || lastModel;
         pushAssistant(content, str(raw.model_id));
         break;

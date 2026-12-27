@@ -30,7 +30,7 @@ export function writeGrok(): void {
       call('g2', 'search_replace', { file_path: `${ACME}/app.ts`, old_string: 'old', new_string: 'new' }),
       call('g3', 'run_terminal_command', { command: 'npm run build' }),
       call('g4', 'skill', { skill: 'now' }),
-      call('g5', 'mcp_docs_search', { q: 'module' }),
+      call('g5', 'use_tool', { tool_name: 'docs__search', tool_input: { q: 'module' } }),
     ] },
     result('g1', 'ok'), result('g2', 'ok'),
     // A failure the format cannot mark as one.
@@ -43,6 +43,10 @@ export function writeGrok(): void {
   ], [
     update(at, 1, { sessionUpdate: 'user_message_chunk', _meta: { promptIndex: 0 } }),
     update(at, 5, { sessionUpdate: 'tool_call', toolCallId: 'g1' }),
+    update(at, 15, {
+      sessionUpdate: 'tool_call_update', toolCallId: 'g5', status: 'completed',
+      rawOutput: { type: 'MCP', tool_name: 'search', server_name: 'docs', output: { OkayOutput: 'found' } },
+    }),
     update(at, 20, { sessionUpdate: 'tool_call', toolCallId: 'g6' }),
     update(at, 45, { sessionUpdate: 'turn_completed', usage: { inputTokens: 9000, cachedReadTokens: 6000, outputTokens: 500 } }),
     update(at, 60, { sessionUpdate: 'user_message_chunk', _meta: { promptIndex: 1 } }),

@@ -266,6 +266,18 @@ function writeFixtures(): void {
     step(6, 'MODEL', 'PLANNER_RESPONSE', { tool_calls: [cliCall('run_command', { CommandLine: 'sleep 9' })] }),
     step(7, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nNever mind\n</USER_REQUEST>' }),
     generic(8, 'late sleep output'),
+    step(9, 'MODEL', 'PLANNER_RESPONSE', {
+      tool_calls: [
+        cliCall('call_mcp_tool', { Arguments: { text: 'one' }, ServerName: 'probe-docs', ToolName: 'echo_text' }),
+        cliCall('call_mcp_tool', { Arguments: { text: 'two' }, ServerName: 'probe-kit_kit-docs', ToolName: 'fail' }),
+        cliCall('call_mcp_tool', { Arguments: '{"text": three}', ServerName: 'probe-docs', ToolName: 'echo_text' }),
+        cliCall('call_mcp_tool', { Arguments: ['four'], ServerName: 'probe-docs', ToolName: 'echo_text' }),
+      ],
+    }),
+    generic(10, 'echo: one'),
+    generic(11, 'echo: two', { status: 'ERROR', error: 'echo: two' }),
+    generic(12, 'bad arguments: three', { status: 'ERROR', error: 'bad arguments' }),
+    generic(13, 'bad arguments: four', { status: 'ERROR', error: 'bad arguments' }),
   ]);
 
   writeTranscript(EDITS, [
@@ -864,6 +876,24 @@ describe('antigravity CLI tool results and system notices', () => {
     const only = await thread(CLI_ONLY);
     expect(tool(only, 'Bash', { command: 'false' }).result?.isError).toBe(true);
     expect(tool(only, 'Read', { file_path: '/tmp/only/x.txt' }).result?.isError).toBe(false);
+  });
+
+  it("shows an MCP call under its server with the tool's own arguments and its own result", async () => {
+    const mcp = tools(await thread(CLI_ONLY)).filter((b) => String(b.name).includes('mcp')).slice(0, 2);
+    expect(mcp.map((b) => [b.name, b.input, b.result?.isError])).toEqual([
+      ['mcp__probe-docs__echo_text', { text: 'one' }, false],
+      ['mcp__probe-kit_kit-docs__fail', { text: 'two' }, true],
+    ]);
+    expect(mcp.map(resultOf)).toEqual([expect.stringContaining('echo: one'), expect.stringContaining('echo: two')]);
+  });
+
+  it.each([
+    ['a string', 'three', '{"text": three}'],
+    ['an array', 'four', ['four']],
+  ])('attributes an MCP call whose Arguments is %s and keeps the value visible', async (_type, marker, value) => {
+    const call = tools(await thread(CLI_ONLY)).find((b) => resultOf(b).includes(`bad arguments: ${marker}`))!;
+    expect(call.name).toBe('mcp__probe-docs__echo_text');
+    expect(Object.values(call.input as object)).toContainEqual(value);
   });
 
   it('does not pair a GENERIC across a USER_INPUT', async () => {

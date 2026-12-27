@@ -19,8 +19,25 @@ const iso = (s: number) => new Date(BASE_MS + s * 1000).toISOString();
 const CALL_READ = 'call-aaaa-0';
 const CALL_EDIT = 'call-aaaa-1';
 const CALL_BASH = 'call-aaaa-2';
-const CALL_MCP = 'call-aaaa-3';
 const CALL_SPAWN = 'call-bbbb-0';
+interface McpCall {
+  id: string;
+  wrapper: string;
+  args: Record<string, unknown>;
+  ran?: [server: string, tool: string];
+  shown: string;
+  input?: unknown;
+}
+const QUERY_DOCS = 'context7__query-docs';
+// `input` is given where the block does not show the arguments as authored.
+const MCP_CALLS: McpCall[] = [
+  { id: 'mcp-inline', wrapper: 'use_tool', args: { tool_name: QUERY_DOCS, tool_input: { query: 'needles' } }, shown: `mcp__${QUERY_DOCS}`, input: { query: 'needles' } },
+  { id: 'mcp-args-file', wrapper: 'use_tool', args: { tool_name: QUERY_DOCS, tool_input_file: '/tmp/args.json' }, shown: `mcp__${QUERY_DOCS}`, input: { tool_input_file: '/tmp/args.json' } },
+  { id: 'mcp-file', wrapper: 'use_tool', args: { file: '/tmp/call.json' }, ran: ['tracker', 'get_issue'], shown: 'mcp__tracker__get_issue' },
+  { id: 'mcp-file-unrun', wrapper: 'use_tool', args: { file: '/tmp/unrun.json' }, shown: 'use_tool' },
+  { id: 'mcp-other', wrapper: 'CallMcpTool', args: { anything: { a: 1 } }, ran: ['tracker', 'get_issue'], shown: 'mcp__tracker__get_issue' },
+  { id: 'mcp-other-unrun', wrapper: 'CallMcpTool', args: { anything: { a: 1 } }, shown: 'CallMcpTool' },
+];
 const PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==';
 
@@ -84,13 +101,13 @@ function writeMainSession(): void {
           { id: CALL_READ, name: 'read_file', arguments: JSON.stringify({ target_file: '/tmp/grokproj/hay.txt' }) },
           { id: CALL_EDIT, name: 'search_replace', arguments: JSON.stringify({ file_path: '/tmp/grokproj/hay.txt', old_string: 'hay', new_string: 'needle' }) },
           { id: CALL_BASH, name: 'run_terminal_command', arguments: JSON.stringify({ command: 'grep needle hay.txt', description: 'Search the haystack' }) },
-          { id: CALL_MCP, name: 'context7__query-docs', arguments: JSON.stringify({ query: 'needles' }) },
+          ...MCP_CALLS.map((c) => ({ id: c.id, name: c.wrapper, arguments: JSON.stringify(c.args) })),
         ],
       },
       { type: 'tool_result', tool_call_id: CALL_READ, content: '1→hay in the stack' },
       { type: 'tool_result', tool_call_id: CALL_EDIT, content: 'The file hay.txt has been edited' },
       { type: 'tool_result', tool_call_id: CALL_BASH, content: 'needle found at line 42' },
-      { type: 'tool_result', tool_call_id: CALL_MCP, content: 'docs about needles' },
+      ...MCP_CALLS.map((c) => ({ type: 'tool_result', tool_call_id: c.id, content: 'docs about needles' })),
       { type: 'assistant', content: 'Found the needle.', model_id: 'grok-4.5' },
     ]),
   );
@@ -100,6 +117,13 @@ function writeMainSession(): void {
       update(BASE_MS + 1000, { sessionUpdate: 'user_message_chunk', content: { type: 'text', text: 'find the needle' }, _meta: { promptIndex: 0 } }),
       update(BASE_MS + 5000, { sessionUpdate: 'tool_call', toolCallId: CALL_READ, title: 'read_file' }),
       update(BASE_MS + 6000, { sessionUpdate: 'tool_call', toolCallId: CALL_EDIT, title: 'search_replace' }),
+      ...MCP_CALLS.map((c) => update(BASE_MS + 7000, {
+        sessionUpdate: 'tool_call_update',
+        toolCallId: c.id,
+        ...(c.ran
+          ? { status: 'completed', rawOutput: { type: 'MCP', server_name: c.ran[0], tool_name: c.ran[1], output: { OkayOutput: 'ok' } } }
+          : { status: 'in_progress' }),
+      })),
       update(BASE_MS + 30000, {
         sessionUpdate: 'turn_completed',
         prompt_id: 'p-1',
@@ -331,11 +355,31 @@ describe('grok session detail', () => {
     const bash = tools.find((t: { name: string }) => t.name === 'Bash');
     expect(bash.input).toMatchObject({ command: 'grep needle hay.txt' });
     expect(JSON.stringify(bash.result.content)).toContain('needle found at line 42');
-    const mcp = tools.find((t: { id: string }) => t.id === CALL_MCP);
-    expect(mcp.name).toBe('context7__query-docs');
+    for (const c of MCP_CALLS) {
+      const { name, input } = tools.find((t: { id: string }) => t.id === c.id);
+      expect([name, input], c.id).toEqual([c.shown, c.input ?? c.args]);
+    }
 
     expect(all).toContain('Found the needle.');
   });
+
+  it.each([['a string', '{"query": needles}'], ['an array', ['needles']]])(
+    'attributes a use_tool call whose tool_input is %s and keeps the value visible',
+    async (_type, value) => {
+      const dir = join(work, 'mistyped');
+      mkdirSync(dir, { recursive: true });
+      const file = join(dir, 'chat_history.jsonl');
+      writeFileSync(file, jsonl([
+        { type: 'assistant', content: '', model_id: 'grok-4.5', tool_calls: [
+          { id: 'c1', name: 'use_tool', arguments: JSON.stringify({ tool_name: QUERY_DOCS, tool_input: value }) },
+        ] },
+      ]));
+      const { parseGrokSession } = await import('../src/connectors/grok/normalize.js');
+      const [block] = parseGrokSession(file)!.events[0]!.message.content as { name: string; input: Record<string, unknown> }[];
+      expect(block!.name).toBe(`mcp__${QUERY_DOCS}`);
+      expect(Object.values(block!.input)).toContainEqual(value);
+    },
+  );
 
   it('tolerates a corrupt trailing chat line', async () => {
     const detail = (await get('/api/sessions/grok-sess-3')).json();

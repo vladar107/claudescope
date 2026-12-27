@@ -6,6 +6,7 @@ import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFi
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { mcpToolPrefix } from '../tool-names.js';
 import {
   parentSessionDirOf,
   parseGrokSession,
@@ -177,6 +178,7 @@ export const grokConnector: AgentConnector = {
   projectSubagents: grokProjectSubagents,
   mcpServers: grokMcpServers,
   projectMcpServers: grokProjectMcpServers,
+  mcpToolPrefix,
   hooks: grokHookEntries,
   projectHooks: grokProjectHooks,
   plugins: grokPlugins,

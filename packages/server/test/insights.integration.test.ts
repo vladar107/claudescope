@@ -5,9 +5,10 @@ import type { FastifyInstance } from 'fastify';
 import type { InsightsResponse } from '@claudescope/shared';
 import { INSIGHT_DETECTORS } from '@claudescope/shared';
 import { at, jsonl } from './helpers.js';
+import { antigravityMcpSession } from './connector-fixtures/antigravity.js';
 import { rollout } from './connector-fixtures/codex.js';
 import { bashSession } from './connector-fixtures/freehand.js';
-import { antigravitySubagentSession } from './connector-fixtures/antigravity.js';
+import { grokMcpUpdates, grokUseToolSession } from './connector-fixtures/grok.js';
 
 const projectsDir = process.env.CLAUDE_PROJECTS_DIR!;
 const CWD = '/tmp/insightsproj';
@@ -173,6 +174,45 @@ const RULED_OUT: Failure = { text: 'Permission to use Bash with command git push
 const refusedAt = (tool: string): Failure => ({ text: REFUSED.text, tool });
 const interruptedAt = (tool: string): Failure => ({ ...INTERRUPTED_TOO, tool });
 
+function writePluginServer(root: string, mcpFile: string, manifest: Record<string, unknown>): void {
+  mkdirSync(root, { recursive: true });
+  writeFileSync(join(root, 'plugin.json'), JSON.stringify(manifest));
+  writeFileSync(join(root, mcpFile), JSON.stringify({ mcpServers: { 'kit-docs': { command: 'kit' } } }));
+}
+
+async function writeGrok(): Promise<void> {
+  const home = dirname(process.env.GROK_SESSIONS_DIR!);
+  mkdirSync(home, { recursive: true });
+  writeFileSync(
+    join(home, 'config.toml'),
+    ['probe-docs', 'by-file', 'idle'].map((name) => `[mcp_servers.${name}]\ncommand = "x"\n`).join(''),
+  );
+  writePluginServer(join(home, 'plugins', 'probe-kit'), '.mcp.json', { name: 'probe-kit' });
+  await grokUseToolSession('grok-mcp-use', [
+    { tool_name: 'probe-docs__echo_text', tool_input: { text: 'one' } },
+    { file: '/abs/call.json' },
+    { tool_name: 'kit-docs__echo_text', tool_input_file: '/abs/args.json' },
+  ], grokMcpUpdates('call-g1', 'by-file', 'echo_text'));
+  for (let n = 0; n < 9; n++) await grokUseToolSession(`grok-quiet-${n}`, []);
+}
+
+async function writeAntigravity(): Promise<void> {
+  const config = join(dirname(process.env.ANTIGRAVITY_CLI_DIR!), 'config');
+  mkdirSync(config, { recursive: true });
+  writeFileSync(
+    join(config, 'mcp_config.json'),
+    JSON.stringify({ mcpServers: { 'probe-docs': { command: 'x' }, 'kit-docs': { command: 'x' } } }),
+  );
+  // agy names the server after the plugin's directory, not after its manifest.
+  writePluginServer(join(config, 'plugins', 'probe-kit'), 'mcp_config.json', { name: 'Probe Kit Display' });
+  const conv = (n: number): string => `99999999-0000-4000-8000-00000000010${n}`;
+  await antigravityMcpSession(conv(0), [
+    { server: 'probe-docs', tool: 'echo_text', error: 'echo: one' },
+    { server: 'probe-kit_kit-docs', tool: 'echo_text' },
+  ]);
+  for (let n = 1; n < 10; n++) await antigravityMcpSession(conv(n), []);
+}
+
 let app: FastifyInstance | undefined;
 
 beforeAll(async () => {
@@ -230,7 +270,8 @@ beforeAll(async () => {
     ]);
   }
 
-  for (let n = 0; n < 10; n++) await antigravitySubagentSession(`99999999-0000-0000-0000-00000000000${n}`, []);
+  await writeGrok();
+  await writeAntigravity();
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
@@ -342,8 +383,21 @@ describe('/api/analytics/insights', () => {
     const res = await insights('agent=freehand&from=2026-07-27&to=2026-08-02&timeZone=UTC');
     expect(res.detectors.find((d) => d.detector === 'unused-mcp')?.available).toBe(true);
     expect(res.findings.find((f) => f.detector === 'unused-mcp')).toMatchObject({ severity: 'low', subjects: ['idle'] });
-    const tools = await app!.inject({ method: 'GET', url: '/api/analytics/tools?agent=freehand&from=2026-07-27&to=2026-08-02&timeZone=UTC' });
-    expect(tools.body).not.toContain('mcp__');
+    const tools = await app!.inject({ method: 'GET', url: '/api/analytics/tools?from=2026-07-27&to=2026-08-02&timeZone=UTC' });
+    const { rows } = tools.json() as { rows: { tool: string; agent: string }[] };
+    expect(rows.filter((r) => r.agent === 'freehand').map((r) => r.tool)).toEqual(['Bash']);
+  });
+
+  it.each([
+    // Grok also loads the user servers of ~/.claude.json.
+    ['grok', ['idle', 'idle-global']],
+    // The plugin's server of the same name was the one called.
+    ['antigravity', ['kit-docs']],
+  ])('reports only the MCP servers %s never called', async (agent, idle) => {
+    const res = await insights(`agent=${agent}&from=2026-07-27&to=2026-08-02&timeZone=UTC`);
+    expect(res.sessions).toBe(10);
+    expect(res.detectors.find((d) => d.detector === 'unused-mcp')?.available).toBe(true);
+    expect(res.findings.find((f) => f.detector === 'unused-mcp')?.subjects).toEqual(idle);
   });
 
   it('counts only sessions in the window and reports every week of it', async () => {
