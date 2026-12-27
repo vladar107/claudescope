@@ -90,6 +90,13 @@ describe('one argument holding whitespace', () => {
     ['--set=auth.token=hush hush', '--set=auth.token=•••'],
     ['--set=db.key=hush hush', '--set=db.key=•••'],
     ['--env=API_KEY = hush hush', '--env=API_KEY = •••'],
+    ['--set=servers[0].token=hush hush', '--set=servers[0].token=•••'],
+    ['servers[0].token=hush hush', 'servers[0].token=•••'],
+    ['--servers[0].token=hush hush', '--servers[0].token=•••'],
+    ['--set=env[KEY]=hush hush', '--set=env[KEY]=•••'],
+    ['--set=FOO=1,servers[0].token=hush hush', '--set=FOO=•••'],
+    ['--set=servers[0].name=a,servers[0].token=hush hush', '--set=servers[0].name=•••'],
+    ['--set.env=API_KEY=hush hush', '--set.env=API_KEY=•••'],
   ])('loses everything after a secret name: %j', (arg, expected) => {
     expect(redactArgs(['run', arg, 'ok'])).toEqual(['run', expected, 'ok']);
     const servers = mcpServersFrom({ a: { command: 'npx', args: [arg] }, b: { command: ['npx', arg] } }, { scope: 'user', sourcePath: '/h' });
@@ -100,12 +107,22 @@ describe('one argument holding whitespace', () => {
     '--header=" Authorization: Bearer hush hush"',
     '--env=FOO,API_KEY=hush hush',
     'FOO,API_KEY=hush hush',
+    'FOO,servers[0].token=hush hush',
+    'servers[0],servers[1].token=hush hush',
     '--spring.datasource.dsn=a1b2c3d4e5f6g7h8i9j0',
   ])('leaves no part of the secret in %j', (arg) => {
     expect(redactArgs([arg]).join()).not.toMatch(/hush|a1b2|9j0/);
   });
 
-  it.each(['-phunter2 --token=x', '-uroot -phunter2 --password=x', '-phunter2 -e API_KEY=hush hush', '-pS3cr.t=9x'])(
+  it.each([
+    '-phunter2 --token=x',
+    '-uroot -phunter2 --password=x',
+    '-phunter2 -e API_KEY=hush hush',
+    '-pS3cr.t=9x',
+    '-pS3cr[0]=9x',
+    '-pS3cr[0].t=9x',
+    '-pS3cr[0]=9x hush',
+  ])(
     'hides a password glued to -p, whatever follows it: %j',
     (arg) => {
       const [out] = redactArgs([arg]);
@@ -151,13 +168,52 @@ describe('dotted names, padded flags and base64 values', () => {
     [[`--data="${PADDED_KEY}"`], ['--data="•••"']],
     [['--data=q83vEjRWeJCrze8SNFZ4kA=='], ['--data=•••']],
     [['--data=q83v/jRWeJCr+e8SNFZ4kA=='], ['--data=•••']],
+    [['--set=servers[0].token=hush'], ['--set=servers[0].token=•••']],
+    [['servers[0].token=hush'], ['servers[0].token=•••']],
+    [['--servers[0].token=hush'], ['--servers[0].token=•••']],
+    [['--servers[0].token', 'hush'], ['--servers[0].token', '•••']],
+    [['servers[0][1].token=hush'], ['servers[0][1].token=•••']],
+    [['env[KEY]=hush'], ['env[KEY]=•••']],
+    [['--env[KEY]=hush'], ['--env[KEY]=•••']],
+    [['--env[KEY]', 'hush'], ['--env[KEY]', '•••']],
+    [[`--set=env["KEY"]=hush`], [`--set=env["KEY"]=•••`]],
+    [['--set.env=API_KEY=hush'], ['--set.env=API_KEY=•••']],
+    [['--set.env="API_KEY=hush"'], ['--set.env="API_KEY=•••"']],
+    [['--set.env=servers[0].token=hush'], ['--set.env=servers[0].token=•••']],
+    [['--set[0]=API_KEY=hush'], ['--set[0]=API_KEY=•••']],
   ])('hides the secret of %j and keeps its name', (args, expected) => {
     expect(redactArgs(['run', ...args, 'ok'])).toEqual(['run', ...expected, 'ok']);
   });
 
   it('keeps a dotted flag without a secret name, and its value', () => {
-    const args = ['--log.level', 'debug', '--log.level=debug', '--monkey.name', 'x'];
+    const args = ['--log.level', 'debug', '--log.level=debug', '--monkey.name', 'x', '--log[0].level=debug', '--log[0].level', 'debug'];
     expect(redactArgs(args)).toEqual(args);
+  });
+
+  it.each([
+    '--spring.datasource.dsn=a1b2c3d4e5f6g7=h8i9j0k1l2',
+    '--a.b=a1b2c3d4e5f6g7h8i9j0==',
+    '--a[0]=a1b2c3d4e5f6g7==a1b2c3d4e5f6g7',
+  ])('shows nothing of a credential that holds a "=": %s', (arg) => {
+    for (const out of [...redactArgs([arg]), redactCommandLine(`run ${arg} now`)]) expect(out).not.toMatch(/a1b2|g7|h8i9|j0/);
+  });
+
+  it.each(['--srv.url', '--srv[0].url'])('keeps a URL in %s, without its query and credentials', (flag) => {
+    expect(redactArgs([`${flag}=https://me:hunter2pw@h.test/v1/mcp?t=hunter2pw`])).toEqual([`${flag}=https://h.test/v1/mcp`]);
+  });
+
+  it.each([
+    [`--a[${SECRET}]=1`],
+    [`a[${SECRET}]=1`],
+    [`--set=a[${SECRET}]=1`],
+    [`--a[${SECRET}]`, '1'],
+    [`--a[${SECRET}].token=1`],
+    [`a[${SECRET}].token=two words`],
+    [`--a["${SECRET}"]=two words`],
+    [`--set=b=1,a[${SECRET}].token=two words`],
+  ])('hides a credential used as an index: %j', (...args) => {
+    expect(redactArgs(args).join(' ')).not.toContain(SECRET);
+    expect(redactCommandLine(args.join(' '))).not.toContain(SECRET);
   });
 });
 
@@ -167,9 +223,18 @@ describe('Python requirement pins', () => {
     (pin) => {
       expect(redactArgs(['--from', pin, 'bin'])).toEqual(['--from', pin, 'bin']);
       expect(redactArgs([`--from=${pin}`])).toEqual([`--from=${pin}`]);
+      expect(redactArgs([`--set.from=${pin}`])).toEqual([`--set.from=${pin}`]);
       expect(redactCommandLine(`uvx ${pin} --stdio`)).toBe(`uvx ${pin} --stdio`);
     },
   );
+
+  it.each(['mcp[cli]==1.2.*', 'pkg[cli]==1.0,<2', 'torch[x]==2.0+cpu', 'pkg[cli]===1.0'])('keeps %s, a pin with extras', (pin) => {
+    expect(redactArgs(['--from', pin, `--from=${pin}`])).toEqual(['--from', pin, `--from=${pin}`]);
+  });
+
+  it('keeps a pin whose extra has a secret name, in one argument with its flag', () => {
+    expect(redactArgs(['--from mcp[auth]==1.2.0 bin'])).toEqual(['--from mcp[auth]==1.2.0 bin']);
+  });
 
   it.each([
     ['token==48151623', '48151623'],
@@ -186,10 +251,14 @@ describe('Python requirement pins', () => {
     [`pkg==1.2.3+${SECRET}`, SECRET],
     [`9${SECRET}==1`, SECRET],
     [`pkg[${SECRET}]==1`, SECRET],
+    ['api_key[x]==4815hunter2pw', 'hunter2pw'],
+    ['servers[0].token==hunter2pw', 'hunter2pw'],
+    ['servers[0].token==4815hunter2pw', 'hunter2pw'],
   ])('still redacts %s', (token, secret) => {
     const outputs = [token, `"${token}"`, `'${token}'`].flatMap((t) => [
       ...redactArgs(['run', t]),
       ...redactArgs([`--from=${t}`]),
+      ...redactArgs([`--set.from=${t}`]),
       redactCommandLine(`uvx ${t} --stdio`),
     ]);
     expect(outputs.filter((o) => o.includes(secret))).toEqual([]);
@@ -337,7 +406,7 @@ describe('text a repository made very long', () => {
         const [server] = mcpServersFrom({ s: { command: text, args: [text, '--x', text], url: 'https://h.test/' + text } }, from);
         return [hook.command, server.command, ...server.args.filter((a) => a !== '--x')];
       };
-      for (const c of ['a', 'A', '1', '-', '_', '.', '=', ':', '/', ' ', '+', '\\\\', 'a:', 'a ', '"', "'", '"a', '--a=', ' --a=', ', a: ', 'a.', 'a = ', '"a:']) {
+      for (const c of ['a', 'A', '1', '-', '_', '.', '=', ':', '/', ' ', '+', '\\\\', 'a:', 'a ', '"', "'", '"a', '--a=', ' --a=', ', a: ', 'a.', 'a = ', '"a:', '[', 'a[', 'a[0]', ',a[0]', ' --a[0]=', 'a[0]: ']) {
         for (const text of read(c.repeat(Math.ceil(1024 * 1024 / c.length)))) shown.add(text);
         // As many words as fit in one file, each short enough to be shown.
         for (let i = 0; i < 16; i++) read(c.repeat(Math.floor(16 * 1024 / c.length)));
@@ -347,13 +416,13 @@ describe('text a repository made very long', () => {
     const run = spawnSync(process.execPath, ['--import', 'tsx', '--input-type=module', '-e', script], {
       cwd: import.meta.dirname,
       encoding: 'utf8',
-      timeout: 30_000,
+      timeout: 45_000,
       killSignal: 'SIGKILL',
     });
     expect(run.error, run.stderr).toBeUndefined();
     expect(run.status, run.stderr).toBe(0);
     expect(JSON.parse(run.stdout)).toEqual(['•••']);
-  }, 40_000);
+  }, 55_000);
 
   it.each(['"', "'"])('never throws on a command of nothing but %s, which would drop every other hook of the file', (quote) => {
     const stop = [{ hooks: [{ command: quote.repeat(16 * 1024) }, { command: './real.sh' }] }];

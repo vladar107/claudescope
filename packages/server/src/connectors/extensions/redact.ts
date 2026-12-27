@@ -3,6 +3,14 @@ export const REDACTED = '•••';
 const SECRET_NAME =
   /token|secret|passw|passphrase|pwd|api[-_]?key|apikey|auth|bearer|credential|private[-_]?key|access[-_]?key|license[-_]?key|client[-_]?id|session|cookie|signature|(?:^|\.)(?:key|pass|pw|pat|u|p|user|username)$/i;
 
+// The rest of a name after its first letter, with Helm-style indexes: `servers[0].token`.
+const NAME_REST = String.raw`[\w.-]*(?:\[[^\s=[\]/]*\][\w.-]*)*`;
+
+function isSecretName(name: string): boolean {
+  const dotted = name.replace(/\[["']?([^[\]"']*)["']?\]/g, (_, key: string) => (/^\d*$/.test(key) ? '' : `.${key}`));
+  return SECRET_NAME.test(dotted);
+}
+
 const KNOWN_PREFIX =
   /^(?:sk-|sk_|rk_|pk_live_|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|xox[abprs]-|glpat-|AKIA|ASIA|AIza|npm_|eyJ)/;
 
@@ -13,7 +21,11 @@ function looksLikeCredential(v: string): boolean {
 
 // What stands before a `=` may be the value itself: base64 ends in one.
 function looksLikeNamedCredential(name: string): boolean {
-  return looksLikeCredential(name) || name.split('.').some(looksLikeCredential);
+  return looksLikeCredential(name) || name.split(/[^\w+=-]/).some(looksLikeCredential);
+}
+
+function hasCredentialIndex(name: string): boolean {
+  return name.includes('[') && looksLikeNamedCredential(name);
 }
 
 function isPaddedBase64(v: string): boolean {
@@ -49,10 +61,34 @@ export function sanitizeUrl(raw: string): string | undefined {
 // The bounded repeat keeps redaction linear: a repository can commit a megabyte-long word.
 const URL_RUN = /[A-Za-z][A-Za-z0-9+.-]{0,30}:\/\/[^\s"'<>`]+/g;
 
+const FLAG_WORD = new RegExp(`^-{1,2}([A-Za-z0-9]${NAME_REST})$`);
+
 function isSecretFlag(arg: string): boolean {
-  const m = /^-{1,2}([A-Za-z0-9][\w.-]*)$/.exec(arg.trim().replace(/^(["'])(.*)\1$/, '$2').trim());
-  return !!m && SECRET_NAME.test(m[1]!);
+  const m = FLAG_WORD.exec(arg.trim().replace(/^(["'])(.*)\1$/, '$2').trim());
+  return !!m && isSecretName(m[1]!);
 }
+
+const WORD_RUN = /[A-Za-z0-9_\-+=]+/g;
+
+function hideCredentials(text: string): string {
+  return text.replace(WORD_RUN, (run) => (looksLikeCredential(run) ? REDACTED : run));
+}
+
+function sanitizeUrls(text: string): string {
+  return text.replace(URL_RUN, (url) => sanitizeUrl(url) ?? REDACTED);
+}
+
+// `pkg[cli]==1.2.*` is a package with extras, not an indexed name.
+function startsWithExtrasPin(text: string): boolean {
+  const m = /^([A-Za-z0-9][\w.-]*)\[[A-Za-z][\w,.-]*\]===?\d/.exec(text);
+  return !!m && !SECRET_NAME.test(m[1]!);
+}
+
+// `-pS3cr[0]=9x` is a password glued to `-p`, not an indexed name.
+const FLAG_VALUE = new RegExp(`^(?!-p[\\w.-]*\\[)(-{1,2}[A-Za-z0-9]${NAME_REST})=(.*)$`, 's');
+const ASSIGNMENT = new RegExp(`^([A-Za-z_]${NAME_REST})=(.*)$`, 's');
+
+const GLUED_PASSWORD = /^-p[^-\s]/;
 
 const MAX_NESTING = 8;
 
@@ -64,12 +100,18 @@ function redactToken(tok: string, depth = 0): string {
 
   if ((depth > 0 || !tok.startsWith('-')) && isPaddedBase64(tok)) return REDACTED;
 
-  const flag = /^(-{1,2}[A-Za-z0-9][\w.-]*)=(.*)$/s.exec(tok);
+  const flag = FLAG_VALUE.exec(tok);
   if (flag) {
     const name = flag[1]!.replace(/^-+/, '');
-    if (SECRET_NAME.test(name)) return `${flag[1]}=${REDACTED}`;
+    if (hasCredentialIndex(name)) return REDACTED;
+    if (isSecretName(name)) return `${flag[1]}=${REDACTED}`;
+    if (!/[.[]/.test(name)) return `${flag[1]}=${redactToken(flag[2]!, depth + 1)}`;
     // The dot of `-pS3cr.t=9x` may belong to a password.
-    if (!name.includes('.')) return `${flag[1]}=${redactToken(flag[2]!, depth + 1)}`;
+    if (!GLUED_PASSWORD.test(tok)) {
+      // A `=` inside a credential would pass for the end of a nested name.
+      const split = sanitizeUrls(tok).match(WORD_RUN)?.some((run) => run.includes('=') && looksLikeCredential(run));
+      return hideCredentials(`${flag[1]}=${split ? REDACTED : redactToken(flag[2]!, depth + 1)}`);
+    }
   }
 
   // A Python requirement pin (`pkg==1.2.3`) is a package version, not an assignment.
@@ -78,18 +120,19 @@ function redactToken(tok: string, depth = 0): string {
     return tok;
   }
 
-  const assign = /^([A-Za-z_][\w.-]*)=(.*)$/s.exec(tok);
+  const assign = startsWithExtrasPin(tok) ? null : ASSIGNMENT.exec(tok);
   if (assign) return looksLikeNamedCredential(assign[1]!) ? REDACTED : `${assign[1]}=${REDACTED}`;
 
-  if (/^-p[^-\s]/.test(tok)) return `-p${REDACTED}`;
+  if (GLUED_PASSWORD.test(tok)) return `-p${REDACTED}`;
 
-  return tok
-    .replace(URL_RUN, (url) => sanitizeUrl(url) ?? REDACTED)
-    .replace(/[A-Za-z0-9_\-+=]+/g, (run) => (looksLikeCredential(run) ? REDACTED : run));
+  return hideCredentials(sanitizeUrls(tok));
 }
 
+const LIST_START = new RegExp(`^\\s*[\\w.-]${NAME_REST},`);
+const LISTED_NAME = new RegExp(`,\\s*["']?([A-Za-z_]${NAME_REST})\\s*[:=]`, 'g');
+
 function listsSecretName(text: string): boolean {
-  for (const m of text.matchAll(/,\s*["']?([A-Za-z_][\w.-]*)\s*[:=]/g)) if (SECRET_NAME.test(m[1]!)) return true;
+  for (const m of text.matchAll(LISTED_NAME)) if (isSecretName(m[1]!)) return true;
   return false;
 }
 
@@ -99,7 +142,10 @@ function listsSecretName(text: string): boolean {
 // pass for a name and be shown.
 function redactNamedValue(arg: string): string | undefined {
   if (!/\s/.test(arg)) return undefined;
-  const names = /(\s*(?:(["'])\s*)?)(-{0,2})([A-Za-z_][\w.-]*)(\s*[:=]\s*|\s+)((?:Bearer|Basic|Token)\s+)?/iy;
+  const names = new RegExp(
+    String.raw`(\s*(?:(["'])\s*)?)(-{0,2})([A-Za-z_]${NAME_REST})(\s*[:=]\s*|\s+)((?:Bearer|Basic|Token)\s+)?`,
+    'iy',
+  );
   const quotes: string[] = [];
   const hideFrom = (at: number): string => {
     let end = arg.length;
@@ -115,20 +161,21 @@ function redactNamedValue(arg: string): string | undefined {
   let afterPlainName = false;
   for (let m = names.exec(arg); m; m = names.exec(arg)) {
     const [, lead, quote, dashes, name, separator, scheme] = m;
+    if (startsWithExtrasPin(arg.slice(m.index + lead!.length + dashes!.length))) break;
     const isFlag = dashes !== '';
     if (!isFlag && !separator!.trim()) break;
     if (!isFlag && afterPlainName && !separator!.includes(':')) break;
     if (quote) quotes.push(quote);
-    if (dashes !== '--' && looksLikeNamedCredential(name!)) return hideFrom(m.index + lead!.length);
+    if (dashes === '--' ? hasCredentialIndex(name!) : looksLikeNamedCredential(name!)) return hideFrom(m.index + lead!.length);
     // `-phunter2`, as `redactToken` reads it.
     if (dashes === '-' && /^p./.test(name!)) return hideFrom(m.index + lead!.length + 2);
-    if (scheme || SECRET_NAME.test(name!)) return hideFrom(names.lastIndex);
+    if (scheme || isSecretName(name!)) return hideFrom(names.lastIndex);
     valueStart = names.lastIndex;
     if (isFlag) continue;
     afterPlainName = true;
     if (separator!.includes('=')) break;
   }
-  const isList = valueStart > 0 || /^\s*[\w.-]+,/.test(arg);
+  const isList = valueStart > 0 || LIST_START.test(arg);
   return isList && listsSecretName(arg.slice(valueStart)) ? hideFrom(valueStart) : undefined;
 }
 
