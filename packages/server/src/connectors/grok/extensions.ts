@@ -1,76 +1,19 @@
-import { createHash } from 'node:crypto';
-import { existsSync, realpathSync } from 'node:fs';
-import { basename, dirname, isAbsolute, join, relative } from 'node:path';
+import { existsSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { grokHome } from '../../settings.js';
-import { rec, str } from '../json.js';
+import { rec } from '../json.js';
 import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
-import { filesIn, isReadableRepoConfig, readJsonFile, readTomlFile, subdirsOf } from '../extensions/config-files.js';
+import { filesIn, readJsonFile, readTomlFile } from '../extensions/config-files.js';
 import { readClaudeStyleHooksFile } from '../extensions/hooks.js';
 import { mcpServersFrom } from '../extensions/mcp.js';
 import { readPluginBundle, type PluginBundle } from '../extensions/plugin-bundle.js';
-import {
-  pluginSwitches,
-  projectPluginToggles,
-  type PluginToggle,
-  type ToggleOptions,
-} from '../extensions/plugin-toggles.js';
+import { projectPluginToggles, type PluginToggle } from '../extensions/plugin-toggles.js';
 import { projectHookDir, projectHooksIn, projectMcpJson, projectMcpKey } from '../project-extensions.js';
+import { grokHomePlugins, grokRepoPlugins, realpathOrNull, type GrokPlugin } from './plugins.js';
 
-function realpathOrNull(path: string): string | null {
-  try {
-    return realpathSync(path);
-  } catch {
-    return null;
-  }
-}
+const bundleOf = ({ root, name, enabled }: GrokPlugin): PluginBundle => readPluginBundle(root, { name }, enabled);
 
-const NAME_MANIFESTS = ['plugin.json', '.grok-plugin/plugin.json', '.claude-plugin/plugin.json', '.cursor-plugin/plugin.json'];
-
-function declaredName(root: string): string {
-  const manifest = NAME_MANIFESTS.map((m) => join(root, m)).find(isReadableRepoConfig);
-  return (manifest && str(rec(readJsonFile(manifest)).name)) || basename(root);
-}
-
-type PluginScope = 'user' | 'config';
-
-// A switch names a plugin or gives its ID, which Grok builds from the real path.
-function isPluginOn(root: string, scope: PluginScope, switches: ReadonlyMap<string, boolean>): boolean {
-  const name = declaredName(root);
-  const hash = createHash('sha256').update(realpathOrNull(root) ?? root).digest('hex').slice(0, 8);
-  const states = [switches.get(name), switches.get(`${scope}/${hash}/${name}`)];
-  if (states.includes(false)) return false;
-  return scope === 'config' || states.includes(true);
-}
-
-function bundles(): PluginBundle[] {
-  const home = grokHome();
-  const realHome = realpathOrNull(home) ?? home;
-  const config = rec(readTomlFile(join(home, 'config.toml')));
-  // `disabled` comes last here, so it wins over `enabled`.
-  const switches = new Map(namedPlugins(config).map((t) => [t.key, t.enabled]));
-  const dirs: Array<{ dir: string; scope: PluginScope }> = subdirsOf(join(home, 'plugins'))
-    .filter((n) => n !== 'marketplaces')
-    .map((n) => ({ dir: join(home, 'plugins', n), scope: 'user' }));
-  const paths = rec(config.plugins).paths;
-  if (Array.isArray(paths)) {
-    for (const p of paths) {
-      if (typeof p !== 'string' || !isAbsolute(p)) continue;
-      const real = realpathOrNull(p);
-      if (real === null) continue;
-      const rel = relative(realHome, real);
-      if (rel !== '' && !rel.startsWith('..') && !isAbsolute(rel)) dirs.push({ dir: p, scope: 'config' });
-    }
-  }
-  const seen = new Set<string>();
-  return dirs
-    .filter(({ dir }) => {
-      const real = realpathOrNull(dir) ?? dir;
-      if (seen.has(real)) return false;
-      seen.add(real);
-      return true;
-    })
-    .map(({ dir, scope }) => readPluginBundle(dir, { name: basename(dir) }, isPluginOn(dir, scope, switches)));
-}
+const bundles = (): PluginBundle[] => grokHomePlugins().map(bundleOf);
 
 function scansMcpsOf(vendor: string): boolean {
   const compat = rec(rec(readTomlFile(join(grokHome(), 'config.toml'))).compat);
@@ -129,32 +72,13 @@ function namedPlugins(config: Record<string, unknown>): PluginToggle[] {
   const { enabled, disabled } = rec(config.plugins);
   const named = (list: unknown, on: boolean): PluginToggle[] =>
     (Array.isArray(list) ? list : []).flatMap((key) => (typeof key === 'string' ? [{ key, enabled: on }] : []));
+  // `disabled` comes last, so it wins over `enabled`.
   return [...named(enabled, true), ...named(disabled, false)];
-}
-
-const projectSwitches = (): Omit<ToggleOptions, 'installed'> => ({
-  files: ['.grok/config.toml'],
-  read: namedPlugins,
-  homeConfig: join(grokHome(), 'config.toml'),
-});
-
-function installedCopy(name: string): PluginEntry | undefined {
-  const root = join(grokHome(), 'plugins', name);
-  return realpathOrNull(root) === null ? undefined : readPluginBundle(root, { name }).plugin;
 }
 
 // These plugins are kept in the repository itself, so no home row lists what they bring.
 function repoBundles(projectDir: string): PluginBundle[] {
-  const dir = join(projectDir, '.grok', 'plugins');
-  if (realpathOrNull(dir) === realpathOrNull(join(grokHome(), 'plugins'))) return [];
-  const switches = new Map(pluginSwitches(projectDir, projectSwitches()).map((s) => [s.name, s.enabled]));
-  return subdirsOf(dir)
-    .filter((name) => name !== 'marketplaces')
-    .map((name) => {
-      const enabled = switches.get(name);
-      const bundle = readPluginBundle(join(dir, name), { name }, enabled);
-      return enabled ? { ...bundle, plugin: { ...bundle.plugin, enabled } } : bundle;
-    });
+  return grokRepoPlugins(projectDir).map(bundleOf);
 }
 
 export function grokProjectHooks(projectDir: string): HookEntry[] {
@@ -167,8 +91,20 @@ export function grokProjectHooks(projectDir: string): HookEntry[] {
 }
 
 export function grokProjectPlugins(projectDir: string): PluginEntry[] {
-  const kept = repoBundles(projectDir).map((b) => b.plugin);
-  const keptNames = new Set(kept.map((p) => p.name));
-  const switched = projectPluginToggles(projectDir, { ...projectSwitches(), installed: installedCopy });
-  return [...kept, ...switched.filter((p) => !keptNames.has(p.name))];
+  const plugins = grokRepoPlugins(projectDir);
+  const kept = new Set(plugins.map((p) => p.name));
+  // Read only for a repository with a switch: this runs once per project.
+  let homePlugins: Map<string, GrokPlugin> | undefined;
+  const home = () => (homePlugins ??= new Map(grokHomePlugins().map((p) => [p.name, p])));
+  const switched = projectPluginToggles(projectDir, {
+    files: ['.grok/config.toml'],
+    // Grok lets a repository turn a plugin of the home directory off, but not on.
+    read: (config) => namedPlugins(config).filter((t) => !kept.has(t.key) && !(t.enabled && home().has(t.key))),
+    homeConfig: join(grokHome(), 'config.toml'),
+    installed: (name) => {
+      const copy = home().get(name);
+      return copy && bundleOf(copy).plugin;
+    },
+  });
+  return [...plugins.map((p) => ({ ...bundleOf(p).plugin, enabled: p.enabled })), ...switched];
 }

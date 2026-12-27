@@ -1,24 +1,31 @@
 import { join } from 'node:path';
 import { antigravityHome } from '../../settings.js';
-import { readAgentDirs, type AgentFrontmatter } from '../agent-md.js';
+import { readAgentDirs, type AgentDirSpec, type AgentFrontmatter } from '../agent-md.js';
 import { projectAgentsIn } from '../project-extensions.js';
 import type { SubagentEntry } from '../types.js';
-import { antigravityEnabledPlugins } from './plugins.js';
+import { antigravityEnabledPlugins, antigravityEnabledRepoPlugins, firstToRead, type AntigravityPlugin } from './plugins.js';
 
 const DEFINITIONS = { dirFile: 'agent.md', include: (fm: AgentFrontmatter) => fm.subagent !== 'false' };
+
+const agentsOf = ({ root, plugin }: AntigravityPlugin): AgentDirSpec => ({
+  ...DEFINITIONS,
+  dir: join(root, 'agents'),
+  origin: 'plugin',
+  plugin,
+});
 
 export function antigravitySubagents(): SubagentEntry[] {
   return readAgentDirs([
     { ...DEFINITIONS, dir: join(antigravityHome(), 'config', 'agents'), origin: 'user' },
-    ...antigravityEnabledPlugins().map(({ root, plugin }) => ({
-      ...DEFINITIONS,
-      dir: join(root, 'agents'),
-      origin: 'plugin' as const,
-      plugin,
-    })),
+    ...antigravityEnabledPlugins().map(agentsOf),
   ]);
 }
 
 export function antigravityProjectSubagents(projectDir: string): SubagentEntry[] {
-  return projectAgentsIn(projectDir, ['.agents/agents'], DEFINITIONS);
+  const unread = firstToRead();
+  const kept = antigravityEnabledRepoPlugins(projectDir).map(agentsOf);
+  return [
+    ...projectAgentsIn(projectDir, ['.agents/agents'], DEFINITIONS),
+    ...readAgentDirs(kept.filter(({ dir }) => unread(dir))),
+  ];
 }

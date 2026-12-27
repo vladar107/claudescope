@@ -234,6 +234,89 @@ describe('Antigravity plugins that a repository turns off', () => {
   });
 });
 
+describe('Antigravity skills and subagents of a plugin kept in a repository', () => {
+  const PLACES: [string, () => string][] = [
+    ['.agents/plugins', () => join(project, '.agents', 'plugins', 'kit')],
+    ['.agents/plugins.json', () => join(project, 'tools', 'kit')],
+  ];
+  const outside = () => join(home, 'code', 'outside');
+
+  function pack(root: string, manifest: object): void {
+    write(join(root, 'plugin.json'), manifest);
+    skill(join(root, 'skills', 'usual'));
+    skill(join(root, 'extra', 'declared'));
+    write(join(root, 'agents', 'helper.md'), '---\nname: helper\n---\n');
+    if (!root.includes('.agents')) write(join(project, '.agents', 'plugins.json'), { entries: [{ path: 'tools' }] });
+  }
+
+  const read = () => ({
+    skills: antigravity.projectSkills!(project).map((s) => [s.name, s.origin, s.plugin?.name, s.usageUnknown]).sort(),
+    subagents: antigravity.projectSubagents!(project).map((a) => [a.name, a.origin, a.plugin?.name]),
+    counted: antigravity.projectPlugins!(project).map((p) => p.contents?.skills),
+  });
+
+  describe.each(PLACES)('through %s', (_place, root) => {
+    it('are listed as those of the plugin, with an unknown usage outside a skills/ folder', () => {
+      pack(root(), { skills: ['extra'] });
+      expect(read()).toEqual({
+        skills: [['kit:declared', 'plugin', 'kit', true], ['kit:usual', 'plugin', 'kit', undefined]],
+        subagents: [['helper', 'plugin', 'kit']],
+        counted: [2],
+      });
+    });
+
+    it.each(['manifest', 'config.json', 'exclude'])('are not listed when the plugin is off by its %s', (by) => {
+      pack(root(), { skills: ['extra'], disabled: by === 'manifest' });
+      if (by === 'config.json') write(homeConfig('config.json'), { plugins: { kit: { enabled: false } } });
+      if (by === 'exclude') write(homeConfig('plugins.json'), { exclude: ['kit', 'plugins/kit', 'tools/kit'] });
+      expect(read()).toMatchObject({ skills: [], subagents: [] });
+    });
+
+    it('do not come from a declared path that leaves the repository, nor count there', () => {
+      skill(join(outside(), 'many', 'leaked'));
+      skill(join(outside(), 'single'));
+      skill(join(repo, 'shared', 'common'));
+      pack(root(), { skills: ['many', 'single', 'through/many', 'shared'] });
+      link(join(outside(), 'many'), join(root(), 'many'));
+      link(join(outside(), 'single'), join(root(), 'single'));
+      link(outside(), join(root(), 'through'));
+      link(join(repo, 'shared'), join(root(), 'shared'));
+      const { skills, counted } = read();
+      expect(skills.map(([name]) => name)).toEqual(['kit:common', 'kit:usual']);
+      expect(counted).toEqual([2]);
+    });
+
+    it.each([
+      ['a declared folder', ['l/extra', 'extra', 'l/l/extra']],
+      ['the default folder', ['l/skills', 'l/l/skills', 'extra']],
+    ])('are read once, however many ways the manifest spells %s', (_case, paths) => {
+      pack(root(), { skills: paths });
+      link('.', join(root(), 'l'));
+      const { skills, counted } = read();
+      expect(skills.map(([name]) => name)).toEqual(['kit:declared', 'kit:usual']);
+      expect(counted).toEqual([2]);
+    });
+  });
+
+  it('are listed for the first enabled plugin alone when several link to one folder, beside what each has of its own', () => {
+    const root = (name: string) => join(project, '.agents', 'plugins', name);
+    for (const name of ['one', 'two']) skill(join(project, 'shared', 'skills', name));
+    write(join(project, 'shared', 'agents', 'helper.md'), '---\nname: helper\n---\n');
+    for (const name of ['a-off', 'b', 'c', 'd']) {
+      write(join(root(name), 'plugin.json'), { disabled: name === 'a-off', skills: ['own'] });
+      for (const folder of ['skills', 'agents']) link(join('..', '..', '..', 'shared', folder), join(root(name), folder));
+      skill(join(root(name), 'own', `of-${name}`));
+    }
+    skill(join(root('e'), 'skills', 'mine'));
+    write(join(root('e'), 'agents', 'mine.md'), '---\nname: mine\n---\n');
+    write(join(root('e'), 'plugin.json'), {});
+
+    const { skills, subagents } = read();
+    expect(skills.map(([name]) => name)).toEqual(['b:of-b', 'b:one', 'b:two', 'c:of-c', 'd:of-d', 'e:mine']);
+    expect(subagents).toEqual([['helper', 'plugin', 'b'], ['mine', 'plugin', 'e']]);
+  });
+});
+
 describe('Antigravity skills of a repository', () => {
   it.each(['repository', 'home'])("have no row when the %s manifest's exclude names them, wherever they are", (from) => {
     for (const name of ['kept', 'dropped']) {

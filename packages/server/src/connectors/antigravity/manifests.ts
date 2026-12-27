@@ -141,7 +141,7 @@ export function registeredDirs(fileName: string, itemFiles: readonly string[]): 
 }
 
 // A home directory kept in git is no boundary for a project without a repository of its own.
-function repositoryRoot(projectDir: string): string {
+export function repositoryRoot(projectDir: string): string {
   const home = resolveReal(homedir());
   for (let dir = projectDir; !contains(resolveReal(dir), home); dir = dirname(dir)) {
     if (existsSync(join(dir, '.git'))) return dir;

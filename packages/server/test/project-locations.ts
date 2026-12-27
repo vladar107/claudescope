@@ -66,8 +66,13 @@ export const PROJECT_LOCATIONS: Record<string, ProjectLocations> = {
     skillDirs: ['.grok/skills', '.agents/skills', '.claude/skills'],
     mcpFiles: ['.grok/config.toml', '.mcp.json', '.cursor/mcp.json'],
     subagentFiles: ['.grok/agents/top.md'],
-    hookFiles: ['.grok/hooks/a.json', '.claude/settings.json', '.grok/plugins/kept/hooks/hooks.json'],
-    pluginSources: ['.grok/config.toml', '.grok/plugins/kept'],
+    hookFiles: [
+      '.grok/hooks/a.json',
+      '.claude/settings.json',
+      '.grok/plugins/kept/hooks/hooks.json',
+      '.claude/plugins/also-kept/hooks/hooks.json',
+    ],
+    pluginSources: ['.grok/config.toml', '.grok/plugins/kept', '.claude/plugins/also-kept'],
   },
   junie: {
     skillDirs: ['.junie/skills', '.agents/skills'],
@@ -88,4 +93,4 @@ export const ALL_PROJECT_SUBAGENT_FILES = union((l) => l.subagentFiles ?? []);
 export const ALL_PROJECT_HOOK_FILES = union((l) => l.hookFiles ?? []);
 export const ALL_PROJECT_PLUGIN_SOURCES = union((l) => l.pluginSources ?? []);
 // Plugins the repository itself holds: a directory, not a file, with its own hooks and MCP servers.
-export const KEPT_PLUGINS = ALL_PROJECT_PLUGIN_SOURCES.filter((source) => /\/(kept|registered)$/.test(source));
+export const KEPT_PLUGINS = ALL_PROJECT_PLUGIN_SOURCES.filter((source) => /[/-](kept|registered)$/.test(source));

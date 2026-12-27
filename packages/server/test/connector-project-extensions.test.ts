@@ -5,7 +5,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { antigravityHome } from '../src/settings.js';
-import { readPluginSkills } from '../src/connectors/plugin-skills.js';
+import { manifestPaths, readPluginSkills } from '../src/connectors/plugin-skills.js';
 import { connectors } from '../src/connectors/registry.js';
 import {
   ALL_PROJECT_HOOK_FILES,
@@ -200,6 +200,7 @@ const UNREAD_FILES = [
   '.agents/agents/group/deep.md',
   '.agents/hooks/a.json',
   '.agents/plugins/no-manifest/hooks.json',
+  '.claude/plugins/marketplaces/hooks/hooks.json',
   '.codex/agents/group/deep.toml',
   '.codex/agents/top.md',
   '.freehand/agents/top.md',
@@ -422,10 +423,11 @@ describe('plugin switches in a repository', () => {
     ['codex', 'CODEX_SESSIONS_DIR', 'plugins/cache/mk/pl/1.0', '.codex/config.toml', '[plugins."pl@mk"]\nenabled = false\n[plugins."gone@mk"]\nenabled = false\n'],
     ['copilot', 'COPILOT_SESSIONS_DIR', 'installed-plugins/mk/pl', '.github/copilot/settings.json', settings({ 'pl@mk': false, 'gone@mk': false })],
     ['junie', 'JUNIE_SESSIONS_DIR', 'extensions/mk/pl', '.junie/extensions.json', { mk: { extensions: ['pl', 'gone'] } }],
-    ['grok', 'GROK_SESSIONS_DIR', 'plugins/pl', '.grok/config.toml', '[plugins]\ndisabled = ["pl", "gone"]\n'],
+    // Grok goes by the manifest name, not by the folder.
+    ['grok', 'GROK_SESSIONS_DIR', 'plugins/folder', '.grok/config.toml', '[plugins]\ndisabled = ["pl", "gone"]\n'],
   ])('describes a %s plugin from the copy on this machine, if any', (id, env, copy, file, config) => {
     const dir = join(work, `switch-${id}`);
-    plant(join(homeOf(env), copy, '.claude-plugin/plugin.json'), manifest('from home'));
+    plant(join(homeOf(env), copy, '.claude-plugin/plugin.json'), { ...manifest('from home'), ...(id === 'grok' ? { name: 'pl' } : {}) });
     plant(join(dir, file), config);
     const rows = connector(id).projectPlugins!(dir);
     expect(rows.map((p) => [p.name, p.enabled, p.installed, p.description, p.contents?.mcpServers]).sort()).toEqual([
@@ -539,7 +541,7 @@ describe('repository files that must not be read', () => {
       expect(read.copilot).toMatchObject({ ...none, hooks: ['.github/hooks/ok.json'] });
       expect(read.grok).toMatchObject({
         hooks: ['.grok/hooks/ok.json'],
-        plugins: [{ name: 'kept', contents: { skills: 0, mcpServers: 0, hooks: 0 } }],
+        plugins: ['kept', 'also-kept'].map((name) => ({ name, contents: { skills: 0, mcpServers: 0, hooks: 0 } })),
       });
       const half = [{ name: 'half', contents: { skills: 0, mcpServers: 0, hooks: 0 } }];
       expect(read.antigravity).toMatchObject({ subagents: [], hooks: [], plugins: half, homePlugins: half, skills: ['ok'] });
@@ -567,16 +569,38 @@ describe('a plugin named over and over in a repository', () => {
       for (let i = 0; i < 20; i++) plant(join(root, `skills/s${i}/SKILL.md`), agentMd(`s${i}`));
     }
     plant(join(dir, '.junie/extensions.json'), `{"mk":{"extensions":${names('rep')}}}`);
-    plant(join(dir, '.grok/config.toml'), `[plugins]\nenabled = ${names('rep')}\n`);
-    plant(join(dir, '.grok/plugins/kept/plugin.json'), {});
+    plant(join(dir, '.grok/config.toml'), `[plugins]\ndisabled = ${names('rep')}\n`);
+    plant(join(dir, '.grok/plugins/kept/plugin.json'), { name: 'kept' });
 
     const read = readRepo(dir);
     const row = { name: 'rep', enabled: true, contents: { skills: 20 } };
     expect(read.junie!.plugins).toHaveLength(1);
     expect(read.junie!.plugins[0]).toMatchObject(row);
     expect(read.grok!.plugins.map((p) => p.name)).toEqual(['kept', 'rep']);
-    expect(read.grok!.plugins[1]).toMatchObject(row);
+    expect(read.grok!.plugins[1]).toMatchObject({ ...row, enabled: false });
   }, 25_000);
+
+  it('has at most 500 of the paths in its manifest followed, each real folder once', () => {
+    const root = join(work, 'many-paths');
+    plant(join(root, 'skills/one/SKILL.md'), agentMd('one'));
+    plant(join(root, 'more/two/SKILL.md'), agentMd('two'));
+    plant(join(root, 'cmds/run.md'), agentMd('run'));
+    symlinkSync('.', join(root, 'l'), 'dir');
+    expect(manifestPaths(root, Array.from({ length: 600 }, (_, i) => `d${i}`))).toEqual(
+      Array.from({ length: 500 }, (_, i) => join(root, `d${i}`)),
+    );
+    const spellings = (folder: string) => Array.from({ length: 30 }, (_, i) => `${'l/'.repeat(i + 1)}${folder}`);
+    plant(join(root, '.claude-plugin/plugin.json'), { skills: spellings('more'), commands: spellings('cmds') });
+    expect(readPluginSkills(root, { name: 'kept' }).map((s) => s.name)).toEqual(['one', 'two', 'run']);
+  });
+
+  it('has its default skills/ folder read once when the manifest names it through a link', () => {
+    const root = join(work, 'default-spelled');
+    plant(join(root, 'skills/one/SKILL.md'), agentMd('one'));
+    symlinkSync('.', join(root, 'l'), 'dir');
+    plant(join(root, '.claude-plugin/plugin.json'), { skills: ['l/skills', 'l/l/skills'] });
+    expect(readPluginSkills(root, { name: 'kept' }).map((s) => s.name)).toEqual(['one']);
+  });
 });
 
 describe('a recursive scan of a repository', () => {

@@ -29,6 +29,7 @@ const { opencodeSubagents, opencodeProjectSubagents } = await import('../src/con
 const { copilotSubagents } = await import('../src/connectors/copilot/subagents.js');
 const { piSubagents } = await import('../src/connectors/pi/subagents.js');
 const { antigravitySubagents } = await import('../src/connectors/antigravity/subagents.js');
+const { readAgentDir } = await import('../src/connectors/agent-md.js');
 const { grokConnector } = await import('../src/connectors/grok/grok.js');
 
 function write(path: string, content: string): void {
@@ -42,6 +43,20 @@ const md = (fm: Record<string, string>, body = 'You are an agent.'): string =>
     .join('\n')}\n---\n${body}\n`;
 
 afterAll(() => rmSync(work, { recursive: true, force: true }));
+
+describe('a large definition', () => {
+  it('has its frontmatter read from the first 16 KB alone, however many links lead to it', () => {
+    const dir = join(work, 'large', 'agents');
+    const file = (pad: number) => md({ name: 'read', model: 'm', pad: 'x'.repeat(pad) }).padEnd(1024 * 1024, '\n');
+    const late = join(work, 'large', 'late.md');
+    write(late, file(16 * 1024));
+    write(join(dir, 'z-early.md'), file(15 * 1024));
+    for (let i = 0; i < 300; i++) symlinkSync(late, join(dir, `link${i}.md`));
+    const found = readAgentDir({ dir, origin: 'project' }).map((e) => [e.name, e.model]);
+    const links = Array.from({ length: 300 }, (_, i) => [`link${i}`, undefined]);
+    expect(found.sort()).toEqual([...links, ['read', 'm']].sort());
+  });
+});
 
 describe('Claude Code', () => {
   const pluginRoot = (name: string) => join(work, 'plugin-cache', name);

@@ -89,12 +89,12 @@ export interface AgentConnector {
 
   skills?(): SkillEntry[];
 
-  // Skills kept inside one project directory; entries carry origin 'project'.
+  // Skills kept inside one project directory; entries carry origin 'project', or 'plugin' for a plugin kept there.
   projectSkills?(projectDir: string): SkillEntry[];
 
   subagents?(): SubagentEntry[];
 
-  // Definitions kept inside one project directory; entries carry origin 'project'.
+  // Definitions kept inside one project directory, with origins as for skills.
   projectSubagents?(projectDir: string): SubagentEntry[];
 
   // Redact at the connector boundary because config values can contain credentials.
