@@ -7,6 +7,7 @@ import { INSIGHT_DETECTORS } from '@claudescope/shared';
 import { at, jsonl } from './helpers.js';
 import { rollout } from './connector-fixtures/codex.js';
 import { bashSession } from './connector-fixtures/freehand.js';
+import { antigravitySubagentSession } from './connector-fixtures/antigravity.js';
 
 const projectsDir = process.env.CLAUDE_PROJECTS_DIR!;
 const CWD = '/tmp/insightsproj';
@@ -146,6 +147,16 @@ function writeExtensions(): void {
   skill(codexHome, 'mine', 'the user wrote it');
   skill(join(home, '..', '.agents'), 'common', 'every agent reads it');
   writeDefinition(join(codexHome, 'skills', '.system', 'builtin', 'SKILL.md'), 'builtin', 'ships with Codex');
+
+  const registered = join(home, '..', 'registered');
+  skill(registered, 'traceable', 'a load of it is recorded');
+  writeDefinition(join(registered, 'tools', 'untraceable', 'SKILL.md'), 'untraceable', 'a load of it is not');
+  const antigravityConfig = join(dirname(process.env.ANTIGRAVITY_CLI_DIR!), 'config');
+  mkdirSync(antigravityConfig, { recursive: true });
+  writeFileSync(
+    join(antigravityConfig, 'skills.json'),
+    JSON.stringify({ entries: [{ path: join(registered, 'skills') }, { path: join(registered, 'tools') }] }),
+  );
 }
 
 const MODULE = (n: number): Failure => ({ text: `npm ERR!\nError: Cannot find module '/repo/pkg${n}/index.js'` });
@@ -218,6 +229,8 @@ beforeAll(async () => {
       { type: 'response_item', timestamp: at(1), payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'hi' }] } },
     ]);
   }
+
+  for (let n = 0; n < 10; n++) await antigravitySubagentSession(`99999999-0000-0000-0000-00000000000${n}`, []);
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
@@ -308,6 +321,14 @@ describe('/api/analytics/insights', () => {
   it('never tells the user to remove a skill the harness ships', async () => {
     const res = await insights('agent=codex&from=2026-07-27&to=2026-08-02&timeZone=UTC');
     expect(res.findings.find((f) => f.detector === 'unused-skill')?.subjects).toEqual(['common (shared with other agents)', 'mine']);
+  });
+
+  it('never reports a registered skill whose loads leave no trace', async () => {
+    const res = await insights('agent=antigravity&from=2026-07-27&to=2026-08-02&timeZone=UTC');
+    expect(res.findings.find((f) => f.detector === 'unused-skill')).toMatchObject({
+      title: '2 skills of 2 never loaded in the window',
+      subjects: ['common (shared with other agents)', 'traceable'],
+    });
   });
 
   it('lists the most severe finding first', async () => {

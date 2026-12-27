@@ -24,8 +24,11 @@ export type SkillUsageIndex = UsageIndex;
 export type ConnectorProjectSkills = ConnectorProjectEntries<SkillEntry>;
 export type ProjectSkillData = ProjectData<SkillEntry>;
 
-const entryKeys = (entry: SkillEntry): string[] =>
-  entry.dirName === entry.name ? [entry.name] : [entry.name, entry.dirName];
+const entryKeys = (entry: SkillEntry): string[] => {
+  // A recorded use under this name is another skill's.
+  if (entry.usageUnknown) return [];
+  return entry.dirName === entry.name ? [entry.name] : [entry.name, entry.dirName];
+};
 
 const SKILLS: DefinitionKind<SkillEntry> = {
   noun: 'skills',
@@ -46,11 +49,13 @@ export function skillNameAliases(collected: ConnectorSkillEntries[]): SkillNameA
   for (const { connectorId, entries } of collected) {
     const byDir = new Map<string, Set<string>>();
     for (const e of entries) {
-      if (e.name === e.dirName) continue;
+      if (e.name === e.dirName || e.usageUnknown) continue;
       (byDir.get(e.dirName) ?? byDir.set(e.dirName, new Set()).get(e.dirName)!).add(e.name);
     }
     const aliases = new Map<string, string>();
-    for (const [dir, names] of byDir) if (names.size === 1) aliases.set(dir, [...names][0]!);
+    const own = new Set(entries.filter((e) => !e.usageUnknown).map((e) => e.name));
+    // A directory name that is another skill's own name stays that skill's.
+    for (const [dir, names] of byDir) if (names.size === 1 && !own.has(dir)) aliases.set(dir, [...names][0]!);
     if (aliases.size > 0) out.set(connectorId, aliases);
   }
   return out;

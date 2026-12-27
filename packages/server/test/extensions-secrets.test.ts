@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { connectors } from '../src/connectors/registry.js';
 import { collectExtensions } from '../src/data/extensions/config.js';
+import { buildSkillsResponse, collectInstalledSkills } from '../src/data/extensions/skills.js';
+import { buildSubagentsResponse, collectInstalledSubagents } from '../src/data/extensions/subagents.js';
 import { withSecurityChecks } from '../src/data/extensions/security/checks.js';
 import type { ProjectRef } from '@claudescope/shared';
 import {
@@ -192,12 +194,25 @@ command = "TOKEN=${ctx.secret(`${tag}hookprefix`)} ./stop.sh --password ${ctx.se
 `;
 }
 
+function opencodeV2Agents(ctx: Ctx, tag: string): Record<string, unknown> {
+  return {
+    [`v2-agent-${tag}`]: {
+      description: 'd',
+      system: ctx.secret(`${tag}system`),
+      model: { providerID: 'p', model: 'm', variant: 'v', apiKey: ctx.secret(`${tag}modelkey`) },
+      options: { apiKey: ctx.secret(`${tag}v2option`) },
+      request: { headers: { Authorization: `Bearer ${ctx.secret(`${tag}reqheader`)}` }, body: { key: ctx.secret(`${tag}reqbody`) } },
+    },
+  };
+}
+
 function opencodeConfig(ctx: Ctx, tag: string): Record<string, unknown> {
   return {
     mcp: opencodeServers(ctx, tag),
     agent: {
       [`agent-${tag}`]: { description: 'd', prompt: ctx.secret(`${tag}prompt`), options: { apiKey: ctx.secret(`${tag}option`) } },
     },
+    agents: opencodeV2Agents(ctx, tag),
     plugin: [`git+https://user:${ctx.secret(`${tag}spec`)}@git.test/o/p.git`, ['tuple', { key: ctx.secret(`${tag}tuple`) }]],
   };
 }
@@ -357,6 +372,19 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
       const home = join(ctx.root, 'grok');
       ctx.file(join(home, 'config.toml'), tomlServers(ctx, 'gk'));
       ctx.file(join(home, 'hooks', 'h.json'), { hooks: claudeHooks(ctx, 'gk') });
+      const fromClaude = Object.entries(jsonServers(ctx, 'gkcc')).map(([name, server]) => [`claude-${name}`, server]);
+      ctx.file(join(ctx.root, '.claude.json'), {
+        mcpServers: Object.fromEntries(fromClaude),
+        projects: {
+          [`/work/${ctx.secret('gkccprojpath')}`]: {
+            mcpServers: { [ctx.secret('gkccprojname')]: { command: ctx.secret('gkccprojcommand') } },
+            history: [{ display: ctx.secret('gkcchistory') }],
+          },
+        },
+        oauthAccount: { emailAddress: ctx.secret('gkccemail'), accessToken: ctx.secret('gkccoauth') },
+        customApiKeyResponses: { approved: [ctx.secret('gkccapikeyresp')] },
+        userID: ctx.secret('gkccuserid'),
+      });
       bundle(ctx, join(home, 'plugins', 'pl'), 'gk');
     },
   },
@@ -371,6 +399,7 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
       const dir = join(ctx.root, 'opencode-config');
       ctx.file(join(dir, 'opencode.json'), {
         mcp: opencodeServers(ctx, 'oc'),
+        agents: opencodeV2Agents(ctx, 'oc'),
         plugin: [
           'some-plugin@1.2.3',
           `git+https://user:${ctx.secret('ocspecpw')}@github.test/o/p.git`,
@@ -427,6 +456,24 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
         'mcp_config.json': { mcpServers: antigravityServers(ctx, 'agnative') },
         'hooks.json': antigravityHookFile(ctx, 'agnative'),
       });
+      const registered = join(ctx.root, 'registered');
+      antigravityPlugin(ctx, join(registered, 'regplugin'), 'agreg');
+      const definition = (path: string, name: string): string =>
+        ctx.file(
+          path,
+          `---\nname: ${name}\ndescription: d\napiKey: ${ctx.secret(`${name}fm`)}\n---\n${ctx.secret(`${name}body`)}\n`,
+          { bundle: true },
+        );
+      definition(join(registered, 'regplugin', 'skills', 'regpluginskill', 'SKILL.md'), 'regpluginskill');
+      definition(join(registered, 'regplugin', 'agents', 'regpluginagent.md'), 'regpluginagent');
+      definition(join(registered, 'regskill', 'SKILL.md'), 'regskill');
+      for (const [file, item] of [['plugins.json', 'regplugin'], ['skills.json', 'regskill']] as const) {
+        ctx.file(join(ctx.root, 'gemini', 'config', file), {
+          entries: [{ path: join(registered, item), token: ctx.secret(`${item}entry`) }],
+          exclude: [ctx.secret(`${item}exclude`)],
+          auth: ctx.secret(`${item}auth`),
+        });
+      }
       plugin('portable', {
         'plugin.json': { $schema: 'https://agent-plugins.org/schemas/plugin.json' },
         'mcp.json': { mcpServers: jsonServers(ctx, 'agportable') },
@@ -572,6 +619,12 @@ describe('extensions never leak secrets', () => {
       expect(a.plugins!.some((p) => p.kind === 'bundle'), `${id} bundle plugin`).toBe(true);
     }
     expect(agent(res, 'pi').plugins!.some((p) => p.kind === 'package')).toBe(true);
+    const grokUser = agent(res, 'grok').mcpServers!.filter((s) => s.sourcePath === join(work, '.claude.json'));
+    expect(grokUser.map((s) => s.name)).toEqual(['claude-remote', 'claude-stdio', 'claude-webhook']);
+    const antigravity = agent(res, 'antigravity');
+    for (const kind of ['mcpServers', 'hooks'] as const) {
+      expect(antigravity[kind]!.some((e) => e.plugin?.name === 'regplugin'), `registered plugin ${kind}`).toBe(true);
+    }
 
     const body = JSON.stringify(res);
     expect(secrets.length).toBeGreaterThan(140);
@@ -588,6 +641,25 @@ describe('extensions never leak secrets', () => {
     expect(servers.length).toBeGreaterThan(0);
     expect(servers.filter((s) => !s.check)).toEqual([]);
     const body = JSON.stringify(res);
+    expect(secrets.filter((s) => body.includes(s))).toEqual([]);
+  });
+});
+
+describe('home subagents and skills never leak secrets', () => {
+  it('yields a row from every planted definition, none of them with a planted secret', () => {
+    buildFixture();
+    const infos = connectors.map((c) => ({ id: c.id, label: c.label, supported: true }));
+    const subagents = buildSubagentsResponse(infos, collectInstalledSubagents(), new Map());
+    const skills = buildSkillsResponse(infos, collectInstalledSkills(), new Map());
+
+    const defined = subagents.agents.flatMap((a) => a.subagents.map((s) => [a.connectorId, s.name, s.model]));
+    expect(defined.sort()).toEqual([
+      ['antigravity', 'regpluginagent', undefined],
+      ['opencode', 'v2-agent-oc', 'p/m#v'],
+    ]);
+    const installed = skills.agents.flatMap((a) => a.skills.map((s) => [a.connectorId, s.name]));
+    expect(installed.sort()).toEqual([['antigravity', 'regplugin:regpluginskill'], ['antigravity', 'regskill']]);
+    const body = JSON.stringify([subagents, skills]);
     expect(secrets.filter((s) => body.includes(s))).toEqual([]);
   });
 });
@@ -611,6 +683,9 @@ describe('repository subagents, hooks and plugins never leak secrets', () => {
         expect([...plugins].sort(), `${id} plugins`).toEqual(pluginSources.map((rel) => join(repo, rel)).sort());
       } else expect(plugins.size, `${id} plugins`).toBe(1);
     }
+    const v2 = subagents.find((s) => s.id === 'opencode')!.rows.filter((e) => e.name.startsWith('v2-agent-'));
+    expect(new Set(v2.map((e) => e.path)).size).toBe(ALL_PROJECT_MCP_FILES.filter((rel) => rel.includes('opencode.json')).length);
+
     const body = JSON.stringify([res, subagents]);
     expect(secrets.length).toBeGreaterThan(300);
     expect(secrets.filter((s) => body.includes(s))).toEqual([]);

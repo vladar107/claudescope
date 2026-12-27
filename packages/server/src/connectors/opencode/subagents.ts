@@ -18,18 +18,30 @@ interface ConfigAgent {
   excluded: boolean;
 }
 
+// V2 writes a model as `provider/model#variant` or as an object of the same three parts.
+function modelName(value: unknown): string {
+  if (typeof value === 'string') return value.trim();
+  const { providerID, model, variant } = rec(value);
+  if (!str(providerID) || !str(model)) return '';
+  return `${str(providerID)}/${str(model)}${str(variant) ? `#${str(variant)}` : ''}`;
+}
+
+// V1 keeps agents under `agent`, V2 under `agents`; a V2 entry replaces the V1 entry of the same name.
 function configAgents(paths: string[]): ConfigAgent[] {
   const out: ConfigAgent[] = [];
   for (const path of paths) {
-    for (const [key, value] of Object.entries(rec(readRepoConfig(path).agent))) {
+    const config = readRepoConfig(path);
+    const v2 = rec(config.agents);
+    for (const [key, value] of Object.entries({ ...rec(config.agent), ...v2 })) {
       const agent = rec(value);
+      const isV2 = Object.hasOwn(v2, key);
       out.push({
         key,
         path,
         description: str(agent.description).trim(),
-        model: str(agent.model).trim(),
-        prompt: str(agent.prompt).trim(),
-        excluded: agent.mode === 'primary' || agent.disable === true,
+        model: modelName(agent.model),
+        prompt: str(isV2 ? agent.system : agent.prompt).trim(),
+        excluded: agent.mode === 'primary' || (isV2 ? agent.disabled : agent.disable) === true,
       });
     }
   }

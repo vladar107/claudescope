@@ -8,7 +8,8 @@ const CHARS_PER_TOKEN = 4;
 const MIN_UNUSED = 1;
 export const MIN_SESSIONS_FOR_UNUSED = 10;
 
-type Definition = Pick<InstalledSkill | InstalledSubagent, 'name' | 'description' | 'origin' | 'plugin' | 'updatedAt' | 'usage'>;
+type Definition = Pick<InstalledSkill | InstalledSubagent, 'name' | 'description' | 'origin' | 'plugin' | 'updatedAt' | 'usage'> &
+  Pick<InstalledSkill, 'usageUnknown'>;
 
 function subjectOf(d: Definition): string {
   if (d.plugin) return `${d.name} (plugin ${d.plugin.name})`;
@@ -22,7 +23,7 @@ function unusedFinding(
   defs: Definition[],
 ): InsightFinding[] {
   if (ctx.sessionCount < MIN_SESSIONS_FOR_UNUSED) return [];
-  const eligible = defs.filter((d) => d.origin !== 'system' && d.updatedAt < ctx.fromInstant);
+  const eligible = defs.filter((d) => d.origin !== 'system' && !d.usageUnknown && d.updatedAt < ctx.fromInstant);
   const unused = eligible.filter((d) => (d.usage?.calls ?? 0) === 0).sort((a, b) => a.name.localeCompare(b.name));
   if (unused.length < MIN_UNUSED) return [];
   const chars = unused.reduce((n, d) => n + (d.description?.length ?? 0), 0);

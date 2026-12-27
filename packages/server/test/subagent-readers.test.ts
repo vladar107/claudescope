@@ -1,4 +1,4 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -25,7 +25,7 @@ process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const { claudeCodeSubagents } = await import('../src/connectors/claude-code/subagents.js');
 const { codexSubagents } = await import('../src/connectors/codex/subagents.js');
-const { opencodeSubagents } = await import('../src/connectors/opencode/subagents.js');
+const { opencodeSubagents, opencodeProjectSubagents } = await import('../src/connectors/opencode/subagents.js');
 const { copilotSubagents } = await import('../src/connectors/copilot/subagents.js');
 const { piSubagents } = await import('../src/connectors/pi/subagents.js');
 const { antigravitySubagents } = await import('../src/connectors/antigravity/subagents.js');
@@ -115,6 +115,63 @@ describe('opencode', () => {
     expect(byName.get('helper')?.aliases).toEqual(['Display Helper']);
     expect(byName.get('tuned')).toMatchObject({ description: 'From config', model: 'anthropic/claude-haiku' });
     expect(byName.get('only-config')?.path).toBe(join(opencodeConfig, 'opencode.jsonc'));
+  });
+});
+
+describe.each([
+  { place: 'the home config', markdown: 'agents', read: opencodeSubagents },
+  { place: 'a repository', markdown: '.opencode/agents', read: (dir: string) => opencodeProjectSubagents(dir) },
+])('opencode V2 agents in $place', ({ markdown, read }) => {
+  let dir: string;
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(work, 'opencode-v2-'));
+    process.env.OPENCODE_CONFIG_DIR = dir;
+  });
+  afterEach(() => {
+    process.env.OPENCODE_CONFIG_DIR = opencodeConfig;
+  });
+
+  const agentsOf = (config: object) => {
+    write(join(dir, 'opencode.json'), JSON.stringify(config));
+    return new Map(read(dir).map((e) => [e.name, e]));
+  };
+
+  it('stand beside V1 ones and replace a V1 entry of the same name whole', () => {
+    const v1 = { description: 'old', prompt: 'old', model: 'old/model', disable: true };
+    const found = agentsOf({
+      agent: { v1only: { prompt: 'p' }, v1off: { prompt: 'p', disable: true }, both: v1, hollow: { ...v1, disable: false } },
+      agents: { v2only: { system: 's' }, both: { system: 'new' }, hollow: { model: 'new/model' } },
+    });
+    expect([...found.keys()].sort()).toEqual(['both', 'v1only', 'v2only']);
+    expect(found.get('both')!.description).toBeUndefined();
+    expect(found.get('both')!.model).toBeUndefined();
+  });
+
+  it('leave out a disabled or primary one, also when a file defines it', () => {
+    for (const name of ['off', 'lead', 'plain']) write(join(dir, markdown, `${name}.md`), md({ description: 'From a file' }));
+    const found = agentsOf({
+      agents: {
+        off: { disabled: true },
+        lead: { mode: 'primary' },
+        plain: { model: 'from/config' },
+        'config-off': { description: 'd', disabled: true },
+        'config-lead': { system: 's', mode: 'primary' },
+        'config-plain': { description: 'd' },
+        untold: { model: 'a/b', mode: 'subagent' },
+      },
+    });
+    expect([...found.keys()].sort()).toEqual(['config-plain', 'plain']);
+    expect(found.get('plain')).toMatchObject({ description: 'From a file', model: 'from/config' });
+  });
+
+  it.each([
+    ['anthropic/opus#high', 'anthropic/opus#high'],
+    [{ providerID: 'anthropic', model: 'opus', variant: 'high' }, 'anthropic/opus#high'],
+    [{ providerID: 'openrouter', model: 'z-ai/glm' }, 'openrouter/z-ai/glm'],
+    [{ model: 'opus' }, undefined],
+  ])('show the model %j as %s', (model, shown) => {
+    expect(agentsOf({ agents: { a: { system: 's', model } } }).get('a')!.model).toBe(shown);
   });
 });
 
