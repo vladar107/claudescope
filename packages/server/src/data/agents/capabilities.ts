@@ -168,7 +168,7 @@ const CAPABILITIES = {
     subagentLinkage: true,
     skillInvocation: true,
     subagentInvocation: true,
-    mcpInvocation: false,
+    mcpInvocation: true,
     surface: false,
     forkStableToolUseIds: false,
     notes: {
@@ -192,7 +192,7 @@ const CAPABILITIES = {
     subagentLinkage: true,
     skillInvocation: true,
     subagentInvocation: true,
-    mcpInvocation: false,
+    mcpInvocation: true,
     surface: false,
     forkStableToolUseIds: false,
     notes: {

@@ -59,7 +59,7 @@ describe('index schema', () => {
   // bump, paste the new hash from the failure.
   it('keeps the version and the DDL text byte for byte', () => {
     const text = `v${SCHEMA_VERSION}\n${SCHEMA_DDL.join('\n')}`;
-    expect(createHash('sha256').update(text).digest('hex')).toBe('6e245d7148977f4a027a612d8b5a2e5694b9beda46ff8b092807afcff530ddec');
+    expect(createHash('sha256').update(text).digest('hex')).toBe('11c9a85c276fd0ffdce9b9d12b4999bd6516359619818bdb8b4d3a86acedc6ff');
   });
 });
 

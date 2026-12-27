@@ -11,6 +11,7 @@ import type {
 import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
 import { compactionRow, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
+import { mcpToolInput, mcpToolName } from '../tool-names.js';
 
 const firstStr = (...vals: unknown[]): string => {
   for (const v of vals) {
@@ -531,6 +532,12 @@ function toolUseBlocks(
           input: { file_path: firstStr(args.AbsolutePath, args.TargetFile, args.Path) },
         },
       ];
+    case 'call_mcp_tool': {
+      const { ServerName, ToolName, ...rest } = args;
+      if (!str(ServerName) || !str(ToolName)) break;
+      const mcpName = mcpToolName(str(ServerName), str(ToolName));
+      return [{ type: 'tool_use', id, name: mcpName, input: mcpToolInput(rest, 'Arguments') }];
+    }
     case 'invoke_subagent':
       return subagentSpawns(args, id).spawns.map(
         (s) =>

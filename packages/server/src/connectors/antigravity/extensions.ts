@@ -5,6 +5,7 @@ import { readJsonFile } from '../extensions/config-files.js';
 import { antigravityHooks } from '../extensions/hooks.js';
 import { readMcpJsonFile } from '../extensions/mcp.js';
 import type { PluginBundle } from '../extensions/plugin-bundle.js';
+import { mcpToolPrefix } from '../tool-names.js';
 import { projectMcpJson, readRepoConfig } from '../project-extensions.js';
 import { antigravityBundle, antigravityInstalledPlugins, antigravityRepoPlugins } from './plugins.js';
 
@@ -61,4 +62,9 @@ export function antigravityProjectHooks(projectDir: string): HookEntry[] {
 
 export function antigravityProjectPlugins(projectDir: string): PluginEntry[] {
   return repoBundles(projectDir).map((b) => b.plugin);
+}
+
+// agy registers a plugin's server as `<plugin directory>_<server>`.
+export function antigravityMcpToolPrefix(server: McpServerEntry): string {
+  return mcpToolPrefix(server.plugin ? { ...server, name: `${server.plugin.name}_${server.name}` } : server);
 }

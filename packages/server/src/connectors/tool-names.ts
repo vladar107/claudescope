@@ -29,3 +29,9 @@ export function mcpToolName(server: string, tool: string): string {
 export function mcpToolPrefix(server: McpServerEntry): string {
   return `mcp__${mcpSegment(server.name)}__`;
 }
+
+// The tool's own arguments out of a wrapper call; a mistyped value stays under its key.
+export function mcpToolInput(wrapperArgs: Record<string, unknown>, key: string): Record<string, unknown> {
+  const own = wrapperArgs[key];
+  return own && typeof own === 'object' && !Array.isArray(own) ? (own as Record<string, unknown>) : wrapperArgs;
+}

@@ -308,7 +308,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `PLANNER_RESPONSE` carries `model` and its own `input_tokens` /
   `cache_read_tokens` (additive, not a subset) / `output_tokens`, so its row is
   prompt-sized; the compaction `CHECKPOINT`'s own call is not counted, and
-  desktop transcripts may carry no tokens at all.
+  desktop transcripts may carry no tokens at all. An MCP call is
+  `call_mcp_tool`, whose `ServerName` is `<plugin directory>_<server>` for a
+  plugin's server, so the connector has its own `mcpToolPrefix`.
 - **xAI Grok CLI connector** (`connectors/grok/`) — a session is a DIRECTORY
   (`~/.grok/sessions/<encoded-cwd>/<uuid>/`) spreading facts across three files:
   `chat_history.jsonl` is the message spine (OpenAI-Responses style; no
@@ -329,6 +331,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   (`is_sidechain`) and nest via `spawn_subagent` → canonical `Task` (its
   `subagent_type` comes from meta, matched by the shared `description`).
   Experimental memory (`~/.grok/memory/`) is not surfaced (off by default).
+  An MCP call is `use_tool` with `tool_name: "<server>__<tool>"`; its `{file}`
+  form names no target, which then comes from the `rawOutput` in
+  `updates.jsonl`, or the call stays raw.
 - **FreeHand connector** (`connectors/freehand/`) — read from
   `log/journal.jsonl`, never `transcript.json` (the model rewrites that to trim
   its context). One assistant row per `model_call`: `reasoning` records arrive
