@@ -11,7 +11,7 @@ import { manifestPaths } from '../plugin-skills.js';
 import { readRepoConfig } from '../project-extensions.js';
 import { readSkillDirs, readSkillFile, SKILL_FILE } from '../skill-md.js';
 import type { SkillEntry } from '../types.js';
-import { registeredDirs } from './manifests.js';
+import { registeredDirs, repoRegisteredDirs, type RegisteredDirs } from './manifests.js';
 
 const MANIFESTS = ['.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json', 'plugin.json'];
 const AGENT_PLUGINS_SCHEMA = 'https://agent-plugins.org/';
@@ -35,7 +35,7 @@ function pluginDirs(dir: string): string[] {
   }
 }
 
-function pluginsAt(roots: string[], states: Record<string, unknown> = {}): AntigravityPlugin[] {
+function pluginsAt(roots: string[], states: Record<string, unknown>): AntigravityPlugin[] {
   const out: AntigravityPlugin[] = [];
   for (const root of roots) {
     const name = basename(root);
@@ -54,11 +54,8 @@ function pluginsAt(roots: string[], states: Record<string, unknown> = {}): Antig
   return out;
 }
 
-export function antigravityInstalledPlugins(): AntigravityPlugin[] {
-  const config = join(antigravityHome(), 'config');
-  const { dirs, hides } = registeredDirs('plugins.json', MANIFESTS);
-  const states = rec(rec(readJsonFile(join(config, 'config.json'))).plugins);
-  const own = pluginDirs(join(config, 'plugins'));
+function pluginsIn(own: string[], { dirs, hides }: RegisteredDirs): AntigravityPlugin[] {
+  const states = rec(rec(readJsonFile(join(antigravityHome(), 'config', 'config.json'))).plugins);
   // agy loads one plugin per name, its own folder first.
   const names = new Set<string>();
   const loaded = pluginsAt([...own.filter((root) => !hides(root)), ...dirs], states).filter(
@@ -69,9 +66,14 @@ export function antigravityInstalledPlugins(): AntigravityPlugin[] {
   return [...loaded, ...excluded];
 }
 
+export function antigravityInstalledPlugins(): AntigravityPlugin[] {
+  return pluginsIn(pluginDirs(join(antigravityHome(), 'config', 'plugins')), registeredDirs('plugins.json', MANIFESTS));
+}
+
 export function antigravityRepoPlugins(projectDir: string): AntigravityPlugin[] {
   const dir = join(projectDir, '.agents', 'plugins');
-  return pluginsAt(subdirsOf(dir).map((name) => join(dir, name)));
+  const own = subdirsOf(dir).map((name) => join(dir, name));
+  return pluginsIn(own, repoRegisteredDirs(projectDir, 'plugins.json', MANIFESTS));
 }
 
 // agy loads no skill or subagent of a disabled plugin, and neither row can say it is off.

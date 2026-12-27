@@ -142,7 +142,7 @@ export function readSkillsDir(spec: SkillDirSpec): SkillEntry[] {
 }
 
 export function readSkillFile(file: string, fallbackName: string, spec: Omit<SkillDirSpec, 'dir'>): SkillEntry | null {
-  if (!statOk(file)) return null;
+  if (!isReadableRepoConfig(file)) return null;
   return entryFor(dirname(file), file, fallbackName, { ...spec, dir: dirname(file) });
 }
 

@@ -174,10 +174,10 @@ const RULED_OUT: Failure = { text: 'Permission to use Bash with command git push
 const refusedAt = (tool: string): Failure => ({ text: REFUSED.text, tool });
 const interruptedAt = (tool: string): Failure => ({ ...INTERRUPTED_TOO, tool });
 
-function writePluginServer(root: string, mcpFile: string, manifest: Record<string, unknown>): void {
+function writePluginServer(root: string, mcpFile: string, manifest: Record<string, unknown>, server = 'kit-docs'): void {
   mkdirSync(root, { recursive: true });
   writeFileSync(join(root, 'plugin.json'), JSON.stringify(manifest));
-  writeFileSync(join(root, mcpFile), JSON.stringify({ mcpServers: { 'kit-docs': { command: 'kit' } } }));
+  writeFileSync(join(root, mcpFile), JSON.stringify({ mcpServers: { [server]: { command: 'kit' } } }));
 }
 
 async function writeGrok(): Promise<void> {
@@ -185,9 +185,11 @@ async function writeGrok(): Promise<void> {
   mkdirSync(home, { recursive: true });
   writeFileSync(
     join(home, 'config.toml'),
-    ['probe-docs', 'by-file', 'idle'].map((name) => `[mcp_servers.${name}]\ncommand = "x"\n`).join(''),
+    ['probe-docs', 'by-file', 'idle'].map((name) => `[mcp_servers.${name}]\ncommand = "x"\n`).join('') +
+      '[plugins]\nenabled = ["probe-kit"]\n',
   );
   writePluginServer(join(home, 'plugins', 'probe-kit'), '.mcp.json', { name: 'probe-kit' });
+  writePluginServer(join(home, 'plugins', 'off-kit'), '.mcp.json', { name: 'off-kit' }, 'off-docs');
   await grokUseToolSession('grok-mcp-use', [
     { tool_name: 'probe-docs__echo_text', tool_input: { text: 'one' } },
     { file: '/abs/call.json' },
@@ -389,7 +391,7 @@ describe('/api/analytics/insights', () => {
   });
 
   it.each([
-    // Grok also loads the user servers of ~/.claude.json.
+    // Grok also loads the user servers of ~/.claude.json, and not `off-docs`, whose plugin nobody enabled.
     ['grok', ['idle', 'idle-global']],
     // The plugin's server of the same name was the one called.
     ['antigravity', ['kit-docs']],

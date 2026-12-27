@@ -385,6 +385,11 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
         customApiKeyResponses: { approved: [ctx.secret('gkccapikeyresp')] },
         userID: ctx.secret('gkccuserid'),
       });
+      const fromCursor = Object.entries(jsonServers(ctx, 'gkcu')).map(([name, server]) => [`cursor-${name}`, server]);
+      ctx.file(join(ctx.root, '.cursor', 'mcp.json'), {
+        mcpServers: Object.fromEntries(fromCursor),
+        [ctx.secret('gkcukey')]: { token: ctx.secret('gkcuother') },
+      });
       bundle(ctx, join(home, 'plugins', 'pl'), 'gk');
     },
   },
@@ -570,6 +575,12 @@ function buildFixture(): Ctx {
   });
   bundle(ctx, join(work, 'repo', '.grok/plugins/kept'), 'gkept');
   antigravityPlugin(ctx, join(work, 'repo', '.agents/plugins/kept'), 'akept');
+  antigravityPlugin(ctx, join(work, 'repo', 'tools/registered'), 'areg');
+  ctx.file(join(work, 'repo', '.agents/plugins.json'), {
+    entries: [{ path: 'tools/registered', token: ctx.secret('aregentry') }, { path: `gone/${ctx.secret('aregpath')}` }],
+    exclude: [ctx.secret('aregexclude')],
+    auth: ctx.secret('aregauth'),
+  });
   return ctx;
 }
 
@@ -621,6 +632,8 @@ describe('extensions never leak secrets', () => {
     expect(agent(res, 'pi').plugins!.some((p) => p.kind === 'package')).toBe(true);
     const grokUser = agent(res, 'grok').mcpServers!.filter((s) => s.sourcePath === join(work, '.claude.json'));
     expect(grokUser.map((s) => s.name)).toEqual(['claude-remote', 'claude-stdio', 'claude-webhook']);
+    const grokCursor = agent(res, 'grok').mcpServers!.filter((s) => s.sourcePath === join(work, '.cursor', 'mcp.json'));
+    expect(grokCursor.map((s) => s.name)).toEqual(['cursor-remote', 'cursor-stdio', 'cursor-webhook']);
     const antigravity = agent(res, 'antigravity');
     for (const kind of ['mcpServers', 'hooks'] as const) {
       expect(antigravity[kind]!.some((e) => e.plugin?.name === 'regplugin'), `registered plugin ${kind}`).toBe(true);
