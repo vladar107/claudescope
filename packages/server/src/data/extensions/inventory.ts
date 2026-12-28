@@ -18,8 +18,8 @@ export interface DefinitionKind<E extends DefinitionEntry> {
   home(c: AgentConnector): (() => E[]) | undefined;
   project(c: AgentConnector): ((projectDir: string) => E[]) | undefined;
   identity(entry: E): string;
-  // The recorded names that count as a use of each entry.
-  usageKeys(entries: E[], reserved?: Iterable<string>): Map<E, string[]>;
+  // The recorded names that count as a use of each entry; `home` holds the home dir's entries for a project's.
+  usageKeys(entries: E[], home?: E[]): Map<E, string[]>;
   // The names a project accounts for, given all its entries and those not already listed for the home dir.
   projectNames(all: E[], ownKeys: Map<E, string[]>): Iterable<string>;
   hasUsageSignal(connectorId: string): boolean;
@@ -221,7 +221,7 @@ function agentInventory<E extends DefinitionEntry>(
         inProject.add(key);
         return true;
       });
-      const keys = kind.usageKeys(own, unique.map((e) => e.name));
+      const keys = kind.usageKeys(own, unique);
       projectNames.set(c.project.cwd, new Set(kind.projectNames(c.entries, keys)));
       const names = projectUsage?.get(c.project.cwd);
       // Another repository holding the same dir says nothing about who loads it here.

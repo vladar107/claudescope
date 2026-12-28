@@ -25,8 +25,8 @@ export type ProjectSubagentData = ProjectData<SubagentEntry>;
 const definitionKey = (e: SubagentEntry): string => `${e.realPath}\0${e.name}`;
 
 // An alias that is another definition's name, or that two definitions share, belongs to neither.
-function usageKeysOf(entries: SubagentEntry[], alsoReserved: Iterable<string> = []): Map<SubagentEntry, string[]> {
-  const reserved = new Set([...entries.map((e) => e.name), ...alsoReserved]);
+function usageKeysOf(entries: SubagentEntry[], home: SubagentEntry[] = []): Map<SubagentEntry, string[]> {
+  const reserved = new Set([...entries, ...home].map((e) => e.name));
   const aliasSeen = new Set<string>();
   for (const e of entries) {
     for (const alias of new Set(e.aliases)) {
