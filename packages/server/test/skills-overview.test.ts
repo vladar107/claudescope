@@ -511,6 +511,63 @@ describe('buildSkillsResponse — directory-name join', () => {
     expect(skill.usage).toEqual({ calls: 5, sessions: 3, lastUsedAt: '2026-03-01T00:00:00.000Z' });
     expect(res.agents[0]!.unlocated).toEqual([]);
   });
+
+  const PLAN = { calls: 58, sessions: 20, lastUsedAt: '2026-02-01T00:00:00.000Z' };
+  const PREFIXED = { calls: 3, sessions: 2, lastUsedAt: '2026-03-01T00:00:00.000Z' };
+  const plugin = entry({ name: 'plan:plan', dirName: 'plan', path: '/c/plugins/plan/skills/plan', origin: 'plugin' });
+  const standalone = entry({ name: 'plan', path: '/c/skills/plan' });
+  const untraced = entry({ name: 'plan', path: '/tools/plan', usageUnknown: true });
+  const usageByName = (skills: { name: string; usage?: unknown }[]) => skills.map((s) => [s.name, s.usage]);
+
+  it('credits a load to the skill that goes by the name, not to one whose directory shares it', () => {
+    const respond = (usage: Record<string, typeof PLAN>) =>
+      buildSkillsResponse(
+        [info('claude-code')],
+        [{ connectorId: 'claude-code', entries: [plugin, standalone] }],
+        usageIndex({ 'claude-code': usage }),
+      );
+    const bare = respond({ plan: PLAN });
+    expect(usageByName(bare.agents[0]!.skills)).toEqual([['plan', PLAN], ['plan:plan', undefined]]);
+    expect(bare.agents[0]!.unlocated).toEqual([]);
+    expect(bare.connectors[0]).toMatchObject({ installed: 2, used: 1, neverUsed: 1 });
+
+    const both = respond({ plan: PLAN, 'plan:plan': PREFIXED });
+    expect(usageByName(both.agents[0]!.skills)).toEqual([['plan', PLAN], ['plan:plan', PREFIXED]]);
+  });
+
+  it('is not blocked by a skill of that name whose loads leave no trace', () => {
+    const res = buildSkillsResponse(
+      [info('antigravity')],
+      [{ connectorId: 'antigravity', entries: [untraced, plugin] }],
+      usageIndex({ antigravity: { plan: PLAN } }),
+    );
+    expect(usageByName(res.agents[0]!.skills)).toEqual([['plan', undefined], ['plan:plan', PLAN]]);
+    expect(res.agents[0]!.unlocated).toEqual([]);
+  });
+
+  it.each([
+    { owner: 'a home skill', home: [standalone], beside: [], credited: undefined },
+    { owner: 'another skill of the project', home: [], beside: [standalone], credited: undefined },
+    { owner: 'only an untraced home skill', home: [untraced], beside: [], credited: PLAN },
+  ])('leaves a project skill the loads under its directory name unless owned: $owner', ({ home, beside, credited }) => {
+    const cwd = join(work, 'repo');
+    const res = buildSkillsResponse(
+      [info('antigravity')],
+      [{ connectorId: 'antigravity', entries: home }],
+      usageIndex({ antigravity: { plan: PLAN } }),
+      {
+        collected: [{ connectorId: 'antigravity', project: { id: 'repo', cwd, displayName: 'repo' }, entries: [plugin, ...beside] }],
+        usage: new Map([['antigravity', new Map([[cwd, new Map([['plan', PLAN]])]])]]),
+        detected: new Set(['antigravity']),
+      },
+    );
+    const agent = res.agents[0]!;
+    const inProject = new Map(usageByName(agent.projects[0]!.skills) as [string, unknown][]);
+    expect(inProject.get('plan:plan')).toEqual(credited);
+    if (beside.length > 0) expect(inProject.get('plan')).toEqual(PLAN);
+    if (home.length > 0) expect(agent.skills[0]!.usage).toEqual(credited ? undefined : PLAN);
+    expect(agent.unlocated).toEqual([]);
+  });
 });
 
 describe('skillNameAliases', () => {
