@@ -23,6 +23,7 @@ import {
 } from './read-position.js';
 import { electCanonicalUsage, electLoadedUsage, rebuildSessions } from './sessions-table.js';
 import { updateSearchIndex } from './search-index.js';
+import { startPassTimer, type PassProfile } from './pass-profile.js';
 import { loadPricing } from '../pricing/rates.js';
 import { projectLinkInputsStale, refreshRemoteHomes } from '../projects/links.js';
 
@@ -106,6 +107,12 @@ function stampLastPass(res: ReindexResponse): ReindexResponse {
   lastPass = res;
   lastPassAt = new Date().toISOString();
   return res;
+}
+
+let onPass: ((pass: PassProfile) => void) | null = null;
+/** Called after every pass that did more than look for changes, whoever asked for it. */
+export function setPassListener(listener: ((pass: PassProfile) => void) | null): void {
+  onPass = listener;
 }
 
 export function getIndexProgress(): IndexingProgress | null {
@@ -227,6 +234,7 @@ async function loadTranscript(
 
 async function doReindex(): Promise<ReindexResponse> {
   const start = Date.now();
+  const timer = startPassTimer();
   if (relinkRequested) {
     relinkRequested = false;
     relinkOwed = true;
@@ -416,6 +424,7 @@ async function doReindex(): Promise<ReindexResponse> {
     };
   }
   let lastPartialRebuild = start;
+  timer.end('scan');
   // Extracting the edits of a session reads all its files, so a session waits for its last slice.
   const unfinished = new Set<string>();
   try {
@@ -503,20 +512,27 @@ async function doReindex(): Promise<ReindexResponse> {
         }
       }
     }
+    if (queue.length > 0) timer.end('load');
 
     if (reindexed === 0 && removed === 0 && failed === 0 && !derivedDirty) {
+      const relinked = relinkOwed;
       if (relinkOwed) {
         await rebuildSessions(conn, local.id);
         relinkOwed = false;
         dataVersion += 1;
+        timer.end('sessions');
       }
       // The first build after an upgrade takes seconds, and only ranked search needs it.
       ready = true;
+      const searchChecked = searchIndexChecked;
       if (!searchIndexChecked) {
         await updateSearchIndex(conn);
         searchIndexChecked = true;
+        timer.end('search');
       }
-      return { reindexed, failed, durationMs: Date.now() - start };
+      const result = { reindexed, failed, durationMs: Date.now() - start };
+      if (relinked || !searchChecked) onPass?.(timer.profile(result, { removed, sessions: relinked ? null : 0 }));
+      return result;
     }
 
     for (const s of editSessions) pendingEditSessions.add(s);
@@ -534,14 +550,18 @@ async function doReindex(): Promise<ReindexResponse> {
     } else {
       await electCanonicalUsage(conn);
     }
+    timer.end('usage');
     const finished = [...pendingEditSessions].filter((s) => !unfinished.has(s));
     const editsWritten = await refreshFileEdits(conn, finished);
     if (editsWritten || only === null) await electCanonicalEdits(conn);
+    timer.end('edits');
     await rebuildSessions(conn, local.id, only);
+    timer.end('sessions');
     relinkOwed = false;
     ready = true;
     await updateSearchIndex(conn);
     searchIndexChecked = true;
+    timer.end('search');
 
     const current = [...loadedPaths].flatMap(([path, s]) => (s !== null && unfinished.has(s) ? [] : [path]));
     await markFilesCurrent(conn, current);
@@ -551,7 +571,10 @@ async function doReindex(): Promise<ReindexResponse> {
     if (only === null) fullyDerived.add(conn);
 
     dataVersion += 1;
-    return { reindexed, failed, durationMs: Date.now() - start };
+    timer.end('finish');
+    const result = { reindexed, failed, durationMs: Date.now() - start };
+    onPass?.(timer.profile(result, { removed, sessions: only?.length ?? null }));
+    return result;
   } finally {
     progress = null;
     if (outdatedLeft === 0) reloadedCount = 0;
