@@ -51,22 +51,29 @@ const WHENS = Object.keys(WRITE_OF) as When[];
 const uuidsIn = async (path: string): Promise<unknown[]> =>
   (await rows(`SELECT uuid FROM events WHERE file_path = '${path}' ORDER BY uuid`)).map((r) => r.uuid);
 
-async function failedLoadOf(path: string, when: When = 'halfway'): Promise<void> {
+/** Runs one pass in which the first write that matches fails. */
+async function passWithFailedWrite(write: RegExp, pass: () => Promise<void>): Promise<void> {
   const run = DuckDBConnection.prototype.run;
   let failures = 0;
   const spy = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, sql, ...rest) {
-    if (failures === 0 && WRITE_OF[when].test(sql)) {
+    if (failures === 0 && write.test(sql)) {
       failures += 1;
       return Promise.reject(new Error('injected write failure'));
     }
     return run.call(this, sql, ...rest);
   });
   try {
-    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 1 });
+    await pass();
   } finally {
     spy.mockRestore();
   }
   expect(failures).toBe(1);
+}
+
+async function failedLoadOf(path: string, when: When = 'halfway'): Promise<void> {
+  await passWithFailedWrite(WRITE_OF[when], async () => {
+    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 1 });
+  });
   expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(path), expect.any(Error));
 }
 
@@ -148,6 +155,26 @@ describe('a file is rewritten but still holds its session, and its load fails ha
     expect(await editsOf('restored')).toEqual(edited('kept', 'old', 'older'));
     expect(await shownOf('restored')).toEqual(messages('restored', 'kept', 'old', 'older'));
     expect(await sizeOf()).toBe(statSync(kept).size + old.content.length);
+    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 0 });
+  });
+});
+
+describe('a file is deleted and its removal from the index fails halfway', () => {
+  it('loads the file again when it comes back with its old time and size', async () => {
+    const path = transcript(localRoot, 'removed');
+    put(path, 'removed', 'old', 'older');
+    await reindex();
+    const old = { content: readFileSync(path), time: statSync(path).mtime };
+    rmSync(path);
+    await passWithFailedWrite(/^\s*DELETE FROM compactions\b/, () => expect(reindex()).rejects.toThrow('injected write failure'));
+    expect(await uuidsIn(path)).toEqual([]);
+
+    writeFileSync(path, old.content);
+    utimesSync(path, old.time, old.time);
+    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+    expect(await uuidsIn(path)).toEqual(messages('removed', 'old', 'older'));
+    expect(await editsOf('removed')).toEqual(edited('old', 'older'));
+    expect(await shownOf('removed')).toEqual(messages('removed', 'old', 'older'));
     expect(await reindex()).toMatchObject({ reindexed: 0, failed: 0 });
   });
 });

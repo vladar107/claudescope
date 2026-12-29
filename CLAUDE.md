@@ -695,14 +695,14 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   first pass of a process, and the pass after a failed load, look for what a
   stopped load left: events without a `files` row, and shadowed copies without
   a winner. `files.size_bytes` is -1 from before the file's rows change until
-  the load completes, so the file is loaded again even if its old version comes
-  back. Live chooses its sessions by `mtime_ms`, so that one stays. Until the
-  retry, `files.session_id` still names the session of the last complete load,
-  unless `detachRewrittenFile` found that the file holds only other sessions
-  now. Then it is NULL, so no reader takes the file for the old session, whose
-  old events can stay until the retry. A file that could not be read keeps its
-  session, and every pass checks it again. File edits are read only from files
-  that have indexed events of the session. The check compares
+  the load or the removal completes, so the file is loaded again even if its old
+  version comes back. Live chooses its sessions by `mtime_ms`, so that one
+  stays. Until the retry, `files.session_id` still names the session of the last
+  complete load, unless `detachRewrittenFile` found that the file holds only
+  other sessions now. Then it is NULL, so no reader takes the file for the old
+  session, whose old events can stay until the retry. A file that could not be
+  read keeps its session, and every pass checks it again. File edits are read
+  only from files that have indexed events of the session. The check compares
   `RawEvent.sessionId`, where every connector must put the index's session id.
 - **Live and resume are local-only.** A mirror file's mtime is its download
   time, so every Live query (the snapshot and the detail route's fallback)

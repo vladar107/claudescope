@@ -21,6 +21,7 @@ async function deleteTitlesAndPrLinks(conn: DuckDBConnection, path: string): Pro
 export async function deleteFileRows(conn: DuckDBConnection, path: string): Promise<void> {
   const p = sqlString(path);
   await forgetReadPositions(conn, [path]);
+  await forgetFileSize(conn, path);
   await deleteTitlesAndPrLinks(conn, path);
   await conn.run(`DELETE FROM events WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${p}`);
@@ -29,7 +30,7 @@ export async function deleteFileRows(conn: DuckDBConnection, path: string): Prom
   fileMachinesOf(conn)?.delete(path);
 }
 
-/** Until the load completes, no version of the file counts as unchanged. By its size, because Live needs its time. */
+/** Until a load completes, no version of the file counts as unchanged. By its size, because Live needs its time. */
 async function forgetFileSize(conn: DuckDBConnection, path: string): Promise<void> {
   await conn.run(`UPDATE files SET size_bytes = -1 WHERE path = ${sqlString(path)}`);
 }
