@@ -693,7 +693,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   are deleted: after a crash in between, only it tells that the copy exists. The
   first pass of a process, and the pass after a failed load, look for what a
   stopped load left: events without a `files` row, and shadowed copies without
-  a winner.
+  a winner. Until the retry, `files.session_id` still names the session of the
+  last complete load while the file can hold another one, so file edits are read
+  only from files that have indexed events of the session.
 - **Live and resume are local-only.** A mirror file's mtime is its download
   time, so every Live query (the snapshot and the detail route's fallback)
   filters on the local `machine_id`, and resume is never offered for a remote

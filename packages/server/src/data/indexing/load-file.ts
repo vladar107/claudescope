@@ -162,10 +162,26 @@ const stagedAux = (aux: AuxProjections): string[] => [
   ...(aux.prLinks ? [stagedPrLinks] : []),
 ];
 
-const sessionsOfFileSql = (path: string): string => `
-  SELECT session_id FROM events WHERE file_path = ${path}
-  UNION SELECT session_id FROM compactions WHERE file_path = ${path}
-  UNION SELECT session_id FROM files WHERE path = ${path} AND session_id IS NOT NULL`;
+/** Also names the session of the last complete load, whose rows a failed load may have deleted. */
+export async function sessionsOfFile(conn: DuckDBConnection, filePath: string): Promise<string[]> {
+  const path = sqlString(filePath);
+  return firstColumn(
+    conn,
+    `SELECT session_id FROM events WHERE file_path = ${path}
+     UNION SELECT session_id FROM compactions WHERE file_path = ${path}
+     UNION SELECT session_id FROM files WHERE path = ${path} AND session_id IS NOT NULL`,
+  );
+}
+
+/** After a failed load: the session the file held, if the load got as far as deleting its rows. */
+export async function sessionsWithLostRows(conn: DuckDBConnection, filePath: string): Promise<string[]> {
+  const path = sqlString(filePath);
+  return firstColumn(
+    conn,
+    `SELECT session_id FROM files WHERE path = ${path} AND session_id IS NOT NULL
+     EXCEPT SELECT session_id FROM events WHERE file_path = ${path}`,
+  );
+}
 
 /**
  * Adds the events of the lines that were added to a file, which `addedLines` holds. Returns null, with nothing
@@ -180,7 +196,6 @@ export async function loadAddedLines(
   localId: string,
   shadowCheck: boolean,
 ): Promise<LoadedFile | null> {
-  const path = sqlString(file.path);
   const aux = await stage(connector, file.path, costExpr, addedLines);
 
   // The file's title, PR link and counted compactions also depend on its earlier lines.
@@ -198,7 +213,7 @@ export async function loadAddedLines(
     if (lost.length > 0 || beaten.size > 0) return null;
   }
 
-  const previous = await firstColumn(conn, sessionsOfFileSql(path));
+  const previous = await sessionsOfFile(conn, file.path);
   const stored = await firstColumn(conn, `SELECT DISTINCT session_id FROM ${stagedEvents}`);
   await forgetReadPositions(conn, [file.path]);
   const { rowsChanged } = await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
@@ -239,7 +254,7 @@ export async function loadFile(
     paths.map((p) => pairValue(p, sessionId)),
   );
 
-  const previous = await firstColumn(conn, sessionsOfFileSql(path));
+  const previous = await sessionsOfFile(conn, file.path);
   const lostCalls = await firstColumn(
     conn,
     `SELECT message_id FROM events WHERE file_path = ${path} AND message_id IS NOT NULL
