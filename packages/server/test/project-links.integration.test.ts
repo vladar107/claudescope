@@ -14,6 +14,7 @@ const { resetKnownMachinesForTests, seedKnownMachines } = await import('../src/d
 const { deleteProjectLinkRule, getProjectLinks, resetProjectLinksForTests, seedProjectLinks, setProjectLinkRule } =
   await import('../src/data/projects/links.js');
 const { closeConnection } = await import('../src/db/duckdb.js');
+const { searchScoresSql } = await import('../src/db/search-index.js');
 const { projectIdFromCwd } = await import('../src/data/projects/id.js');
 const { PROJECT_MAP_PATH } = await import('../src/config.js');
 
@@ -107,13 +108,13 @@ describe('rules regroup through requestRelink()', () => {
     expect((await projectOf('rem-foo')).project).toBe(LOCAL_FOO);
   });
 
-  it('rebuilds sessions alone: no usage election and no FTS rebuild', async () => {
+  it('rebuilds sessions alone: no usage election and no search index update', async () => {
     const marker = 'zzrelinkmarker';
-    const ftsHits = async () =>
+    const rankedHits = async () =>
       Number(
         (
           await rows(
-            `SELECT count(*) AS n FROM (SELECT fts_main_events.match_bm25(doc_id, '${marker}') AS s FROM events) WHERE s IS NOT NULL`,
+            `SELECT count(*) AS n FROM (${searchScoresSql(`'${marker}'`, false)})`,
           )
         )[0]!.n,
       );
@@ -127,7 +128,7 @@ describe('rules regroup through requestRelink()', () => {
       await requestRelink();
       expect((await projectOf('rem-foo')).project).toBe(REMOTE_FOO);
       expect(await rows(`SELECT usage_canonical FROM events WHERE uuid = 'loc-foo-a1'`)).toEqual([{ usage_canonical: false }]);
-      expect(await ftsHits()).toBe(0);
+      expect(await rankedHits()).toBe(0);
     } finally {
       await rows(`UPDATE events SET usage_canonical = TRUE WHERE uuid = 'loc-foo-a1'`);
       await rows(`UPDATE events SET text_content = '${text.replace(/'/g, "''")}' WHERE uuid = 'loc-foo-u1'`);

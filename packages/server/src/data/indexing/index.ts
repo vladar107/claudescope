@@ -1,4 +1,3 @@
-import type { DuckDBConnection } from '@duckdb/node-api';
 import type { IndexingProgress, ReindexResponse } from '@claudescope/shared';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectors } from '../../connectors/registry.js';
@@ -7,12 +6,12 @@ import type { AgentConnector, SourceRoot } from '../../connectors/types.js';
 import { localMachine } from '../../machine.js';
 import { electCanonicalEdits, refreshFileEdits } from './file-edits.js';
 import { buildCostExpr, syncPricingTable } from './cost-sql.js';
-import { rebuildFtsIndex } from './fts-index.js';
 import { deleteFileRows, loadFile, releaseShadowedCopies } from './load-file.js';
 import { markFilesCurrent, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
 import { electCanonicalUsage, rebuildSessions } from './sessions-table.js';
+import { updateSearchIndex } from './search-index.js';
 import { loadPricing } from '../pricing/rates.js';
 import { projectLinkInputsStale, refreshRemoteHomes } from '../projects/links.js';
 
@@ -61,12 +60,9 @@ const PARTIAL_REBUILD_MS = Number(process.env.PARTIAL_REBUILD_MS ?? 3000);
 
 const RELOAD_SLICE_MS = Number(process.env.RELOAD_SLICE_MS ?? 10_000);
 
-const FTS_REBUILD_MIN_INTERVAL_MS = (() => {
-  const raw = Number(process.env.FTS_REBUILD_MIN_INTERVAL_MS);
-  return Number.isFinite(raw) && raw >= 0 ? raw : 60_000;
-})();
-let lastFtsRebuildAt = 0;
-let ftsStale: boolean | null = null;
+// A pass that found no change updates the search index only once per process, in case the last process
+// stopped before its update was complete.
+let searchIndexChecked = false;
 
 export function isIndexReady(): boolean {
   return ready;
@@ -107,18 +103,13 @@ export function getDataVersion(): number {
   return dataVersion;
 }
 
-async function refreshFts(conn: DuckDBConnection): Promise<void> {
-  await rebuildFtsIndex(conn);
-  ftsStale = false;
-  lastFtsRebuildAt = Date.now();
-}
-
-export async function reindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse> {
+// `fresh` starts a new pass after a running one, which may have looked at the files too early.
+export async function reindex(opts?: { fresh?: boolean }): Promise<ReindexResponse> {
   if (inFlight) {
-    if (opts?.flushFts) return inFlight.then(() => reindex(opts), () => reindex(opts));
+    if (opts?.fresh) return inFlight.then(() => reindex(opts), () => reindex(opts));
     return inFlight;
   }
-  const pass = doReindex(opts).then(stampLastPass);
+  const pass = doReindex().then(stampLastPass);
   inFlight = pass;
   try {
     return await pass;
@@ -155,8 +146,6 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
       await closeConnection();
       discardDbFiles();
       await getConnection();
-      ftsStale = false;
-      lastFtsRebuildAt = 0;
       failedLoads.clear();
       outdatedLeft = 0;
       reloadedCount = 0;
@@ -190,18 +179,13 @@ function newestSessionsFirst<T extends { file: MachineFile }>(files: T[], sessio
     .flatMap(({ group }) => group);
 }
 
-async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse> {
+async function doReindex(): Promise<ReindexResponse> {
   const start = Date.now();
   if (relinkRequested) {
     relinkRequested = false;
     relinkOwed = true;
   }
   const conn = await getConnection();
-  const flushFts = opts?.flushFts === true;
-  if (ftsStale === null) {
-    const staleRows = await queryRows(conn, `SELECT value FROM meta WHERE key = 'fts_stale'`);
-    ftsStale = staleRows.length > 0 && String(staleRows[0]?.value ?? '') === '1';
-  }
   const pricing = loadPricing();
   const costExpr = buildCostExpr(pricing);
   let pricingSynced = false;
@@ -469,8 +453,12 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         relinkOwed = false;
         dataVersion += 1;
       }
-      if (ftsStale) await refreshFts(conn);
+      // The first build after an upgrade takes seconds, and only ranked search needs it.
       ready = true;
+      if (!searchIndexChecked) {
+        await updateSearchIndex(conn);
+        searchIndexChecked = true;
+      }
       return { reindexed, failed, durationMs: Date.now() - start };
     }
 
@@ -487,12 +475,9 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     await electCanonicalEdits(conn);
     await rebuildSessions(conn, local.id);
     relinkOwed = false;
-    if (flushFts || Date.now() - lastFtsRebuildAt >= FTS_REBUILD_MIN_INTERVAL_MS) {
-      await refreshFts(conn);
-    } else {
-      await conn.run(`INSERT OR REPLACE INTO meta (key, value) VALUES ('fts_stale', '1')`);
-      ftsStale = true;
-    }
+    ready = true;
+    await updateSearchIndex(conn);
+    searchIndexChecked = true;
 
     const current = [...loadedPaths].flatMap(([path, s]) => (s !== null && unfinished.has(s) ? [] : [path]));
     await markFilesCurrent(conn, current);
@@ -500,7 +485,6 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     for (const s of finished) pendingEditSessions.delete(s);
     derivedDirty = pendingEditSessions.size > 0;
 
-    ready = true;
     dataVersion += 1;
     return { reindexed, failed, durationMs: Date.now() - start };
   } finally {

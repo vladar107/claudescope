@@ -29,7 +29,6 @@ All optional — set via environment variables.
 | `CLAUDESCOPE_SECURITY_CHECKS` | off       | Set to `1` to look up MCP server packages on OSV.dev and CLI-installed skills on skills.sh. Sends package names and versions, and skill repository and skill names, only. |
 | `DUCKDB_EXTENSION_DIR`| `~/.claudescope/duckdb-extensions` | Where DuckDB keeps its `json`/`fts` extensions. Point it at `~/.duckdb/extensions` to reuse a machine-wide cache. |
 | `REINDEX_INTERVAL_MS` | `15000`                | How often to auto-pick-up new/updated sessions. Set `0` to disable.    |
-| `FTS_REBUILD_MIN_INTERVAL_MS` | `60000`       | Minimum gap between full-text index rebuilds while sessions keep changing; the first quiet scan catches up. Set `0` to rebuild on every scan. |
 
 Each agent source is optional — if a directory doesn't exist it's simply skipped,
 so the app works whether you use one agent or all eight.

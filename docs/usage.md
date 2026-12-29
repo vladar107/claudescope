@@ -13,11 +13,6 @@
   restart. In an open session, hit **⟳ Refresh** (or ⌘R / Ctrl+R) to pull the
   latest messages in place without losing your scroll position. Each scan is
   near-free when nothing changed; you can also force one with `POST /api/reindex`.
-- **Ranked search trails a live session by up to a minute.** Rebuilding the
-  full-text index is the expensive part of a scan, so while a session keeps
-  changing it is rebuilt at most every `FTS_REBUILD_MIN_INTERVAL_MS` and the
-  first quiet scan (or `POST /api/reindex`) catches up. Session lists and
-  analytics update on every scan, and **Exact** search is always current.
 - **Live states are inferred from the transcript**, never from the agent
   process (which Claudescope never sees). A session is *idle* when its last
   turn ends in text, *working* or *running a tool* otherwise, and *possibly

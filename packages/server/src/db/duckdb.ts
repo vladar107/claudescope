@@ -12,14 +12,15 @@ import {
 import { isPreEpochMtime } from '../util/mtime.js';
 import { migrateIndex } from './migrate.js';
 import { SCHEMA_DDL, SCHEMA_VERSION } from './schema.js';
+import { prepareSearchIndex } from './search-index.js';
 
 // Even whitespace in the DDL changes this signature and makes the indexer read every transcript again.
 const SCHEMA_SIGNATURE = createHash('sha1')
   .update(`v${SCHEMA_VERSION}\n${SCHEMA_DDL.join('\n')}`)
   .digest('hex');
 
-// Transcripts are read into this in-memory database on their own connection, so a large one does not
-// hold up the requests on the shared connection. Index tables are written on the shared one only.
+// Transcripts and the text to search are read into this in-memory database on their own connection, so
+// large ones do not hold up the requests on the shared connection. Index tables are written on the shared one only.
 export const STAGE_DB = 'stage';
 
 let connection: DuckDBConnection | null = null;
@@ -93,6 +94,7 @@ async function prepare(inst: DuckDBInstance): Promise<OpenIndex> {
     );
   }
   await conn.run(`ATTACH ':memory:' AS ${STAGE_DB}`);
+  await prepareSearchIndex(conn, STAGE_DB);
   return { conn, loader: await inst.connect(), inst };
 }
 

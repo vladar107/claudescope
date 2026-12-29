@@ -83,7 +83,7 @@ flowchart TB
     daemon -- "settings and pricing layers" --> state
     daemon -- "daily rate refresh<br/>[HTTPS]" --> litellm
     indexer -- "discovers changed files<br/>[read-only]" --> stores
-    indexer -- "upserts events · rebuilds FTS" --> idx
+    indexer -- "upserts events · updates the search index" --> idx
 
     classDef person fill:#08427b,stroke:#052e56,color:#ffffff
     classDef sys fill:#1168bd,stroke:#0b4884,color:#ffffff
@@ -124,7 +124,7 @@ flowchart TB
         end
         subgraph domain["data/ — agent-agnostic domain"]
             direction LR
-            dataindex["<b>indexing/</b><br/><i>incremental indexer</i><br/>skips files unchanged by mtime and size<br/>derived tables · FTS · cost per event"]:::sys
+            dataindex["<b>indexing/</b><br/><i>incremental indexer</i><br/>skips files unchanged by mtime and size<br/>derived tables · search · cost per event"]:::sys
             loader["<b>sessions/</b><br/><i>threaded view of one session</i><br/>subagent nesting · file edits"]:::sys
             pricing["<b>pricing/</b><br/><i>rates and cost estimate</i><br/>fetched snapshot over shipped defaults"]:::sys
             queries["<b>projects/ · sessions/ · analytics/ · live/</b><br/><i>lists, search, aggregates</i><br/>the SQL behind the routes"]:::sys
@@ -140,7 +140,7 @@ flowchart TB
 
     stores["<b>Agent transcript stores</b><br/><i>read-only JSONL and SQLite</i>"]:::ext
     litellm["<b>LiteLLM pricing data</b><br/><i>external</i>"]:::ext
-    idx[("<b>DuckDB index</b><br/>events · sessions · FTS · cost")]:::db
+    idx[("<b>DuckDB index</b><br/>events · sessions · search · cost")]:::db
     state[("<b>~/.claudescope</b><br/>settings and pricing files")]:::db
 
     spa -- "fetches data [JSON over HTTP]" --> routes
@@ -156,7 +156,7 @@ flowchart TB
     routes -- "reads and writes settings" --> settings
     lifecycle -- "runs a pass on an interval" --> dataindex
     dataindex -- "discovery and projection SQL per agent" --> registry
-    dataindex -- "upserts canonical events · rebuilds FTS" --> db
+    dataindex -- "upserts canonical events · updates the search index" --> db
     dataindex -- "stamps cost at index time" --> pricing
     registry -- "delegates to the matching connector" --> conns
     loader -- "loadSession per agent" --> conns
