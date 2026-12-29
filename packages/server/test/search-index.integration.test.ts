@@ -1,11 +1,11 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
+import type { DuckDBConnection } from '@duckdb/node-api';
 import Fastify from 'fastify';
 import type { AgentConnector } from '../src/connectors/types.js';
-import { bootApp, tick, type App, type Row } from './index-upgrade-fixture.js';
+import { bootApp, OLD_SEARCH_SCHEMA, tick, writeOldSearchIndex, type App, type Row } from './index-upgrade-fixture.js';
 import { jsonl } from './helpers.js';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -405,20 +405,11 @@ describe('the ready state', () => {
 });
 
 describe('an index the previous version wrote', () => {
-  const OLD_SCHEMA = `SELECT schema_name FROM duckdb_schemas() WHERE schema_name = 'fts_main_events'`;
-  const writeOldIndex = async (): Promise<void> => {
-    for (const table of ['search_docs', 'search_terms', 'search_stop_words']) await app.run(`DROP TABLE ${table}`);
-    await app.run(`PRAGMA create_fts_index('events', 'doc_id', 'text_content', ignore='[^a-z0-9]+', overwrite=1)`);
-    await app.run(`INSERT INTO meta (key, value) VALUES ('fts_stale', '1')`);
-    await app.run('CHECKPOINT');
-    expect(await app.rows(OLD_SCHEMA)).toHaveLength(1);
-  };
-
   it('keeps its rows and is searchable after the first pass, with no transcript read again', async () => {
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     put('old', ['potoroo in the old index']);
     await app.reindex();
-    await writeOldIndex();
+    await writeOldSearchIndex(app);
     // A row that is read again loses this mark.
     await app.run(`UPDATE events SET tool_names = 'Marked'`);
     const events = await app.rows('SELECT * FROM events ORDER BY uuid');
@@ -432,56 +423,7 @@ describe('an index the previous version wrote', () => {
     expect(await sessionsFor('potoroo')).toEqual(['old']);
     expect(await app.rows('SELECT * FROM events ORDER BY uuid')).toEqual(events);
     expect(await app.rows('SELECT * FROM files')).toEqual(files);
-    expect(await app.rows(OLD_SCHEMA)).toEqual([]);
-  });
-
-  // Windows does not let the open database be copied.
-  it.skipIf(process.platform === 'win32')('opens with all its rows after a kill at any point of the removal of its search index', async () => {
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    put('old', ['potoroo one', 'potoroo two']);
-    await app.reindex();
-    await writeOldIndex();
-    const events = await app.rows('SELECT * FROM events ORDER BY uuid');
-    const { DUCKDB_EXTENSION_DIR } = await import('../src/config.js');
-    const { closeConnection, sqlString } = await import('../src/db/duckdb.js');
-    const { prepareSearchIndex } = await import('../src/db/search-index.js');
-    await closeConnection();
-
-    // A killed process leaves the files as they are after its last statement, so a copy of them stands for the kill.
-    const db = process.env.DUCKDB_PATH!;
-    const kills: string[] = [];
-    const instance = await DuckDBInstance.create(db);
-    const conn = await instance.connect();
-    await conn.run(`SET extension_directory = ${sqlString(DUCKDB_EXTENSION_DIR)}`);
-    await conn.run('LOAD fts');
-    await conn.run(`ATTACH ':memory:' AS stage`);
-    const copying = {
-      run: async (sql: string) => {
-        const result = await conn.run(sql);
-        const wal = existsSync(`${db}.wal`) ? statSync(`${db}.wal`).size : 0;
-        const kill = join(work, `kill-${wal}`);
-        if (wal > 0 && !kills.includes(kill)) {
-          copyFileSync(db, kill);
-          copyFileSync(`${db}.wal`, `${kill}.wal`);
-          kills.push(kill);
-        }
-        return result;
-      },
-    } as unknown as DuckDBConnection;
-    await prepareSearchIndex(copying, 'stage');
-    conn.disconnectSync();
-    instance.closeSync();
-
-    expect(kills.length).toBeGreaterThan(1);
-    for (const kill of kills) {
-      rmSync(`${db}.wal`, { force: true });
-      copyFileSync(kill, db);
-      copyFileSync(`${kill}.wal`, `${db}.wal`);
-      expect(await app.rows('SELECT * FROM events ORDER BY uuid'), kill).toEqual(events);
-      expect(await app.rows(OLD_SCHEMA), kill).toEqual([]);
-      await closeConnection();
-    }
-    expect(warn).not.toHaveBeenCalled();
+    expect(await app.rows(OLD_SEARCH_SCHEMA)).toEqual([]);
   });
 });
 

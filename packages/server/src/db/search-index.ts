@@ -29,9 +29,6 @@ export async function prepareSearchIndex(conn: DuckDBConnection, scratchDb: stri
     await conn.run(`DROP SCHEMA ${scratchDb}.fts_main_stop_source CASCADE`);
     await conn.run(`DROP TABLE ${scratchDb}.stop_source`);
   }
-
-  // Up to 0.34 the index was the extension's own.
-  await conn.run('DROP SCHEMA IF EXISTS fts_main_events CASCADE');
 }
 
 export function searchWordsSql(text: string): string {

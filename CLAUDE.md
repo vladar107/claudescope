@@ -592,6 +592,10 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   of such a table, and the index file grew by 9 MB with every search rebuild
   (plan 0152). 1.5.6 also leaks when an added column is updated; 2.0.1 does
   neither. The daemon logs `indexMb` with every refresh.
+- **The schema `fts_main_events` marks an index that lost space up to 0.34.**
+  `compactIndex` (`db/compact.ts`) copies the tables of such an index into a new
+  file at the first start. Never drop that schema elsewhere: the space would stay
+  lost, and a copy that failed would not be tried again.
 - **Shutdown drains, then closes DuckDB** (`shutdown.ts`): SIGTERM/SIGINT wait
   up to `DRAIN_MS` (3.5 s) for an in-flight pass, close Fastify, then
   `closeConnection()` so the WAL is checkpointed; a pass still running skips

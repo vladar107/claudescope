@@ -10,6 +10,7 @@ import {
   ensureStateDir,
 } from '../config.js';
 import { isPreEpochMtime } from '../util/mtime.js';
+import { compactIndex, hasLostSpace } from './compact.js';
 import { migrateIndex } from './migrate.js';
 import { READ_POSITIONS_DDL, SCHEMA_DDL, SCHEMA_VERSION } from './schema.js';
 import { prepareSearchIndex } from './search-index.js';
@@ -56,24 +57,39 @@ interface OpenIndex {
   inst: DuckDBInstance;
 }
 
+async function openInstance(): Promise<DuckDBInstance> {
+  const inst = await DuckDBInstance.create(DUCKDB_PATH);
+  try {
+    if (!(await hasLostSpace(inst))) return inst;
+  } catch (err) {
+    inst.closeSync();
+    throw err;
+  }
+  await compactIndex(inst, DUCKDB_PATH);
+  return DuckDBInstance.create(DUCKDB_PATH);
+}
+
 async function openAndPrepare(): Promise<OpenIndex> {
   ensureStateDir(dirname(DUCKDB_PATH));
   // An override may point to a shared cache whose permissions we must preserve.
   if (DUCKDB_EXTENSION_DIR === DEFAULT_DUCKDB_EXTENSION_DIR) ensureStateDir(DUCKDB_EXTENSION_DIR);
   else mkdirSync(DUCKDB_EXTENSION_DIR, { recursive: true });
-  const inst = await DuckDBInstance.create(DUCKDB_PATH);
+  const inst = await openInstance();
+  let conn: DuckDBConnection | undefined;
   try {
-    return await prepare(inst);
+    conn = await inst.connect();
+    return await prepare(inst, conn);
   } catch (err) {
     try {
+      // An open connection keeps the file in use, and on Windows the next attempt to open it fails.
+      conn?.disconnectSync();
       inst.closeSync();
     } catch {}
     throw err;
   }
 }
 
-async function prepare(inst: DuckDBInstance): Promise<OpenIndex> {
-  const conn = await inst.connect();
+async function prepare(inst: DuckDBInstance, conn: DuckDBConnection): Promise<OpenIndex> {
   await conn.run(`SET extension_directory = ${sqlString(DUCKDB_EXTENSION_DIR)}`);
   await conn.run('INSTALL json; LOAD json;');
   await conn.run('INSTALL fts; LOAD fts;');
@@ -101,7 +117,8 @@ async function prepare(inst: DuckDBInstance): Promise<OpenIndex> {
 
 const LOCK_CONFLICT = /Could not set lock on file/i;
 
-const OS_FAILURE = /\b(EACCES|EPERM|ENOSPC)\b/;
+// DuckDB reports a full disk in the system's own words, Node with the code.
+const OS_FAILURE = /\b(EACCES|EPERM|ENOSPC)\b|No space left on device|not enough space on the disk/i;
 
 function isExtensionFailure(message: string): boolean {
   if (/Failed to download extension/i.test(message)) return true;
@@ -147,7 +164,7 @@ function describeOpenFailure(err: unknown): Error {
 }
 
 export function discardDbFiles(): void {
-  for (const suffix of ['', '.wal', '.tmp']) {
+  for (const suffix of ['', '.wal', '.tmp', '.compact', '.compact.wal']) {
     rmSync(`${DUCKDB_PATH}${suffix}`, { force: true, recursive: true });
   }
 }

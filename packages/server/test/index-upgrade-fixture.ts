@@ -57,3 +57,17 @@ export async function idle(app: App): Promise<void> {
     await passEnds(app);
   }
 }
+
+export const OLD_SEARCH_SCHEMA = `SELECT schema_name FROM duckdb_schemas() WHERE schema_name = 'fts_main_events'`;
+
+/** Gives the index the search index that versions up to 0.34 kept, rebuilt until it lost space as theirs did. */
+export async function writeOldSearchIndex(app: App): Promise<void> {
+  for (const table of ['search_docs', 'search_terms', 'search_stop_words']) await app.run(`DROP TABLE ${table}`);
+  for (let n = 0; n < 10; n++) {
+    await app.run(`PRAGMA create_fts_index('events', 'doc_id', 'text_content', ignore='[^a-z0-9]+', overwrite=1)`);
+    await app.run('CHECKPOINT');
+  }
+  await app.run(`INSERT INTO meta (key, value) VALUES ('fts_stale', '1')`);
+  await app.run('CHECKPOINT');
+  if ((await app.rows(OLD_SEARCH_SCHEMA)).length !== 1) throw new Error('the old search index is missing');
+}
