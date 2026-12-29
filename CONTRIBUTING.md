@@ -30,7 +30,9 @@ npm run screenshots # regenerate the README screenshots from synthetic demo data
 
 `npm run screenshots` seeds the synthetic demo data, boots the app, and captures
 every view in both light and dark themes via Playwright — run it when a UI change
-makes the screenshots stale. The website uses copies of the same files.
+makes the screenshots stale. The website uses copies of the same files. The run
+needs network access: the `extension-checks` view shows live OSV.dev answers for
+the demo MCP servers.
 
 ## How it works
 

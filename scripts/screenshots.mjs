@@ -48,6 +48,8 @@ const VIEWS = [
     prepare: async (page) => {
       await page.getByRole('button', { name: 'Efficiency' }).click({ timeout: 5_000 });
       await page.waitForSelector('.tv-eff__table', { timeout: 10_000 });
+      // The pointer would otherwise hover a tab in the views that follow.
+      await page.mouse.move(0, 0);
     },
   },
   { name: 'memory', path: '/memory', ready: '.tv-project-grid' },
@@ -66,6 +68,21 @@ const VIEWS = [
   },
   { name: 'agents', path: '/live/live-agents', ready: '.tv-focus__tree', fresh: true },
   { name: 'extensions', path: '/extensions/claude-code', ready: '.tv-skills__table' },
+  {
+    name: 'extension-checks',
+    path: '/extensions/claude-code?tab=mcp',
+    ready: '.tv-ext__checked',
+    // No catch: a shot with a pending row must fail the run.
+    prepare: (page) =>
+      page.waitForFunction(
+        () => {
+          const table = document.querySelector('.tv-ext__checked');
+          return table !== null && !table.textContent.includes('not checked yet');
+        },
+        null,
+        { timeout: 40_000 },
+      ),
+  },
   { name: 'files', path: '/sessions/sess-files?tab=changes', ready: '.tv-changeset' },
 ];
 
@@ -293,6 +310,7 @@ async function main() {
       DUCKDB_PATH: join(work, 'index.duckdb'),
       OPEN_BROWSER: '0',
       CLAUDESCOPE_MACHINE_NAME: 'macbook',
+      CLAUDESCOPE_SECURITY_CHECKS: '1',
       REINDEX_INTERVAL_MS: '0',
     },
     stdio: 'ignore',
