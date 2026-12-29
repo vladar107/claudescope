@@ -158,15 +158,28 @@ function discover(root: SourceRoot): DiscoveredFile[] {
   return out;
 }
 
-function eventsProjectionSql(filePath: string): string {
-  const path = sqlString(filePath);
-  const readPath = sqlPath(filePath);
-  const readFn = `read_ndjson(${readPath}, ${READ_OPTS}, columns={
-    type:'VARCHAR', uuid:'VARCHAR', parentUuid:'VARCHAR', sessionId:'VARCHAR',
-    timestamp:'VARCHAR', cwd:'VARCHAR', gitBranch:'VARCHAR', isSidechain:'BOOLEAN',
-    message:'JSON', forkedFrom:'JSON', entrypoint:'VARCHAR'
-  })`;
+// Each extraction in the events projection copies `message`, so images left in it use many times their size in memory.
+// A longer minimum length than 100 makes the pattern slow to compile, and every thread compiles it for every file.
+function transcriptSql(readPath: string): string {
+  return `
+    SELECT * REPLACE (
+      CASE WHEN type IN ('user', 'assistant') THEN
+        regexp_replace(message::VARCHAR, '"data":"[A-Za-z0-9+/=]{100,}"', '"data":""', 'g')::JSON
+      END AS message
+    )
+    FROM read_ndjson(${sqlPath(readPath)}, ${READ_OPTS}, columns={
+      type:'VARCHAR', uuid:'VARCHAR', parentUuid:'VARCHAR', sessionId:'VARCHAR',
+      timestamp:'VARCHAR', cwd:'VARCHAR', gitBranch:'VARCHAR', isSidechain:'BOOLEAN',
+      message:'JSON', forkedFrom:'JSON', entrypoint:'VARCHAR',
+      aiTitle:'VARCHAR', customTitle:'VARCHAR',
+      prNumber:'BIGINT', prRepository:'VARCHAR', prUrl:'VARCHAR',
+      subtype:'VARCHAR', isCompactSummary:'BOOLEAN', compactMetadata:'JSON'
+    })
+    WHERE type IN ('user', 'assistant', 'system', 'ai-title', 'custom-title', 'pr-link')`;
+}
 
+function eventsProjectionSql(filePath: string, source = `(${transcriptSql(filePath)})`): string {
+  const path = sqlString(filePath);
   const usageTokens = (field: string): string =>
     `COALESCE(try_cast(json_extract(message, '$.usage.${field}') AS BIGINT), 0)`;
   const columns = eventsSelectList({
@@ -200,32 +213,15 @@ function eventsProjectionSql(filePath: string): string {
     entrypoint: "NULLIF(entrypoint, '')",
   });
 
-  // Each extraction below copies `message`, so images left in it use many times their size in memory.
   return `
     SELECT
       ${columns}
-    FROM (
-      SELECT * REPLACE (
-        regexp_replace(message::VARCHAR, '"data":"[A-Za-z0-9+/=]{1000,}"', '"data":""', 'g')::JSON AS message
-      )
-      FROM ${readFn}
-      WHERE type IN ('user', 'assistant')
-    )
+    FROM (SELECT * FROM ${source} WHERE type IN ('user', 'assistant'))
     ${BLOCK_AGG_LATERAL}`;
 }
 
-function auxProjections(filePath: string): AuxProjections {
+function auxProjections(filePath: string, source = `(${transcriptSql(filePath)})`): AuxProjections {
   const path = sqlString(filePath);
-  const readPath = sqlPath(filePath);
-  const readFn = `read_ndjson(${readPath}, ${READ_OPTS}, columns={
-    type:'VARCHAR', sessionId:'VARCHAR', aiTitle:'VARCHAR', customTitle:'VARCHAR',
-    prNumber:'BIGINT', prRepository:'VARCHAR', prUrl:'VARCHAR'
-  })`;
-  const compactionReadFn = `read_ndjson(${readPath}, ${READ_OPTS}, columns={
-    type:'VARCHAR', subtype:'VARCHAR', isCompactSummary:'BOOLEAN', uuid:'VARCHAR',
-    sessionId:'VARCHAR', timestamp:'VARCHAR', isSidechain:'BOOLEAN',
-    compactMetadata:'JSON'
-  })`;
   return {
     titles: `
       SELECT sessionId,
@@ -233,16 +229,15 @@ function auxProjections(filePath: string): AuxProjections {
                NULLIF(trim(last(customTitle) FILTER (WHERE type = 'custom-title' AND customTitle IS NOT NULL)), ''),
                last(aiTitle) FILTER (WHERE type = 'ai-title' AND aiTitle IS NOT NULL)
              ) AS title
-      FROM ${readFn}
+      FROM ${source}
       WHERE type IN ('ai-title', 'custom-title') AND sessionId IS NOT NULL
-      GROUP BY sessionId
-      HAVING title IS NOT NULL`,
+      GROUP BY sessionId`,
     prLinks: `
       SELECT sessionId,
              arg_max(prNumber, prUrl) AS pr_number,
              arg_max(prRepository, prUrl) AS pr_repository,
              max(prUrl) AS pr_url
-      FROM ${readFn}
+      FROM ${source}
       WHERE type = 'pr-link' AND sessionId IS NOT NULL AND prUrl IS NOT NULL
         AND regexp_matches(prUrl, '^https?://')
       GROUP BY sessionId`,
@@ -250,7 +245,7 @@ function auxProjections(filePath: string): AuxProjections {
     compactions: `
       WITH marks AS MATERIALIZED (
         SELECT type, uuid, sessionId, timestamp, isSidechain, compactMetadata
-        FROM ${compactionReadFn}
+        FROM ${source}
         WHERE sessionId IS NOT NULL
           AND ((type = 'system' AND subtype = 'compact_boundary')
                OR (type = 'user' AND COALESCE(isCompactSummary, FALSE)))
@@ -528,6 +523,7 @@ export const claudeCodeConnector: AgentConnector = {
   },
   roots: () => [{ name: 'projects', path: claudeProjectsDir() }],
   discover,
+  transcriptSql,
   eventsProjectionSql,
   auxProjections,
   loadSession,

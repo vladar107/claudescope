@@ -39,6 +39,16 @@ export function pruneNdjsonCaches(live: Map<string, Iterable<string>>): number {
   return removed;
 }
 
+// The fixed name is no source's, so the sweep deletes a file that a crash left.
+export function writeAddedLines(agentId: string, lines: Buffer): string {
+  const dir = join(CACHE_ROOT, agentId);
+  ensureStateDir(CACHE_ROOT);
+  ensureStateDir(dir);
+  const path = join(dir, 'added-lines.ndjson');
+  writeFileSync(path, lines, { mode: STATE_FILE_MODE });
+  return path;
+}
+
 export function ndjsonCache(agentId: string): NdjsonCache {
   const dir = join(CACHE_ROOT, agentId);
   const path = (sourcePath: string): string => join(dir, cacheFileName(sourcePath));

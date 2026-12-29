@@ -71,9 +71,14 @@ export interface AgentConnector {
 
   prepare?(filePath: string): Promise<void>;
 
-  eventsProjectionSql(filePath: string): string;
+  // One read of the columns that all projections use. Only for a format whose event rows each depend on
+  // their own line alone: the indexer then reads just the lines added to a transcript.
+  transcriptSql?(readPath: string): string;
 
-  auxProjections(filePath: string): AuxProjections;
+  // `source` is a table that holds the result of transcriptSql.
+  eventsProjectionSql(filePath: string, source?: string): string;
+
+  auxProjections(filePath: string, source?: string): AuxProjections;
 
   fallbackTitleCandidateSql?(sourceExpr: string, textExpr: string): string;
 
