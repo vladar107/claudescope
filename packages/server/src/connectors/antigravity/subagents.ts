@@ -1,9 +1,9 @@
 import { join } from 'node:path';
 import { antigravityHome } from '../../settings.js';
 import { readAgentDirs, type AgentDirSpec, type AgentFrontmatter } from '../agent-md.js';
-import { projectAgentsIn } from '../project-extensions.js';
+import { firstToRead, projectAgentsIn } from '../project-extensions.js';
 import type { SubagentEntry } from '../types.js';
-import { antigravityEnabledPlugins, antigravityEnabledRepoPlugins, firstToRead, type AntigravityPlugin } from './plugins.js';
+import { antigravityEnabledPlugins, antigravityEnabledRepoPlugins, type AntigravityPlugin } from './plugins.js';
 
 const DEFINITIONS = { dirFile: 'agent.md', include: (fm: AgentFrontmatter) => fm.subagent !== 'false' };
 

@@ -12,10 +12,13 @@ export interface SkillDirSpec {
   plugin?: SkillPlugin;
   namePrefix?: string;
   recursive?: boolean;
+  maxDepth?: number;
   rootFiles?: boolean;
   anyRootFile?: boolean;
   // Limits recursion only: a direct skill dir may still link anywhere.
   descendInto?: (dir: string) => boolean;
+  // Tested before anything at the path is read.
+  accepts?: (path: string) => boolean;
 }
 
 export interface SkillFrontmatter {
@@ -112,12 +115,13 @@ function walk(dir: string, spec: SkillDirSpec, depth: number, out: SkillEntry[])
   for (const name of names.sort()) {
     if (name.startsWith('.')) continue;
     const path = join(dir, name);
+    if (spec.accepts && !spec.accepts(path)) continue;
     if (isDir(path)) {
       const skillFile = join(path, SKILL_FILE);
-      if (statOk(skillFile)) {
+      if (statOk(skillFile) && (spec.accepts?.(skillFile) ?? true)) {
         const entry = entryFor(path, skillFile, name, spec);
         if (entry) out.push(entry);
-      } else if (spec.recursive && depth < 4 && (spec.descendInto?.(path) ?? true)) {
+      } else if (spec.recursive && depth < (spec.maxDepth ?? 4) && (spec.descendInto?.(path) ?? true)) {
         walk(path, spec, depth + 1, out);
       }
     } else if (spec.rootFiles && depth === 0 && name.endsWith('.md') && isReadableRepoConfig(path)) {

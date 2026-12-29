@@ -253,4 +253,31 @@ describe('Grok', () => {
     const entries = grokConnector.subagents!();
     expect(entries.map((e) => [e.name, e.origin]).sort()).toEqual([['nameless', 'user'], ['reviewer', 'user']]);
   });
+
+  it('lists those of enabled plugins by plugin and name, if they have both a name and a description', () => {
+    const project = join(work, 'grok-repo');
+    const plant = (root: string): void => {
+      write(join(root, 'agents', 'full.md'), md({ name: 'reviewer', description: 'd', model: 'm' }));
+      write(join(root, 'agents', 'nameless.md'), md({ description: 'd' }));
+      write(join(root, 'agents', 'undescribed.md'), md({ name: 'undescribed' }));
+      write(join(root, 'agents', 'empty.md'), md({ name: 'empty', description: '' }));
+      write(join(root, 'agents', 'plain.md'), 'No frontmatter.\n');
+    };
+    const own = grokConnector.subagents!().map((e) => e.name);
+    for (const name of ['on', 'off']) {
+      plant(join(grokHome, 'plugins', name));
+      plant(join(project, '.grok', 'plugins', `repo-${name}`));
+    }
+    write(join(project, '.grok', 'agents', 'nameless.md'), md({ model: 'm' }));
+    write(join(grokHome, 'config.toml'), '[plugins]\nenabled = ["on"]\n');
+    write(join(project, '.grok', 'config.toml'), '[plugins]\nenabled = ["repo-on"]\n');
+
+    const reviewer = (plugin: string) => ({ name: `${plugin}:reviewer`, model: 'm', origin: 'plugin', plugin: { name: plugin } });
+    const home = grokConnector.subagents!().filter((e) => !own.includes(e.name));
+    expect(home).toEqual([expect.objectContaining(reviewer('on'))]);
+    expect(grokConnector.projectSubagents!(project)).toEqual([
+      expect.objectContaining({ name: 'nameless', origin: 'project' }),
+      expect.objectContaining(reviewer('repo-on')),
+    ]);
+  });
 });
