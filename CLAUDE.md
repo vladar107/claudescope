@@ -566,6 +566,17 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   file, so `doReindex` latches `derivedDirty` (plus the touched session ids)
   until the search index is updated, and the idle early-return requires it
   clear. Never add an early exit that bypasses that flag.
+- **A pass that only loaded files derives only what they touched.**
+  `loadFile` reports the sessions a file had and has, and the billed calls it
+  lost, before it deletes the old rows; sessions that share a billed call count
+  as touched too. Every other pass (a removed or failed file, a relink, a
+  reload, a copy that displaced another machine's, a dirty finalize, the first
+  finalize on a connection) derives everything. New input to a `sessions` row
+  must be part of that report, or it goes stale. The indexer loads a session for
+  its file edits only when its rows with edit calls changed, and only for a
+  connector that declares `fixedEditCalls`: an indexed edit call never changes
+  and `loadSession` reads only the paths it gets. A connector that rewrites a
+  row in place must not declare it.
 - **Shutdown drains, then closes DuckDB** (`shutdown.ts`): SIGTERM/SIGINT wait
   up to `DRAIN_MS` (3.5 s) for an in-flight pass, close Fastify, then
   `closeConnection()` so the WAL is checkpointed; a pass still running skips

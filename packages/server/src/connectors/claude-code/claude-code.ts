@@ -472,6 +472,7 @@ export const claudeCodeConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  fixedEditCalls: true,
   sync,
   globalMemory,
   projectMemory,

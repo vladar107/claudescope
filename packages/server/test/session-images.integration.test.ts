@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { SessionDetailResponse } from '@claudescope/shared';
-import { bumpMtime, jsonl, ts } from './helpers.js';
+import { jsonl, ts } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-images-'));
 const projectDir = join(work, 'projects', 'enc-projI');
@@ -246,8 +246,9 @@ describe('readers that need no image data', () => {
         expect(loaded).toHaveLength(1);
         return JSON.stringify(await Promise.all(loaded));
       };
-      const file = join(projectDir, 'edited.jsonl');
-      bumpMtime(file);
+      appendFileSync(join(projectDir, 'edited.jsonl'), jsonl([
+        row('edited', 'assistant', 'e-a2', [call('t-edit-2', 'Edit', { file_path: '/tmp/projI/b.ts', old_string: 'one', new_string: 'two' })]),
+      ]));
       const readers = { indexer: reindex, live: () => get('/api/live/edited'), linked: () => detail('edited', { images: 'url' }) };
       for (const [name, read] of Object.entries(readers)) {
         const loaded = await loadedBy(read);
@@ -256,8 +257,9 @@ describe('readers that need no image data', () => {
     } finally {
       load.mockRestore();
     }
-    expect(await queryRows(await getConnection(), "SELECT file_path, additions, deletions FROM file_edits WHERE session_id = 'edited'")).toEqual([
+    expect(await queryRows(await getConnection(), "SELECT file_path, additions, deletions FROM file_edits WHERE session_id = 'edited' ORDER BY file_path")).toEqual([
       { file_path: '/tmp/projI/a.ts', additions: 2, deletions: 1 },
+      { file_path: '/tmp/projI/b.ts', additions: 1, deletions: 1 },
     ]);
     expect((await expectSameWithLinks('edited')).served).toEqual([dataOf('before the edit')]);
   });

@@ -89,6 +89,21 @@ function eventColumnsSql(costExpr: string): string {
   return EVENT_COLUMNS.map((c) => `${computed[c.name] ?? `${EVENTS_ALIAS}.${c.name}`} AS ${c.name}`).join(', ');
 }
 
+export interface LoadedFile {
+  /** Sessions left to another machine's copy, and sessions taken from one, whose rows are gone. */
+  lost: string[];
+  beaten: string[];
+  /** Sessions the file had rows of before the load, and the ones it has rows of now. */
+  previous: string[];
+  stored: string[];
+  /** Billed calls the file no longer holds, so that another file's copy may count instead. */
+  lostCalls: string[];
+}
+
+async function firstColumn(conn: DuckDBConnection, sql: string): Promise<string[]> {
+  return (await queryRows(conn, sql)).map((r) => String(Object.values(r)[0] ?? ''));
+}
+
 export async function loadFile(
   conn: DuckDBConnection,
   connector: AgentConnector,
@@ -96,7 +111,7 @@ export async function loadFile(
   costExpr: string,
   localId: string,
   shadowCheck: boolean,
-): Promise<string[]> {
+): Promise<LoadedFile> {
   const path = sqlString(file.path);
   await connector.prepare?.(file.path);
 
@@ -153,6 +168,25 @@ export async function loadFile(
     paths.map((p) => pairValue(p, sessionId)),
   );
 
+  const previous = await firstColumn(
+    conn,
+    `SELECT session_id FROM events WHERE file_path = ${path}
+     UNION SELECT session_id FROM compactions WHERE file_path = ${path}
+     UNION SELECT session_id FROM files WHERE path = ${path} AND session_id IS NOT NULL`,
+  );
+  const lostCalls = await firstColumn(
+    conn,
+    `SELECT message_id FROM events WHERE file_path = ${path} AND message_id IS NOT NULL
+     EXCEPT SELECT message_id FROM ${stagedEvents}`,
+  );
+  const stagedTables = [
+    stagedEvents,
+    ...(aux.titles ? [stagedTitles] : []),
+    ...(aux.prLinks ? [stagedPrLinks] : []),
+    ...(aux.compactions ? [stagedCompactions] : []),
+  ];
+  const stored = await firstColumn(conn, stagedTables.map((t) => `SELECT session_id FROM ${t}`).join(' UNION '));
+
   await deleteTitlesAndPrLinks(conn, file.path);
   await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
@@ -200,7 +234,7 @@ export async function loadFile(
   if (aux.compactions) {
     await conn.run(`INSERT INTO compactions SELECT * FROM ${stagedCompactions}`);
   }
-  return [...shadowing.lost, ...shadowing.beaten.keys()];
+  return { lost: shadowing.lost, beaten: [...shadowing.beaten.keys()], previous, stored, lostCalls };
 }
 
 export async function releaseShadowedCopies(conn: DuckDBConnection, sessionIds: string[]): Promise<string[]> {

@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, sep } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { PROJECT_MAP_PATH, STATE_FILE_MODE, ensureStateDir } from '../../config.js';
-import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
+import { STAGE_DB, getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { isMachineId, mirrorHome } from '../../machine.js';
 
 export const MAX_PROJECT_LINK_RULES = 1000;
@@ -340,6 +340,21 @@ export async function seedProjectLinks(): Promise<void> {
   projectLinks = parseLinks(raw);
 }
 
+const REMOTE_CWDS = `${STAGE_DB}.remote_project_cwds`;
+
+// A link overwrites sessions.project_cwd, but a new local project can link a session that was not rebuilt.
+export async function recordRemoteCwds(conn: DuckDBConnection, localMachineId: string, only: string[] | null): Promise<void> {
+  const remote = `SELECT id, machine_id, project_cwd FROM sessions
+    WHERE machine_id <> ${sqlString(localMachineId)} AND project_cwd IS NOT NULL`;
+  if (only === null) {
+    await conn.run(`CREATE OR REPLACE TABLE ${REMOTE_CWDS} AS ${remote}`);
+    return;
+  }
+  const ids = only.map(sqlString).join(', ');
+  await conn.run(`DELETE FROM ${REMOTE_CWDS} WHERE id IN (${ids})`);
+  await conn.run(`INSERT INTO ${REMOTE_CWDS} ${remote} AND id IN (${ids})`);
+}
+
 export async function applyProjectLinks(
   conn: DuckDBConnection,
   localMachineId: string,
@@ -362,9 +377,7 @@ export async function applyProjectLinks(
   const remote = (
     await queryRows(
       conn,
-      `SELECT DISTINCT machine_id, project_cwd FROM sessions
-       WHERE machine_id <> ${local} AND project_cwd IS NOT NULL
-       ORDER BY machine_id, project_cwd`,
+      `SELECT DISTINCT machine_id, project_cwd FROM ${REMOTE_CWDS} ORDER BY machine_id, project_cwd`,
     )
   ).map((r) => {
     const machineId = String(r.machine_id);
@@ -377,13 +390,17 @@ export async function applyProjectLinks(
   const values = links
     .filter((l) => l.localCwd !== null && l.localCwd !== l.remoteCwd)
     .map((l) => `(${sqlString(l.machineId)}, ${sqlString(l.remoteCwd)}, ${sqlString(l.localCwd!)})`);
-  if (values.length > 0) {
-    await conn.run(`
-      UPDATE sessions SET project_cwd = m.local_cwd
-      FROM (VALUES ${values.join(', ')}) AS m(machine_id, remote_cwd, local_cwd)
-      WHERE sessions.machine_id = m.machine_id AND sessions.project_cwd = m.remote_cwd
-    `);
-  }
+  const linked = values.length > 0 ? `VALUES ${values.join(', ')}` : 'SELECT NULL, NULL, NULL WHERE FALSE';
+  await conn.run(`
+    UPDATE sessions SET project_cwd = target.cwd
+    FROM (
+      SELECT r.id, COALESCE(m.local_cwd, r.project_cwd) AS cwd
+      FROM ${REMOTE_CWDS} r
+      LEFT JOIN (${linked}) AS m(machine_id, remote_cwd, local_cwd)
+        ON m.machine_id = r.machine_id AND m.remote_cwd = r.project_cwd
+    ) AS target
+    WHERE sessions.id = target.id AND sessions.project_cwd IS DISTINCT FROM target.cwd
+  `);
 
   await storeLinks(conn, links, linkInputsDigest(homes, rules));
 }

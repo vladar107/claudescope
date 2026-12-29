@@ -132,6 +132,7 @@ export const codexConnector: AgentConnector = {
   fallbackTitleCandidateSql,
   interAgentSignals: codexInterAgentSignals,
   loadSession,
+  fixedEditCalls: true,
   sync,
   globalMemory: codexGlobalMemory,
   skills: codexSkills,

@@ -1,3 +1,4 @@
+import type { DuckDBConnection } from '@duckdb/node-api';
 import type { IndexingProgress, ReindexResponse } from '@claudescope/shared';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectors } from '../../connectors/registry.js';
@@ -10,7 +11,7 @@ import { deleteFileRows, loadFile, releaseShadowedCopies } from './load-file.js'
 import { markFilesCurrent, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
-import { electCanonicalUsage, rebuildSessions } from './sessions-table.js';
+import { electCanonicalUsage, electLoadedUsage, rebuildSessions } from './sessions-table.js';
 import { updateSearchIndex } from './search-index.js';
 import { loadPricing } from '../pricing/rates.js';
 import { projectLinkInputsStale, refreshRemoteHomes } from '../projects/links.js';
@@ -22,6 +23,8 @@ let dataVersion = 0;
 
 // File timestamps advance before finalize, so an idle pass may still owe a rebuild.
 let derivedDirty = false;
+// Connections on which every session has been derived once. Later passes can then derive only what they changed.
+const fullyDerived = new WeakSet<DuckDBConnection>();
 const pendingEditSessions = new Set<string>();
 let relinkOwed = false;
 // A pass already rebuilding sessions could clear a request it never saw.
@@ -352,6 +355,10 @@ async function doReindex(): Promise<ReindexResponse> {
   outdatedLeft = outdated.length;
 
   const queue = [...changed, ...reloads];
+  let onlyLoads =
+    fullyDerived.has(conn) && !derivedDirty && !relinkOwed && removed === 0 && reloads.length === 0;
+  const touchedSessions = new Set<string>();
+  const lostCalls: string[] = [];
   if (queue.length > 0 || removed > 0) derivedDirty = true;
 
   let reindexed = 0;
@@ -375,22 +382,17 @@ async function doReindex(): Promise<ReindexResponse> {
       }
       try {
         await ensurePricingTable();
-        const before = multiMachine && existing.has(file.path)
-          ? (await queryRows(
-              conn,
-              `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)}`,
-            )).map((r) => String(r.session_id ?? ''))
-          : [];
-        const handedOver = await loadFile(conn, connector, file, costExpr, local.id, multiMachine);
-        for (const s of handedOver) editSessions.add(s);
+        const loaded = await loadFile(conn, connector, file, costExpr, local.id, multiMachine);
+        for (const s of [...loaded.lost, ...loaded.beaten, ...loaded.previous]) editSessions.add(s);
+        if (loaded.beaten.length > 0) onlyLoads = false;
+        for (const s of [...loaded.previous, ...loaded.stored]) touchedSessions.add(s);
+        for (const id of loaded.lostCalls) lostCalls.push(id);
         const after = (
           await queryRows(conn, `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)} ORDER BY session_id`)
         ).map((r) => String(r.session_id ?? ''));
-        if (before.length > 0) {
+        if (multiMachine) {
           const kept = new Set(after);
-          const dropped = before.filter((s) => !kept.has(s));
-          for (const s of dropped) editSessions.add(s);
-          for (const p of await releaseShadowedCopies(conn, dropped)) {
+          for (const p of await releaseShadowedCopies(conn, loaded.previous.filter((s) => !kept.has(s)))) {
             const prev = existing.get(p);
             if (prev) prev.mtime = -1;
           }
@@ -469,11 +471,17 @@ async function doReindex(): Promise<ReindexResponse> {
       throw new Error('injected finalize failure');
     }
 
-    await electCanonicalUsage(conn);
+    let only: string[] | null = null;
+    if (onlyLoads && failed === 0) {
+      const sharing = await electLoadedUsage(conn, [...loadedPaths.keys()], lostCalls);
+      only = [...new Set([...touchedSessions, ...sharing])];
+    } else {
+      await electCanonicalUsage(conn);
+    }
     const finished = [...pendingEditSessions].filter((s) => !unfinished.has(s));
-    await refreshFileEdits(conn, finished);
-    await electCanonicalEdits(conn);
-    await rebuildSessions(conn, local.id);
+    const editsWritten = await refreshFileEdits(conn, finished);
+    if (editsWritten || only === null) await electCanonicalEdits(conn);
+    await rebuildSessions(conn, local.id, only);
     relinkOwed = false;
     ready = true;
     await updateSearchIndex(conn);
@@ -484,6 +492,7 @@ async function doReindex(): Promise<ReindexResponse> {
     for (const path of current) loadedPaths.delete(path);
     for (const s of finished) pendingEditSessions.delete(s);
     derivedDirty = pendingEditSessions.size > 0;
+    if (only === null) fullyDerived.add(conn);
 
     dataVersion += 1;
     return { reindexed, failed, durationMs: Date.now() - start };
