@@ -21,6 +21,63 @@ import { connectorById } from '../connectors/registry.js';
 import { buildResumeInfo } from '../connectors/resume.js';
 import { resolveWindow, subagentsInWindow, truncateToolChars } from '../data/sessions/window.js';
 
+// PROTOTYPE (CLA-70). PROTO_LOAD_SHARE=1: requests for one session share one read and one thread.
+// PROTO_LOAD_LIMIT=n: at most n sessions are read at once, and a read stops when its last client left.
+const SHARE_LOADS = process.env.PROTO_LOAD_SHARE === '1';
+const LOAD_LIMIT = Number(process.env.PROTO_LOAD_LIMIT ?? 0);
+
+interface LoadedSession {
+  thread: ReturnType<typeof assembleThread>;
+  subagents: ReturnType<typeof buildSubagentRuns>;
+}
+
+interface RunningLoad {
+  loaded: Promise<LoadedSession>;
+  clients: number;
+  stop: AbortController;
+}
+
+const running = new Map<string, RunningLoad>();
+let active = 0;
+const waiting: (() => void)[] = [];
+
+async function withLoadSlot<T>(signal: AbortSignal, fn: () => Promise<T>): Promise<T> {
+  if (LOAD_LIMIT <= 0) return fn();
+  if (active >= LOAD_LIMIT) await new Promise<void>((resolve) => waiting.push(resolve));
+  active += 1;
+  try {
+    signal.throwIfAborted();
+    return await fn();
+  } finally {
+    active -= 1;
+    waiting.shift()?.();
+  }
+}
+
+function loadShared(key: string, onClientGone: (gone: () => void) => void, load: (signal: AbortSignal) => Promise<LoadedSession>): Promise<LoadedSession> {
+  let entry = SHARE_LOADS ? running.get(key) : undefined;
+  if (!entry) {
+    const stop = new AbortController();
+    const created: RunningLoad = { stop, clients: 0, loaded: Promise.resolve(null as never) };
+    created.loaded = withLoadSlot(stop.signal, () => load(stop.signal)).finally(() => {
+      if (running.get(key) === created) running.delete(key);
+    });
+    if (SHARE_LOADS) running.set(key, created);
+    entry = created;
+  }
+  const mine = entry;
+  mine.clients += 1;
+  if (LOAD_LIMIT > 0) {
+    onClientGone(() => {
+      mine.clients -= 1;
+      if (mine.clients > 0) return;
+      mine.stop.abort();
+      if (running.get(key) === mine) running.delete(key);
+    });
+  }
+  return mine.loaded;
+}
+
 function intParam(v: string | undefined): number | undefined {
   if (v === undefined) return undefined;
   const n = Number.parseInt(v, 10);
@@ -87,10 +144,23 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       const meta = rowToSessionMeta(row);
 
       const linksOnly = req.query.images === 'url';
-      const { mainEvents, subagents: subagentSources } = await loadSessionData(id, linksOnly ? { imageChars: 0 } : {});
       const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
-      let thread = assembleThread(mainEvents, assemble);
-      let subagents = buildSubagentRuns(thread, subagentSources, assemble);
+      let loaded: LoadedSession;
+      try {
+        loaded = await loadShared(
+          `${id}:${linksOnly}`,
+          (gone) => reply.raw.once('close', () => { if (!reply.raw.writableFinished) gone(); }),
+          async (signal) => {
+            const { mainEvents, subagents: sources } = await loadSessionData(id, { ...(linksOnly ? { imageChars: 0 } : {}), signal });
+            const main = assembleThread(mainEvents, assemble);
+            return { thread: main, subagents: buildSubagentRuns(main, sources, assemble) };
+          },
+        );
+      } catch (err) {
+        if (reply.raw.destroyed) return;
+        throw err;
+      }
+      let { thread, subagents } = loaded;
 
       const cwd = readRow(row, 'sessions').str('cwd');
       const isLocal = readRow(row, 'sessions').str('machine_id') === localMachine().id;

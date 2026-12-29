@@ -307,12 +307,56 @@ function dropUnusedData(event: RawEvent, budget: ImageBudget): void {
   limitImages(record.attachment?.prompt, budget);
 }
 
+// PROTOTYPE (CLA-70, PROTO_BYTECUT=1): when no image data is wanted, cut it out of the bytes, so
+// that it is never decoded into a string nor parsed. Same pattern as the index projection:
+// "data":"<1000 or more base64 characters>".
+const BYTECUT = process.env.PROTO_BYTECUT === '1';
+const DATA_KEY = Buffer.from('"data":"');
+const QUOTE = 0x22;
+const MIN_CUT = 1000;
+const BASE64_BYTE = (() => {
+  const table = new Uint8Array(256);
+  for (const c of 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/=') table[c.charCodeAt(0)] = 1;
+  return table;
+})();
+
+function isBase64(line: Buffer, start: number, end: number): boolean {
+  // The whole value is checked only at its edges: a full check in JavaScript costs as much as the parse.
+  const edge = 512;
+  for (let i = start; i < Math.min(end, start + edge); i++) if (!BASE64_BYTE[line[i]]) return false;
+  for (let i = Math.max(start, end - edge); i < end; i++) if (!BASE64_BYTE[line[i]]) return false;
+  const space = line.indexOf(0x20, start);
+  return space === -1 || space >= end;
+}
+
+export function cutImageData(line: Buffer): Buffer {
+  let at = line.indexOf(DATA_KEY);
+  if (at === -1) return line;
+  const parts: Buffer[] = [];
+  let from = 0;
+  while (at !== -1) {
+    const start = at + DATA_KEY.length;
+    const end = line.indexOf(QUOTE, start);
+    if (end === -1) break;
+    if (end - start >= MIN_CUT && isBase64(line, start, end)) {
+      parts.push(line.subarray(from, start));
+      from = end;
+    }
+    at = line.indexOf(DATA_KEY, end + 1);
+  }
+  if (parts.length === 0) return line;
+  parts.push(line.subarray(from));
+  return Buffer.concat(parts);
+}
+
 // Read in chunks: a transcript can exceed Node's longest string, and other requests run between chunks.
-async function parseJsonl(path: string, budget: ImageBudget): Promise<RawEvent[]> {
+async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSignal): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
+  const cut = BYTECUT && budget.chars === 0;
   const push = (parts: Buffer[]): void => {
     try {
-      const line = Buffer.concat(parts).toString('utf8').trim();
+      const bytes = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+      const line = (cut ? cutImageData(bytes) : bytes).toString('utf8').trim();
       if (!line) return;
       const event = JSON.parse(line) as RawEvent;
       dropUnusedData(event, budget);
@@ -322,6 +366,7 @@ async function parseJsonl(path: string, budget: ImageBudget): Promise<RawEvent[]
   let pending: Buffer[] = [];
   try {
     for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>) {
+      signal?.throwIfAborted();
       let start = 0;
       for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
         push([...pending, chunk.subarray(start, end)]);
@@ -330,7 +375,8 @@ async function parseJsonl(path: string, budget: ImageBudget): Promise<RawEvent[]
       }
       pending.push(chunk.subarray(start));
     }
-  } catch {
+  } catch (err) {
+    if (signal?.aborted) throw err;
     return [];
   }
   push(pending);
@@ -422,11 +468,11 @@ async function loadSession(
   const subFiles = present.filter((p) => p.includes(marker)).sort();
 
   const mainEvents: RawEvent[] = [];
-  for (const p of mainFiles) for (const e of await parseJsonl(p, budget)) mainEvents.push(e);
+  for (const p of mainFiles) for (const e of await parseJsonl(p, budget, opts.signal)) mainEvents.push(e);
 
   const subagents: SubagentSource[] = [];
   for (const p of subFiles) {
-    const events = await parseJsonl(p, budget);
+    const events = await parseJsonl(p, budget, opts.signal);
     events.sort((a, b) => timestampOf(a).localeCompare(timestampOf(b)));
     const meta = readSubagentMeta(p);
     const slug = firstSlug(events);
