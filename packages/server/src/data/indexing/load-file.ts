@@ -89,6 +89,9 @@ function eventColumnsSql(costExpr: string): string {
   return EVENT_COLUMNS.map((c) => `${computed[c.name] ?? `${EVENTS_ALIAS}.${c.name}`} AS ${c.name}`).join(', ');
 }
 
+// PROTOTYPE (CLA-70). PROTO_ONESCAN=1 reads a transcript once instead of once per projection.
+const ONESCAN = process.env.PROTO_ONESCAN === '1';
+
 export async function loadFile(
   conn: DuckDBConnection,
   connector: AgentConnector,
@@ -96,6 +99,9 @@ export async function loadFile(
   costExpr: string,
   localId: string,
   shadowCheck: boolean,
+  // PROTOTYPE (CLA-70, PROTO_TAIL): the complete lines appended since the last load, in a file of
+  // their own. The rows already indexed for the transcript stay.
+  tailPath?: string,
 ): Promise<string[]> {
   const path = sqlString(file.path);
   await connector.prepare?.(file.path);
@@ -107,19 +113,27 @@ export async function loadFile(
   const stagedPrLinks = `${STAGE_DB}.pr_links`;
   const stagedCompactions = `${STAGE_DB}.compactions`;
 
+  const stagedRaw = `${STAGE_DB}.raw`;
+  const source = connector.rawStageSql && (ONESCAN || tailPath) ? { table: stagedRaw } : undefined;
+  if (source) await loader.run(`CREATE OR REPLACE TABLE ${stagedRaw} AS ${connector.rawStageSql!(file.path, tailPath)}`);
+
   await loader.run(`
     CREATE OR REPLACE TABLE ${stagedEvents} AS
     SELECT
       ${eventColumnsSql(costExpr)}
     FROM (
-      ${connector.eventsProjectionSql(file.path)}
+      ${connector.eventsProjectionSql(file.path, source)}
     ) AS ev
     -- Guardian usage rows price at the PARENT thread's model (pricing_model),
     -- never their own unpriceable codex-auto-review id — see buildCostExpr.
     LEFT JOIN pricing_rates ${RATES_ALIAS} ON ${RATES_ALIAS}.model = ${PRICED_MODEL}
   `);
 
-  const aux = connector.auxProjections(file.path);
+  if (tailPath) {
+    // A full read that ran while the transcript grew may already hold the first of these lines.
+    await conn.run(`DELETE FROM ${stagedEvents} WHERE uuid IN (SELECT uuid FROM events WHERE file_path = ${path})`);
+  }
+  const aux = connector.auxProjections(file.path, source);
   if (aux.titles) {
     await loader.run(`CREATE OR REPLACE TABLE ${stagedTitles} AS SELECT * FROM (${aux.titles}) AS t(session_id)`);
   }
@@ -153,10 +167,12 @@ export async function loadFile(
     paths.map((p) => pairValue(p, sessionId)),
   );
 
-  await deleteTitlesAndPrLinks(conn, file.path);
-  await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
-  await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
-  await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${path}`);
+  if (!tailPath) {
+    await deleteTitlesAndPrLinks(conn, file.path);
+    await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
+    await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
+    await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${path}`);
+  }
   if (beatenPairs.length > 0) {
     const won = [...shadowing.beaten.keys()].map(sqlString).join(', ');
     await conn.run(`DELETE FROM titles   WHERE session_id IN (${won})`);

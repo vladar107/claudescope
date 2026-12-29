@@ -47,6 +47,11 @@ export interface DiscoveredFile {
   size: number;
 }
 
+// PROTOTYPE (CLA-70): project from an already staged table instead of reading the file again.
+export interface ProjectionSource {
+  table: string;
+}
+
 export interface AuxProjections {
   titles?: string;
   prLinks?: string;
@@ -71,9 +76,12 @@ export interface AgentConnector {
 
   prepare?(filePath: string): Promise<void>;
 
-  eventsProjectionSql(filePath: string): string;
+  eventsProjectionSql(filePath: string, source?: ProjectionSource): string;
 
-  auxProjections(filePath: string): AuxProjections;
+  auxProjections(filePath: string, source?: ProjectionSource): AuxProjections;
+
+  // PROTOTYPE (CLA-70): one read of the transcript that every projection can select from.
+  rawStageSql?(filePath: string, readPath?: string): string;
 
   fallbackTitleCandidateSql?(sourceExpr: string, textExpr: string): string;
 

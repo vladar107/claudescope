@@ -5,7 +5,7 @@ import { claudeHome, claudeProjectsDir } from '../../settings.js';
 import { eventsSelectList } from '../canonical.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, ProjectionSource, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { SERVED_IMAGE_TYPES } from '../safe-image.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
@@ -158,7 +158,22 @@ function discover(root: SourceRoot): DiscoveredFile[] {
   return out;
 }
 
-function eventsProjectionSql(filePath: string): string {
+const IMAGE_DATA_CUT = `regexp_replace(message::VARCHAR, '"data":"[A-Za-z0-9+/=]{1000,}"', '"data":""', 'g')::JSON`;
+
+// PROTOTYPE (CLA-70, PROTO_ONESCAN / PROTO_TAIL): the columns of all four projections in one read.
+function rawStageSql(filePath: string, readPath?: string): string {
+  return `
+    SELECT * REPLACE (CASE WHEN type IN ('user', 'assistant') THEN ${IMAGE_DATA_CUT} END AS message)
+    FROM read_ndjson(${sqlPath(readPath ?? filePath)}, ${READ_OPTS}, columns={
+      type:'VARCHAR', uuid:'VARCHAR', parentUuid:'VARCHAR', sessionId:'VARCHAR',
+      timestamp:'VARCHAR', cwd:'VARCHAR', gitBranch:'VARCHAR', isSidechain:'BOOLEAN',
+      message:'JSON', forkedFrom:'JSON', entrypoint:'VARCHAR',
+      aiTitle:'VARCHAR', customTitle:'VARCHAR', prNumber:'BIGINT', prRepository:'VARCHAR', prUrl:'VARCHAR',
+      subtype:'VARCHAR', isCompactSummary:'BOOLEAN', compactMetadata:'JSON'
+    })`;
+}
+
+function eventsProjectionSql(filePath: string, source?: ProjectionSource): string {
   const path = sqlString(filePath);
   const readPath = sqlPath(filePath);
   const readFn = `read_ndjson(${readPath}, ${READ_OPTS}, columns={
@@ -205,23 +220,23 @@ function eventsProjectionSql(filePath: string): string {
     SELECT
       ${columns}
     FROM (
-      SELECT * REPLACE (
-        regexp_replace(message::VARCHAR, '"data":"[A-Za-z0-9+/=]{1000,}"', '"data":""', 'g')::JSON AS message
-      )
-      FROM ${readFn}
-      WHERE type IN ('user', 'assistant')
+      ${
+        source
+          ? `SELECT * FROM ${source.table} WHERE type IN ('user', 'assistant')`
+          : `SELECT * REPLACE (${IMAGE_DATA_CUT} AS message) FROM ${readFn} WHERE type IN ('user', 'assistant')`
+      }
     )
     ${BLOCK_AGG_LATERAL}`;
 }
 
-function auxProjections(filePath: string): AuxProjections {
+function auxProjections(filePath: string, source?: ProjectionSource): AuxProjections {
   const path = sqlString(filePath);
   const readPath = sqlPath(filePath);
-  const readFn = `read_ndjson(${readPath}, ${READ_OPTS}, columns={
+  const readFn = source?.table ?? `read_ndjson(${readPath}, ${READ_OPTS}, columns={
     type:'VARCHAR', sessionId:'VARCHAR', aiTitle:'VARCHAR', customTitle:'VARCHAR',
     prNumber:'BIGINT', prRepository:'VARCHAR', prUrl:'VARCHAR'
   })`;
-  const compactionReadFn = `read_ndjson(${readPath}, ${READ_OPTS}, columns={
+  const compactionReadFn = source?.table ?? `read_ndjson(${readPath}, ${READ_OPTS}, columns={
     type:'VARCHAR', subtype:'VARCHAR', isCompactSummary:'BOOLEAN', uuid:'VARCHAR',
     sessionId:'VARCHAR', timestamp:'VARCHAR', isSidechain:'BOOLEAN',
     compactMetadata:'JSON'
@@ -323,10 +338,9 @@ const BASE64_BYTE = (() => {
 function isBase64(line: Buffer, start: number, end: number): boolean {
   // The whole value is checked only at its edges: a full check in JavaScript costs as much as the parse.
   const edge = 512;
-  for (let i = start; i < Math.min(end, start + edge); i++) if (!BASE64_BYTE[line[i]]) return false;
-  for (let i = Math.max(start, end - edge); i < end; i++) if (!BASE64_BYTE[line[i]]) return false;
-  const space = line.indexOf(0x20, start);
-  return space === -1 || space >= end;
+  for (let i = start; i < Math.min(end, start + edge); i++) if (!BASE64_BYTE[line[i] as number]) return false;
+  for (let i = Math.max(start, end - edge); i < end; i++) if (!BASE64_BYTE[line[i] as number]) return false;
+  return !line.subarray(start, end).includes(0x20);
 }
 
 export function cutImageData(line: Buffer): Buffer {
@@ -355,7 +369,7 @@ async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSigna
   const cut = BYTECUT && budget.chars === 0;
   const push = (parts: Buffer[]): void => {
     try {
-      const bytes = parts.length === 1 ? parts[0] : Buffer.concat(parts);
+      const bytes = parts.length === 1 ? (parts[0] as Buffer) : Buffer.concat(parts);
       const line = (cut ? cutImageData(bytes) : bytes).toString('utf8').trim();
       if (!line) return;
       const event = JSON.parse(line) as RawEvent;
@@ -365,7 +379,9 @@ async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSigna
   };
   let pending: Buffer[] = [];
   try {
-    for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>) {
+    // A screenshot line is several megabytes: larger chunks mean fewer lines to join from parts.
+    const highWaterMark = cut ? Number(process.env.PROTO_BYTECUT_CHUNK ?? 1 << 23) : 1 << 20;
+    for await (const chunk of createReadStream(path, { highWaterMark }) as AsyncIterable<Buffer>) {
       signal?.throwIfAborted();
       let start = 0;
       for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
@@ -515,6 +531,7 @@ export const claudeCodeConnector: AgentConnector = {
   discover,
   eventsProjectionSql,
   auxProjections,
+  rawStageSql,
   loadSession,
   sync,
   globalMemory,

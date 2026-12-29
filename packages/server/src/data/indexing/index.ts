@@ -12,7 +12,8 @@ import { deleteFileRows, loadFile, releaseShadowedCopies } from './load-file.js'
 import { markFilesCurrent, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
-import { electCanonicalUsage, rebuildSessions } from './sessions-table.js';
+import { electCanonicalUsage, electCanonicalUsageOf, rebuildSessions, sessionsTouchedBy } from './sessions-table.js';
+import { forgetTail, rememberFullLoad, tailOf } from './tail.js';
 import { loadPricing } from '../pricing/rates.js';
 import { projectLinkInputsStale, refreshRemoteHomes } from '../projects/links.js';
 
@@ -56,6 +57,12 @@ const FAILED_LOAD_MAX_DELAY_MS = 3_600_000;
 export function expireFailedLoadBackoffForTests(): void {
   for (const meta of failedLoads.values()) meta.retryAtMs = 0;
 }
+
+// PROTOTYPE (CLA-70). PROTO_TAIL=1: a transcript that grew is read from where the last load ended.
+// PROTO_SCOPED=1: a pass that only loaded files updates the derived rows of their sessions alone.
+const TAIL = process.env.PROTO_TAIL === '1';
+const SCOPED = process.env.PROTO_SCOPED === '1';
+const EDITS = process.env.PROTO_EDITS === '1';
 
 const PARTIAL_REBUILD_MS = Number(process.env.PARTIAL_REBUILD_MS ?? 3000);
 
@@ -368,6 +375,9 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
   outdatedLeft = outdated.length;
 
   const queue = [...changed, ...reloads];
+  const wasDirty = derivedDirty;
+  const loadedThisPass: string[] = [];
+  let handedOverAny = false;
   if (queue.length > 0 || removed > 0) derivedDirty = true;
 
   let reindexed = 0;
@@ -397,7 +407,13 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
               `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)}`,
             )).map((r) => String(r.session_id ?? ''))
           : [];
-        const handedOver = await loadFile(conn, connector, file, costExpr, local.id, multiMachine);
+        const tail = TAIL && connector.rawStageSql && !isReload && existing.has(file.path) ? tailOf(file.path, file.size) : null;
+        const handedOver =
+          tail && !tail.readPath ? [] : await loadFile(conn, connector, file, costExpr, local.id, multiMachine, tail?.readPath);
+        if (tail) tail.commit();
+        else if (TAIL && connector.rawStageSql) rememberFullLoad(file.path, file.size);
+        loadedThisPass.push(file.path);
+        if (handedOver.length > 0) handedOverAny = true;
         for (const s of handedOver) editSessions.add(s);
         const after = (
           await queryRows(conn, `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(file.path)} ORDER BY session_id`)
@@ -441,6 +457,7 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         }
       } catch (err) {
         failed += 1;
+        forgetTail(file.path);
         const prior = failedLoads.get(file.path);
         const attempts =
           prior && prior.mtime === file.mtimeMs && prior.size === file.size ? prior.attempts + 1 : 1;
@@ -481,11 +498,20 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
       throw new Error('injected finalize failure');
     }
 
-    await electCanonicalUsage(conn);
     const finished = [...pendingEditSessions].filter((s) => !unfinished.has(s));
-    await refreshFileEdits(conn, finished);
-    await electCanonicalEdits(conn);
-    await rebuildSessions(conn, local.id);
+    const scoped = SCOPED && ready && !wasDirty && removed === 0 && failed === 0 && !relinkOwed && !handedOverAny && unfinished.size === 0;
+    if (scoped) {
+      await electCanonicalUsageOf(conn, loadedThisPass);
+      const extracted = await refreshFileEdits(conn, finished);
+      if (!EDITS || extracted > 0) await electCanonicalEdits(conn);
+      const touched = await sessionsTouchedBy(conn, loadedThisPass);
+      await rebuildSessions(conn, local.id, [...new Set([...touched, ...finished])]);
+    } else {
+      await electCanonicalUsage(conn);
+      const extracted = await refreshFileEdits(conn, finished);
+      if (!EDITS || extracted > 0) await electCanonicalEdits(conn);
+      await rebuildSessions(conn, local.id);
+    }
     relinkOwed = false;
     if (flushFts || Date.now() - lastFtsRebuildAt >= FTS_REBUILD_MIN_INTERVAL_MS) {
       await refreshFts(conn);

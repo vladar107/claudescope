@@ -6,6 +6,50 @@ import { applyProjectLinks } from '../projects/links.js';
 import { applyFallbackTitles } from './fallback-titles.js';
 import { hasRemoteMachine } from '../projects/machines.js';
 
+// PROTOTYPE (CLA-70, PROTO_SCOPED=1): only the billed calls that occur in the given files can change
+// their elected row, so only their rows are updated.
+export async function electCanonicalUsageOf(conn: DuckDBConnection, paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  const files = paths.map(sqlString).join(', ');
+  await conn.run(`
+    UPDATE events SET usage_canonical = (message_id IS NULL AND forked_from_session_id IS NULL)
+    WHERE file_path IN (${files})
+  `);
+  await conn.run(`
+    UPDATE events SET usage_canonical = (w.rn = 1)
+    FROM (
+      SELECT file_path, uuid, message_id,
+             row_number() OVER (
+               PARTITION BY message_id
+               ORDER BY (forked_from_session_id IS NOT NULL) ASC,
+                        output_tokens DESC,
+                        file_path, uuid
+             ) AS rn
+      FROM events
+      WHERE message_id IN (
+        SELECT DISTINCT message_id FROM events WHERE file_path IN (${files}) AND message_id IS NOT NULL
+      )
+    ) w
+    WHERE events.file_path = w.file_path
+      AND events.uuid = w.uuid
+      AND events.message_id = w.message_id
+  `);
+}
+
+/** Sessions whose totals can change when the given files change: their own, and those that share a billed call. */
+export async function sessionsTouchedBy(conn: DuckDBConnection, paths: string[]): Promise<string[]> {
+  if (paths.length === 0) return [];
+  const files = paths.map(sqlString).join(', ');
+  const reader = await conn.run(`
+    SELECT DISTINCT session_id FROM events WHERE file_path IN (${files})
+    UNION
+    SELECT DISTINCT session_id FROM events WHERE message_id IN (
+      SELECT DISTINCT message_id FROM events WHERE file_path IN (${files}) AND message_id IS NOT NULL
+    )
+  `);
+  return (await reader.getRowObjects()).map((r) => String(r.session_id ?? '')).filter((id) => id.length > 0);
+}
+
 export async function electCanonicalUsage(conn: DuckDBConnection): Promise<void> {
   await conn.run(`UPDATE events SET usage_canonical = (message_id IS NULL AND forked_from_session_id IS NULL)`);
   await conn.run(`
@@ -28,17 +72,21 @@ export async function electCanonicalUsage(conn: DuckDBConnection): Promise<void>
   `);
 }
 
-export async function rebuildSessions(conn: DuckDBConnection, localMachineId: string): Promise<void> {
-  await conn.run('DELETE FROM sessions');
+export async function rebuildSessions(conn: DuckDBConnection, localMachineId: string, only?: string[]): Promise<void> {
+  // PROTOTYPE (CLA-70, PROTO_SCOPED=1): with `only`, the rows of these sessions alone are rebuilt.
+  const ids = only?.map(sqlString).join(', ');
+  const scoped = (column: string, lead: 'WHERE' | 'AND'): string => (only ? `${lead} ${column} IN (${ids})` : '');
+  if (only && only.length === 0) return;
+  await conn.run(`DELETE FROM sessions ${scoped('id', 'WHERE')}`);
   await conn.run(`
     INSERT INTO sessions
     WITH file_size AS (
       SELECT session_id, sum(size_bytes) AS size_bytes
-      FROM files WHERE session_id IS NOT NULL GROUP BY session_id
+      FROM files WHERE session_id IS NOT NULL ${scoped('session_id', 'AND')} GROUP BY session_id
     ),
     session_connector AS (
       SELECT session_id, min(connector_id) AS connector_id
-      FROM files WHERE session_id IS NOT NULL GROUP BY session_id
+      FROM files WHERE session_id IS NOT NULL ${scoped('session_id', 'AND')} GROUP BY session_id
     ),
     session_machine AS (
       -- Through events, not files.session_id: that column names one session
@@ -47,7 +95,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
       -- first, then the lowest id.
       SELECT e.session_id,
              arg_min(f.machine_id, (f.machine_id IS DISTINCT FROM ${sqlString(localMachineId)}, f.machine_id)) AS machine_id
-      FROM (SELECT DISTINCT session_id, file_path FROM events) e
+      FROM (SELECT DISTINCT session_id, file_path FROM events ${scoped('session_id', 'WHERE')}) e
       JOIN files f ON f.path = e.file_path
       GROUP BY e.session_id
     ),
@@ -63,7 +111,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
                -- projects from one pass to the next.
                row_number() OVER (PARTITION BY session_id ORDER BY count(*) DESC, cwd) AS rn
         FROM (
-          SELECT session_id, ${projectCwdSql('cwd')} AS cwd FROM events WHERE cwd IS NOT NULL
+          SELECT session_id, ${projectCwdSql('cwd')} AS cwd FROM events WHERE cwd IS NOT NULL ${scoped('session_id', 'AND')}
         ) GROUP BY session_id, cwd
       ) WHERE rn = 1
     ),
@@ -75,7 +123,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
       -- (false < true); ts IS NULL puts NULL-ts rows last explicitly, and two
       -- NULL ts compare equal, so uuid still breaks the tie.
       SELECT session_id, arg_min(cwd, (is_sidechain, ts IS NULL, ts, uuid)) AS cwd
-      FROM events WHERE cwd IS NOT NULL
+      FROM events WHERE cwd IS NOT NULL ${scoped('session_id', 'AND')}
       GROUP BY session_id
     ),
     last_turn AS (
@@ -98,13 +146,14 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
         FROM events
         WHERE type = 'assistant' AND NOT is_sidechain
           AND input_tokens + cache_read_tokens + cache_write_tokens > 0
+          ${scoped('session_id', 'AND')}
       ) WHERE rn = 1
     ),
     compaction_counts AS (
       -- Main thread only: a subagent compacting is visible in its own thread,
       -- but counting it would inflate the session's number confusingly.
       SELECT session_id, count(*) AS compaction_count
-      FROM compactions WHERE NOT is_sidechain GROUP BY session_id
+      FROM compactions WHERE NOT is_sidechain ${scoped('session_id', 'AND')} GROUP BY session_id
     ),
     session_surface AS (
       -- The surface the session STARTED from, so a session resumed in another
@@ -116,6 +165,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
       SELECT session_id, arg_min(entrypoint, (ts IS NULL, ts, entrypoint)) AS surface
       FROM events
       WHERE entrypoint IS NOT NULL AND NOT is_sidechain AND forked_from_session_id IS NULL
+        ${scoped('session_id', 'AND')}
       GROUP BY session_id
     ),
     agg AS (
@@ -143,7 +193,7 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
         bool_or(is_sidechain AND NOT usage_only) AS has_sidechain,
         list_sort(list_distinct(list(model) FILTER (WHERE model IS NOT NULL))) AS model_list,
         list_sort(list_distinct(list(provider) FILTER (WHERE provider IS NOT NULL))) AS provider_list
-      FROM events GROUP BY session_id
+      FROM events ${scoped('session_id', 'WHERE')} GROUP BY session_id
     )
     SELECT
       a.session_id AS id,
@@ -194,8 +244,9 @@ export async function rebuildSessions(conn: DuckDBConnection, localMachineId: st
       WHERE e.session_id = s.id AND e.git_branch IS NOT NULL
       ORDER BY ts DESC NULLS LAST, uuid DESC, git_branch LIMIT 1
     )
+    ${scoped('s.id', 'WHERE')}
   `);
 
-  await applyFallbackTitles(conn);
+  await applyFallbackTitles(conn, only);
   await applyProjectLinks(conn, localMachineId, hasRemoteMachine());
 }

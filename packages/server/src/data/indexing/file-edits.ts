@@ -7,8 +7,13 @@ import { loadSessionData } from '../sessions/loader.js';
 
 const INSERT_CHUNK = 500;
 
-async function editBearing(conn: DuckDBConnection, sessionIds: string[]): Promise<string[]> {
-  const out: string[] = [];
+// PROTOTYPE (CLA-70, PROTO_EDITS=1): edits come from tool calls alone, so a session whose number of
+// rows with edit calls did not change since its last extraction keeps its rows.
+const EDITS = process.env.PROTO_EDITS === '1';
+const extractedAt = new Map<string, number>();
+
+async function editRowCounts(conn: DuckDBConnection, sessionIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>();
   for (let i = 0; i < sessionIds.length; i += INSERT_CHUNK) {
     const ids = sessionIds
       .slice(i, i + INSERT_CHUNK)
@@ -16,21 +21,26 @@ async function editBearing(conn: DuckDBConnection, sessionIds: string[]): Promis
       .join(', ');
     const rows = await queryRows(
       conn,
-      `SELECT DISTINCT session_id FROM events
+      `SELECT session_id, count(*) AS n FROM events
        WHERE session_id IN (${ids})
-         AND (tool_names LIKE '%Edit%' OR tool_names LIKE '%Write%')`,
+         AND (tool_names LIKE '%Edit%' OR tool_names LIKE '%Write%')
+       GROUP BY session_id`,
     );
-    for (const r of rows) out.push(String(r.session_id));
+    for (const r of rows) out.set(String(r.session_id), Number(r.n));
   }
   return out;
 }
 
+/** Returns the number of sessions whose rows were written again. */
 export async function refreshFileEdits(
   conn: DuckDBConnection,
   sessionIds: Iterable<string>,
-): Promise<void> {
-  const affected = [...new Set(sessionIds)].filter((s) => s.length > 0);
-  if (affected.length === 0) return;
+): Promise<number> {
+  const all = [...new Set(sessionIds)].filter((s) => s.length > 0);
+  if (all.length === 0) return 0;
+  const counts = await editRowCounts(conn, all);
+  const affected = EDITS ? all.filter((s) => extractedAt.get(s) !== (counts.get(s) ?? 0)) : all;
+  if (affected.length === 0) return 0;
 
   for (let i = 0; i < affected.length; i += INSERT_CHUNK) {
     const ids = affected
@@ -40,7 +50,8 @@ export async function refreshFileEdits(
     await conn.run(`DELETE FROM file_edits WHERE session_id IN (${ids})`);
   }
 
-  const toExtract = await editBearing(conn, affected);
+  const toExtract = affected.filter((s) => counts.has(s));
+  for (const s of affected) extractedAt.set(s, counts.get(s) ?? 0);
   for (const sessionId of toExtract) {
     try {
       const { mainEvents, subagents } = await loadSessionData(sessionId, { resolveImages: false, imageChars: 0 });
@@ -63,9 +74,11 @@ export async function refreshFileEdits(
         );
       }
     } catch (err) {
+      extractedAt.delete(sessionId);
       console.warn(`claudescope: skipping file-edit extraction for session ${sessionId}:`, err);
     }
   }
+  return affected.length;
 }
 
 // Forks can change tool IDs while preserving the billed message ID and edit order.
