@@ -374,6 +374,23 @@ async function* helperOutput(path: string, signal?: AbortSignal): AsyncGenerator
 }
 
 // Read in chunks: a transcript can exceed Node's longest string, and other requests run between chunks.
+// PROTOTYPE (CLA-70, PROTO_SKIP=1): the thread is built from user, assistant and system records
+// alone, so a line that names none of these types is dropped before it becomes a string.
+const SKIP = process.env.PROTO_SKIP === '1';
+const TYPE_KEY = Buffer.from('"type":"');
+const USED_TYPES = ['user"', 'assistant"', 'system"'].map((t) => Buffer.from(t));
+
+function namesUsedType(line: Buffer): boolean {
+  for (let at = line.indexOf(TYPE_KEY); at !== -1; at = line.indexOf(TYPE_KEY, at + TYPE_KEY.length)) {
+    const value = at + TYPE_KEY.length;
+    for (const type of USED_TYPES) {
+      if (value + type.length <= line.length && line.compare(type, 0, type.length, value, value + type.length) === 0) return true;
+    }
+  }
+  // Compact JSON is what Claude Code writes; any other spacing is parsed as before.
+  return line.includes('"type": ');
+}
+
 async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSignal): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
   const viaHelper = HELPER !== undefined && budget.chars === 0;
@@ -381,6 +398,7 @@ async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSigna
   const push = (parts: Buffer[]): void => {
     try {
       const bytes = parts.length === 1 ? (parts[0] as Buffer) : Buffer.concat(parts);
+      if (SKIP && !namesUsedType(bytes)) return;
       const line = (cut ? cutImageData(bytes) : bytes).toString('utf8').trim();
       if (!line) return;
       const event = JSON.parse(line) as RawEvent;
@@ -391,7 +409,7 @@ async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSigna
   let pending: Buffer[] = [];
   try {
     // A screenshot line is several megabytes: larger chunks mean fewer lines to join from parts.
-    const highWaterMark = cut ? Number(process.env.PROTO_BYTECUT_CHUNK ?? 1 << 23) : 1 << 20;
+    const highWaterMark = cut ? Math.min(Number(process.env.PROTO_BYTECUT_CHUNK ?? 1 << 23), Math.max(1 << 16, statSync(path).size)) : 1 << 20;
     const chunks = viaHelper ? helperOutput(path, signal) : (createReadStream(path, { highWaterMark }) as AsyncIterable<Buffer>);
     for await (const chunk of chunks) {
       signal?.throwIfAborted();
