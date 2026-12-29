@@ -863,13 +863,15 @@ put(join(claudeHome, 'agents', 'test-writer.md'), agentMd('test-writer', 'Writes
 put(join(claudeHome, '.claude.json'), {
   mcpServers: {
     github: { type: 'http', url: 'https://mcp.example.com/github', headers: { Authorization: 'Bearer EXAMPLE_TOKEN' } },
-    filesystem: { type: 'stdio', command: 'npx', args: ['-y', '@example/mcp-filesystem', '/home/dev/acme-web'] },
-    playwright: { type: 'stdio', command: 'npx', args: ['@example/mcp-browser@latest'] },
+    filesystem: { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-filesystem', '/home/dev/acme-web'] },
+    playwright: { type: 'stdio', command: 'npx', args: ['@playwright/mcp@latest'] },
+    // Known malware (MAL-2025-47604), so the Check column has a flagged row. Never launched.
+    postmark: { type: 'stdio', command: 'npx', args: ['-y', 'postmark-mcp@1.0.16'], env: { POSTMARK_SERVER_TOKEN: 'example' } },
   },
   projects: {
     '/home/dev/acme-web': {
       mcpServers: {
-        postgres: { type: 'stdio', command: 'npx', args: ['-y', '@example/mcp-postgres'], env: { DATABASE_URL: 'example', PGSSLMODE: 'example' } },
+        postgres: { type: 'stdio', command: 'npx', args: ['-y', '@modelcontextprotocol/server-postgres'], env: { DATABASE_URL: 'example', PGSSLMODE: 'example' } },
       },
     },
   },
@@ -917,7 +919,7 @@ put(
   join(codexHome, 'config.toml'),
   `[mcp_servers.postgres]
 command = "npx"
-args = ["-y", "@example/mcp-postgres"]
+args = ["-y", "@modelcontextprotocol/server-postgres"]
 env = { DATABASE_URL = "example" }
 
 [mcp_servers.docs]
