@@ -133,6 +133,6 @@ words are still used.
   changes theirs.
 - A ranked query with a digit needs every word to match. As before this change,
   it finds nothing when it also has a stop word or starts with punctuation, such
-  as `#222` or `the 222`.
+  as `#222` or `the 222`. Fixed later: such words are no longer query terms.
 - The wait of 176 ms was measured by 0145 with its refresh prototypes, not
   together with this one.

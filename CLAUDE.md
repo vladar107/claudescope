@@ -619,8 +619,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   words. An update compares the text hashes in `search_docs` with `events`, so
   it needs no list of changed files, and it writes a document's hash last, so
   one that stopped halfway is completed by the next. Scores must stay equal to
-  the extension's `match_bm25`, which a test compares. The tables are not in
-  `SCHEMA_DDL`: a change there reads every transcript again.
+  the extension's `match_bm25`, which a test compares; only a query that needs
+  every word (one with a digit) differs, as it skips stop words and empty words.
+  The tables are not in `SCHEMA_DDL`: a change there reads every transcript again.
 - **Codex walks its sessions dir once per pass.** `listRollouts()` remembers
   its last walk and `getCodexContext()` fingerprints that list instead of
   walking again per subagent rollout. Whole-file re-normalization of a

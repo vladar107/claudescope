@@ -39,9 +39,13 @@ export function searchWordsSql(text: string): string {
 }
 
 // BM25 with the constants and the statistics of the fts extension's match_bm25, so scores are the same.
+// Unlike there, `everyTerm` does not ask for words that the index never holds, or it would find nothing.
 export function searchScoresSql(query: string, everyTerm: boolean): string {
   return `
-    WITH query_terms AS (SELECT DISTINCT stem(unnest(${searchWordsSql(query)}), 'porter') AS term),
+    WITH query_terms AS (
+      SELECT DISTINCT stem(word, 'porter') AS term FROM (SELECT unnest(${searchWordsSql(query)}) AS word)
+      ${everyTerm ? `WHERE word <> '' AND word NOT IN (SELECT word FROM search_stop_words)` : ''}
+    ),
     hits AS (SELECT term, doc_id, tf FROM search_terms WHERE term IN (SELECT term FROM query_terms)),
     frequencies AS (SELECT term, count(*) AS df FROM hits GROUP BY term),
     totals AS (
