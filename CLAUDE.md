@@ -587,6 +587,11 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   connector that declares `fixedEditCalls`: an indexed edit call never changes
   and `loadSession` reads only the paths it gets. A connector that rewrites a
   row in place must not declare it.
+- **Never `ALTER TABLE … DROP COLUMN` in the index, nor run
+  `create_fts_index` on it.** DuckDB 1.5 never frees the other columns' blocks
+  of such a table, and the index file grew by 9 MB with every search rebuild
+  (plan 0152). 1.5.6 also leaks when an added column is updated; 2.0.1 does
+  neither. The daemon logs `indexMb` with every refresh.
 - **Shutdown drains, then closes DuckDB** (`shutdown.ts`): SIGTERM/SIGINT wait
   up to `DRAIN_MS` (3.5 s) for an in-flight pass, close Fastify, then
   `closeConnection()` so the WAL is checkpointed; a pass still running skips

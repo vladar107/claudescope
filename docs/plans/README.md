@@ -175,3 +175,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0148 | [Search index: how late ranked search may be, and a connection for reads](./0148-search-index-staleness.md) | done |
 | 0149 | [Claude Code reader: cut image data and skip unused records](./0149-claude-reader-skip-bytes.md) | done |
 | 0150 | [Read only the added lines of a Claude Code transcript](./0150-read-added-lines.md) | done |
+| 0152 | [Real refreshes of the daemon, and why its index file grows](./0152-daemon-refresh-profile.md) | done |

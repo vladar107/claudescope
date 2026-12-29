@@ -515,7 +515,8 @@ scripts and the Go, Rust and Node programs are on `perf/cla-70-prototypes`.
   measurements in those hours. The daemon's index file has 1.0 GB against 204 MB
   for a fresh index, and the clone's index grew from 204 MB to 405 MB during the
   replays. Whether a grown index slows a refresh could not be separated from the
-  other load. Follow-up card 9.
+  other load. Follow-up card 9. Answered in
+  [0152](./0152-daemon-refresh-profile.md), which also corrects the 18%.
 - **The equality check covers appended lines.** Files that move between
   sessions, shadowed copies and reloads take other paths, and several of the
   failing tests are in those. Fix 8 falls back to the full path for removed

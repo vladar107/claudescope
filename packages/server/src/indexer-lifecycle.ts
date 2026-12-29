@@ -8,7 +8,9 @@ import {
   isRebuildInFlight,
   isReindexInFlight,
   reindex,
+  setPassListener,
 } from './data/indexing/index.js';
+import type { PassProfile } from './data/indexing/pass-profile.js';
 import { reindexIntervalMs } from './settings.js';
 
 let timer: NodeJS.Timeout | null = null;
@@ -37,26 +39,18 @@ function reloadOutdated(): void {
     });
 }
 
+function logPass(pass: PassProfile): void {
+  if (pass.failed > 0) log.warn(pass, 'refresh could not load some files — the index is stale for them');
+  else log.info(pass, 'refresh done');
+}
+
 export function rearmTimer(): void {
   disarmTimer();
   const interval = Math.min(reindexIntervalMs(), 2_147_483_647);
   if (paused || interval <= 0) return;
   timer = setInterval(() => {
     reindex()
-      .then((res) => {
-        if (res.failed > 0) {
-          log.warn(
-            { reindexed: res.reindexed, failed: res.failed, durationMs: res.durationMs },
-            'auto-reindex could not load some files — the index is stale for them',
-          );
-        } else if (res.reindexed > 0) {
-          log.info(
-            { reindexed: res.reindexed, durationMs: res.durationMs },
-            'auto-reindex picked up changes',
-          );
-        }
-        reloadOutdated();
-      })
+      .then(reloadOutdated)
       .catch((err) => log.warn({ err }, 'auto-reindex failed'));
   }, interval);
   timer.unref();
@@ -65,6 +59,7 @@ export function rearmTimer(): void {
 export function startIndexer(logger: FastifyBaseLogger): void {
   log = logger;
   stopped = false;
+  setPassListener(logPass);
   reindex()
     .then((res) => {
       log.info(
@@ -144,4 +139,5 @@ export function resetIndexerLifecycle(): void {
   paused = false;
   stopped = false;
   log = console;
+  setPassListener(null);
 }

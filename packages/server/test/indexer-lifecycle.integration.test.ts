@@ -1,9 +1,10 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { FastifyInstance } from 'fastify';
-import { jsonl } from './helpers.js';
+import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
+import { bootApp, idle, type App } from './index-upgrade-fixture.js';
+import { jsonl, until } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-lifecycle-'));
 const projectsDir = join(work, 'projects');
@@ -125,5 +126,114 @@ describe('rearmTimer with interval 0', () => {
     const status = lifecycle.getIndexerStatus();
     expect(status).toMatchObject({ state: 'watching', paused: false, intervalMs: 0 });
     expect((await get('/api/health')).json().indexer.intervalMs).toBe(0);
+  });
+});
+
+describe('the log line of a pass', () => {
+  interface Line { level: string; msg: string; fields: Record<string, unknown> }
+  const logs = join(work, 'logs');
+  const file = (id: string): string => join(logs, 'projects', 'enc-log', `${id}.jsonl`);
+  const prompt = (id: string, uuid: string): string =>
+    jsonl([{ sessionId: id, cwd: '/tmp/logproj', type: 'user', uuid, parentUuid: null, timestamp: '2026-01-01T10:00:00.000Z', isSidechain: false, message: { role: 'user', content: `text ${uuid}` } }]);
+
+  const broken = new Set<string>();
+  let lines: Line[] = [];
+  const at = (level: string) => (fields: Record<string, unknown>, msg: string) => void lines.push({ level, msg, fields });
+  const logger = { info: at('info'), warn: at('warn'), error: at('error') } as unknown as FastifyBaseLogger;
+  let indexer: App;
+
+  async function start(): Promise<void> {
+    indexer = await bootApp(10_000, (connectors) => {
+      for (const c of connectors) {
+        const project = c.eventsProjectionSql.bind(c);
+        c.eventsProjectionSql = (path, source) => {
+          if (broken.has(path)) throw new Error('broken transcript');
+          return project(path, source);
+        };
+      }
+    });
+    indexer.lifecycle.startIndexer(logger);
+    await idle(indexer);
+  }
+  async function linesOf(act: () => Promise<unknown>): Promise<Line[]> {
+    lines = [];
+    await act();
+    await idle(indexer);
+    return lines;
+  }
+  const done = (fields: object) => ({ level: 'info', msg: 'refresh done', fields: expect.objectContaining(fields) });
+
+  beforeAll(async () => {
+    process.env.CLAUDE_PROJECTS_DIR = join(logs, 'projects');
+    process.env.CLAUDESCOPE_HOME = join(logs, 'home');
+    process.env.DUCKDB_PATH = join(logs, 'index.duckdb');
+    mkdirSync(join(logs, 'projects', 'enc-log'), { recursive: true });
+    for (const id of ['log-a', 'log-b']) writeFileSync(file(id), prompt(id, `${id}-1`));
+    lines = [];
+    await start();
+  });
+  afterAll(async () => {
+    process.env.REINDEX_INTERVAL_MS = '0';
+    indexer?.lifecycle.resetIndexerLifecycle();
+    await indexer?.close();
+    vi.restoreAllMocks();
+  });
+
+  it('comes with the first build, and not from an idle pass', async () => {
+    expect(lines).toEqual([
+      done({ reindexed: 2, failed: 0, removed: 0, sessions: null }),
+      { level: 'info', msg: 'initial index build complete', fields: expect.objectContaining({ reindexed: 2, failed: 0 }) },
+    ]);
+    expect(await linesOf(() => indexer.reindex())).toEqual([]);
+  });
+
+  it('appears once when many timer ticks wait for the same pass', async () => {
+    const got = await linesOf(async () => {
+      appendFileSync(file('log-a'), prompt('log-a', 'log-a-2'));
+      process.env.REINDEX_INTERVAL_MS = '2';
+      indexer.lifecycle.rearmTimer();
+      await until(() => lines.length > 0);
+      process.env.REINDEX_INTERVAL_MS = '0';
+      indexer.lifecycle.rearmTimer();
+    });
+    expect(got).toEqual([done({ reindexed: 1, failed: 0, removed: 0, sessions: 1 })]);
+    expect(Object.keys(got[0]!.fields.phasesMs as object)).toEqual(['scan', 'load', 'usage', 'edits', 'sessions', 'search', 'finish']);
+    for (const field of ['durationMs', 'cpuMs', 'loadAvg', 'indexMb']) expect(got[0]!.fields[field]).toEqual(expect.any(Number));
+  });
+
+  it('covers passes that no timer started: a direct call, a removed file and a rebuild', async () => {
+    writeFileSync(file('log-c'), prompt('log-c', 'log-c-1'));
+    expect(await linesOf(() => Promise.all([indexer.reindex(), indexer.reindex()]))).toEqual([done({ reindexed: 1, removed: 0, sessions: 1 })]);
+    rmSync(file('log-c'));
+    expect(await linesOf(() => indexer.reindex())).toEqual([done({ reindexed: 0, removed: 1, sessions: null })]);
+    expect(await linesOf(() => indexer.rebuildIndex())).toEqual([done({ reindexed: 2, removed: 0, sessions: null })]);
+  });
+
+  it('names only the phases that ran when a pass links projects again', async () => {
+    const got = await linesOf(() => indexer.requestRelink());
+    expect(got).toEqual([done({ reindexed: 0, removed: 0, sessions: null })]);
+    expect(Object.keys(got[0]!.fields.phasesMs as object)).toEqual(['scan', 'sessions']);
+  });
+
+  it('is a warning when a file failed, and is not repeated while the file waits for its retry', async () => {
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    broken.add(file('log-b'));
+    appendFileSync(file('log-b'), prompt('log-b', 'log-b-2'));
+    expect(await linesOf(() => indexer.reindex())).toEqual([
+      { level: 'warn', msg: 'refresh could not load some files — the index is stale for them', fields: expect.objectContaining({ reindexed: 0, failed: 1 }) },
+    ]);
+    expect(await linesOf(() => indexer.reindex())).toEqual([]);
+    broken.clear();
+    indexer.expireFailedLoadBackoffForTests();
+    await indexer.reindex();
+  });
+
+  it('comes from the first pass of a process that found no change', async () => {
+    indexer.lifecycle.resetIndexerLifecycle();
+    await indexer.close();
+    lines = [];
+    await start();
+    expect(lines.map((l) => l.msg)).toEqual(['refresh done', 'initial index build complete']);
+    expect(lines[0]).toEqual(done({ reindexed: 0, failed: 0, removed: 0, sessions: 0 }));
   });
 });
