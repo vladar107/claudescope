@@ -173,3 +173,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0146 | [Share, limit and stream session loads](./0146-share-limit-stream-session-loads.md) | done |
 | 0147 | [Refresh only the changed sessions](./0147-scoped-refresh.md) | done |
 | 0148 | [Search index: how late ranked search may be, and a connection for reads](./0148-search-index-staleness.md) | done |
+| 0149 | [Claude Code reader: cut image data and skip unused records](./0149-claude-reader-skip-bytes.md) | done |

@@ -307,21 +307,80 @@ function dropUnusedData(event: RawEvent, budget: ImageBudget): void {
   limitImages(record.attachment?.prompt, budget);
 }
 
+const TYPE_KEY = Buffer.from('"type":"');
+// The thread is built from the first three. The other two mark a queued prompt and the images that
+// count towards the limit.
+const READ_TYPES = ['user"', 'assistant"', 'system"', 'queued_command"', 'image"'].map((t) => Buffer.from(t));
+
+// Looks at every type in the line, because the record's own type can come after nested ones.
+function namesReadType(line: Buffer): boolean {
+  let at = line.indexOf(TYPE_KEY);
+  if (at === -1) return true;
+  for (; at !== -1; at = line.indexOf(TYPE_KEY, at)) {
+    at += TYPE_KEY.length;
+    if (READ_TYPES.some((type) => line.subarray(at, at + type.length).equals(type))) return true;
+  }
+  return false;
+}
+
+const DATA_KEY = Buffer.from('"data":"');
+const QUOTE = 0x22;
+const BACKSLASH = 0x5c;
+const MIN_CUT_BYTES = 1000;
+const CUT_MARK = '<image data cut>';
+
+function cutLongData(line: Buffer): Buffer {
+  const parts: Buffer[] = [];
+  let from = 0;
+  for (let at = line.indexOf(DATA_KEY); at !== -1; at = line.indexOf(DATA_KEY, at)) {
+    const start = at + DATA_KEY.length;
+    const end = line.indexOf(QUOTE, start);
+    if (end === -1) break;
+    at = end;
+    if (end - start < MIN_CUT_BYTES || line.subarray(start, end).includes(BACKSLASH)) continue;
+    parts.push(line.subarray(from, start), Buffer.from(CUT_MARK));
+    from = end;
+  }
+  return parts.length === 0 ? line : Buffer.concat([...parts, line.subarray(from)]);
+}
+
+function holdsCutMark(value: unknown): boolean {
+  if (typeof value === 'object' && value !== null) return Object.values(value).some(holdsCutMark);
+  return value === CUT_MARK;
+}
+
+function parseLine(line: Buffer, budget: ImageBudget): RawEvent | undefined {
+  const parse = (bytes: Buffer): RawEvent | undefined => {
+    const text = bytes.toString('utf8').trim();
+    if (!text) return undefined;
+    const event = JSON.parse(text) as RawEvent;
+    dropUnusedData(event, budget);
+    return event;
+  };
+  const cut = budget.chars === 0 ? cutLongData(line) : line;
+  const event = parse(cut);
+  // A mark that is left stood for data the answer keeps, such as a PDF.
+  return cut !== line && holdsCutMark(event) ? parse(line) : event;
+}
+
 // Read in chunks: a transcript can exceed Node's longest string, and other requests run between chunks.
 async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSignal): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
   const push = (parts: Buffer[]): void => {
     try {
-      const line = Buffer.concat(parts).toString('utf8').trim();
-      if (!line) return;
-      const event = JSON.parse(line) as RawEvent;
-      dropUnusedData(event, budget);
-      out.push(event);
+      const line = parts.length === 1 ? parts[0]! : Buffer.concat(parts);
+      if (!namesReadType(line)) return;
+      const event = parseLine(line, budget);
+      if (event !== undefined) out.push(event);
     } catch {}
   };
   let pending: Buffer[] = [];
   try {
-    for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20, signal }) as AsyncIterable<Buffer>) {
+    // Large chunks save the joining of long lines, and a buffer of this size is allocated for every
+    // read, so a small file gets a small one.
+    const maxChunk = budget.chars === 0 ? 1 << 23 : 1 << 20;
+    const highWaterMark = Math.min(maxChunk, Math.max(1 << 16, statSync(path).size));
+    for await (const chunk of createReadStream(path, { highWaterMark, signal }) as AsyncIterable<Buffer>) {
       let start = 0;
       for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
         push([...pending, chunk.subarray(start, end)]);
