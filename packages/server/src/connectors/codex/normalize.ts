@@ -729,7 +729,7 @@ export function parseRollout(path: string): CodexSession | null {
     }
     const uuid = `${sessionId}-${seq++}`;
     if (copying) copiedUuids.add(uuid);
-    const base = { uuid, parentUuid: prevUuid, sessionId, timestamp: turnTs, cwd, isSidechain };
+    const base = { uuid, parentUuid: prevUuid, sessionId: indexSessionId, timestamp: turnTs, cwd, isSidechain };
     if (side === 'assistant') {
       const usage: MessageUsage = usageRef.current ?? zeroUsage();
       events.push({
@@ -809,7 +809,7 @@ export function parseRollout(path: string): CodexSession | null {
       events.push({
         uuid: `${sessionId}-${seq++}`,
         parentUuid: prevUuid,
-        sessionId,
+        sessionId: indexSessionId,
         timestamp: ts,
         cwd,
         isSidechain,

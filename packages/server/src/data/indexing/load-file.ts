@@ -184,6 +184,35 @@ export async function sessionsWithLostRows(conn: DuckDBConnection, filePath: str
 }
 
 /**
+ * After a failed load: takes the file away from the session of its last load, if it holds only others now.
+ * `known` is false when the file named no session, as when it could not be read.
+ */
+export async function detachRewrittenFile(
+  conn: DuckDBConnection,
+  connector: AgentConnector,
+  filePath: string,
+): Promise<{ known: boolean; detached: boolean }> {
+  const path = sqlString(filePath);
+  const [sessionId] = await firstColumn(
+    conn,
+    `SELECT session_id FROM files WHERE path = ${path} AND session_id IS NOT NULL`,
+  );
+  if (sessionId === undefined) return { known: true, detached: false };
+  const { mainEvents, subagents } = await connector.loadSession(sessionId, [filePath], {
+    resolveImages: false,
+    imageChars: 0,
+  });
+  const held = new Set<string>();
+  for (const event of [mainEvents, ...subagents.map((s) => s.events)].flat()) {
+    if ('sessionId' in event && event.sessionId) held.add(event.sessionId);
+  }
+  if (held.size === 0 || held.has(sessionId)) return { known: held.size > 0, detached: false };
+  // Without its time the file is read again even if its old version comes back.
+  await conn.run(`UPDATE files SET session_id = NULL, mtime_ms = -1 WHERE path = ${path}`);
+  return { known: true, detached: true };
+}
+
+/**
  * Adds the events of the lines that were added to a file, which `addedLines` holds. Returns null, with nothing
  * changed, when the file has to be loaded in full because these lines change more than that.
  */

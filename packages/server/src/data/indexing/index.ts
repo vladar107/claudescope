@@ -2,7 +2,7 @@ import { rmSync } from 'node:fs';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { IndexingProgress, ReindexResponse } from '@claudescope/shared';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../../db/duckdb.js';
-import { connectors } from '../../connectors/registry.js';
+import { connectorById, connectors } from '../../connectors/registry.js';
 import { pruneNdjsonCaches, writeAddedLines } from '../../connectors/ndjson-cache.js';
 import type { AgentConnector, SourceRoot } from '../../connectors/types.js';
 import { localMachine } from '../../machine.js';
@@ -10,6 +10,7 @@ import { electCanonicalEdits, refreshFileEdits } from './file-edits.js';
 import { buildCostExpr, syncPricingTable } from './cost-sql.js';
 import {
   deleteFileRows,
+  detachRewrittenFile,
   loadAddedLines,
   loadFile,
   releaseShadowedCopies,
@@ -71,6 +72,8 @@ const failedLoads = new Map<
     machineId: string;
     attempts: number;
     retryAtMs: number;
+    /** Whether the session of its last load was compared with what the file holds now. */
+    sessionChecked: boolean;
   }
 >();
 const FAILED_LOAD_BASE_DELAY_MS = 60_000;
@@ -524,6 +527,7 @@ async function doReindex(): Promise<ReindexResponse> {
           machineId: file.machineId,
           attempts,
           retryAtMs: Date.now() + delay,
+          sessionChecked: false,
         });
         console.warn(`claudescope: skipping unreadable transcript ${file.path}:`, err);
         for (const s of await sessionsWithLostRows(conn, file.path).catch(() => [])) editSessions.add(s);
@@ -539,6 +543,17 @@ async function doReindex(): Promise<ReindexResponse> {
 
     // A file that waits for its next attempt still has its leftovers.
     if (failed === 0 && !unrecorded.some((path) => failedLoads.has(path))) intact.add(conn);
+
+    // In every pass, because a file that could not be read when its load failed may be readable now.
+    for (const [path, meta] of failedLoads) {
+      if (meta.sessionChecked) continue;
+      const check = await detachRewrittenFile(conn, connectorById(meta.connectorId), path).catch(() => null);
+      meta.sessionChecked = check?.known ?? false;
+      if (check?.detached) {
+        derivedDirty = true;
+        onlyLoads = false;
+      }
+    }
 
     if (reindexed === 0 && removed === 0 && failed === 0 && !derivedDirty) {
       const relinked = relinkOwed;

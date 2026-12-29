@@ -67,16 +67,14 @@ export async function rebuildSessions(
       SELECT session_id, sum(size_bytes) AS size_bytes
       FROM files WHERE session_id IS NOT NULL ${scoped('AND')} GROUP BY session_id
     ),
-    session_connector AS (
-      SELECT session_id, min(connector_id) AS connector_id
-      FROM files WHERE session_id IS NOT NULL ${scoped('AND')} GROUP BY session_id
-    ),
-    session_machine AS (
+    session_source AS (
       -- Through events, not files.session_id: that column names one session
       -- per file, so a session that is never a file's first row has no file
-      -- there. Deterministic when a session spans machines: the local machine
+      -- there, and neither has one whose file was rewritten and failed to load.
+      -- Deterministic when a session spans machines: the local machine
       -- first, then the lowest id.
       SELECT e.session_id,
+             min(f.connector_id) AS connector_id,
              arg_min(f.machine_id, (f.machine_id IS DISTINCT FROM ${sqlString(localMachineId)}, f.machine_id)) AS machine_id
       FROM (SELECT DISTINCT session_id, file_path FROM events ${scoped('WHERE')}) e
       JOIN files f ON f.path = e.file_path
@@ -201,24 +199,23 @@ export async function rebuildSessions(
       p.pr_url,
       COALESCE(fs.size_bytes, 0) AS size_bytes,
       a.has_sidechain,
-      sc.connector_id,
+      src.connector_id,
       lt.context_tokens,
       lt.context_model,
       COALESCE(cc.compaction_count, 0) AS compaction_count,
       stc.cwd,
       ss.surface,
-      sm.machine_id
+      src.machine_id
     FROM agg a
     LEFT JOIN modal_cwd mc ON mc.session_id = a.session_id
     LEFT JOIN start_cwd stc ON stc.session_id = a.session_id
     LEFT JOIN titles t ON t.session_id = a.session_id
     LEFT JOIN pr_links p ON p.session_id = a.session_id
     LEFT JOIN file_size fs ON fs.session_id = a.session_id
-    LEFT JOIN session_connector sc ON sc.session_id = a.session_id
     LEFT JOIN last_turn lt ON lt.session_id = a.session_id
     LEFT JOIN compaction_counts cc ON cc.session_id = a.session_id
     LEFT JOIN session_surface ss ON ss.session_id = a.session_id
-    LEFT JOIN session_machine sm ON sm.session_id = a.session_id
+    LEFT JOIN session_source src ON src.session_id = a.session_id
   `);
 
   await conn.run(`
