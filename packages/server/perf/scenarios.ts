@@ -6,7 +6,9 @@ import { reindex } from '../src/data/indexing/index.js';
 import { loadSessionData } from '../src/data/sessions/loader.js';
 import { assembleThread, buildSubagentRuns } from '../src/data/sessions/parser.js';
 import { registerRoutes } from '../src/routes/index.js';
-import type { CorpusInfo } from './fixtures.js';
+import { generateScreenshotSession, type CorpusInfo } from './fixtures.js';
+import { runGrowingRefresh } from './refresh.js';
+import { runParallelLoad } from './session-load.js';
 import type { Metric } from './types.js';
 import { median, percentile } from './stats.js';
 
@@ -15,6 +17,10 @@ const SINGLE_FILE_ITERS = 10;
 const SEARCH_ITERS = 25;
 const ANALYTICS_ITERS = 10;
 const SESSION_LOAD_ITERS = 3;
+const GROW_STEPS = 8;
+const GROW_LINES_PER_STEP = 20;
+const PARALLEL_LOADS = 4;
+const SCREENSHOT_FILE_BYTES = 6_000_000;
 
 const metric = (
   id: string,
@@ -67,7 +73,7 @@ function discardDb(): void {
 
 export async function runAllScenarios(
   info: CorpusInfo,
-  opts: { runs: number },
+  opts: { runs: number; projectsDir: string },
 ): Promise<Metric[]> {
   const { runs } = opts;
   const metrics: Metric[] = [];
@@ -136,6 +142,34 @@ export async function runAllScenarios(
   metrics.push(
     metric('session_load.batch_ms', `Session load + assemble ×${SESSION_LOAD_ITERS}`, 'ms', load, false, true, SESSION_LOAD_ITERS),
   );
+
+  // The scenarios below change the corpus, so they run after everything that is compared with main.
+  // They are reported and not gated: a failure in them must not cost the run its gated metrics.
+  try {
+    const growth = await runGrowingRefresh({ file: info.largeSessionFile, steps: GROW_STEPS, linesPerStep: GROW_LINES_PER_STEP });
+    metrics.push(metric('growing_session_refresh.step_ms', 'Refresh of a growing session', 'ms', growth.steps.map((s) => s.wallMs), false, true));
+    metrics.push(metric('growing_session_refresh.cpu_ms', 'Refresh of a growing session, CPU', 'ms', growth.steps.map((s) => s.cpuMs), false, true));
+
+    const shots = generateScreenshotSession(opts.projectsDir, {
+      sessionId: 's_screenshots',
+      mainBytes: SCREENSHOT_FILE_BYTES,
+      subagentBytes: [SCREENSHOT_FILE_BYTES, SCREENSHOT_FILE_BYTES],
+      imageChars: 280_000,
+    });
+    // A search index left stale would be rebuilt by the first server of the load runs, inside its numbers.
+    await reindex({ flushFts: true });
+    await closeConnection();
+    const loads = await runParallelLoad({ sessionId: shots.sessionId, parallel: PARALLEL_LOADS });
+    if (loads.single.crashed || loads.parallel.crashed) throw new Error('the server crashed while it loaded a session');
+    const one = (id: string, label: string, unit: string, value: number): Metric => metric(`parallel_session_load.${id}`, label, unit, [value], false, true);
+    metrics.push(one('single_ms', 'Session page load', 'ms', loads.single.wallMs));
+    metrics.push(one('single_peak_rss_mb', 'Session page load, peak memory', 'MB', loads.single.peakRssMb));
+    metrics.push(one('parallel_ms', `Session page load ×${PARALLEL_LOADS} at once`, 'ms', loads.parallel.wallMs));
+    metrics.push(one('parallel_peak_rss_mb', `Session page load ×${PARALLEL_LOADS} at once, peak memory`, 'MB', loads.parallel.peakRssMb));
+    metrics.push(one('abandoned_cpu_share', 'CPU spent on a load after its client left', 'share', loads.abandonedCpuShare));
+  } catch (err) {
+    console.warn(`› the refresh and parallel load scenarios stopped: ${err instanceof Error ? err.message : String(err)}`);
+  }
 
   return metrics;
 }
