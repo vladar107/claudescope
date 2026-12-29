@@ -129,3 +129,22 @@ export function subdirsOf(dir: string): string[] {
     return [];
   }
 }
+
+function isDirectory(path: string): boolean {
+  try {
+    return statSync(path).isDirectory();
+  } catch {
+    return false;
+  }
+}
+
+// Unlike subdirsOf, a link to a directory and a name that starts with a dot count.
+export function linkedSubdirsOf(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+      .filter((name) => isDirectory(join(dir, name)))
+      .sort();
+  } catch {
+    return [];
+  }
+}

@@ -412,10 +412,15 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   read. Grok loads that file too: its reader takes the top-level `mcpServers`
   alone, and only when `~/.grok` exists, or another agent's servers would make
   Grok look installed; `~/.cursor/mcp.json` follows the same rule. A Grok plugin
-  goes by its manifest name (`grok/plugins.ts`), and one in `~/.grok/plugins`,
-  in the registry of `~/.grok/installed-plugins` or in a repository is off until
-  `[plugins] enabled` names it; a repository's own list turns on only plugins
-  kept in that repository. `extensions-secrets.test.ts` plants a secret in every source shape of
+  goes by its manifest name, and is off until `[plugins] enabled` or Claude Code's
+  `enabledPlugins` names it, except one from `[plugins] paths`
+  (`grok/plugins.ts`); a repository's own list turns on only plugins kept in that
+  repository. Of Grok's config layers the highest one with a list replaces that
+  list (`grok/plugin-config.ts`), and of a plugin's manifests only the first that
+  exists counts, its paths replacing the default folders
+  (`grok/plugin-contents.ts`), unlike the shared `readPluginBundle`. A path in a
+  repository's `[plugins] paths` that by its text is outside both the project
+  and the home directory is never looked at. `extensions-secrets.test.ts` plants a secret in every source shape of
   every connector; extend its fixture table when adding a connector or source.
   A `null` list means the agent has no such concept (method absent) — Codex's
   `[hooks.state]` is trust state, not hooks.

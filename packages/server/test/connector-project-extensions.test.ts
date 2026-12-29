@@ -1,6 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import fs, { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { dirname, join, relative, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -179,7 +180,7 @@ function repoFile(rel: string): string | object {
   if (rel.endsWith('.codex/config.toml')) {
     return `[plugins."${id}@mk"]\nenabled = true\n\n[[hooks.Stop]]\n[[hooks.Stop.hooks]]\ntype = "command"\ncommand = "./stop.sh"\n`;
   }
-  if (rel.endsWith('.grok/config.toml')) return `[plugins]\nenabled = ["${id}"]\n`;
+  if (rel.endsWith('.grok/config.toml')) return `[plugins]\nenabled = ["${id}"]\npaths = ["tools/grok-registered"]\n`;
   if (rel.includes('opencode.json')) return { agent: { [id]: { description: 'd' } }, plugin: [`pkg-${id}`] };
   if (rel.endsWith('.pi/settings.json')) return { packages: ['npm:left-pad'] };
   if (rel.endsWith('.junie/extensions.json')) return { mk: { extensions: [id] } };
@@ -600,6 +601,183 @@ describe('a plugin named over and over in a repository', () => {
     symlinkSync('.', join(root, 'l'), 'dir');
     plant(join(root, '.claude-plugin/plugin.json'), { skills: ['l/skills', 'l/l/skills'] });
     expect(readPluginSkills(root, { name: 'kept' }).map((s) => s.name)).toEqual(['one']);
+  });
+});
+
+const FS_READS = ['openSync', 'readFileSync', 'readdirSync', 'statSync', 'lstatSync', 'existsSync'] as const;
+
+interface FsCall {
+  op: string;
+  path: string;
+}
+
+// Every path looked at while `read` runs, whichever module asks for it.
+function fsCalls(read: () => void): FsCall[] {
+  const calls: FsCall[] = [];
+  const recorded = <T extends object>(target: T, name: keyof T & string, op: string) => {
+    const real = target[name] as (...args: unknown[]) => unknown;
+    const wrapped = (...args: unknown[]): unknown => {
+      if (typeof args[0] === 'string') calls.push({ op, path: args[0] });
+      return real(...args);
+    };
+    target[name] = Object.assign(wrapped, real) as T[typeof name];
+    return () => {
+      target[name] = real as T[typeof name];
+    };
+  };
+  const restore = [
+    ...FS_READS.map((name) => recorded(fs, name, name)),
+    recorded(fs.realpathSync, 'native', 'realpathSync.native'),
+    recorded(fs, 'realpathSync', 'realpathSync'),
+  ];
+  syncBuiltinESMExports();
+  try {
+    read();
+  } finally {
+    for (const undo of restore.reverse()) undo();
+    syncBuiltinESMExports();
+  }
+  return calls;
+}
+
+const filesTouched = (read: () => void): string[] =>
+  fsCalls(read).filter(({ op }) => /^(open|readFile|readdir)Sync$/.test(op)).map(({ path }) => path);
+
+// `realpathSync` takes a step for every folder in the path, its native form does not.
+function stepsOf(calls: FsCall[]): number {
+  const depth = (path: string): number => (fs.existsSync(path) ? fs.realpathSync.native(path) : path).split(sep).length;
+  return calls.reduce((sum, { op, path }) => sum + (op === 'realpathSync' ? depth(path) : 1), 0);
+}
+
+describe('a repository whose plugins share or multiply one folder', () => {
+  const linkTo = (target: string, path: string): void => {
+    mkdirSync(dirname(path), { recursive: true });
+    symlinkSync(target, path);
+  };
+
+  it("has Antigravity's rows count a shared skills folder in full, reading it once", () => {
+    const dir = join(work, 'antigravity-shared');
+    for (let i = 0; i < 20; i++) plant(join(dir, `lib/s${i}/SKILL.md`), agentMd(`s${i}`));
+    for (let i = 0; i < 10; i++) {
+      const root = join(dir, '.agents/plugins', `p${i}`);
+      plant(join(root, 'plugin.json'), { skills: i % 2 ? ['more', 'own'] : 'own' });
+      plant(join(root, `own/own${i}/SKILL.md`), agentMd(`own${i}`));
+      linkTo(join(dir, 'lib'), join(root, i % 2 ? 'more' : 'skills'));
+    }
+    let counts: (number | undefined)[] = [];
+    const touched = filesTouched(() => {
+      counts = connector('antigravity').projectPlugins!(dir).map((p) => p.contents?.skills);
+    });
+    expect(counts).toEqual(Array(10).fill(21));
+    expect(touched.filter((path) => /[/\\]s\d+[/\\]SKILL\.md$/.test(path))).toHaveLength(20);
+  });
+
+  it('has each skill of a Grok plugin read once, however many links lead to it', () => {
+    const dir = join(work, 'grok-multiplied');
+    const root = join(dir, '.grok/plugins/kit');
+    for (let i = 0; i < 50; i++) {
+      plant(join(root, `lib/s${i}/SKILL.md`), agentMd(`s${i}`));
+      plant(join(root, `cmds/c${i}.md`), agentMd(`c${i}`));
+    }
+    for (let i = 0; i < 60; i++) {
+      linkTo(join(root, 'lib'), join(root, `skills/l${i}`));
+      linkTo(join(root, 'skills'), join(root, `skills/deeper/up${i}`));
+      linkTo(join(root, 'cmds/c0.md'), join(root, `cmds/again${i}.md`));
+    }
+    linkTo('.', join(root, 'l'));
+    const spelled = (folder: string) => Array.from({ length: 30 }, (_, i) => `${'l/'.repeat(i)}${folder}`);
+    plant(join(root, 'plugin.json'), { name: 'kit', skills: spelled('skills'), commands: spelled('cmds') });
+    plant(join(dir, '.grok/config.toml'), '[plugins]\nenabled = ["kit"]\n');
+
+    const grok = connector('grok');
+    let found = { counted: [] as (number | undefined)[], listed: 0 };
+    const touched = filesTouched(() => {
+      found = { counted: grok.projectPlugins!(dir).map((p) => p.contents?.skills), listed: grok.projectSkills!(dir).length };
+    });
+    expect(found).toEqual({ counted: [100], listed: 100 });
+    // Once for the row and once for the list.
+    expect(touched.filter((path) => path.endsWith('.md'))).toHaveLength(200);
+  });
+
+  it('has a manifest that hundreds of Grok plugins link to parsed once per scan', () => {
+    const dir = join(work, 'grok-manifests');
+    const manifest = join(dir, 'large.json');
+    plant(manifest, JSON.stringify({ name: 'kit', pad: Array(100_000).fill(0) }));
+    for (let i = 0; i < 300; i++) linkTo(manifest, join(dir, '.grok/plugins', `p${i}`, 'plugin.json'));
+    let rows: string[] = [];
+    const touched = filesTouched(() => {
+      rows = connector('grok').projectPlugins!(dir).map((p) => p.name);
+    });
+    expect(rows).toEqual(['kit']);
+    expect(touched.filter((path) => path.endsWith('plugin.json')).length).toBeLessThan(5);
+  });
+
+  // Each plugin is a folder inside the one before, so the folder of skills in the innermost is inside all of them.
+  it('is scanned in few steps when nested Grok plugins all link to one folder of skills', () => {
+    const dir = join(work, 'grok-nested');
+    const count = 200;
+    const nested = (n: number) => join(dir, ...Array<string>(n + 1).fill('a'));
+    for (let i = 0; i < 60; i++) plant(join(nested(count), `lib/s${i}/SKILL.md`), agentMd(`s${i}`));
+    for (let i = 0; i < count; i++) {
+      plant(join(nested(i), 'plugin.json'), { name: `p${i}` });
+      linkTo(join(nested(count), 'lib'), join(nested(i), 'skills'));
+      linkTo(nested(i), join(dir, '.grok/plugins', `p${i}`));
+    }
+    let rows = 0;
+    const calls = fsCalls(() => {
+      rows = connector('grok').projectPlugins!(dir).length;
+    });
+    expect(rows).toBe(count);
+    expect(stepsOf(calls)).toBeLessThan(100_000);
+  }, 120_000);
+
+  it.each(['skills', 'commands', 'agents'])('is scanned in few steps when Grok manifests declare 80,000 paths as %s', (kind) => {
+    const dir = join(work, `grok-declared-${kind}`);
+    const plugins = Array.from({ length: 5 }, (_, p) => `p${p}`);
+    for (const name of plugins) {
+      const paths = Array.from({ length: 80_000 }, (_, i) => `d${i}`);
+      const root = join(dir, '.grok/plugins', name);
+      plant(join(root, 'plugin.json'), { name, [kind]: ['own', ...paths] });
+      if (kind === 'skills') plant(join(root, 'own/mine/SKILL.md'), agentMd('mine'));
+      else plant(join(root, 'own/mine.md'), agentMd('mine'));
+    }
+    plant(join(dir, '.grok/config.toml'), `[plugins]\nenabled = ${JSON.stringify(plugins)}\n`);
+    const grok = connector('grok');
+    let found: string[] = [];
+    const calls = fsCalls(() => {
+      grok.projectPlugins!(dir);
+      found = [...grok.projectSkills!(dir), ...grok.projectSubagents!(dir)].map((e) => e.name);
+    });
+    expect(found[0]).toBe('p0:mine');
+    expect(stepsOf(calls)).toBeLessThan(50_000);
+  });
+
+  it('has at most 200 Grok plugins, whether in its folders or in [plugins].paths', () => {
+    const dir = join(work, 'grok-many');
+    const folders = ['.grok/plugins', '.claude/plugins', 'tools'];
+    const roots = folders.flatMap((folder, f) => Array.from({ length: 90 }, (_, i) => `${folder}/p${f}-${i}`));
+    for (const root of roots) mkdirSync(join(dir, root, 'skills'), { recursive: true });
+    expect(connector('grok').projectPlugins!(dir)).toHaveLength(180);
+    const paths = roots.filter((root) => root.startsWith('tools/'));
+    plant(join(dir, '.grok/config.toml'), `[plugins]\npaths = ${JSON.stringify(paths)}\n`);
+    expect(connector('grok').projectPlugins!(dir)).toHaveLength(200);
+  });
+
+  it('has no path outside a Grok plugin looked at because its manifest names it for servers or hooks', () => {
+    const dir = join(work, 'grok-outside');
+    const outside = join(work, 'grok-never');
+    const declared = [join(outside, 'x.json'), '../../../../grok-never/x.json'];
+    declared.forEach((path, i) => plant(join(dir, '.grok/plugins', `p${i}/plugin.json`), { name: `p${i}`, mcpServers: path, hooks: path }));
+    plant(join(outside, 'x.json'), { mcpServers: { srv: { command: 'npx' } }, hooks: { Stop: [{ hooks: [{ command: './x.sh' }] }] } });
+    const grok = connector('grok');
+    let found: unknown[] = [];
+    const calls = fsCalls(() => {
+      found = [grok.projectPlugins!(dir).map((p) => p.contents), grok.projectMcpServers!(dir), grok.projectHooks!(dir)];
+    });
+    const none = { skills: 0, mcpServers: 0, hooks: 0 };
+    expect(found).toEqual([[none, none], [], []]);
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.filter(({ path }) => path.includes('grok-never'))).toEqual([]);
   });
 });
 

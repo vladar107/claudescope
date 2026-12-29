@@ -13,7 +13,7 @@ export function contains(outer: string, inner: string): boolean {
 }
 
 // Good for one scan: committed links can form loops, so no directory is entered twice, nor one above the scan.
-function descendInside(projectDir: string, scanDir: string): (dir: string) => boolean {
+export function descendInside(projectDir: string, scanDir: string): (dir: string) => boolean {
   const root = resolveReal(projectDir);
   const start = resolveReal(scanDir);
   // The scanned directory can itself be a link to the project root: read it, but do not walk the repository.
@@ -24,6 +24,15 @@ function descendInside(projectDir: string, scanDir: string): (dir: string) => bo
     if (entered.has(real) || !contains(root, real) || contains(real, start)) return false;
     entered.add(real);
     return true;
+  };
+}
+
+// Many small plugins of a repository can link to one large folder: it is read for the first of them.
+export function firstToRead(): (dir: string) => boolean {
+  const read = new Set<string>();
+  return (dir) => {
+    const real = resolveReal(dir);
+    return !read.has(real) && !!read.add(real);
   };
 }
 

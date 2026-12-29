@@ -71,8 +71,10 @@ export const PROJECT_LOCATIONS: Record<string, ProjectLocations> = {
       '.claude/settings.json',
       '.grok/plugins/kept/hooks/hooks.json',
       '.claude/plugins/also-kept/hooks/hooks.json',
+      'tools/grok-registered/hooks/hooks.json',
     ],
-    pluginSources: ['.grok/config.toml', '.grok/plugins/kept', '.claude/plugins/also-kept'],
+    // `tools/grok-registered` is a plugin that the repository's `[plugins].paths` names.
+    pluginSources: ['.grok/config.toml', '.grok/plugins/kept', '.claude/plugins/also-kept', 'tools/grok-registered'],
   },
   junie: {
     skillDirs: ['.junie/skills', '.agents/skills'],

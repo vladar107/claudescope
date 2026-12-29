@@ -2,11 +2,11 @@ import { existsSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { antigravityCliDir, antigravityDesktopDir, antigravityHome, sharedSkillsDirBeside } from '../../settings.js';
 import { isLoadRecorded } from '../skill-names.js';
-import { projectSkillsIn } from '../project-extensions.js';
+import { firstToRead, projectSkillsIn } from '../project-extensions.js';
 import type { SkillEntry } from '../types.js';
 import { readSkillDirs, readSkillFile, SKILL_FILE } from '../skill-md.js';
 import { registeredDirs, repoRegisteredDirs } from './manifests.js';
-import { antigravityEnabledPlugins, antigravityEnabledRepoPlugins, antigravityPluginSkills, firstToRead } from './plugins.js';
+import { antigravityEnabledPlugins, antigravityEnabledRepoPlugins, antigravityPluginSkills } from './plugins.js';
 
 export function antigravityCliSkillDirs(): string[] {
   return [join(antigravityCliDir(), 'skills'), join(antigravityHome(), 'skills')];

@@ -2,7 +2,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import type { SkillEntry } from '../src/connectors/types.js';
+import type { AgentConnector, SkillEntry } from '../src/connectors/types.js';
 import type { SkillDirSpec } from '../src/connectors/skill-md.js';
 import type {
   ConnectorSkillEntries,
@@ -21,6 +21,7 @@ let claudeCodeSkills: () => SkillEntry[];
 let junieSkills: () => SkillEntry[];
 let codexSkills: () => SkillEntry[];
 let antigravitySkills: () => SkillEntry[];
+let grok: AgentConnector;
 let readSkillsDir: (spec: SkillDirSpec) => SkillEntry[];
 let parseSkillFrontmatter: (raw: string) => { name?: string; description?: string };
 let skillNameAliases: (collected: ConnectorSkillEntries[]) => SkillNameAliases;
@@ -39,6 +40,7 @@ beforeAll(async () => {
   ({ junieSkills } = await import('../src/connectors/junie/skills.js'));
   ({ codexSkills } = await import('../src/connectors/codex/skills.js'));
   ({ antigravitySkills } = await import('../src/connectors/antigravity/skills.js'));
+  ({ grokConnector: grok } = await import('../src/connectors/grok/grok.js'));
 });
 
 afterAll(() => {
@@ -456,6 +458,115 @@ describe('buildSkillsResponse — a registered skill whose load leaves no trace'
     } finally {
       rmSync(desktop, { recursive: true, force: true });
     }
+  });
+});
+
+describe('buildSkillsResponse — skills of Grok plugins', () => {
+  const USED = { calls: 2, sessions: 1 };
+  const home = dirname(process.env.GROK_SESSIONS_DIR!);
+  const repo = caseDir('grok-repo');
+  let planted: string[] = [];
+
+  const plant = (path: string, content: string): void => {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+    // An empty folder left behind would still hold its name.
+    planted.push(path.endsWith('SKILL.md') ? dirname(path) : path);
+  };
+  const inPlugin = (root: string, plugin: string, ...skills: string[]): void => {
+    for (const name of skills) plant(join(root, 'plugins', plugin, 'skills', name, 'SKILL.md'), '---\nname: frontmatter\n---\n');
+  };
+  const enable = (...plugins: string[]): void => plant(join(home, 'config.toml'), `[plugins]\nenabled = ${JSON.stringify(plugins)}\n`);
+
+  afterEach(() => {
+    for (const path of [home, join(repo, '.grok'), ...planted]) rmSync(path, { recursive: true, force: true });
+    planted = [];
+  });
+
+  type Row = [name: string, usage: unknown, unknown: true | undefined];
+  function respond(recorded: string[]): { atHome: Row[]; inRepo: Row[] } {
+    const used = Object.fromEntries(recorded.map((name) => [name, USED]));
+    const project = { id: 'repo', cwd: repo, displayName: 'repo' };
+    const res = buildSkillsResponse(
+      [info('grok')],
+      [{ connectorId: 'grok', entries: grok.skills!() }],
+      usageIndex({ grok: used }),
+      {
+        collected: [{ connectorId: 'grok', project, entries: grok.projectSkills!(repo) }],
+        usage: new Map([['grok', new Map([[repo, new Map(Object.entries(used))]])]]),
+        detected: new Set(['grok']),
+      },
+    );
+    const rows = (skills: { name: string; usage?: unknown; usageUnknown?: true }[] = []): Row[] =>
+      skills.map((s) => [s.name, s.usage, s.usageUnknown]);
+    return { atHome: rows(res.agents[0]!.skills), inRepo: rows(res.agents[0]!.projects[0]?.skills) };
+  }
+
+  const PLACES = [
+    { place: 'of the home directory', root: () => home, rows: 'atHome' },
+    { place: 'of a repository', root: () => join(repo, '.grok'), rows: 'inRepo' },
+  ] as const;
+
+  describe.each(PLACES)('$place', ({ root, rows }) => {
+    const usage = (recorded: string[]) => respond(recorded)[rows].filter(([name]) => name.includes(':')).map(([name, used]) => [name, used]);
+
+    it('count a load by plugin and folder, or by the folder alone', () => {
+      inPlugin(root(), 'a', 'one', 'two');
+      inPlugin(root(), 'b', 'three');
+      enable('a', 'b');
+      expect(usage(['one', 'a:two', 'frontmatter'])).toEqual([['a:one', USED], ['a:two', USED], ['b:three', undefined]]);
+    });
+
+    it.each([
+      ['a bundled skill', () => join(home, 'bundled', 'skills', 'same', 'SKILL.md')],
+      ...['.grok', '.agents', '.claude', '.cursor'].flatMap((agent): [string, () => string][] => [
+        [`a user skill in ~/${agent}`, () => join(dirname(home), agent, 'skills', 'same', 'SKILL.md')],
+        [`a user command in ~/${agent}`, () => join(dirname(home), agent, 'commands', 'same.md')],
+      ]),
+    ])('count no load by the folder alone when it is also the name of %s', (_case, path) => {
+      inPlugin(root(), 'a', 'same', 'other');
+      enable('a');
+      expect(usage(['same', 'other'])).toEqual([['a:other', USED], ['a:same', USED]]);
+      plant(path(), 'Text.');
+      expect(usage(['same', 'other'])).toEqual([['a:other', USED], ['a:same', undefined]]);
+      expect(usage(['a:same'])).toEqual([['a:other', undefined], ['a:same', USED]]);
+    });
+
+    it('count no load by a folder that a skill of another plugin has too, unless that plugin is off', () => {
+      inPlugin(root(), 'a', 'twin');
+      inPlugin(root(), 'b', 'twin');
+      enable('a');
+      expect(usage(['twin'])).toEqual([['a:twin', USED]]);
+      enable('a', 'b');
+      expect(usage(['twin'])).toEqual([['a:twin', undefined], ['b:twin', undefined]]);
+      expect(usage(['b:twin'])).toEqual([['a:twin', undefined], ['b:twin', USED]]);
+    });
+
+    it('have unknown usage when reading their file leaves neither name, and are not counted as never used', () => {
+      const plugin = (...rel: string[]) => join(root(), 'plugins', ...rel);
+      inPlugin(root(), 'a', 'kept');
+      plant(plugin('a', 'plugin.json'), JSON.stringify({ name: 'a', skills: ['skills', 'more'] }));
+      plant(plugin('a', 'more', 'aside', 'SKILL.md'), 'Text.');
+      plant(plugin('a', 'commands', 'run.md'), 'Text.');
+      plant(plugin('folder', 'plugin.json'), JSON.stringify({ name: 'renamed' }));
+      inPlugin(root(), 'folder', 'moved');
+      enable('a', 'renamed');
+      expect(respond(['aside', 'run', 'moved', 'folder:moved'])[rows]).toEqual([
+        ['a:aside', undefined, true],
+        ['a:kept', undefined, undefined],
+        ['a:run', undefined, true],
+        ['renamed:moved', undefined, true],
+      ]);
+    });
+  });
+
+  it('give a repository plugin no load of a folder name that an enabled home plugin has too', () => {
+    inPlugin(home, 'a', 'twin');
+    inPlugin(join(repo, '.grok'), 'r', 'twin');
+    enable('r');
+    expect(respond(['twin']).inRepo).toEqual([['r:twin', USED, undefined]]);
+    enable('a', 'r');
+    expect(respond(['twin']).inRepo).toEqual([['r:twin', undefined, undefined]]);
   });
 });
 

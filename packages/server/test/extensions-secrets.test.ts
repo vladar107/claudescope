@@ -61,6 +61,12 @@ function bundle(ctx: Ctx, dir: string, tag: string): void {
   );
 }
 
+function definition(ctx: Ctx, path: string, name: string): void {
+  ctx.file(path, `---\nname: ${name}\ndescription: d\napiKey: ${ctx.secret(`${name}fm`)}\n---\n${ctx.secret(`${name}body`)}\n`, {
+    bundle: true,
+  });
+}
+
 function jsonServers(ctx: Ctx, tag: string): Record<string, unknown> {
   return {
     stdio: {
@@ -169,7 +175,8 @@ const PROJECT_MCP_CONTENT: Record<string, (ctx: Ctx, tag: string) => string | ob
   '.agents/mcp_config.json': (ctx, tag) => ({ mcpServers: antigravityServers(ctx, tag) }),
   '.codex/config.toml': (ctx, tag) => `${tomlServers(ctx, tag)}${tomlHooksAndPlugins(ctx, tag)}`,
   '.grok/config.toml': (ctx, tag) =>
-    `${tomlServers(ctx, tag)}\n[plugins]\nenabled = ["gone", "https://u:${ctx.secret(`${tag}pluginname`)}@git.test/p"]\ndisabled = ["pl"]\n`,
+    `${tomlServers(ctx, tag)}\n[plugins]\nenabled = ["gone", "kept", "https://u:${ctx.secret(`${tag}pluginname`)}@git.test/p"]\ndisabled = ["pl"]
+paths = ["tools/grok-registered", "gone/${ctx.secret(`${tag}pluginpath`)}", "/outside/${ctx.secret(`${tag}pluginoutside`)}"]\n`,
   'opencode.json': opencodeConfig,
   'opencode.jsonc': (ctx, tag) => `// team config\n${JSON.stringify(opencodeConfig(ctx, tag))}`,
   '.opencode/opencode.json': (ctx, tag) => ({
@@ -405,6 +412,52 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
         [ctx.secret('gkcukey')]: { token: ctx.secret('gkcuother') },
       });
       bundle(ctx, join(home, 'plugins', 'pl'), 'gk');
+      const manifest = { name: 'inline', version: '1.0.0', userConfig: { apiKey: ctx.secret('gkinmanifest') } };
+      ctx.file(
+        join(home, 'plugins', 'inline', '.grok-plugin', 'plugin.json'),
+        { ...manifest, mcpServers: jsonServers(ctx, 'gkin'), hooks: claudeHooks(ctx, 'gkin') },
+        { bundle: true },
+      );
+      for (const [file, list] of [['managed_config', 'enabled'], ['requirements', 'disabled']] as const) {
+        const name = `https://u:${ctx.secret(`gk${file}name`)}@git.test/p`;
+        ctx.file(join(home, `${file}.toml`), `token = "${ctx.secret(`gk${file}`)}"\n[plugins]\n${list} = [${JSON.stringify(name)}]\n`);
+      }
+
+      const claude = join(ctx.root, '.claude');
+      const market = join(ctx.root, 'grok-market');
+      const installPath = join(claude, 'plugins', 'cache', 'mk', 'install-pl', '1.0.0');
+      const secretKey = (label: string) => `https://u:${ctx.secret(label)}@git.test/p@mk`;
+      ctx.file(join(claude, 'settings.json'), {
+        enabledPlugins: { 'market-pl@mk': true, [secretKey('gkclswitch')]: true },
+        env: { API_KEY: ctx.secret('gkclenv') },
+        apiKeyHelper: `echo ${ctx.secret('gkclhelper')}`,
+        hooks: claudeHooks(ctx, 'gkclsettings'),
+      });
+      ctx.file(join(claude, 'plugins', 'known_marketplaces.json'), {
+        mk: {
+          source: { source: 'github', repo: `https://u:${ctx.secret('gkclrepo')}@github.test/o/r`, token: ctx.secret('gkclsource') },
+          installLocation: market,
+          auth: ctx.secret('gkclauth'),
+        },
+      });
+      ctx.file(join(claude, 'plugins', 'installed_plugins.json'), {
+        version: 2,
+        plugins: {
+          'install-pl@mk': [{ scope: 'user', installPath, version: '1.0.0', token: ctx.secret('gkclinstall') }],
+          [secretKey('gkclinstallkey')]: [{ scope: 'user', installPath, version: '1.0.0' }],
+        },
+      });
+      const marketPlugin = join(market, 'plugins', 'market-pl');
+      bundle(ctx, marketPlugin, 'gkclmarket');
+      bundle(ctx, installPath, 'gkclinstalled');
+      ctx.file(
+        join(marketPlugin, '.claude-plugin', 'plugin.json'),
+        { name: 'market-pl', repository: `https://u:${ctx.secret('gkclmanifest')}@git.test/p` },
+        { bundle: true },
+      );
+      definition(ctx, join(marketPlugin, 'skills', 'market-skill', 'SKILL.md'), 'market-skill');
+      definition(ctx, join(marketPlugin, 'commands', 'market-command.md'), 'market-command');
+      definition(ctx, join(marketPlugin, 'agents', 'market-agent.md'), 'market-agent');
     },
   },
   opencode: {
@@ -477,15 +530,9 @@ command = "TOKEN=${ctx.secret('cxhookprefix')} ./stop.sh --password ${ctx.secret
       });
       const registered = join(ctx.root, 'registered');
       antigravityPlugin(ctx, join(registered, 'regplugin'), 'agreg');
-      const definition = (path: string, name: string): string =>
-        ctx.file(
-          path,
-          `---\nname: ${name}\ndescription: d\napiKey: ${ctx.secret(`${name}fm`)}\n---\n${ctx.secret(`${name}body`)}\n`,
-          { bundle: true },
-        );
-      definition(join(registered, 'regplugin', 'skills', 'regpluginskill', 'SKILL.md'), 'regpluginskill');
-      definition(join(registered, 'regplugin', 'agents', 'regpluginagent.md'), 'regpluginagent');
-      definition(join(registered, 'regskill', 'SKILL.md'), 'regskill');
+      definition(ctx, join(registered, 'regplugin', 'skills', 'regpluginskill', 'SKILL.md'), 'regpluginskill');
+      definition(ctx, join(registered, 'regplugin', 'agents', 'regpluginagent.md'), 'regpluginagent');
+      definition(ctx, join(registered, 'regskill', 'SKILL.md'), 'regskill');
       for (const [file, item] of [['plugins.json', 'regplugin'], ['skills.json', 'regskill']] as const) {
         ctx.file(join(ctx.root, 'gemini', 'config', file), {
           entries: [{ path: join(registered, item), token: ctx.secret(`${item}entry`) }],
@@ -589,6 +636,8 @@ function buildFixture(): Ctx {
   });
   bundle(ctx, join(work, 'repo', '.grok/plugins/kept'), 'gkept');
   bundle(ctx, join(work, 'repo', '.claude/plugins/also-kept'), 'gclaude');
+  bundle(ctx, join(work, 'repo', 'tools/grok-registered'), 'gpaths');
+  definition(ctx, join(work, 'repo', '.grok/plugins/kept/skills/kept-skill/SKILL.md'), 'kept-skill');
   antigravityPlugin(ctx, join(work, 'repo', '.agents/plugins/kept'), 'akept');
   antigravityPlugin(ctx, join(work, 'repo', 'tools/registered'), 'areg');
   ctx.file(join(work, 'repo', '.agents/plugins.json'), {
@@ -649,7 +698,7 @@ describe('extensions never leak secrets', () => {
     expect(grokUser.map((s) => s.name)).toEqual(['claude-remote', 'claude-stdio', 'claude-webhook']);
     const grokCursor = agent(res, 'grok').mcpServers!.filter((s) => s.sourcePath === join(work, '.cursor', 'mcp.json'));
     expect(grokCursor.map((s) => s.name)).toEqual(['cursor-remote', 'cursor-stdio', 'cursor-webhook']);
-    for (const name of ['installed', 'configured', 'also-kept']) {
+    for (const name of ['installed', 'configured', 'inline', 'market-pl', 'install-pl', 'also-kept', 'grok-registered']) {
       const grok = agent(res, 'grok');
       expect(grok.plugins!.some((p) => p.name === name), `grok plugin ${name}`).toBe(true);
       expect(grok.mcpServers!.some((s) => s.plugin?.name === name), `grok ${name} server`).toBe(true);
@@ -689,10 +738,16 @@ describe('home subagents and skills never leak secrets', () => {
     const defined = subagents.agents.flatMap((a) => a.subagents.map((s) => [a.connectorId, s.name, s.model]));
     expect(defined.sort()).toEqual([
       ['antigravity', 'regpluginagent', undefined],
+      ['grok', 'market-pl:market-agent', undefined],
       ['opencode', 'v2-agent-oc', 'p/m#v'],
     ]);
     const installed = skills.agents.flatMap((a) => a.skills.map((s) => [a.connectorId, s.name]));
-    expect(installed.sort()).toEqual([['antigravity', 'regplugin:regpluginskill'], ['antigravity', 'regskill']]);
+    expect(installed.sort()).toEqual([
+      ['antigravity', 'regplugin:regpluginskill'],
+      ['antigravity', 'regskill'],
+      ['grok', 'market-pl:market-command'],
+      ['grok', 'market-pl:market-skill'],
+    ]);
     const body = JSON.stringify([subagents, skills]);
     expect(secrets.filter((s) => body.includes(s))).toEqual([]);
   });
@@ -720,7 +775,10 @@ describe('repository subagents, hooks and plugins never leak secrets', () => {
     const v2 = subagents.find((s) => s.id === 'opencode')!.rows.filter((e) => e.name.startsWith('v2-agent-'));
     expect(new Set(v2.map((e) => e.path)).size).toBe(ALL_PROJECT_MCP_FILES.filter((rel) => rel.includes('opencode.json')).length);
 
-    const body = JSON.stringify([res, subagents]);
+    const grokSkills = connectors.find((c) => c.id === 'grok')!.projectSkills!(repo);
+    expect(grokSkills.map((s) => s.name)).toEqual(['kept:kept-skill']);
+
+    const body = JSON.stringify([res, subagents, grokSkills]);
     expect(secrets.length).toBeGreaterThan(300);
     expect(secrets.filter((s) => body.includes(s))).toEqual([]);
   });

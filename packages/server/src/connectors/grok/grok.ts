@@ -15,7 +15,7 @@ import {
   toCanonicalRows,
   type GrokSubagentMeta,
 } from './normalize.js';
-import { grokSkills } from './skills.js';
+import { grokProjectSkills, grokSkills } from './skills.js';
 import {
   grokHookEntries,
   grokMcpServers,
@@ -26,7 +26,6 @@ import {
 } from './extensions.js';
 import { grokProjectSubagents, grokSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
-import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('grok');
 
@@ -173,7 +172,7 @@ export const grokConnector: AgentConnector = {
   roots: () => [{ name: 'sessions', path: grokSessionsDir() }],
   discover,
   skills: grokSkills,
-  projectSkills: (dir) => projectSkillsIn(dir, ['.grok/skills', '.agents/skills', '.claude/skills']),
+  projectSkills: grokProjectSkills,
   subagents: grokSubagents,
   projectSubagents: grokProjectSubagents,
   mcpServers: grokMcpServers,

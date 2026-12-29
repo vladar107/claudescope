@@ -1,16 +1,15 @@
 import { readdirSync } from 'node:fs';
-import { basename, join } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
 import { antigravityHome } from '../../settings.js';
 import { isReadableRepoConfig, readJsonFile, subdirsOf } from '../extensions/config-files.js';
 import { agentPluginHooks, antigravityHooks } from '../extensions/hooks.js';
 import { readMcpJsonFile } from '../extensions/mcp.js';
-import type { PluginBundle } from '../extensions/plugin-bundle.js';
 import { rec, str } from '../json.js';
 import { distinctPaths, manifestPaths } from '../plugin-skills.js';
 import { contains, readRepoConfig } from '../project-extensions.js';
 import { readSkillDirs, readSkillFile, resolveReal, SKILL_FILE } from '../skill-md.js';
-import type { SkillEntry } from '../types.js';
+import type { HookEntry, McpServerEntry, PluginEntry, SkillEntry } from '../types.js';
 import { registeredDirs, repoRegisteredDirs, repositoryRoot, type RegisteredDirs } from './manifests.js';
 
 const MANIFESTS = ['.antigravity-plugin/plugin.json', '.gemini-plugin/plugin.json', 'plugin.json'];
@@ -88,32 +87,42 @@ export function antigravityEnabledRepoPlugins(projectDir: string): AntigravityPl
   return antigravityRepoPlugins(projectDir).filter((p) => p.enabled);
 }
 
-// Many small plugins of a repository can link to one large folder: it is read for the first of them.
-export function firstToRead(): (dir: string) => boolean {
-  const read = new Set<string>();
-  return (dir) => {
-    const real = resolveReal(dir);
-    return !read.has(real) && !!read.add(real);
-  };
-}
-
-export function antigravityPluginSkills(
-  { root, plugin, manifest, repository }: AntigravityPlugin,
-  accepts: (dir: string) => boolean = () => true,
-): SkillEntry[] {
-  const base = { origin: 'plugin' as const, plugin, namePrefix: `${plugin.name}:` };
+function skillDirsOf({ root, manifest, repository }: AntigravityPlugin): string[] {
   const declared = manifestPaths(root, manifest.skills).filter(
     (dir) => repository === undefined || contains(repository, resolveReal(dir)),
   );
-  const dirs = distinctPaths([join(root, 'skills'), ...declared]).filter(accepts);
-  const entries = dirs.flatMap((dir) => {
-    const single = readSkillFile(join(dir, SKILL_FILE), basename(dir), base);
-    return single ? [single] : readSkillDirs([{ ...base, dir }]);
-  });
+  return distinctPaths([join(root, 'skills'), ...declared]);
+}
+
+function skillsIn(dir: string, plugin: SkillPlugin): SkillEntry[] {
+  const base = { origin: 'plugin' as const, plugin, namePrefix: `${plugin.name}:` };
+  const single = readSkillFile(join(dir, SKILL_FILE), basename(dir), base);
+  return single ? [single] : readSkillDirs([{ ...base, dir }]);
+}
+
+export function antigravityPluginSkills(
+  installed: AntigravityPlugin,
+  accepts: (dir: string) => boolean = () => true,
+): SkillEntry[] {
+  const entries = skillDirsOf(installed)
+    .filter(accepts)
+    .flatMap((dir) => skillsIn(dir, installed.plugin));
   return [...new Map(entries.map((e) => [e.path, e])).values()];
 }
 
-export function antigravityBundle(installed: AntigravityPlugin): PluginBundle {
+// Good for one scan: a folder that many plugins link to is read once.
+function skillCounter(): (installed: AntigravityPlugin) => number {
+  const found = new Map<string, string[]>();
+  const pathsIn = (dir: string, plugin: SkillPlugin): string[] => {
+    const real = resolveReal(dir);
+    const known = found.get(real) ?? skillsIn(dir, plugin).map((s) => relative(dir, s.path));
+    found.set(real, known);
+    return known.map((path) => join(dir, path));
+  };
+  return (installed) => new Set(skillDirsOf(installed).flatMap((dir) => pathsIn(dir, installed.plugin))).size;
+}
+
+export function antigravityPluginConfig(installed: AntigravityPlugin): { mcpServers: McpServerEntry[]; hooks: HookEntry[] } {
   const { root, plugin, manifest, enabled } = installed;
   const off = enabled ? {} : { enabled: false };
   const portable = str(manifest.$schema).startsWith(AGENT_PLUGINS_SCHEMA);
@@ -125,22 +134,26 @@ export function antigravityBundle(installed: AntigravityPlugin): PluginBundle {
   const parseHooks = portable ? agentPluginHooks : antigravityHooks;
   const hooks = parseHooks(readRepoConfig(hooksPath), { ...src, sourcePath: hooksPath });
 
-  const description = str(manifest.description);
   return {
-    plugin: {
+    mcpServers: mcpServers.map((s) => ({ ...s, ...off })),
+    hooks: hooks.map((h) => ({ ...h, ...off })),
+  };
+}
+
+export function antigravityPluginRows(plugins: AntigravityPlugin[]): PluginEntry[] {
+  const countSkills = skillCounter();
+  return plugins.map((installed) => {
+    const { root, plugin, manifest, enabled } = installed;
+    const { mcpServers, hooks } = antigravityPluginConfig(installed);
+    const description = str(manifest.description);
+    return {
       name: plugin.name,
       ...(plugin.version ? { version: plugin.version } : {}),
       ...(description ? { description } : {}),
       kind: 'bundle',
-      ...off,
-      contents: {
-        skills: antigravityPluginSkills(installed).length,
-        mcpServers: mcpServers.length,
-        hooks: hooks.length,
-      },
+      ...(enabled ? {} : { enabled: false }),
+      contents: { skills: countSkills(installed), mcpServers: mcpServers.length, hooks: hooks.length },
       sourcePath: root,
-    },
-    mcpServers: mcpServers.map((s) => ({ ...s, ...off })),
-    hooks: hooks.map((h) => ({ ...h, ...off })),
-  };
+    };
+  });
 }

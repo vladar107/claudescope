@@ -4,14 +4,14 @@ import type { HookEntry, McpServerEntry, PluginEntry } from '../types.js';
 import { readJsonFile } from '../extensions/config-files.js';
 import { antigravityHooks } from '../extensions/hooks.js';
 import { readMcpJsonFile } from '../extensions/mcp.js';
-import type { PluginBundle } from '../extensions/plugin-bundle.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import { projectMcpJson, readRepoConfig } from '../project-extensions.js';
-import { antigravityBundle, antigravityInstalledPlugins, antigravityRepoPlugins } from './plugins.js';
-
-function bundles(): PluginBundle[] {
-  return antigravityInstalledPlugins().map(antigravityBundle);
-}
+import {
+  antigravityInstalledPlugins,
+  antigravityPluginConfig,
+  antigravityPluginRows,
+  antigravityRepoPlugins,
+} from './plugins.js';
 
 export function antigravityMcpConfigPath(): string {
   return join(antigravityHome(), 'config', 'mcp_config.json');
@@ -24,7 +24,7 @@ export function antigravityHooksPath(): string {
 export function antigravityMcpServers(): McpServerEntry[] {
   return [
     ...readMcpJsonFile(antigravityMcpConfigPath(), { scope: 'user' }),
-    ...bundles().flatMap((b) => b.mcpServers),
+    ...antigravityInstalledPlugins().flatMap((p) => antigravityPluginConfig(p).mcpServers),
   ];
 }
 
@@ -32,23 +32,18 @@ export function antigravityHookEntries(): HookEntry[] {
   const path = antigravityHooksPath();
   return [
     ...antigravityHooks(readJsonFile(path), { scope: 'user', sourcePath: path }),
-    ...bundles().flatMap((b) => b.hooks),
+    ...antigravityInstalledPlugins().flatMap((p) => antigravityPluginConfig(p).hooks),
   ];
 }
 
 export function antigravityPlugins(): PluginEntry[] {
-  return bundles().map((b) => b.plugin);
-}
-
-// These plugins are kept in the repository itself, so no home row lists what they bring.
-function repoBundles(projectDir: string): PluginBundle[] {
-  return antigravityRepoPlugins(projectDir).map(antigravityBundle);
+  return antigravityPluginRows(antigravityInstalledPlugins());
 }
 
 export function antigravityProjectMcpServers(projectDir: string): McpServerEntry[] {
   return [
     ...projectMcpJson(projectDir, ['.agents/mcp_config.json']),
-    ...repoBundles(projectDir).flatMap((b) => b.mcpServers),
+    ...antigravityRepoPlugins(projectDir).flatMap((p) => antigravityPluginConfig(p).mcpServers),
   ];
 }
 
@@ -56,12 +51,12 @@ export function antigravityProjectHooks(projectDir: string): HookEntry[] {
   const path = join(projectDir, '.agents', 'hooks.json');
   return [
     ...antigravityHooks(readRepoConfig(path), { scope: 'project', sourcePath: path }),
-    ...repoBundles(projectDir).flatMap((b) => b.hooks),
+    ...antigravityRepoPlugins(projectDir).flatMap((p) => antigravityPluginConfig(p).hooks),
   ];
 }
 
 export function antigravityProjectPlugins(projectDir: string): PluginEntry[] {
-  return repoBundles(projectDir).map((b) => b.plugin);
+  return antigravityPluginRows(antigravityRepoPlugins(projectDir));
 }
 
 // agy registers a plugin's server as `<plugin directory>_<server>`.

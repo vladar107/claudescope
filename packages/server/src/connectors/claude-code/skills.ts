@@ -32,10 +32,10 @@ export function readInstalledPlugins(): Record<string, PluginInstall[]> {
 const OWNER_REPO = /^[A-Za-z0-9](?:[A-Za-z0-9-]{0,38})\/(?!\.{1,2}$)[A-Za-z0-9._-]{1,100}$/;
 
 // Marketplace name to its GitHub `owner/repo`. Only that field is read.
-function marketplaceRepos(): Map<string, string> {
+export function marketplaceRepos(pluginsDir = claudePluginsDir()): Map<string, string> {
   const repos = new Map<string, string>();
   try {
-    const known = JSON.parse(readFileSync(join(claudePluginsDir(), 'known_marketplaces.json'), 'utf8')) as Record<
+    const known = JSON.parse(readFileSync(join(pluginsDir, 'known_marketplaces.json'), 'utf8')) as Record<
       string,
       { source?: { source?: unknown; repo?: unknown } } | null
     > | null;
