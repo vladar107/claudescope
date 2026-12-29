@@ -115,6 +115,25 @@ The settings and sync APIs report secrets only as set or unset.
   passphrase, and object names are random. The provider still sees the number
   of machines and their ids, roughly how many sessions each uploaded, object
   sizes, and when sessions grow.
+- **Security checks are opt-in and off by default**
+  (`packages/server/src/data/extensions/security/`). Once you turn them on in
+  Settings or with `CLAUDESCOPE_SECURITY_CHECKS=1`, the server looks up your
+  installed MCP servers and skills, and repeats a lookup after 24 hours. It sends:
+  - to `https://api.osv.dev`, the registry (npm or PyPI), the name and the pinned
+    version, if any, of the package that launches each MCP server. Arguments,
+    URLs and env values are not sent. A server whose launch line or env names a
+    custom registry is skipped. A private package whose registry is set anywhere
+    else, such as in `.npmrc`, still has its name sent;
+  - to `https://api.github.com`, the `owner/repo` that a skill was installed from,
+    to ask whether the repository is public. The name comes from the `skills` CLI
+    lock files or the plugin's marketplace, and the request carries no GitHub
+    credentials;
+  - to `https://skills.sh`, the skill's name and its `owner/repo`, only after
+    GitHub has answered that the repository is public.
+
+  A **private repository's name goes to GitHub but never to skills.sh**. The
+  answers are stored in `~/.claudescope/security-checks.json` and
+  `~/.claudescope/skill-audits.json`.
 - **No telemetry, analytics, or data exfiltration.** Your transcript content
   never leaves your machine unless you set up sync, and then only to your own
   bucket.
