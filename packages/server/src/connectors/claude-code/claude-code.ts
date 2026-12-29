@@ -1,3 +1,4 @@
+import { spawn } from 'node:child_process';
 import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { RawEvent } from '@claudescope/shared';
@@ -363,10 +364,20 @@ export function cutImageData(line: Buffer): Buffer {
   return Buffer.concat(parts);
 }
 
+// PROTOTYPE (CLA-70, PROTO_HELPER=<executable>): a native helper cuts the image data and this
+// process reads what is left from its output.
+const HELPER = process.env.PROTO_HELPER;
+
+async function* helperOutput(path: string, signal?: AbortSignal): AsyncGenerator<Buffer> {
+  const child = spawn(HELPER as string, [path], { stdio: ['ignore', 'pipe', 'inherit'], signal });
+  for await (const chunk of child.stdout as AsyncIterable<Buffer>) yield chunk;
+}
+
 // Read in chunks: a transcript can exceed Node's longest string, and other requests run between chunks.
 async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSignal): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
-  const cut = BYTECUT && budget.chars === 0;
+  const viaHelper = HELPER !== undefined && budget.chars === 0;
+  const cut = BYTECUT && budget.chars === 0 && !viaHelper;
   const push = (parts: Buffer[]): void => {
     try {
       const bytes = parts.length === 1 ? (parts[0] as Buffer) : Buffer.concat(parts);
@@ -381,7 +392,8 @@ async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSigna
   try {
     // A screenshot line is several megabytes: larger chunks mean fewer lines to join from parts.
     const highWaterMark = cut ? Number(process.env.PROTO_BYTECUT_CHUNK ?? 1 << 23) : 1 << 20;
-    for await (const chunk of createReadStream(path, { highWaterMark }) as AsyncIterable<Buffer>) {
+    const chunks = viaHelper ? helperOutput(path, signal) : (createReadStream(path, { highWaterMark }) as AsyncIterable<Buffer>);
+    for await (const chunk of chunks) {
       signal?.throwIfAborted();
       let start = 0;
       for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
