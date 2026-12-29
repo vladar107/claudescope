@@ -94,7 +94,11 @@ export async function refreshFileEdits(
   for (const s of affected) if (!editRows.get(s)?.own) known.set(s, signatureOf(s));
   for (const sessionId of toExtract) {
     try {
-      const { mainEvents, subagents } = await loadSessionData(sessionId, { resolveImages: false, imageChars: 0 });
+      const { mainEvents, subagents } = await loadSessionData(
+        sessionId,
+        { resolveImages: false, imageChars: 0 },
+        { indexed: true },
+      );
       if (mainEvents.length === 0 && subagents.length === 0) continue;
       const thread = assembleThread(mainEvents, { deriveContextSizes: false });
       const runs = buildSubagentRuns(thread, subagents);

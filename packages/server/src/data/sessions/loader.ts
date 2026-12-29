@@ -34,10 +34,17 @@ export interface LoadSessionOptions {
   signal?: AbortSignal;
 }
 
-export async function sessionFiles(sessionId: string): Promise<{ connector: AgentConnector; paths: string[] }> {
+export async function sessionFiles(
+  sessionId: string,
+  only: { indexed: boolean } = { indexed: false },
+): Promise<{ connector: AgentConnector; paths: string[] }> {
+  const id = sqlString(sessionId);
+  // After a load that failed halfway, a file can name the session but hold another one. Only the indexer asks
+  // for this: a file that is being loaded has no rows for a moment, and the session page must still show it.
+  const indexed = only.indexed ? `AND path IN (SELECT file_path FROM events WHERE session_id = ${id})` : '';
   const rows = await queryRows(
     await getConnection(),
-    `SELECT path, connector_id FROM files WHERE session_id = ${sqlString(sessionId)} ORDER BY path`,
+    `SELECT path, connector_id FROM files WHERE session_id = ${id} ${indexed} ORDER BY path`,
   );
   const connectorId = rows[0]?.connector_id != null ? String(rows[0].connector_id) : null;
   return { connector: connectorById(connectorId), paths: rows.map((r) => String(r.path)) };
@@ -46,8 +53,9 @@ export async function sessionFiles(sessionId: string): Promise<{ connector: Agen
 export async function loadSessionData(
   sessionId: string,
   opts?: LoadSessionOptions,
+  only?: { indexed: boolean },
 ): Promise<SessionData> {
-  const { connector, paths } = await sessionFiles(sessionId);
+  const { connector, paths } = await sessionFiles(sessionId, only);
   if (paths.length === 0) return { mainEvents: [], subagents: [] };
   return connector.loadSession(sessionId, paths, opts);
 }

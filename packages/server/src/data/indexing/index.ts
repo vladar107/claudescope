@@ -8,7 +8,15 @@ import type { AgentConnector, SourceRoot } from '../../connectors/types.js';
 import { localMachine } from '../../machine.js';
 import { electCanonicalEdits, refreshFileEdits } from './file-edits.js';
 import { buildCostExpr, syncPricingTable } from './cost-sql.js';
-import { deleteFileRows, loadAddedLines, loadFile, releaseShadowedCopies, type LoadedFile } from './load-file.js';
+import {
+  deleteFileRows,
+  loadAddedLines,
+  loadFile,
+  releaseShadowedCopies,
+  sessionsOfFile,
+  sessionsWithLostRows,
+  type LoadedFile,
+} from './load-file.js';
 import { markFilesCurrent, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
@@ -379,17 +387,10 @@ async function doReindex(): Promise<ReindexResponse> {
   let removed = 0;
   for (const [path, meta] of existing) {
     if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) {
-      const gone = await queryRows(
-        conn,
-        `SELECT DISTINCT session_id FROM events WHERE file_path = ${sqlString(path)}`,
-      );
-      for (const r of gone) editSessions.add(String(r.session_id ?? ''));
+      const gone = await sessionsOfFile(conn, path);
+      for (const s of gone) editSessions.add(s);
       await deleteFileRows(conn, path);
-      const released = await releaseShadowedCopies(
-        conn,
-        gone.map((r) => String(r.session_id ?? '')),
-      );
-      for (const p of released) {
+      for (const p of await releaseShadowedCopies(conn, gone)) {
         const prev = existing.get(p);
         if (prev) prev.mtime = -1;
       }
@@ -525,6 +526,7 @@ async function doReindex(): Promise<ReindexResponse> {
           retryAtMs: Date.now() + delay,
         });
         console.warn(`claudescope: skipping unreadable transcript ${file.path}:`, err);
+        for (const s of await sessionsWithLostRows(conn, file.path).catch(() => [])) editSessions.add(s);
       } finally {
         if (progress) progress.processed += 1;
         if (isReload) {
