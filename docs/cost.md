@@ -69,8 +69,9 @@ Shipped fallback rates (USD per 1M tokens):
   affects events indexed *after* the change — re-indexing (`POST /api/reindex`
   or `claudescope restart`) picks up new/changed files at the new rates but
   does not recompute costs already stored for unchanged files. A full re-price
-  of your whole history happens only when the index itself is rebuilt from
-  scratch — an app upgrade that bumps the schema, corruption recovery, or
+  of your whole history happens only when every transcript is read again
+  — an app upgrade that changes the index for all agents (one that changes a
+  single agent re-prices that agent alone), corruption recovery, or
   manually deleting `~/.claudescope/index.duckdb*` (it's a derived cache, safe
   to delete; it rebuilds from your transcripts).
 - `pricing.json` carries a `schemaVersion`. When an upgrade ships a newer default

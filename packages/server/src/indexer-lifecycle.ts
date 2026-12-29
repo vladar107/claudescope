@@ -3,6 +3,7 @@ import type { IndexerStatus, ReindexResponse } from '@claudescope/shared';
 import {
   getLastPass,
   getLastPassAt,
+  hasOutdatedFiles,
   isIndexReady,
   isRebuildInFlight,
   isReindexInFlight,
@@ -12,6 +13,8 @@ import { reindexIntervalMs } from './settings.js';
 
 let timer: NodeJS.Timeout | null = null;
 let paused = false;
+let stopped = false;
+let reloading = false;
 let log: FastifyBaseLogger | Console = console;
 
 function disarmTimer(): void {
@@ -19,6 +22,19 @@ function disarmTimer(): void {
     clearInterval(timer);
     timer = null;
   }
+}
+
+// Runs one pass after another, so new sessions and a pause never wait for the whole reload.
+function reloadOutdated(): void {
+  if (reloading) return;
+  reloading = true;
+  void (async () => {
+    while (!paused && !stopped && hasOutdatedFiles()) await reindex();
+  })()
+    .catch((err) => log.warn({ err }, 'reading transcripts again after an upgrade failed'))
+    .finally(() => {
+      reloading = false;
+    });
 }
 
 export function rearmTimer(): void {
@@ -39,6 +55,7 @@ export function rearmTimer(): void {
             'auto-reindex picked up changes',
           );
         }
+        reloadOutdated();
       })
       .catch((err) => log.warn({ err }, 'auto-reindex failed'));
   }, interval);
@@ -47,18 +64,21 @@ export function rearmTimer(): void {
 
 export function startIndexer(logger: FastifyBaseLogger): void {
   log = logger;
+  stopped = false;
   reindex()
-    .then((res) =>
+    .then((res) => {
       log.info(
         { reindexed: res.reindexed, failed: res.failed, durationMs: res.durationMs },
         'initial index build complete',
-      ),
-    )
+      );
+      reloadOutdated();
+    })
     .catch((err) => log.error({ err }, 'initial index build failed'));
   rearmTimer();
 }
 
 export function stopIndexerTimer(): void {
+  stopped = true;
   disarmTimer();
 }
 
@@ -96,8 +116,9 @@ export async function resumeIndexing(): Promise<IndexerStatus> {
   rearmTimer();
   if (isIndexReady()) {
     await requestPass();
+    reloadOutdated();
   } else {
-    void reindex().catch(() => {});
+    void reindex().then(reloadOutdated).catch(() => {});
   }
   return getIndexerStatus();
 }
@@ -106,8 +127,12 @@ export async function restartIndexing(): Promise<IndexerStatus> {
   paused = false;
   disarmTimer();
   try {
-    if (isIndexReady()) await requestPass();
-    else void reindex().catch(() => {});
+    if (isIndexReady()) {
+      await requestPass();
+      reloadOutdated();
+    } else {
+      void reindex().then(reloadOutdated).catch(() => {});
+    }
   } finally {
     rearmTimer();
   }
@@ -117,5 +142,6 @@ export async function restartIndexing(): Promise<IndexerStatus> {
 export function resetIndexerLifecycle(): void {
   disarmTimer();
   paused = false;
+  stopped = false;
   log = console;
 }

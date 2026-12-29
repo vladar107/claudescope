@@ -116,6 +116,7 @@ const sync: SyncFiles = { companions: () => [], ...NO_SHARED_FILES };
 export const piConnector: AgentConnector = {
   id: 'pi',
   label: 'pi',
+  indexRevision: 1,
   get sourceDir() {
     return piSessionsDir();
   },

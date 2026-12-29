@@ -9,6 +9,7 @@ import { electCanonicalEdits, refreshFileEdits } from './file-edits.js';
 import { buildCostExpr, syncPricingTable } from './cost-sql.js';
 import { rebuildFtsIndex } from './fts-index.js';
 import { deleteFileRows, loadFile, releaseShadowedCopies } from './load-file.js';
+import { markFilesCurrent, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
 import { electCanonicalUsage, rebuildSessions } from './sessions-table.js';
@@ -22,10 +23,16 @@ let dataVersion = 0;
 
 // File timestamps advance before finalize, so an idle pass may still owe a rebuild.
 let derivedDirty = false;
-let pendingEditSessions = new Set<string>();
+const pendingEditSessions = new Set<string>();
 let relinkOwed = false;
 // A pass already rebuilding sessions could clear a request it never saw.
 let relinkRequested = false;
+// Files whose rows another version of the app wrote. Each pass reads a slice of them again, and the
+// lifecycle asks for passes until none is left.
+let outdatedLeft = 0;
+let reloadedCount = 0;
+// Marked as current only after finalize: a crash in between would leave their derived rows old.
+const loadedPaths = new Map<string, string | null>();
 let failNextFinalize = false;
 export function failNextFinalizeForTests(): void {
   failNextFinalize = true;
@@ -52,6 +59,8 @@ export function expireFailedLoadBackoffForTests(): void {
 
 const PARTIAL_REBUILD_MS = Number(process.env.PARTIAL_REBUILD_MS ?? 3000);
 
+const RELOAD_SLICE_MS = Number(process.env.RELOAD_SLICE_MS ?? 10_000);
+
 const FTS_REBUILD_MIN_INTERVAL_MS = (() => {
   const raw = Number(process.env.FTS_REBUILD_MIN_INTERVAL_MS);
   return Number.isFinite(raw) && raw >= 0 ? raw : 60_000;
@@ -65,6 +74,10 @@ export function isIndexReady(): boolean {
 
 export function isReindexInFlight(): boolean {
   return inFlight !== null;
+}
+
+export function hasOutdatedFiles(): boolean {
+  return outdatedLeft > 0;
 }
 
 let rebuilding = false;
@@ -145,6 +158,9 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
       ftsStale = false;
       lastFtsRebuildAt = 0;
       failedLoads.clear();
+      outdatedLeft = 0;
+      reloadedCount = 0;
+      loadedPaths.clear();
       return stampLastPass(await doReindex());
     } finally {
       rebuilding = false;
@@ -156,6 +172,22 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
   } finally {
     if (inFlight === run) inFlight = null;
   }
+}
+
+// Keeps the files of a session together: its file edits stay old until the last one has been read.
+function newestSessionsFirst<T extends { file: MachineFile }>(files: T[], sessionOf: (path: string) => string): T[] {
+  const bySession = new Map<string, T[]>();
+  for (const f of files) {
+    const session = sessionOf(f.file.path);
+    const group = bySession.get(session);
+    if (group) group.push(f);
+    else bySession.set(session, [f]);
+  }
+  const newest = (group: T[]): number => group.reduce((max, f) => Math.max(max, f.file.mtimeMs), -Infinity);
+  return [...bySession.values()]
+    .map((group) => ({ group, mtime: newest(group) }))
+    .sort((a, b) => b.mtime - a.mtime)
+    .flatMap(({ group }) => group);
 }
 
 async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse> {
@@ -225,7 +257,10 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     return connectorId !== null && failedDiscovery.has(discoveryKey(connectorId, owner));
   };
 
+  const outdatedFiles = await outdatedFilesOf(conn);
   const knownMachines = fileMachinesOf(conn);
+  // An index from before the column existed holds this machine's files only.
+  if (!knownMachines) await conn.run(`UPDATE files SET machine_id = ${sqlString(local.id)} WHERE machine_id IS NULL`);
   const existingRows = await queryRows(
     conn,
     knownMachines
@@ -304,33 +339,56 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
   for (const [path, meta] of failedLoads) {
     if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) failedLoads.delete(path);
   }
-  const changed = discovered.filter(({ file }) => {
+  const loadable = discovered.filter(({ file }) => {
     const knownFailure = failedLoads.get(file.path);
-    if (
+    return !(
       knownFailure &&
       knownFailure.mtime === file.mtimeMs &&
       knownFailure.size === file.size &&
       Date.now() < knownFailure.retryAtMs
-    ) {
-      return false;
-    }
+    );
+  });
+  const isUnchanged = ({ file }: { file: MachineFile }): boolean => {
     const prev = existing.get(file.path);
-    return !(
-      prev &&
+    return (
+      prev !== undefined &&
       prev.mtime === file.mtimeMs &&
       prev.size === file.size &&
       prev.machineId === file.machineId
     );
-  });
+  };
+  const changed = loadable.filter((d) => !isUnchanged(d));
+  const outdated = newestSessionsFirst(
+    loadable.filter((d) => outdatedFiles.has(d.file.path) && isUnchanged(d) && !loadedPaths.has(d.file.path)),
+    (path) => outdatedFiles.get(path)!,
+  );
+  // The first pass leaves them, so that the old index serves at once; its sessions may miss new columns.
+  const reloads = ready ? outdated : [];
+  if (reloads.length < outdated.length) relinkOwed = true;
+  outdatedLeft = outdated.length;
 
-  if (changed.length > 0 || removed > 0) derivedDirty = true;
+  const queue = [...changed, ...reloads];
+  if (queue.length > 0 || removed > 0) derivedDirty = true;
 
   let reindexed = 0;
   let failed = 0;
-  if (changed.length > 0) progress = { processed: 0, total: changed.length };
+  if (queue.length > 0) {
+    progress = {
+      processed: reloadedCount,
+      total: reloadedCount + queue.length,
+      ...(reloads.length > 0 ? { reload: true as const } : {}),
+    };
+  }
   let lastPartialRebuild = start;
+  // Extracting the edits of a session reads all its files, so a session waits for its last slice.
+  const unfinished = new Set<string>();
   try {
-    for (const { file, connector } of changed) {
+    for (const [i, { file, connector }] of queue.entries()) {
+      const isReload = i >= changed.length;
+      if (isReload && i > changed.length && Date.now() - start >= RELOAD_SLICE_MS) {
+        for (const rest of queue.slice(i)) unfinished.add(outdatedFiles.get(rest.file.path)!);
+        break;
+      }
       try {
         await ensurePricingTable();
         const before = multiMachine && existing.has(file.path)
@@ -367,10 +425,11 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
           INSERT OR REPLACE INTO files (path, mtime_ms, size_bytes, session_id, project_cwd, connector_id, indexed_at, machine_id)
           VALUES (${sqlString(file.path)}, ${file.mtimeMs}, ${file.size},
                   ${sessionId ? sqlString(sessionId) : 'NULL'},
-                  ${cwd ? sqlString(cwd) : 'NULL'}, ${sqlString(connector.id)}, now(),
+                  ${cwd ? sqlString(cwd) : 'NULL'}, ${sqlString(connector.id)}, NULL,
                   ${sqlString(file.machineId)})
         `);
         machineOfFile.set(file.path, file.machineId);
+        loadedPaths.set(file.path, sessionId);
         reindexed += 1;
         failedLoads.delete(file.path);
 
@@ -397,6 +456,10 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
         console.warn(`claudescope: skipping unreadable transcript ${file.path}:`, err);
       } finally {
         if (progress) progress.processed += 1;
+        if (isReload) {
+          reloadedCount += 1;
+          outdatedLeft -= 1;
+        }
       }
     }
 
@@ -419,7 +482,8 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
     }
 
     await electCanonicalUsage(conn);
-    await refreshFileEdits(conn, pendingEditSessions);
+    const finished = [...pendingEditSessions].filter((s) => !unfinished.has(s));
+    await refreshFileEdits(conn, finished);
     await electCanonicalEdits(conn);
     await rebuildSessions(conn, local.id);
     relinkOwed = false;
@@ -430,13 +494,17 @@ async function doReindex(opts?: { flushFts?: boolean }): Promise<ReindexResponse
       ftsStale = true;
     }
 
-    derivedDirty = false;
-    pendingEditSessions.clear();
+    const current = [...loadedPaths].flatMap(([path, s]) => (s !== null && unfinished.has(s) ? [] : [path]));
+    await markFilesCurrent(conn, current);
+    for (const path of current) loadedPaths.delete(path);
+    for (const s of finished) pendingEditSessions.delete(s);
+    derivedDirty = pendingEditSessions.size > 0;
 
     ready = true;
     dataVersion += 1;
     return { reindexed, failed, durationMs: Date.now() - start };
   } finally {
     progress = null;
+    if (outdatedLeft === 0) reloadedCount = 0;
   }
 }

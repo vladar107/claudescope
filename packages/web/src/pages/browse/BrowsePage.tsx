@@ -130,7 +130,9 @@ export function BrowsePage() {
 
   const indexingLabel = indexing
     ? indexing.processed < indexing.total
-      ? `Indexing ${indexing.processed} of ${indexing.total} transcripts…`
+      ? indexing.reload
+        ? `Updating the index for this version, ${indexing.processed} of ${indexing.total} transcripts…`
+        : `Indexing ${indexing.processed} of ${indexing.total} transcripts…`
       : 'Finishing up the index…'
     : 'Building the transcript index…';
 

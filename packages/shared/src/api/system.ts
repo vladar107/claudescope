@@ -15,6 +15,8 @@ export interface ReindexResponse {
 export interface IndexingProgress {
   processed: number;
   total: number;
+  /** The files are read again after an upgrade; the index already serves their earlier rows. */
+  reload?: true;
 }
 
 export interface HealthResponse {

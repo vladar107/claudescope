@@ -58,6 +58,10 @@ export interface AgentConnector {
 
   label: string;
 
+  // Bump when the rows this connector produces change, so that its files alone are read again.
+  // An index that records no revision for the agent counts as 1.
+  indexRevision: number;
+
   sourceDir: string;
 
   roots(): SourceRoot[];

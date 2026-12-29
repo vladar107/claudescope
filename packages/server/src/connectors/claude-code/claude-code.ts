@@ -461,6 +461,7 @@ const sync: SyncFiles = {
 export const claudeCodeConnector: AgentConnector = {
   id: 'claude-code',
   label: 'Claude Code',
+  indexRevision: 1,
   get sourceDir() {
     return claudeProjectsDir();
   },

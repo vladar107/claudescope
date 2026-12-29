@@ -74,6 +74,8 @@ export async function refreshFileEdits(
 // its original, so the earliest wins.
 export async function electCanonicalEdits(conn: DuckDBConnection): Promise<void> {
   const stableIds = connectorsWithForkStableToolUseIds().map(sqlString).join(', ');
+  // A session whose files moved to another one, as after a connector change, leaves its edits behind.
+  await conn.run(`DELETE FROM file_edits WHERE session_id NOT IN (SELECT session_id FROM events)`);
   await conn.run(`UPDATE file_edits SET edit_canonical = TRUE`);
   await conn.run(`
     UPDATE file_edits SET edit_canonical = FALSE

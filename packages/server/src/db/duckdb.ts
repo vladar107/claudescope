@@ -10,9 +10,10 @@ import {
   ensureStateDir,
 } from '../config.js';
 import { isPreEpochMtime } from '../util/mtime.js';
+import { migrateIndex } from './migrate.js';
 import { SCHEMA_DDL, SCHEMA_VERSION } from './schema.js';
 
-// Even whitespace in the DDL changes this signature and forces a full reindex.
+// Even whitespace in the DDL changes this signature and makes the indexer read every transcript again.
 const SCHEMA_SIGNATURE = createHash('sha1')
   .update(`v${SCHEMA_VERSION}\n${SCHEMA_DDL.join('\n')}`)
   .digest('hex');
@@ -34,15 +35,17 @@ async function tableExists(conn: DuckDBConnection, name: string): Promise<boolea
   return Number(rows[0]?.n ?? 0) > 0;
 }
 
-async function isStaleSchema(conn: DuckDBConnection): Promise<boolean> {
-  if (!(await tableExists(conn, 'files'))) return false;
-  if (!(await tableExists(conn, 'meta'))) return true;
+type IndexState = 'new' | 'current' | 'outdated' | 'unusable';
+
+async function indexState(conn: DuckDBConnection): Promise<IndexState> {
+  if (!(await tableExists(conn, 'files'))) return 'new';
+  if (!(await tableExists(conn, 'meta'))) return 'unusable';
   try {
     const reader = await conn.run("SELECT value FROM meta WHERE key = 'schema_signature'");
     const rows = await reader.getRowObjects();
-    return String(rows[0]?.value ?? '') !== SCHEMA_SIGNATURE;
+    return String(rows[0]?.value ?? '') === SCHEMA_SIGNATURE ? 'current' : 'outdated';
   } catch {
-    return true;
+    return 'unusable';
   }
 }
 
@@ -74,16 +77,21 @@ async function prepare(inst: DuckDBInstance): Promise<OpenIndex> {
   await conn.run('INSTALL json; LOAD json;');
   await conn.run('INSTALL fts; LOAD fts;');
 
-  if (await isStaleSchema(conn)) {
-    throw new Error(`index schema is stale (expected v${SCHEMA_VERSION}); rebuilding`);
+  const state = await indexState(conn);
+  if (state === 'unusable') {
+    throw new Error(`index has no readable schema version (expected v${SCHEMA_VERSION}); rebuilding`);
   }
-
-  for (const ddl of SCHEMA_DDL) {
-    await conn.run(ddl);
+  if (state === 'outdated') {
+    console.warn(`[duckdb] index is from another version; keeping it while its transcripts are read again (v${SCHEMA_VERSION})`);
+    await migrateIndex(conn, SCHEMA_SIGNATURE);
+  } else {
+    for (const ddl of SCHEMA_DDL) {
+      await conn.run(ddl);
+    }
+    await conn.run(
+      `INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_signature', '${SCHEMA_SIGNATURE}')`,
+    );
   }
-  await conn.run(
-    `INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_signature', '${SCHEMA_SIGNATURE}')`,
-  );
   await conn.run(`ATTACH ':memory:' AS ${STAGE_DB}`);
   return { conn, loader: await inst.connect(), inst };
 }
