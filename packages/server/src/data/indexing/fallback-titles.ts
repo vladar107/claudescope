@@ -14,12 +14,12 @@ function candidateExpression(): string {
   return `CASE ${branches.join(' ')} ELSE text_content END`;
 }
 
-export async function applyFallbackTitles(conn: DuckDBConnection): Promise<void> {
+export async function applyFallbackTitles(conn: DuckDBConnection, only: string[] | null): Promise<void> {
   const updates: string[] = [];
   const CANDIDATE_BATCH_SIZE = 8;
   const candidateSql = candidateExpression();
   let firstRank = 1;
-  let pendingSessionIds: string[] | null = null;
+  let pendingSessionIds = only;
 
   while (true) {
     const sessionFilter = pendingSessionIds

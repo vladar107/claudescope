@@ -16,8 +16,8 @@ const PHASES: [RegExp, string][] = [
   [/stage\.compactions AS/, 'file read 4: compactions'],
   [/^INSERT (OR REPLACE )?INTO (events|titles|pr_links|compactions)\b/, 'insert staged rows'],
   [/^DELETE FROM (events|titles|pr_links|compactions|shadowed_sessions)\b/, 'delete old rows of the file'],
-  [/^UPDATE events SET usage_canonical/, 'elect usage rows (all events)'],
-  [/file_edits/, 'file edits'],
+  [/^UPDATE events SET usage_canonical|touched_calls/, 'elect usage rows'],
+  [/file_edits|edit_rows/, 'file edits'],
   [/\bsessions\b/, 'rebuild sessions'],
 ];
 

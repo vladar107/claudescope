@@ -83,6 +83,10 @@ export interface AgentConnector {
     opts?: LoadSessionOptions,
   ): Promise<SessionData>;
 
+  // An indexed edit call never changes, and loadSession reads only the paths it gets. The indexer then
+  // keeps the file edits of a session until its rows with edit calls change.
+  fixedEditCalls?: true;
+
   statFile?(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null;
 
   globalMemory?(): MemorySource[];
