@@ -513,6 +513,16 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   transaction is not an option here — see the shared-connection note above.
   A projection drops base64 images before its JSON extractions, because each
   extraction copies the message: 359 MB of screenshots exceeded 12 GB.
+- **A Claude Code transcript that grew is read from where the last load ended**
+  (`data/indexing/read-position.ts`, `loadAddedLines`). The position in
+  `read_positions` holds a checksum of every byte before it and the time and
+  size of its `files` row, and it is deleted before the file's rows change and
+  written after them. Added lines may only add events: a title or PR link that
+  differs from the stored one, a compaction, a session that another machine also
+  has, or changed rates mean a full read. New input to a row that depends on
+  earlier lines must join that list, or the index differs from a rebuild's. Only
+  a connector whose event rows each depend on their own line may declare
+  `transcriptSql`.
 - **`claudescope hook session-start` answers from stdin only** — it fires
   after a context compaction and prints the recovery pointer for that session.
   It must never touch the daemon (`ensureDaemon()` spawns and waits up to

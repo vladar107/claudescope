@@ -88,7 +88,7 @@ describe('loadFile', () => {
     expect((await indexedRows('sessPipe')).events).toEqual([{ uuid: 'sessPipe-a1', cost_usd: 10 }]);
   });
 
-  it('projects the transcript once, writes only the stage database on the loader connection, and writes the index on the shared connection only', async () => {
+  it('reads the transcript once, writes only the stage database on the loader connection, and writes the index on the shared connection only', async () => {
     const file = join(work, 'sessOrder.jsonl');
     writeFileSync(file, jsonl([reply('sessOrder', 1), ...extras('sessOrder')]));
     const tables = await tablesOutsideStage();
@@ -102,8 +102,7 @@ describe('loadFile', () => {
       run.mockRestore();
     }
 
-    const projection = claudeCode.eventsProjectionSql(file).trim();
-    const reading = statements.filter((s) => s.sql.includes(projection));
+    const reading = statements.filter((s) => s.sql.includes('read_ndjson'));
     expect(reading).toHaveLength(1);
     expect(reading[0]!.onLoader).toBe(true);
 

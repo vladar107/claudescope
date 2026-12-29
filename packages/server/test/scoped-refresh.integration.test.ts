@@ -62,9 +62,9 @@ const patch = (connectors: readonly AgentConnector[]): void => {
       return load(id, paths.filter((p) => !unreadable.has(p)), opts);
     };
     const project = c.eventsProjectionSql.bind(c);
-    c.eventsProjectionSql = (path) => {
+    c.eventsProjectionSql = (path, source) => {
       if (broken.has(path)) throw new Error('broken transcript');
-      return project(path);
+      return project(path, source);
     };
   }
 };

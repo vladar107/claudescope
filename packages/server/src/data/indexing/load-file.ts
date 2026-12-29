@@ -1,9 +1,10 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
-import type { AgentConnector } from '../../connectors/types.js';
+import type { AgentConnector, AuxProjections } from '../../connectors/types.js';
 import { STAGE_DB, getLoaderConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { EVENT_COLUMNS } from '../../db/event-columns.js';
 import { EVENTS_ALIAS, PRICED_MODEL, RATES_ALIAS } from './cost-sql.js';
 import { fileMachinesOf } from '../projects/machines.js';
+import { forgetReadPositions } from './read-position.js';
 import type { MachineFile } from './mirror-scan.js';
 
 async function deleteTitlesAndPrLinks(conn: DuckDBConnection, path: string): Promise<void> {
@@ -19,6 +20,7 @@ async function deleteTitlesAndPrLinks(conn: DuckDBConnection, path: string): Pro
 
 export async function deleteFileRows(conn: DuckDBConnection, path: string): Promise<void> {
   const p = sqlString(path);
+  await forgetReadPositions(conn, [path]);
   await deleteTitlesAndPrLinks(conn, path);
   await conn.run(`DELETE FROM events WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${p}`);
@@ -98,10 +100,109 @@ export interface LoadedFile {
   stored: string[];
   /** Billed calls the file no longer holds, so that another file's copy may count instead. */
   lostCalls: string[];
+  /** How many events the load wrote. */
+  written: number;
 }
 
 async function firstColumn(conn: DuckDBConnection, sql: string): Promise<string[]> {
   return (await queryRows(conn, sql)).map((r) => String(Object.values(r)[0] ?? ''));
+}
+
+const stagedTranscript = `${STAGE_DB}.transcript`;
+const stagedEvents = `${STAGE_DB}.events`;
+const stagedTitles = `${STAGE_DB}.titles`;
+const stagedPrLinks = `${STAGE_DB}.pr_links`;
+const stagedCompactions = `${STAGE_DB}.compactions`;
+
+/** `addedLines` holds the lines that were added to the file. Without it, the whole file is read. */
+async function stage(
+  connector: AgentConnector,
+  filePath: string,
+  costExpr: string,
+  addedLines?: string,
+): Promise<AuxProjections> {
+  const loader = await getLoaderConnection();
+  const source = connector.transcriptSql ? stagedTranscript : undefined;
+  if (connector.transcriptSql) {
+    await loader.run(`CREATE OR REPLACE TABLE ${stagedTranscript} AS ${connector.transcriptSql(addedLines ?? filePath)}`);
+  }
+
+  await loader.run(`
+    CREATE OR REPLACE TABLE ${stagedEvents} AS
+    SELECT
+      ${eventColumnsSql(costExpr)}
+    FROM (
+      ${connector.eventsProjectionSql(filePath, source)}
+    ) AS ev
+    -- Guardian usage rows price at the PARENT thread's model (pricing_model),
+    -- never their own unpriceable codex-auto-review id — see buildCostExpr.
+    LEFT JOIN pricing_rates ${RATES_ALIAS} ON ${RATES_ALIAS}.model = ${PRICED_MODEL}
+  `);
+
+  const aux = connector.auxProjections(filePath, source);
+  if (aux.titles) {
+    // In added lines a session without a title can mean that its earlier title counts no more.
+    const titled = addedLines ? '' : 'WHERE title IS NOT NULL';
+    await loader.run(
+      `CREATE OR REPLACE TABLE ${stagedTitles} AS SELECT * FROM (${aux.titles}) AS t(session_id, title) ${titled}`,
+    );
+  }
+  if (aux.prLinks) {
+    await loader.run(`CREATE OR REPLACE TABLE ${stagedPrLinks} AS SELECT * FROM (${aux.prLinks}) AS p(session_id)`);
+  }
+  if (aux.compactions) {
+    await loader.run(`CREATE OR REPLACE TABLE ${stagedCompactions} AS ${aux.compactions}`);
+  }
+  if (source) await loader.run(`DROP TABLE ${stagedTranscript}`);
+  return aux;
+}
+
+const stagedAux = (aux: AuxProjections): string[] => [
+  ...(aux.titles ? [stagedTitles] : []),
+  ...(aux.prLinks ? [stagedPrLinks] : []),
+];
+
+const sessionsOfFileSql = (path: string): string => `
+  SELECT session_id FROM events WHERE file_path = ${path}
+  UNION SELECT session_id FROM compactions WHERE file_path = ${path}
+  UNION SELECT session_id FROM files WHERE path = ${path} AND session_id IS NOT NULL`;
+
+/**
+ * Adds the events of the lines that were added to a file, which `addedLines` holds. Returns null, with nothing
+ * changed, when the file has to be loaded in full because these lines change more than that.
+ */
+export async function loadAddedLines(
+  conn: DuckDBConnection,
+  connector: AgentConnector,
+  file: MachineFile,
+  addedLines: string,
+  costExpr: string,
+  localId: string,
+  shadowCheck: boolean,
+): Promise<LoadedFile | null> {
+  const path = sqlString(file.path);
+  const aux = await stage(connector, file.path, costExpr, addedLines);
+
+  // The file's title, PR link and counted compactions also depend on its earlier lines.
+  const changes = [
+    ...(aux.titles ? [`SELECT session_id FROM (FROM ${stagedTitles} EXCEPT SELECT session_id, title FROM titles)`] : []),
+    ...(aux.prLinks
+      ? [`SELECT session_id FROM (FROM ${stagedPrLinks} EXCEPT SELECT session_id, pr_number, pr_repository, pr_url FROM pr_links)`]
+      : []),
+    ...(aux.compactions ? [`SELECT session_id FROM ${stagedCompactions}`] : []),
+  ];
+  if (changes.length > 0 && (await queryRows(conn, `${changes.join(' UNION ALL ')} LIMIT 1`)).length > 0) return null;
+  if (shadowCheck) {
+    const staged = { events: stagedEvents, aux: stagedAux(aux) };
+    const { lost, beaten } = await resolveShadowing(conn, staged, file.path, file.machineId, localId);
+    if (lost.length > 0 || beaten.size > 0) return null;
+  }
+
+  const previous = await firstColumn(conn, sessionsOfFileSql(path));
+  const stored = await firstColumn(conn, `SELECT DISTINCT session_id FROM ${stagedEvents}`);
+  await forgetReadPositions(conn, [file.path]);
+  const { rowsChanged } = await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
+  return { lost: [], beaten: [], previous, stored, lostCalls: [], written: rowsChanged };
 }
 
 export async function loadFile(
@@ -116,42 +217,12 @@ export async function loadFile(
   await connector.prepare?.(file.path);
 
   // Stage before deleting old rows because a transaction would also capture concurrent HTTP queries.
-  const loader = await getLoaderConnection();
-  const stagedEvents = `${STAGE_DB}.events`;
-  const stagedTitles = `${STAGE_DB}.titles`;
-  const stagedPrLinks = `${STAGE_DB}.pr_links`;
-  const stagedCompactions = `${STAGE_DB}.compactions`;
-
-  await loader.run(`
-    CREATE OR REPLACE TABLE ${stagedEvents} AS
-    SELECT
-      ${eventColumnsSql(costExpr)}
-    FROM (
-      ${connector.eventsProjectionSql(file.path)}
-    ) AS ev
-    -- Guardian usage rows price at the PARENT thread's model (pricing_model),
-    -- never their own unpriceable codex-auto-review id — see buildCostExpr.
-    LEFT JOIN pricing_rates ${RATES_ALIAS} ON ${RATES_ALIAS}.model = ${PRICED_MODEL}
-  `);
-
-  const aux = connector.auxProjections(file.path);
-  if (aux.titles) {
-    await loader.run(`CREATE OR REPLACE TABLE ${stagedTitles} AS SELECT * FROM (${aux.titles}) AS t(session_id)`);
-  }
-  if (aux.prLinks) {
-    await loader.run(`CREATE OR REPLACE TABLE ${stagedPrLinks} AS SELECT * FROM (${aux.prLinks}) AS p(session_id)`);
-  }
-  if (aux.compactions) {
-    await loader.run(`CREATE OR REPLACE TABLE ${stagedCompactions} AS ${aux.compactions}`);
-  }
+  const aux = await stage(connector, file.path, costExpr);
 
   const shadowing: Shadowing = shadowCheck
     ? await resolveShadowing(
         conn,
-        {
-          events: stagedEvents,
-          aux: [...(aux.titles ? [stagedTitles] : []), ...(aux.prLinks ? [stagedPrLinks] : [])],
-        },
+        { events: stagedEvents, aux: stagedAux(aux) },
         file.path,
         file.machineId,
         localId,
@@ -168,25 +239,16 @@ export async function loadFile(
     paths.map((p) => pairValue(p, sessionId)),
   );
 
-  const previous = await firstColumn(
-    conn,
-    `SELECT session_id FROM events WHERE file_path = ${path}
-     UNION SELECT session_id FROM compactions WHERE file_path = ${path}
-     UNION SELECT session_id FROM files WHERE path = ${path} AND session_id IS NOT NULL`,
-  );
+  const previous = await firstColumn(conn, sessionsOfFileSql(path));
   const lostCalls = await firstColumn(
     conn,
     `SELECT message_id FROM events WHERE file_path = ${path} AND message_id IS NOT NULL
      EXCEPT SELECT message_id FROM ${stagedEvents}`,
   );
-  const stagedTables = [
-    stagedEvents,
-    ...(aux.titles ? [stagedTitles] : []),
-    ...(aux.prLinks ? [stagedPrLinks] : []),
-    ...(aux.compactions ? [stagedCompactions] : []),
-  ];
+  const stagedTables = [stagedEvents, ...stagedAux(aux), ...(aux.compactions ? [stagedCompactions] : [])];
   const stored = await firstColumn(conn, stagedTables.map((t) => `SELECT session_id FROM ${t}`).join(' UNION '));
 
+  await forgetReadPositions(conn, [file.path, ...[...shadowing.beaten.values()].flat()]);
   await deleteTitlesAndPrLinks(conn, file.path);
   await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
@@ -222,7 +284,7 @@ export async function loadFile(
       `INSERT INTO shadowed_sessions (file_path, session_id) VALUES ${shadowing.lost.map((s) => pairValue(file.path, s)).join(', ')}`,
     );
   }
-  await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
+  const { rowsChanged } = await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
   if (aux.titles) {
     await conn.run(`INSERT OR REPLACE INTO titles (session_id, title) SELECT * FROM ${stagedTitles}`);
   }
@@ -234,7 +296,7 @@ export async function loadFile(
   if (aux.compactions) {
     await conn.run(`INSERT INTO compactions SELECT * FROM ${stagedCompactions}`);
   }
-  return { lost: shadowing.lost, beaten: [...shadowing.beaten.keys()], previous, stored, lostCalls };
+  return { lost: shadowing.lost, beaten: [...shadowing.beaten.keys()], previous, stored, lostCalls, written: rowsChanged };
 }
 
 export async function releaseShadowedCopies(conn: DuckDBConnection, sessionIds: string[]): Promise<string[]> {

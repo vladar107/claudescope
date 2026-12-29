@@ -1,16 +1,26 @@
+import { rmSync } from 'node:fs';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { IndexingProgress, ReindexResponse } from '@claudescope/shared';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectors } from '../../connectors/registry.js';
-import { pruneNdjsonCaches } from '../../connectors/ndjson-cache.js';
+import { pruneNdjsonCaches, writeAddedLines } from '../../connectors/ndjson-cache.js';
 import type { AgentConnector, SourceRoot } from '../../connectors/types.js';
 import { localMachine } from '../../machine.js';
 import { electCanonicalEdits, refreshFileEdits } from './file-edits.js';
 import { buildCostExpr, syncPricingTable } from './cost-sql.js';
-import { deleteFileRows, loadFile, releaseShadowedCopies } from './load-file.js';
+import { deleteFileRows, loadAddedLines, loadFile, releaseShadowedCopies, type LoadedFile } from './load-file.js';
 import { markFilesCurrent, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
+import {
+  isWholeFile,
+  noteReadPosition,
+  pricingKey,
+  readPositionOf,
+  readTranscript,
+  saveReadPositions,
+  type ReadPosition,
+} from './read-position.js';
 import { electCanonicalUsage, electLoadedUsage, rebuildSessions } from './sessions-table.js';
 import { updateSearchIndex } from './search-index.js';
 import { loadPricing } from '../pricing/rates.js';
@@ -182,6 +192,39 @@ function newestSessionsFirst<T extends { file: MachineFile }>(files: T[], sessio
     .flatMap(({ group }) => group);
 }
 
+interface LoadContext {
+  conn: DuckDBConnection;
+  costExpr: string;
+  localId: string;
+  shadowCheck: boolean;
+}
+
+/** `from` is where the last load ended, if its rows can still be trusted. Any doubt gives a full load. */
+async function loadTranscript(
+  { conn, costExpr, localId, shadowCheck }: LoadContext,
+  connector: AgentConnector,
+  file: MachineFile,
+  from: ReadPosition | null,
+): Promise<{ loaded: LoadedFile; end: ReadPosition | null }> {
+  if (!connector.transcriptSql) {
+    return { loaded: await loadFile(conn, connector, file, costExpr, localId, shadowCheck), end: null };
+  }
+  const read = await readTranscript(file.path, from);
+  if (read.added) {
+    const lines = writeAddedLines(connector.id, read.added);
+    try {
+      const loaded = await loadAddedLines(conn, connector, file, lines, costExpr, localId, shadowCheck);
+      if (loaded) return { loaded, end: { ...read.end, events: from!.events + loaded.written } };
+    } finally {
+      rmSync(lines, { force: true });
+    }
+  }
+  const loaded = await loadFile(conn, connector, file, costExpr, localId, shadowCheck);
+  // Sessions left to another machine's copy may come back, and only a full load brings their rows.
+  const complete = loaded.lost.length === 0 && (await isWholeFile(read, file.path));
+  return { loaded, end: complete ? { ...read.end, events: loaded.written } : null };
+}
+
 async function doReindex(): Promise<ReindexResponse> {
   const start = Date.now();
   if (relinkRequested) {
@@ -191,10 +234,12 @@ async function doReindex(): Promise<ReindexResponse> {
   const conn = await getConnection();
   const pricing = loadPricing();
   const costExpr = buildCostExpr(pricing);
+  let ratesKey = '';
   let pricingSynced = false;
   const ensurePricingTable = async (): Promise<void> => {
     if (pricingSynced) return;
     await syncPricingTable(conn, pricing);
+    ratesKey = pricingKey(pricing);
     pricingSynced = true;
   };
 
@@ -382,7 +427,16 @@ async function doReindex(): Promise<ReindexResponse> {
       }
       try {
         await ensurePricingTable();
-        const loaded = await loadFile(conn, connector, file, costExpr, local.id, multiMachine);
+        const trusted =
+          connector.transcriptSql !== undefined &&
+          !outdatedFiles.has(file.path) &&
+          existing.get(file.path)?.machineId === file.machineId;
+        const { loaded, end } = await loadTranscript(
+          { conn, costExpr, localId: local.id, shadowCheck: multiMachine },
+          connector,
+          file,
+          trusted ? await readPositionOf(conn, file.path, ratesKey) : null,
+        );
         for (const s of [...loaded.lost, ...loaded.beaten, ...loaded.previous]) editSessions.add(s);
         if (loaded.beaten.length > 0) onlyLoads = false;
         for (const s of [...loaded.previous, ...loaded.stored]) touchedSessions.add(s);
@@ -414,6 +468,7 @@ async function doReindex(): Promise<ReindexResponse> {
                   ${cwd ? sqlString(cwd) : 'NULL'}, ${sqlString(connector.id)}, NULL,
                   ${sqlString(file.machineId)})
         `);
+        if (end) noteReadPosition(conn, file.path, end);
         machineOfFile.set(file.path, file.machineId);
         loadedPaths.set(file.path, sessionId);
         reindexed += 1;
@@ -465,6 +520,7 @@ async function doReindex(): Promise<ReindexResponse> {
     }
 
     for (const s of editSessions) pendingEditSessions.add(s);
+    await saveReadPositions(conn, ratesKey);
 
     if (failNextFinalize) {
       failNextFinalize = false;

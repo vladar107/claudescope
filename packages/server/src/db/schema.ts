@@ -117,3 +117,19 @@ export const SCHEMA_DDL: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS idx_file_edits_session ON file_edits (session_id)`,
   `CREATE INDEX IF NOT EXISTS idx_compactions_session ON compactions (session_id)`,
 ];
+
+// How far a transcript is indexed, so that the next load reads only what was added. Kept out of SCHEMA_DDL:
+// a change there makes the indexer read every transcript again.
+export const READ_POSITIONS_DDL = `CREATE TABLE IF NOT EXISTS read_positions (
+     file_path    VARCHAR PRIMARY KEY,
+     -- Of the files row the position belongs to, and how many events the file has. It counts only while
+     -- they match: an older version of the app changes them and does not know this table.
+     mtime_ms     BIGINT NOT NULL,
+     size_bytes   BIGINT NOT NULL,
+     event_count  BIGINT NOT NULL,
+     -- Every line before this byte is indexed, and this is the checksum of those bytes.
+     offset_bytes BIGINT NOT NULL,
+     checksum     BIGINT NOT NULL,
+     -- Hash of the rates the rows are priced with.
+     pricing      VARCHAR NOT NULL
+   )`;
