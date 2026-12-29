@@ -379,17 +379,18 @@ export class S3Client {
     const qs = canonicalQuery(query);
     const url = `${this.#endpoint.protocol}//${host}${path}${qs ? `?${qs}` : ''}`;
     const target = `${method} ${key ?? this.#config.bucket}`;
+    const signal = AbortSignal.timeout(opts.timeoutMs ?? this.#timeoutMs);
     try {
       const res = await this.#fetch(url, {
         method,
         headers: signed.headers,
         body: method === 'PUT' ? body : undefined,
         redirect: 'error',
-        signal: AbortSignal.timeout(opts.timeoutMs ?? this.#timeoutMs),
+        signal,
       });
       const success = (res.status >= 200 && res.status < 300) || res.status === 304;
       const maxBytes = success ? (opts.maxBytes ?? DEFAULT_SMALL_MAX_BYTES) : DEFAULT_SMALL_MAX_BYTES;
-      return { status: res.status, headers: res.headers, body: await readBounded(res, maxBytes, target) };
+      return { status: res.status, headers: res.headers, body: await readBounded(res, maxBytes, target, signal) };
     } catch (cause) {
       if (cause instanceof S3Error) throw cause;
       const reason = cause instanceof Error ? cause.message : String(cause);
@@ -423,7 +424,12 @@ function ok(ex: Exchange): boolean {
   return ex.status >= 200 && ex.status < 300;
 }
 
-async function readBounded(res: Response, maxBytes: number, target: string): Promise<Uint8Array> {
+async function readBounded(
+  res: Response,
+  maxBytes: number,
+  target: string,
+  signal: AbortSignal,
+): Promise<Uint8Array> {
   if (!res.body) return EMPTY_BODY;
   const tooLarge = () =>
     new S3Error(res.status, 'ResponseTooLarge', `S3 ${target}: response body exceeds ${maxBytes} bytes`);
@@ -434,15 +440,25 @@ async function readBounded(res: Response, maxBytes: number, target: string): Pro
   const chunks: Uint8Array[] = [];
   let total = 0;
   const reader = res.body.getReader();
-  for (;;) {
-    const { done, value } = await reader.read();
-    if (done) break;
-    total += value.byteLength;
-    if (total > maxBytes) {
-      await reader.cancel().catch(() => undefined);
-      throw tooLarge();
+  // With `redirect: 'error'`, fetch in Node 22 and early 24 can lose its signal to garbage collection
+  // once the headers are in, and a stalled body would then never end.
+  const onAbort = () => void reader.cancel(signal.reason).catch(() => undefined);
+  signal.addEventListener('abort', onAbort, { once: true });
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel().catch(() => undefined);
+        throw tooLarge();
+      }
+      chunks.push(value);
     }
-    chunks.push(value);
+    // A cancelled read ends like a complete one.
+    signal.throwIfAborted();
+  } finally {
+    signal.removeEventListener('abort', onAbort);
   }
   return Buffer.concat(chunks);
 }
