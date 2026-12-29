@@ -260,7 +260,7 @@ export function buildEvents(session: OpencodeRawSession): (UserEvent | Assistant
         events.push({
           uuid: ruid,
           parentUuid: rparent,
-          sessionId: session.id,
+          sessionId,
           timestamp: ts,
           cwd,
           isSidechain: false,

@@ -1,8 +1,10 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DuckDBConnection } from '@duckdb/node-api';
+import Fastify from 'fastify';
+import type { SessionDetailResponse } from '@claudescope/shared';
 import { jsonl, ts } from './helpers.js';
 import { mirrorRoot, rows, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
 
@@ -11,6 +13,9 @@ const { reindex, expireFailedLoadBackoffForTests } = await import('../src/data/i
 const { closeConnection } = await import('../src/db/duckdb.js');
 const { loadSessionData } = await import('../src/data/sessions/loader.js');
 const { localMachine } = await import('../src/machine.js');
+const { registerRoutes } = await import('../src/routes/index.js');
+const app = Fastify();
+await registerRoutes(app);
 
 const MIRROR = randomUUID();
 const localRoot = box.localRoots['claude-code'];
@@ -36,11 +41,21 @@ function put(path: string, sessionId: string, ...edited: string[]): void {
   utimesSync(path, 1000 + clock, 1000 + clock);
 }
 
-async function failedLoadOf(path: string): Promise<void> {
+const WRITE_OF = {
+  'before its old events are deleted': /^\s*CREATE OR REPLACE TABLE stage\.events\b/,
+  halfway: /^\s*INSERT INTO events\b/,
+};
+type When = keyof typeof WRITE_OF;
+const WHENS = Object.keys(WRITE_OF) as When[];
+
+const uuidsIn = async (path: string): Promise<unknown[]> =>
+  (await rows(`SELECT uuid FROM events WHERE file_path = '${path}' ORDER BY uuid`)).map((r) => r.uuid);
+
+async function failedLoadOf(path: string, when: When = 'halfway'): Promise<void> {
   const run = DuckDBConnection.prototype.run;
   let failures = 0;
   const spy = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, sql, ...rest) {
-    if (failures === 0 && /^\s*INSERT INTO events\b/.test(sql)) {
+    if (failures === 0 && WRITE_OF[when].test(sql)) {
       failures += 1;
       return Promise.reject(new Error('injected write failure'));
     }
@@ -52,11 +67,26 @@ async function failedLoadOf(path: string): Promise<void> {
     spy.mockRestore();
   }
   expect(failures).toBe(1);
-  expect(await rows(`SELECT uuid FROM events WHERE file_path = '${path}'`)).toEqual([]);
+  expect(console.warn).toHaveBeenCalledWith(expect.stringContaining(path), expect.any(Error));
 }
 
 const editsOf = async (id: string): Promise<unknown[]> =>
   (await rows(`SELECT file_path FROM file_edits WHERE session_id = '${id}' ORDER BY file_path`)).map((r) => r.file_path);
+/** The messages on the page of a session, which has to be the same with and without the threads of its runs. */
+async function shownOf(id: string): Promise<string[]> {
+  const [plain, summary] = await Promise.all(
+    ['', '?subagents=summary'].map(async (query) => {
+      const res = await app.inject({ method: 'GET', url: `/api/sessions/${id}${query}` });
+      expect([query, res.statusCode]).toEqual([query, 200]);
+      const { thread, subagents } = res.json<SessionDetailResponse>();
+      expect(subagents).toEqual([]);
+      return thread.map((item) => item.uuid).sort();
+    }),
+  );
+  expect(summary).toEqual(plain);
+  return plain!;
+}
+const messages = (id: string, ...names: string[]): string[] => names.map((n) => `${id}-${n}`);
 const edited = (...names: string[]): string[] => names.map((n) => `/tmp/proj/${n}.ts`);
 
 beforeEach(() => {
@@ -64,40 +94,29 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 afterAll(async () => {
+  await app.close();
   await closeConnection();
   rmSync(box.work, { recursive: true, force: true });
 });
 
-describe('a file of a session is rewritten to another session and its load fails halfway', () => {
-  async function rewrittenAndFailed(s: string, x: string): Promise<{ kept: string; failed: string }> {
-    const kept = transcript(localRoot, `${s}-kept`);
-    const failed = transcript(localRoot, `${s}-failed`);
-    put(kept, s, 'kept');
-    put(failed, s, 'old');
-    await reindex();
-    expect(await editsOf(s)).toEqual(edited('kept', 'old'));
-    put(failed, x, 'new');
-    await failedLoadOf(failed);
-    return { kept, failed };
-  }
+async function rewrittenAndFailed(s: string, x: string, when: When = 'halfway'): Promise<{ kept: string; failed: string; oldTime: Date }> {
+  const kept = transcript(localRoot, `${s}-kept`);
+  const failed = transcript(localRoot, `${s}-failed`);
+  put(kept, s, 'kept');
+  put(failed, s, 'old');
+  await reindex();
+  expect(await editsOf(s)).toEqual(edited('kept', 'old'));
+  const oldTime = statSync(failed).mtime;
+  put(failed, x, 'new');
+  await failedLoadOf(failed, when);
+  expect(await uuidsIn(failed)).toEqual(when === 'halfway' ? [] : messages(s, 'old'));
+  return { kept, failed, oldTime };
+}
 
+describe('a file of a session is rewritten to another session and its load fails halfway', () => {
   it('drops the edits it had at once', async () => {
     await rewrittenAndFailed('once', 'once-x');
     expect(await editsOf('once')).toEqual(edited('kept'));
-  });
-
-  it('gives the session none of its new edits while it waits for the retry', async () => {
-    const { kept } = await rewrittenAndFailed('waits', 'waits-x');
-    put(kept, 'waits', 'kept', 'later');
-    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
-    expect(await editsOf('waits')).toEqual(edited('kept', 'later'));
-    expect((await loadSessionData('waits')).mainEvents).toHaveLength(3);
-    expect((await loadSessionData('waits', undefined, { indexed: true })).mainEvents).toHaveLength(2);
-
-    expireFailedLoadBackoffForTests();
-    await reindex();
-    expect(await editsOf('waits')).toEqual(edited('kept', 'later'));
-    expect(await editsOf('waits-x')).toEqual(edited('new'));
   });
 
   it('takes its edits along when it is deleted before the retry', async () => {
@@ -106,6 +125,114 @@ describe('a file of a session is rewritten to another session and its load fails
     await reindex();
     expect(await editsOf('deleted')).toEqual(edited('kept'));
     expect(await editsOf('deleted-x')).toEqual([]);
+  });
+});
+
+describe.each(WHENS)('a load fails %s', (when) => {
+  const id = (name: string): string => `${name}-${WHENS.indexOf(when)}`;
+
+  it('shows and counts nothing of another session that the file holds now, until the retry', async () => {
+    const [s, x] = [id('waits'), id('waits-x')];
+    const { kept } = await rewrittenAndFailed(s, x, when);
+    expect(await shownOf(s)).toEqual(messages(s, 'kept'));
+
+    put(kept, s, 'kept', 'later');
+    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+    expect(await editsOf(s)).toEqual(expect.arrayContaining(edited('kept', 'later')));
+    expect(await editsOf(s)).not.toContain(edited('new')[0]);
+    expect(await shownOf(s)).toEqual(messages(s, 'kept', 'later'));
+    expect((await loadSessionData(s)).mainEvents).toHaveLength(2);
+
+    expireFailedLoadBackoffForTests();
+    expect(await reindex()).toMatchObject({ failed: 0 });
+    expect(await editsOf(s)).toEqual(edited('kept', 'later'));
+    expect(await shownOf(s)).toEqual(messages(s, 'kept', 'later'));
+    expect(await editsOf(x)).toEqual(edited('new'));
+    expect(await shownOf(x)).toEqual(messages(x, 'new'));
+  });
+
+  it('loads the old version of the file again when it comes back with its old time and size', async () => {
+    const [s, x] = [id('back'), id('back-x')];
+    const { failed, oldTime } = await rewrittenAndFailed(s, x, when);
+    put(failed, s, 'old');
+    utimesSync(failed, oldTime, oldTime);
+    const [row] = await rows(`SELECT size_bytes FROM files WHERE path = '${failed}'`);
+    expect(statSync(failed).size).toBe(Number(row!.size_bytes));
+
+    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+    expect(await editsOf(s)).toEqual(edited('kept', 'old'));
+    expect(await shownOf(s)).toEqual(messages(s, 'kept', 'old'));
+  });
+
+  it('still shows a file that holds the session, with its new lines', async () => {
+    const s = id('grows');
+    const path = transcript(localRoot, s);
+    put(path, s, 'old');
+    await reindex();
+    put(path, s, 'old', 'later');
+    await failedLoadOf(path, when);
+    expect(await shownOf(s)).toEqual(messages(s, 'later', 'old'));
+  });
+});
+
+it('keeps the connector of a session whose only file was rewritten, while its old events are indexed', async () => {
+  const path = transcript(localRoot, 'only');
+  const connectorOf = (): Promise<unknown[]> => rows(`SELECT connector_id FROM sessions WHERE id = 'only'`);
+  put(path, 'only', 'old');
+  await reindex();
+  put(path, 'only-x', 'new');
+  await failedLoadOf(path, 'before its old events are deleted');
+  expect(await uuidsIn(path)).toEqual(messages('only', 'old'));
+  expect(await connectorOf()).toEqual([{ connector_id: 'claude-code' }]);
+  expect(await shownOf('only')).toEqual([]);
+});
+
+describe.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('a file that cannot be read when its load fails', () => {
+  async function unreadableDuringLoad(path: string): Promise<void> {
+    chmodSync(path, 0o000);
+    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 1 });
+    chmodSync(path, 0o644);
+  }
+
+  it('stays with its session, which shows it once it is readable', async () => {
+    const path = transcript(localRoot, 'locked');
+    put(path, 'locked', 'old');
+    await reindex();
+    put(path, 'locked', 'old', 'later');
+    await unreadableDuringLoad(path);
+    expect(await shownOf('locked')).toEqual(messages('locked', 'later', 'old'));
+    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 0 });
+    expect(await shownOf('locked')).toEqual(messages('locked', 'later', 'old'));
+  });
+
+  it('gives its session no edits of another session that it turns out to hold', async () => {
+    const [kept, path] = [transcript(localRoot, 'hidden-kept'), transcript(localRoot, 'hidden')];
+    put(kept, 'hidden', 'kept');
+    put(path, 'hidden', 'old');
+    await reindex();
+    put(path, 'hidden-x', 'new');
+    await unreadableDuringLoad(path);
+    put(kept, 'hidden', 'kept', 'later');
+    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+    expect(await editsOf('hidden')).not.toContain(edited('new')[0]);
+  });
+
+  it('leaves the page of its session in the next pass, also when that has no file to load', async () => {
+    const [kept, path] = [transcript(localRoot, 'idle-kept'), transcript(localRoot, 'idle')];
+    put(kept, 'idle', 'kept');
+    put(path, 'idle', 'old');
+    await reindex();
+    put(path, 'idle-x', 'new');
+    await unreadableDuringLoad(path);
+    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 0 });
+    expect(await shownOf('idle')).toEqual(messages('idle', 'kept'));
+
+    expireFailedLoadBackoffForTests();
+    expect(await reindex()).toMatchObject({ failed: 0 });
+    expect(await shownOf('idle')).toEqual(messages('idle', 'kept'));
+    expect(await editsOf('idle')).toEqual(edited('kept'));
+    expect(await shownOf('idle-x')).toEqual(messages('idle-x', 'new'));
+    expect(await editsOf('idle-x')).toEqual(edited('new'));
   });
 });
 
@@ -123,6 +250,7 @@ describe('a local copy that shadows a mirror copy is rewritten and its load fail
 
     put(local, 'copied-x', 'new');
     await failedLoadOf(local);
+    expect(await uuidsIn(local)).toEqual([]);
     rmSync(local);
     await reindex();
     await reindex();
