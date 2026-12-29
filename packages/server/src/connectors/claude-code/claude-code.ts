@@ -308,7 +308,7 @@ function dropUnusedData(event: RawEvent, budget: ImageBudget): void {
 }
 
 // Read in chunks: a transcript can exceed Node's longest string, and other requests run between chunks.
-async function parseJsonl(path: string, budget: ImageBudget): Promise<RawEvent[]> {
+async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSignal): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
   const push = (parts: Buffer[]): void => {
     try {
@@ -321,7 +321,7 @@ async function parseJsonl(path: string, budget: ImageBudget): Promise<RawEvent[]
   };
   let pending: Buffer[] = [];
   try {
-    for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20 }) as AsyncIterable<Buffer>) {
+    for await (const chunk of createReadStream(path, { highWaterMark: 1 << 20, signal }) as AsyncIterable<Buffer>) {
       let start = 0;
       for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
         push([...pending, chunk.subarray(start, end)]);
@@ -331,6 +331,7 @@ async function parseJsonl(path: string, budget: ImageBudget): Promise<RawEvent[]
       pending.push(chunk.subarray(start));
     }
   } catch {
+    signal?.throwIfAborted();
     return [];
   }
   push(pending);
@@ -414,6 +415,7 @@ async function loadSession(
   opts: LoadSessionOptions = {},
 ): Promise<SessionData> {
   const budget = { chars: opts.imageChars ?? DEFAULT_IMAGE_CHARS };
+  opts.signal?.throwIfAborted();
   const present = paths.filter((p) => existsSync(p));
   if (present.length === 0) return { mainEvents: [], subagents: [] };
 
@@ -422,11 +424,11 @@ async function loadSession(
   const subFiles = present.filter((p) => p.includes(marker)).sort();
 
   const mainEvents: RawEvent[] = [];
-  for (const p of mainFiles) for (const e of await parseJsonl(p, budget)) mainEvents.push(e);
+  for (const p of mainFiles) for (const e of await parseJsonl(p, budget, opts.signal)) mainEvents.push(e);
 
   const subagents: SubagentSource[] = [];
   for (const p of subFiles) {
-    const events = await parseJsonl(p, budget);
+    const events = await parseJsonl(p, budget, opts.signal);
     events.sort((a, b) => timestampOf(a).localeCompare(timestampOf(b)));
     const meta = readSubagentMeta(p);
     const slug = firstSlug(events);

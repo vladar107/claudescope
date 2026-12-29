@@ -170,4 +170,5 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0143 | [Grok's remaining plugin sources and contents](./0143-grok-plugin-sources-and-contents.md) | done |
 | 0144 | [Keep the index over an upgrade](./0144-index-upgrade-in-place.md) | done |
 | 0145 | [Out-of-memory crash, refresh CPU, and a rewrite in Rust or Go](./0145-oom-refresh-cpu-and-rewrite.md) | done |
+| 0146 | [Share, limit and stream session loads](./0146-share-limit-stream-session-loads.md) | done |
 | 0148 | [Search index: how late ranked search may be, and a connection for reads](./0148-search-index-staleness.md) | done |

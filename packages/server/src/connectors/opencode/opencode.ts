@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { existsSync } from 'node:fs';
 import { opencodeConfigDir, opencodeDataDir, opencodeDbPath } from '../../settings.js';
-import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot } from '../types.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import { listSessions, readSession, statSession } from './db.js';
 import { buildEvents, taskSpawns, toCanonicalRows } from './normalize.js';
 import { opencodeSkills } from './skills.js';
@@ -54,13 +55,16 @@ function auxProjections(filePath: string): AuxProjections {
   return { titles: titlesProjectionSql(cache.path(filePath)) };
 }
 
-async function loadSession(sessionId: string, paths: string[]): Promise<SessionData> {
-  const sessions = [...paths]
-    .sort()
-    .map((p) => {
-      const { dbPath, sessionId: id } = parseKey(p);
-      return readSession(dbPath, id);
-    })
+async function loadSession(
+  sessionId: string,
+  paths: string[],
+  opts: LoadSessionOptions = {},
+): Promise<SessionData> {
+  const read = (p: string) => {
+    const { dbPath, sessionId: id } = parseKey(p);
+    return readSession(dbPath, id);
+  };
+  const sessions = (await readEach([...paths].sort(), opts.signal, read))
     .filter((s): s is NonNullable<typeof s> => s != null);
 
   const main = sessions.filter((s) => s.id === sessionId);
