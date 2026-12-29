@@ -1,11 +1,12 @@
 import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { piHome, piSessionsDir } from '../../settings.js';
-import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import {
   parentSessionFile,
   parsePiSession,
@@ -67,7 +68,11 @@ function auxProjections(filePath: string): AuxProjections {
   return { compactions: compactionsProjectionSql(cache.path(filePath)) };
 }
 
-async function loadSession(_sessionId: string, paths: string[]): Promise<SessionData> {
+async function loadSession(
+  _sessionId: string,
+  paths: string[],
+  opts: LoadSessionOptions = {},
+): Promise<SessionData> {
   const pathSet = new Set(paths);
   const hasIndexedAncestor = (path: string): boolean => {
     for (let p = parentSessionFile(path); p; p = parentSessionFile(p)) if (pathSet.has(p)) return true;
@@ -76,7 +81,7 @@ async function loadSession(_sessionId: string, paths: string[]): Promise<Session
   let mainPaths = paths.filter((p) => parentSessionFile(p) === null);
   if (mainPaths.length === 0) mainPaths = paths.filter((p) => !hasIndexedAncestor(p));
   const mainSet = new Set(mainPaths);
-  const mainEvents = mainPaths.flatMap((p) => parsePiSession(p)?.events ?? []);
+  const mainEvents = (await readEach(mainPaths, opts.signal, (p) => parsePiSession(p)?.events ?? [])).flat();
 
   const runByPath = new Map<string, PiSubagentRun>();
   const visited = new Set<string>();
@@ -94,9 +99,8 @@ async function loadSession(_sessionId: string, paths: string[]): Promise<Session
   for (const p of [...mainPaths, ...paths]) collectRuns(p);
 
   const subagents: SubagentSource[] = [];
-  for (const p of new Set([...runByPath.keys(), ...paths])) {
-    if (mainSet.has(p)) continue;
-    const child = parsePiSession(p);
+  const childPaths = [...new Set([...runByPath.keys(), ...paths])].filter((p) => !mainSet.has(p));
+  for (const { p, child } of await readEach(childPaths, opts.signal, (p) => ({ p, child: parsePiSession(p) }))) {
     if (!child) continue;
     const run = runByPath.get(p);
     const parentFile = parentSessionFile(p);

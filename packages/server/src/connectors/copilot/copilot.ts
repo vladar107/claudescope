@@ -1,12 +1,13 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { copilotHome, copilotSessionsDir } from '../../settings.js';
-import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { sqlString } from '../../db/duckdb.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import {
   attachmentImagePaths,
@@ -71,10 +72,10 @@ function auxProjections(filePath: string): AuxProjections {
 async function loadSession(
   _sessionId: string,
   paths: string[],
-  opts: { resolveImages?: boolean } = {},
+  opts: LoadSessionOptions = {},
 ): Promise<SessionData> {
-  const sessions = paths
-    .map((p) => parseCopilotSession(p, { resolveImages: opts.resolveImages ?? true }))
+  const resolveImages = opts.resolveImages ?? true;
+  const sessions = (await readEach(paths, opts.signal, (p) => parseCopilotSession(p, { resolveImages })))
     .filter((s): s is CopilotSession => s !== null);
   const mainEvents = sessions.flatMap((s) => s.events);
   const subagents: SubagentSource[] = sessions.flatMap((s) =>

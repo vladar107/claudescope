@@ -1,4 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import { Readable } from 'node:stream';
+import { setImmediate as nextTurn } from 'node:timers/promises';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type {
   SessionDetailResponse,
   SessionFingerprintResponse,
@@ -12,6 +14,8 @@ import { BadRequestError, type RawQuery } from '../params.js';
 import { assembleThread, buildSubagentRuns } from '../data/sessions/parser.js';
 import { listSessions, sessionRow } from '../data/sessions/list.js';
 import { linkImages, loadSessionImage, type ImageRef } from '../data/sessions/images.js';
+import { answerChunks } from '../data/sessions/answer-chunks.js';
+import { sharedAnswer } from '../data/sessions/shared-answer.js';
 import { loadSessionData } from '../data/sessions/loader.js';
 import { rowToSessionMeta } from '../data/sessions/meta.js';
 import { computeSessionFingerprint } from '../data/sessions/fingerprint.js';
@@ -30,6 +34,13 @@ function intParam(v: string | undefined): number | undefined {
 function imageUrl(sessionId: string, { uuid, position, agentId }: ImageRef): string {
   const path = [sessionId, 'images', uuid, position].map(encodeURIComponent).join('/');
   return `/api/sessions/${path}${agentId === undefined ? '' : `?agent=${encodeURIComponent(agentId)}`}`;
+}
+
+function whenClosed({ raw }: FastifyReply): AbortSignal {
+  const closed = new AbortController();
+  if (raw.destroyed) closed.abort();
+  else raw.once('close', () => closed.abort());
+  return closed.signal;
 }
 
 export async function registerSessionsRoutes(app: FastifyInstance): Promise<void> {
@@ -66,7 +77,8 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
     Querystring: RawQuery<SessionDetailQuery>;
   }>(
     '/api/sessions/:id',
-    async (req, reply): Promise<SessionDetailResponse | void> => {
+    async (req, reply) => {
+      const clientDone = whenClosed(reply);
       const id = req.params.id;
 
       const offset = intParam(req.query.offset);
@@ -87,37 +99,59 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       const meta = rowToSessionMeta(row);
 
       const linksOnly = req.query.images === 'url';
-      const { mainEvents, subagents: subagentSources } = await loadSessionData(id, linksOnly ? { imageChars: 0 } : {});
-      const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
-      let thread = assembleThread(mainEvents, assemble);
-      let subagents = buildSubagentRuns(thread, subagentSources, assemble);
-
       const cwd = readRow(row, 'sessions').str('cwd');
       const isLocal = readRow(row, 'sessions').str('machine_id') === localMachine().id;
       const resume = isLocal ? buildResumeInfo(connectorById(meta.connectorId), id, cwd || null) : undefined;
 
-      const res: SessionDetailResponse = { meta, thread, subagents };
+      const build = async (signal: AbortSignal): Promise<Buffer[]> => {
+        const { mainEvents, subagents: subagentSources } = await loadSessionData(id, {
+          ...(linksOnly ? { imageChars: 0 } : {}),
+          signal,
+        });
+        // A synchronous reader kept the news that the client has left from arriving.
+        await nextTurn();
+        signal.throwIfAborted();
+        const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
+        let thread = assembleThread(mainEvents, assemble);
+        let subagents = buildSubagentRuns(thread, subagentSources, assemble);
+        const res: SessionDetailResponse = { meta, thread, subagents };
 
-      if (offset !== undefined || limit !== undefined || around !== undefined || tail !== undefined) {
-        const window = resolveWindow(thread, subagents, { offset, limit, around, radius, tail });
-        thread = thread.slice(window.offset, window.offset + window.limit);
-        subagents = subagentsInWindow(thread, subagents);
-        res.window = window;
-      }
-      if (maxToolChars !== undefined && maxToolChars > 0) {
-        thread = truncateToolChars(thread, maxToolChars);
-        subagents = subagents.map((r) => ({ ...r, thread: truncateToolChars(r.thread, maxToolChars) }));
-      }
-      if (linksOnly) {
-        const urlOf = (ref: ImageRef) => imageUrl(id, ref);
-        thread = linkImages(thread, undefined, urlOf);
-        subagents = subagents.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
-      }
-      res.thread = thread;
-      res.subagents = subagents;
+        if (offset !== undefined || limit !== undefined || around !== undefined || tail !== undefined) {
+          const window = resolveWindow(thread, subagents, { offset, limit, around, radius, tail });
+          thread = thread.slice(window.offset, window.offset + window.limit);
+          subagents = subagentsInWindow(thread, subagents);
+          res.window = window;
+        }
+        if (maxToolChars !== undefined && maxToolChars > 0) {
+          thread = truncateToolChars(thread, maxToolChars);
+          subagents = subagents.map((r) => ({ ...r, thread: truncateToolChars(r.thread, maxToolChars) }));
+        }
+        if (linksOnly) {
+          const urlOf = (ref: ImageRef) => imageUrl(id, ref);
+          thread = linkImages(thread, undefined, urlOf);
+          subagents = subagents.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
+        }
+        res.thread = thread;
+        res.subagents = subagents;
 
-      if (resume) res.resume = resume;
-      return res;
+        if (resume) res.resume = resume;
+        return answerChunks(res, signal);
+      };
+
+      // The fingerprint keeps a page that reloads after a change from getting the answer of an older read.
+      const version = await computeSessionFingerprint(id);
+      const key = JSON.stringify([meta, resume, version, linksOnly, offset, limit, around, radius, tail, maxToolChars]);
+      try {
+        const chunks = await sharedAnswer(key, clientDone, build);
+        if (clientDone.aborted) return reply.hijack();
+        return reply
+          .type('application/json; charset=utf-8')
+          .header('content-length', chunks.reduce((sum, chunk) => sum + chunk.length, 0))
+          .send(Readable.from(chunks, { objectMode: false }));
+      } catch (err) {
+        if (clientDone.aborted) return reply.hijack();
+        throw err;
+      }
     },
   );
 }

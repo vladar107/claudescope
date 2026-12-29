@@ -25,6 +25,8 @@ export interface LoadSessionOptions {
   /** Base64 characters to keep. An image beyond it keeps its type and place, with empty data.
    *  Only a connector whose sessions can outgrow the heap has to honour it. */
   imageChars?: number;
+  /** Rejects the load once aborted. A connector checks it at least before each file. */
+  signal?: AbortSignal;
 }
 
 export async function loadSessionData(

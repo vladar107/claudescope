@@ -2,11 +2,12 @@ import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource, RawEvent } from '@claudescope/shared';
 import { antigravityCliDir, antigravityDesktopDir, antigravityHome, antigravitySourceDir } from '../../settings.js';
-import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { filterJsonlEntries, isFileWithin, segmentsUnder, sharedFileAt } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import {
   convDirFromPath,
   getContext,
@@ -75,13 +76,15 @@ function auxProjections(filePath: string): AuxProjections {
 async function loadSession(
   sessionId: string,
   paths: string[],
-  opts: { resolveImages?: boolean } = {},
+  opts: LoadSessionOptions = {},
 ): Promise<SessionData> {
+  opts.signal?.throwIfAborted();
   const present = paths.filter((p) => existsSync(p));
+  const resolveImages = opts.resolveImages ?? true;
   const mainEvents: RawEvent[] = [];
   const subagents: SubagentSource[] = [];
-  for (const p of present) {
-    const parsed = parseAntigravitySession(p, { resolveImages: opts.resolveImages ?? true });
+  const read = (p: string) => ({ p, parsed: parseAntigravitySession(p, { resolveImages }) });
+  for (const { p, parsed } of await readEach(present, opts.signal, read)) {
     if (parsed.convId === sessionId) {
       mainEvents.push(...parsed.events);
     } else {
