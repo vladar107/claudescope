@@ -12,7 +12,6 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
     const q = (req.query.q ?? '').trim();
     if (!q) return { sessions: [], memory: [] };
 
-    const terms = q.split(/\s+/).filter(Boolean);
     const type = enumParam(req.query.type, 'type', SEARCH_TYPES, 'all');
     const project = req.query.project;
     const scope = enumParam(req.query.scope, 'scope', SEARCH_SCOPES, 'sessions');
@@ -26,7 +25,7 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
         ? []
         : await (literal
             ? searchLiteral(q, type, project, machine, format)
-            : searchSessions(q, terms, type, project, machine, format)
+            : searchSessions(q, type, project, machine, format)
           ).catch((err) => {
             req.log.warn({ err }, 'session search failed');
             return [];
@@ -34,7 +33,7 @@ export async function registerSearchRoute(app: FastifyInstance): Promise<void> {
     const memory =
       scope === 'sessions' || !memoryOnThisMachine
         ? []
-        : await searchMemory(terms, project, format).catch((err) => {
+        : await searchMemory(q.split(/\s+/), project, format).catch((err) => {
             req.log.warn({ err }, 'memory search failed');
             return [];
           });

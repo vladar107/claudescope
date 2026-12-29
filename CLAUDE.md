@@ -621,6 +621,8 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   one that stopped halfway is completed by the next. Scores must stay equal to
   the extension's `match_bm25`, which a test compares; only a query that needs
   every word (one with a digit) differs, as it skips stop words and empty words.
+  A ranked snippet marks the words the index matched (`matchedWordsSql`), not the
+  query's text, so `makeRankedSnippet` must split words as `searchWordsSql` does.
   The tables are not in `SCHEMA_DDL`: a change there reads every transcript again.
 - **Codex walks its sessions dir once per pass.** `listRollouts()` remembers
   its last walk and `getCodexContext()` fingerprints that list instead of
