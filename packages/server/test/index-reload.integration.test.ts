@@ -338,6 +338,36 @@ describe('a session of several files', () => {
       expect(inPlace).toEqual(await app.contents());
     },
   );
+
+  it.each([['subagent', 'main'], ['main', 'subagent']] as const)(
+    'keeps its title and PR when its %s file is deleted, and drops them with its last file',
+    async (first, last) => {
+      const paths = { main: file('claude'), subagent: subagentFile('x') };
+      put(paths.main, [
+        turn('claude', 'main-1', 'main'),
+        { type: 'ai-title', sessionId: 'claude', aiTitle: 'Stored title' },
+        { type: 'pr-link', sessionId: 'claude', prNumber: 7, prRepository: 'acme/app', prUrl: 'https://github.com/acme/app/pull/7', timestamp: '2026-01-01T10:00:09.000Z' },
+      ], 2000);
+      put(paths.subagent, [turn('claude', 'x-1', 'subagent', { isSidechain: true, agentId: 'x' })], 1000);
+      session('other', 1000);
+      app = await bootApp(0);
+      await app.reindex();
+      expect(await text('claude')).toEqual(['main', 'subagent']);
+
+      rmSync(paths[first]);
+      await app.reindex();
+      expect(await text('claude')).toEqual([last]);
+      expect(await app.rows(`SELECT title, title_derived, pr_url FROM sessions WHERE id = 'claude'`)).toEqual([
+        { title: 'Stored title', title_derived: false, pr_url: 'https://github.com/acme/app/pull/7' },
+      ]);
+
+      rmSync(paths[last]);
+      await app.reindex();
+      expect(await text('claude')).toEqual([]);
+      expect(await app.rows('SELECT session_id, title FROM titles')).toEqual([{ session_id: 'other', title: 'Title of other' }]);
+      expect(await app.rows('SELECT * FROM pr_links')).toEqual([]);
+    },
+  );
 });
 
 describe('the indexer with auto-reindex off', () => {

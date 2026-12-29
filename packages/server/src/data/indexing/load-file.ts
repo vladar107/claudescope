@@ -6,10 +6,20 @@ import { EVENTS_ALIAS, PRICED_MODEL, RATES_ALIAS } from './cost-sql.js';
 import { fileMachinesOf } from '../projects/machines.js';
 import type { MachineFile } from './mirror-scan.js';
 
+async function deleteTitlesAndPrLinks(conn: DuckDBConnection, path: string): Promise<void> {
+  const p = sqlString(path);
+  // Another file of the session, such as the main transcript of a subagent run, may have supplied these.
+  const onlyHere = `
+    SELECT session_id FROM events
+    WHERE session_id IN (SELECT session_id FROM events WHERE file_path = ${p})
+    GROUP BY session_id HAVING bool_and(file_path = ${p})`;
+  await conn.run(`DELETE FROM titles   WHERE session_id IN (${onlyHere})`);
+  await conn.run(`DELETE FROM pr_links WHERE session_id IN (${onlyHere})`);
+}
+
 export async function deleteFileRows(conn: DuckDBConnection, path: string): Promise<void> {
   const p = sqlString(path);
-  await conn.run(`DELETE FROM titles   WHERE session_id IN (SELECT DISTINCT session_id FROM events WHERE file_path = ${p})`);
-  await conn.run(`DELETE FROM pr_links WHERE session_id IN (SELECT DISTINCT session_id FROM events WHERE file_path = ${p})`);
+  await deleteTitlesAndPrLinks(conn, path);
   await conn.run(`DELETE FROM events WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${p}`);
@@ -143,13 +153,7 @@ export async function loadFile(
     paths.map((p) => pairValue(p, sessionId)),
   );
 
-  // Another file of the session, such as the main transcript of a subagent run, may have supplied these.
-  const onlyHere = `
-    SELECT session_id FROM events
-    WHERE session_id IN (SELECT session_id FROM events WHERE file_path = ${path})
-    GROUP BY session_id HAVING bool_and(file_path = ${path})`;
-  await conn.run(`DELETE FROM titles   WHERE session_id IN (${onlyHere})`);
-  await conn.run(`DELETE FROM pr_links WHERE session_id IN (${onlyHere})`);
+  await deleteTitlesAndPrLinks(conn, file.path);
   await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${path}`);
