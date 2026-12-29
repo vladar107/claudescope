@@ -37,6 +37,12 @@ describe('isNonCorruptionOpenError', () => {
     expect(isNonCorruptionOpenError(Object.assign(new Error('x'), { code: 'EPERM' }))).toBe(true);
     const full = new Error("ENOSPC: no space left on device, write '/x/index.duckdb'");
     expect(isNonCorruptionOpenError(full)).toBe(true);
+    // DuckDB names no code, only the system's own text.
+    const inDuckDb = [
+      'TransactionContext Error: Failed to commit: Cannot open file "/x/index.duckdb.wal": No space left on device',
+      'IO Error: Could not write file "C:\\x\\index.duckdb": There is not enough space on the disk.\r\n',
+    ];
+    for (const message of inDuckDb) expect(isNonCorruptionOpenError(new Error(message)), message).toBe(true);
   });
 
   it('still rebuilds on the stale-schema sentinel and on real corruption', () => {

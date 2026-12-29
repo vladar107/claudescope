@@ -177,3 +177,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0150 | [Read only the added lines of a Claude Code transcript](./0150-read-added-lines.md) | done |
 | 0151 | [Load a subagent's thread when it is opened](./0151-subagent-threads-on-open.md) | done |
 | 0152 | [Real refreshes of the daemon, and why its index file grows](./0152-daemon-refresh-profile.md) | done |
+| 0153 | [Give back the disk space that 0.34.0 lost in the index](./0153-compact-leaked-index.md) | done |
