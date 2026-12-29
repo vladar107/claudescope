@@ -166,6 +166,7 @@ const sync: SyncFiles = {
 export const grokConnector: AgentConnector = {
   id: 'grok',
   label: 'Grok CLI',
+  indexRevision: 1,
   get sourceDir() {
     return grokSessionsDir();
   },

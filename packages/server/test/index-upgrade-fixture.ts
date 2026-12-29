@@ -1,0 +1,59 @@
+import { vi } from 'vitest';
+import type { AgentConnector } from '../src/connectors/types.js';
+
+export type Row = Record<string, unknown>;
+
+/** Starts the app's modules again, as a new process would. A slice of 0 ms reads one outdated file per pass. */
+export async function bootApp(sliceMs: number, patch: (connectors: readonly AgentConnector[]) => void = () => {}) {
+  process.env.RELOAD_SLICE_MS = String(sliceMs);
+  vi.resetModules();
+  patch((await import('../src/connectors/registry.js')).connectors);
+  const index = await import('../src/data/indexing/index.js');
+  const lifecycle = await import('../src/indexer-lifecycle.js');
+  const db = await import('../src/db/duckdb.js');
+  const rows = async (sql: string): Promise<Row[]> => db.queryRows(await db.getConnection(), sql);
+  const run = async (sql: string): Promise<void> => void (await (await db.getConnection()).run(sql));
+  const outdated = async (): Promise<string[]> =>
+    (await rows('SELECT path FROM files WHERE indexed_at IS NULL ORDER BY path')).map((r) => String(r.path));
+  const contents = async (): Promise<Record<string, Row[]>> => {
+    const out: Record<string, Row[]> = {};
+    const tables = await rows(
+      `SELECT table_name FROM duckdb_tables() WHERE schema_name = 'main' AND database_name = current_database() ORDER BY table_name`,
+    );
+    for (const { table_name: name } of tables) {
+      const columns = name === 'files' ? '* EXCLUDE (indexed_at)' : '*';
+      out[String(name)] = await rows(`SELECT ${columns} FROM "${String(name)}" ORDER BY ALL`);
+    }
+    return out;
+  };
+  return { ...index, lifecycle, close: db.closeConnection, discard: db.discardDbFiles, rows, run, outdated, contents };
+}
+export type App = Awaited<ReturnType<typeof bootApp>>;
+
+/** Runs passes until no file is outdated and returns how many it took. */
+export async function reload(app: App, afterEach: () => Promise<void> = async () => {}): Promise<number> {
+  let n = 0;
+  for (; app.hasOutdatedFiles(); n++) {
+    if (n > 200) throw new Error('the reload never ends');
+    await app.reindex();
+    await afterEach();
+  }
+  return n;
+}
+
+export const tick = (): Promise<void> => new Promise((r) => setImmediate(r));
+
+/** Waits for the pass in flight, and for the lifecycle to start the next one or not. */
+export async function passEnds(app: App): Promise<void> {
+  if (!app.isReindexInFlight()) throw new Error('no pass is running');
+  await app.reindex().catch(() => {});
+  await tick();
+}
+
+export async function idle(app: App): Promise<void> {
+  await tick();
+  for (let n = 0; app.isReindexInFlight(); n++) {
+    if (n > 200) throw new Error('the indexer never comes to rest');
+    await passEnds(app);
+  }
+}

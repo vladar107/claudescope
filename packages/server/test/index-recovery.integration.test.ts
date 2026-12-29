@@ -108,7 +108,7 @@ describe('byte-corrupted index file', () => {
 });
 
 describe('stale schema signature', () => {
-  it('forces a discard + rebuild to the same sessions', async () => {
+  it('keeps the index and its sessions, and stamps the current signature', async () => {
     const dbPath = join(work, 'stale.duckdb');
 
     let db = await loadDbModules(dbPath);
@@ -125,8 +125,8 @@ describe('stale schema signature', () => {
 
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     db = await loadDbModules(dbPath);
-    await expect(db.getConnection()).resolves.toBeTruthy();
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining(RECOVERY_LOG), expect.anything());
+    expect(await snapshot(db)).toEqual(before);
+    expect(warn).not.toHaveBeenCalledWith(expect.stringContaining(RECOVERY_LOG), expect.anything());
     warn.mockRestore();
 
     await db.reindex();

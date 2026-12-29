@@ -1,6 +1,7 @@
 import { EVENTS_DDL } from './event-columns.js';
 
-// Bump this when derived values change without a DDL change so existing indexes rebuild.
+// Bump this when derived values change for every agent without a DDL change, so that every file is read again.
+// A change to one agent's values bumps that connector's indexRevision instead.
 export const SCHEMA_VERSION = 42;
 
 export const SCHEMA_DDL: readonly string[] = [

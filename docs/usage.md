@@ -3,6 +3,10 @@
 - **First launch** builds the app and indexes your transcripts in the background
   (a few seconds). The browse/search/analytics views populate once indexing
   finishes — `/api/health` reports `{"ready":true}` when it's done.
+- **After an upgrade** that changes how transcripts are indexed, all your sessions
+  stay visible while the app reads the affected transcripts again in the
+  background. Until that finishes, some figures can still be the old ones; the
+  Projects page shows the progress.
 - **New sessions appear automatically.** The app re-scans on an interval
   (`REINDEX_INTERVAL_MS`, default 15s) and incrementally picks up new or updated
   transcripts — including the session you're currently running — without a

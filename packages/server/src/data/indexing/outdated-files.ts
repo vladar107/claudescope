@@ -1,0 +1,38 @@
+import type { DuckDBConnection } from '@duckdb/node-api';
+import { connectors } from '../../connectors/registry.js';
+import { queryRows, sqlString } from '../../db/duckdb.js';
+
+// Read once per open index, so that an idle pass costs no query.
+const outdatedByConnection = new WeakMap<DuckDBConnection, Map<string, string>>();
+
+const revisionKey = (connectorId: string): string => `index_revision:${connectorId}`;
+
+async function markChangedConnectors(conn: DuckDBConnection): Promise<void> {
+  const rows = await queryRows(conn, `SELECT key, value FROM meta WHERE starts_with(key, ${sqlString(revisionKey(''))})`);
+  const recorded = new Map(rows.map((r) => [String(r.key), String(r.value)]));
+  for (const { id, indexRevision } of connectors) {
+    const key = revisionKey(id);
+    if ((recorded.get(key) ?? '1') === String(indexRevision)) continue;
+    await conn.run(`UPDATE files SET indexed_at = NULL WHERE connector_id = ${sqlString(id)}`);
+    await conn.run(`INSERT OR REPLACE INTO meta (key, value) VALUES (${sqlString(key)}, '${indexRevision}')`);
+  }
+}
+
+// The files whose rows another version of the app wrote, with the session each had there. They have
+// files.indexed_at NULL and stay readable until they are loaded again.
+export async function outdatedFilesOf(conn: DuckDBConnection): Promise<ReadonlyMap<string, string>> {
+  const known = outdatedByConnection.get(conn);
+  if (known) return known;
+  await markChangedConnectors(conn);
+  const rows = await queryRows(conn, 'SELECT path, session_id FROM files WHERE indexed_at IS NULL');
+  const outdated = new Map(rows.map((r) => [String(r.path), String(r.session_id ?? '')]));
+  outdatedByConnection.set(conn, outdated);
+  return outdated;
+}
+
+export async function markFilesCurrent(conn: DuckDBConnection, paths: string[]): Promise<void> {
+  if (paths.length === 0) return;
+  await conn.run(`UPDATE files SET indexed_at = now() WHERE path IN (${paths.map(sqlString).join(', ')})`);
+  const outdated = outdatedByConnection.get(conn);
+  for (const path of paths) outdated?.delete(path);
+}

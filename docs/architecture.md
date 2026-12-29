@@ -49,7 +49,7 @@ as its own container for clarity but runs **in-process inside the daemon**
 (`indexer-lifecycle.ts`) — the web Settings page's Start/Stop/Restart control
 that poller, never the HTTP process, which stays terminal-only. The DuckDB index
 is a derived cache: fully rebuildable from the transcripts, discarded and
-rebuilt if corrupt. All app-owned state lives in `~/.claudescope/`, where env
+rebuilt if corrupt, and updated in place after an upgrade. All app-owned state lives in `~/.claudescope/`, where env
 vars always win over `settings.json`.
 
 ```mermaid

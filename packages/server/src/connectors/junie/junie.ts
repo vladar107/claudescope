@@ -103,6 +103,7 @@ const sync: SyncFiles = {
 export const junieConnector: AgentConnector = {
   id: 'junie',
   label: 'Junie',
+  indexRevision: 1,
   get sourceDir() {
     return junieSessionsDir();
   },

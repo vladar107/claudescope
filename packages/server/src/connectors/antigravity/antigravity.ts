@@ -140,6 +140,7 @@ const sync: SyncFiles = {
 export const antigravityConnector: AgentConnector = {
   id: 'antigravity',
   label: 'Antigravity',
+  indexRevision: 1,
   get sourceDir() {
     return antigravitySourceDir();
   },

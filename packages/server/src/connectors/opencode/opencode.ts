@@ -85,6 +85,7 @@ async function loadSession(sessionId: string, paths: string[]): Promise<SessionD
 export const opencodeConnector: AgentConnector = {
   id: 'opencode',
   label: 'opencode',
+  indexRevision: 1,
   get sourceDir() {
     return opencodeDataDir();
   },

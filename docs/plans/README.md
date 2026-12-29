@@ -168,3 +168,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0141 | [Antigravity repository manifests and CLI skills, Grok switches](./0141-extension-sources-and-switches.md) | done |
 | 0142 | [Grok installed plugins, and plugins kept in a repository](./0142-grok-installed-and-repository-plugins.md) | done |
 | 0143 | [Grok's remaining plugin sources and contents](./0143-grok-plugin-sources-and-contents.md) | done |
+| 0144 | [Keep the index over an upgrade](./0144-index-upgrade-in-place.md) | done |

@@ -127,6 +127,7 @@ const sync: SyncFiles = {
 export const freehandConnector: AgentConnector = {
   id: 'freehand',
   label: 'FreeHand',
+  indexRevision: 1,
   get sourceDir() {
     return freehandSessionsDir();
   },

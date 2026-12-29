@@ -357,6 +357,13 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   becomes canonical edits only when its `tool_result` neither says
   `ok: false` nor carries an `error`; a `tool_error`, an interrupt or no
   result keeps the raw call, so Files changed never lists a failed patch.
+- **An upgrade updates the index in place.** When one connector's rows change,
+  bump its `indexRevision`; bump `SCHEMA_VERSION` only when every agent's values
+  change, and bump nothing extra for a DDL change (the DDL is in the signature).
+  Outdated files have `files.indexed_at` NULL and keep serving their old rows
+  until a pass loads them again, a slice at a time (`RELOAD_SLICE_MS`), so code
+  that reads a new column must accept its DDL default. `migrateIndex` is the one
+  place that may open a transaction: it runs before the connection is shared.
 - **Skills are read live, never indexed, and usage is a declared signal.**
   `connectors/skill-md.ts` reads every `SKILL.md` dir a connector's `skills()`
   hook names, and `connectors/plugin-skills.ts` every skill an installed
