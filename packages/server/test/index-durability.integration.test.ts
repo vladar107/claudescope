@@ -104,19 +104,18 @@ let conn: DuckDBConnection;
 let queryRows: typeof import('../src/db/duckdb.js').queryRows;
 let sqlString: typeof import('../src/db/duckdb.js').sqlString;
 let closeConnection: () => Promise<void>;
+let searchScoresSql: typeof import('../src/db/search-index.js').searchScoresSql;
 
 const countEvents = async (file?: string): Promise<number> => {
   const where = file ? ` WHERE file_path = '${file}'` : '';
   return Number((await queryRows(conn, `SELECT count(*) AS n FROM events${where}`))[0]?.n ?? 0);
 };
 
-const ftsFinds = async (term: string, sessionId: string): Promise<boolean> => {
+const rankedFinds = async (term: string, sessionId: string): Promise<boolean> => {
   const rows = await queryRows(
     conn,
-    `SELECT session_id FROM (
-       SELECT session_id, fts_main_events.match_bm25(doc_id, ${sqlString(term)}) AS score
-       FROM events WHERE text_content IS NOT NULL
-     ) WHERE score IS NOT NULL AND session_id = ${sqlString(sessionId)}`,
+    `SELECT session_id FROM events JOIN (${searchScoresSql(sqlString(term), false)}) USING (doc_id)
+     WHERE session_id = ${sqlString(sessionId)}`,
   );
   return rows.length > 0;
 };
@@ -130,6 +129,7 @@ beforeAll(async () => {
   ({ reindex, failNextFinalizeForTests, expireFailedLoadBackoffForTests } = await import('../src/data/indexing/index.js'));
   const duck = await import('../src/db/duckdb.js');
   ({ queryRows, sqlString, closeConnection } = duck);
+  ({ searchScoresSql } = await import('../src/db/search-index.js'));
   conn = await duck.getConnection();
 });
 
@@ -288,7 +288,7 @@ describe('a finalize failure after `files` bookkeeping already advanced', () => 
       "SELECT count(*) AS n FROM file_edits WHERE session_id = 'sessEdit' AND edit_canonical",
     );
     expect(Number(edits[0]?.n ?? 0)).toBe(1);
-    expect(await ftsFinds(UNIQUE_WORD, 'sessEdit')).toBe(true);
+    expect(await rankedFinds(UNIQUE_WORD, 'sessEdit')).toBe(true);
   });
 });
 

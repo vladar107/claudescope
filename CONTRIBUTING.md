@@ -82,7 +82,7 @@ never touched — and exercises every API endpoint end-to-end via Fastify
 
 ## Adding an agent connector
 
-Supporting another coding agent means adding one **connector** — the index, FTS,
+Supporting another coding agent means adding one **connector** — the index, search,
 cost, threading, and UI paths are all shared, so you only implement the seam.
 Use an existing connector as a template (`connectors/opencode/` is the most
 complete: SQLite source, `prepare()` normalization, file-edit and image mapping;

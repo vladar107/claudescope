@@ -5,6 +5,7 @@ import type {
   SnippetFormat,
 } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
+import { searchScoresSql } from '../../db/search-index.js';
 import { readRow, type RowReader, toIso } from '../../db/row.js';
 import { projectIdFromCwd } from '../projects/id.js';
 import { machineFilter, projectFilter } from '../analytics/scope.js';
@@ -47,10 +48,6 @@ export async function searchSessions(
 ): Promise<SearchResult[]> {
   const conn = await getConnection();
   const identifierQuery = /\d/.test(q);
-  const matchExpression = `fts_main_events.match_bm25(
-    e.doc_id,
-    ${sqlString(q)}${identifierQuery ? ', conjunctive := true' : ''}
-  )`;
 
   const filters: string[] = ['score IS NOT NULL'];
   if (type === 'user' || type === 'assistant') filters.push(`role = ${sqlString(type)}`);
@@ -76,8 +73,9 @@ export async function searchSessions(
              ? `contains(lower(e.text_content), ${sqlString(q.toLowerCase())})`
              : 'FALSE'
          } AS exact_match,
-         ${matchExpression} AS score
-       FROM events e
+         scores.score AS score
+       FROM (${searchScoresSql(sqlString(q), identifierQuery)}) scores
+       JOIN events e ON e.doc_id = scores.doc_id
        JOIN sessions s ON s.id = e.session_id
        WHERE e.text_content IS NOT NULL
      )

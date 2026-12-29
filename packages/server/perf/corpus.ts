@@ -58,8 +58,8 @@ export async function runCorpusScenarios(opts: CorpusOptions): Promise<CorpusRes
     result.refresh = await runGrowingRefresh({ file: opts.growFile, steps: opts.steps, linesPerStep: opts.linesPerStep });
     printRefresh(result.refresh);
   }
-  // A search index left stale would be rebuilt by the first server of the load runs, inside its numbers.
-  await reindex({ flushFts: true });
+  // Files left unindexed would be read by the first server of the load runs, inside its numbers.
+  await reindex({ fresh: true });
   await closeConnection();
   if (opts.sessionId) {
     result.load = await runParallelLoad({ sessionId: opts.sessionId, parallel: opts.parallel, heapMb: opts.heapMb, query: opts.loadQuery });

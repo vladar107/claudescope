@@ -156,8 +156,8 @@ export async function runAllScenarios(
       subagentBytes: [SCREENSHOT_FILE_BYTES, SCREENSHOT_FILE_BYTES],
       imageChars: 280_000,
     });
-    // A search index left stale would be rebuilt by the first server of the load runs, inside its numbers.
-    await reindex({ flushFts: true });
+    // Files left unindexed would be read by the first server of the load runs, inside its numbers.
+    await reindex({ fresh: true });
     await closeConnection();
     const loads = await runParallelLoad({ sessionId: shots.sessionId, parallel: PARALLEL_LOADS });
     if (loads.single.crashed || loads.parallel.crashed) throw new Error('the server crashed while it loaded a session');

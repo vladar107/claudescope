@@ -76,6 +76,6 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await registerSystemRoute(app);
 
   app.post('/api/reindex', async (): Promise<ReindexResponse> => {
-    return reindex({ flushFts: true });
+    return reindex({ fresh: true });
   });
 }

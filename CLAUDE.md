@@ -37,7 +37,7 @@ npm-workspaces monorepo (`packages/*`):
 - **Agent connectors** (`packages/server/src/connectors/`) abstract each source.
   Claude Code projects per-row; Codex spreads a session across record types, so
   its connector normalizes a rollout to canonical NDJSON first (`codex/normalize.ts`).
-  Adding an agent = adding a connector; the index/FTS/cost paths stay shared.
+  Adding an agent = adding a connector; the index/search/cost paths stay shared.
 - `packages/server/src/data/` and `packages/shared/src/api/` are grouped by
   domain (agents, indexing, sessions, projects, analytics, insights, extensions,
   memory, live, pricing), and no two domains import values from each other.
@@ -49,8 +49,9 @@ npm-workspaces monorepo (`packages/*`):
   explicit transaction: a `BEGIN` there encloses whatever queries the routes
   issue concurrently and aborts them along with a failed load. `loadFile`
   therefore gets its atomicity by staging instead (see Gotchas).
-  The one exception is `getLoaderConnection()`: it only reads a transcript into
-  the in-memory `stage` database, so a large file does not make the routes wait.
+  The one exception is `getLoaderConnection()`: it only reads, a transcript or the
+  text to search, and writes to the in-memory `stage` database, so a large file
+  does not make the routes wait.
   Index tables are written on the shared connection alone.
 
 ## Runtime state — critical
@@ -563,14 +564,14 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `connectors/<id>/` import under `src/data/` or `src/routes/`.
 - **A failed finalize is remembered.** `files` bookkeeping advances per loaded
   file, so `doReindex` latches `derivedDirty` (plus the touched session ids)
-  until the FTS rebuild completes, and the idle early-return requires it
+  until the search index is updated, and the idle early-return requires it
   clear. Never add an early exit that bypasses that flag.
 - **Shutdown drains, then closes DuckDB** (`shutdown.ts`): SIGTERM/SIGINT wait
   up to `DRAIN_MS` (3.5 s) for an in-flight pass, close Fastify, then
   `closeConnection()` so the WAL is checkpointed; a pass still running skips
   the DB close. `DRAIN_MS` must stay under `daemon.ts` `EXIT_WAIT_MS` (5 s) or
   every `claudescope stop` reports a hung daemon.
-- **FTS is keyed by `events.doc_id`** (`hash(file_path, uuid)`, unique per
+- **The search index is keyed by `events.doc_id`** (`hash(file_path, uuid)`, unique per
   row). `uuid` repeats across fork copies, and the old fix — relaxing
   `scalar_subquery_error_on_multiple_rows` connection-wide — masked genuine
   multi-row scalar-subquery bugs everywhere; never reintroduce it.
@@ -592,16 +593,14 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   CLI `--json` shape and the MCP tool are unchanged. `q` matches title, git
   branch, id, or model on the server — the web list sends it instead of
   filtering client-side, so a filter can find a session beyond the loaded page.
-- **The FTS rebuild is debounced; derived tables never are.** A pass rebuilds
-  the FTS index only if the last rebuild is older than
-  `FTS_REBUILD_MIN_INTERVAL_MS` (default 60 s; `0` = every pass, which
-  `vitest.config.ts` pins), otherwise it records `fts_stale` in the `meta`
-  table. The flag is persisted because a restart mid-session would otherwise
-  leave ranked search stale until the next file change. An idle pass that
-  finds the flag rebuilds FTS only and does not bump `dataVersion`;
-  `POST /api/reindex` always flushes. `sessions`/`file_edits` stay per pass —
-  the list page is what people watch live. Literal search is a `LIKE` over
-  `events`, so it never lags.
+- **Ranked search has its own index, updated in every pass**
+  (`db/search-index.ts`, `data/indexing/search-index.ts`). The `fts` extension
+  can only rebuild its whole index, so it supplies just `stem` and the stop
+  words. An update compares the text hashes in `search_docs` with `events`, so
+  it needs no list of changed files, and it writes a document's hash last, so
+  one that stopped halfway is completed by the next. Scores must stay equal to
+  the extension's `match_bm25`, which a test compares. The tables are not in
+  `SCHEMA_DDL`: a change there reads every transcript again.
 - **Codex walks its sessions dir once per pass.** `listRollouts()` remembers
   its last walk and `getCodexContext()` fingerprints that list instead of
   walking again per subagent rollout. Whole-file re-normalization of a

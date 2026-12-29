@@ -8,7 +8,7 @@ export interface PhaseTime {
 }
 
 const PHASES: [RegExp, string][] = [
-  [/create_fts_index/, 'search index rebuild'],
+  [/\bsearch_/, 'search index update'],
   [/^CHECKPOINT/, 'checkpoint'],
   [/stage\.events AS/, 'file read 1: events'],
   [/stage\.titles AS/, 'file read 2: titles'],

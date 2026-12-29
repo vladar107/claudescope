@@ -19,7 +19,6 @@ export default defineConfig({
     env: {
       // A shared cache avoids downloading extensions for each temporary test home.
       DUCKDB_EXTENSION_DIR: join(homedir(), '.duckdb', 'extensions'),
-      FTS_REBUILD_MIN_INTERVAL_MS: '0',
     },
     testTimeout: 30_000,
     hookTimeout: 30_000,
