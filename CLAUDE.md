@@ -689,7 +689,11 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   the lowest machine id, and decides on the staged event AND aux session ids
   before any insert, so a losing copy never writes events, titles, or PR
   links. Losers are listed in `shadowed_sessions` and reload when the winner
-  is removed or drops the session.
+  is removed or drops the session. That row is written before the loser's rows
+  are deleted: after a crash in between, only it tells that the copy exists. The
+  first pass of a process, and the pass after a failed load, look for what a
+  stopped load left: events without a `files` row, and shadowed copies without
+  a winner.
 - **Live and resume are local-only.** A mirror file's mtime is its download
   time, so every Live query (the snapshot and the detail route's fallback)
   filters on the local `machine_id`, and resume is never offered for a remote

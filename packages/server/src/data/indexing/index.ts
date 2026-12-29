@@ -36,6 +36,8 @@ let dataVersion = 0;
 let derivedDirty = false;
 // Connections on which every session has been derived once. Later passes can then derive only what they changed.
 const fullyDerived = new WeakSet<DuckDBConnection>();
+// Connections on which no load or removal has stopped halfway since the last check for its leftovers.
+const intact = new WeakSet<DuckDBConnection>();
 const pendingEditSessions = new Set<string>();
 let relinkOwed = false;
 // A pass already rebuilding sessions could clear a request it never saw.
@@ -355,6 +357,25 @@ async function doReindex(): Promise<ReindexResponse> {
 
   const editSessions = new Set<string>();
 
+  let unrecorded: string[] = [];
+  if (!intact.has(conn)) {
+    unrecorded = (
+      await queryRows(
+        conn,
+        'SELECT DISTINCT file_path FROM events WHERE file_path NOT IN (SELECT path FROM files)',
+      )
+    ).map((r) => String(r.file_path));
+    // Read again if the file is still there, else removed below.
+    for (const path of unrecorded) {
+      existing.set(path, { mtime: -1, size: -1, connectorId: null, machineId: null });
+    }
+    for (const p of await releaseShadowedCopies(conn)) {
+      const prev = existing.get(p);
+      if (prev) prev.mtime = -1;
+    }
+  }
+  intact.delete(conn);
+
   let removed = 0;
   for (const [path, meta] of existing) {
     if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) {
@@ -513,6 +534,9 @@ async function doReindex(): Promise<ReindexResponse> {
       }
     }
     if (queue.length > 0) timer.end('load');
+
+    // A file that waits for its next attempt still has its leftovers.
+    if (failed === 0 && !unrecorded.some((path) => failedLoads.has(path))) intact.add(conn);
 
     if (reindexed === 0 && removed === 0 && failed === 0 && !derivedDirty) {
       const relinked = relinkOwed;
