@@ -119,11 +119,30 @@ describe('ranked search after each pass', () => {
   });
 });
 
+describe('a ranked query with a digit', () => {
+  it('needs each of its words, but no punctuation around them and no stop word', async () => {
+    put('all', ['the fix for issue 222 is in api/v2, released as v0.34.0 today']);
+    put('some', ['the api of v0 has no issue']);
+    await app.reindex();
+
+    const found = ['222', 'api/v2', 'v0.34.0', '#222', '222?', '/api/v2', 'v0.34.0.', 'the 222', '222 of the api', '(the #222)'];
+    for (const q of found) expect(await sessionsFor(q), q).toEqual(['all']);
+    for (const q of ['#223', '/api/v3', 'v0.34.1.', 'the 222 nosuchword', '#222 nosuchword']) {
+      expect(await sessionsFor(q), q).toEqual([]);
+    }
+  });
+});
+
 describe('scores', () => {
   const QUERIES = [
     'deploy', 'deploying servers', 'the deploy', 'the', 'café', 'CAFE naïve', 'deploy deploy', 'server, (error)!',
     'error 404', 'error 404?', '404 nowhere9', 'the 404', 'v2.10.3', 'src/app_2.ts', "don't", 'привет', '???', 'nosuchword',
   ];
+  // match_bm25 counts stop words and the empty words around punctuation as terms, so with every term required it misses
+  // texts for these queries. Ours must score them as the words that the index holds.
+  const INDEXED_WORDS: Record<string, string> = {
+    'the deploy': 'deploy', 'server, (error)!': 'server error', 'error 404?': 'error 404', 'the 404': '404', "don't": 'don',
+  };
   let copies = 0;
 
   // match_bm25 ranks a copy, because an index over `events` itself is what the app removes.
@@ -139,9 +158,10 @@ describe('scores', () => {
       for (const everyTerm of [false, true]) {
         const scores = async (sql: string) =>
           new Map((await app.rows(`SELECT doc_id::VARCHAR AS doc, score FROM (${sql})`)).map((r) => [String(r.doc), Number(r.score)]));
+        const expected = everyTerm ? (INDEXED_WORDS[q] ?? q) : q;
         const theirs = await scores(`
           SELECT * FROM (
-            SELECT doc_id, fts_main_${copy}.match_bm25(doc_id, ${sqlString(q)}${everyTerm ? ', conjunctive := true' : ''}) AS score
+            SELECT doc_id, fts_main_${copy}.match_bm25(doc_id, ${sqlString(expected)}${everyTerm ? ', conjunctive := true' : ''}) AS score
             FROM ${copy}
           ) WHERE score IS NOT NULL`);
         const ours = await scores(searchScoresSql(sqlString(q), everyTerm));
