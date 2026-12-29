@@ -269,6 +269,47 @@ describe('live revalidation', () => {
   });
 });
 
+describe('live while a file is loaded', () => {
+  // No request comes before the one under test, so the first snapshot that could hold the session is built then.
+  it.each(['between the writes of the load', 'after the load failed'])('keeps the session of a file that got added lines, asked %s', async (when) => {
+    const id = when.startsWith('between') ? 'sessLoading' : 'sessFailing';
+    const expectLive = async (): Promise<void> => {
+      // A slow refresh of the snapshot answers with the one before, which does not have the session yet.
+      await vi.waitFor(async () => expect((await getLive()).sessions.map((s) => s.meta.id)).toContain(id));
+      expect((await getCount()).count).toBe((await getLive()).sessions.length);
+    };
+    const file = writeSession(id, 10_000);
+    await reindex();
+    appendText(file, id, 1, 'more');
+
+    const { DuckDBConnection } = await import('@duckdb/node-api');
+    const run = DuckDBConnection.prototype.run;
+    const writes: string[] = [];
+    let missing: unknown;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const spy = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(async function (this: InstanceType<typeof DuckDBConnection>, sql, ...rest) {
+      const statement = String(sql).trim();
+      if (/^(INSERT INTO|DELETE FROM) events\b/.test(statement)) {
+        writes.push(statement.split(' ', 1)[0]!);
+        if (id === 'sessFailing') throw new Error('injected write failure');
+        // Thrown here, it would only count as a failed load.
+        await expectLive().catch((err: unknown) => { missing = err; });
+      }
+      return run.call(this, sql, ...rest);
+    });
+    try {
+      expect(await reindex()).toMatchObject(id === 'sessFailing' ? { reindexed: 0, failed: 1 } : { reindexed: 1, failed: 0 });
+    } finally {
+      spy.mockRestore();
+      warn.mockRestore();
+    }
+    if (missing) throw missing;
+    // A full load would delete the old events first.
+    expect(writes).toEqual(['INSERT']);
+    await expectLive();
+  });
+});
+
 describe('live finished', () => {
   it('lists a session written 30 minutes ago from stats alone, outside the window and absent from the 60 minute one', async () => {
     writeSession('sessFin', 30 * MIN);

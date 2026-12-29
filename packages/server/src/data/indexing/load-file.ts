@@ -29,6 +29,11 @@ export async function deleteFileRows(conn: DuckDBConnection, path: string): Prom
   fileMachinesOf(conn)?.delete(path);
 }
 
+/** Until the load completes, no version of the file counts as unchanged. By its size, because Live needs its time. */
+async function forgetFileSize(conn: DuckDBConnection, path: string): Promise<void> {
+  await conn.run(`UPDATE files SET size_bytes = -1 WHERE path = ${sqlString(path)}`);
+}
+
 function machineOutranks(a: string, b: string, localId: string): boolean {
   if (a === b) return false;
   if (a === localId) return true;
@@ -245,6 +250,7 @@ export async function loadAddedLines(
   const previous = await sessionsOfFile(conn, file.path);
   const stored = await firstColumn(conn, `SELECT DISTINCT session_id FROM ${stagedEvents}`);
   await forgetReadPositions(conn, [file.path]);
+  await forgetFileSize(conn, file.path);
   const { rowsChanged } = await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
   return { lost: [], beaten: [], previous, stored, lostCalls: [], written: rowsChanged };
 }
@@ -293,6 +299,7 @@ export async function loadFile(
   const stored = await firstColumn(conn, stagedTables.map((t) => `SELECT session_id FROM ${t}`).join(' UNION '));
 
   await forgetReadPositions(conn, [file.path, ...[...shadowing.beaten.values()].flat()]);
+  await forgetFileSize(conn, file.path);
   await deleteTitlesAndPrLinks(conn, file.path);
   await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);

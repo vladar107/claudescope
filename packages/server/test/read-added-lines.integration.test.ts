@@ -1,7 +1,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import {
-  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, truncateSync, utimesSync, writeFileSync,
+  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
@@ -425,16 +425,24 @@ describe('a load that stops halfway', () => {
     return seen;
   };
 
-  it.each<[string, object[], (string | string[])[]]>([
+  const LOADS: [string, object[], (string | string[])[]][] = [
     ['added lines', [reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['a-4']]],
     ['the whole file', [title('New title'), pr(8), reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['ai-title', 'pr-link', 'a-4'], 'a']],
-  ])('at any write leaves no event missing or doubled, when it reads %s', async (_, added, expected) => {
+  ];
+
+  /** Indexes a transcript and adds lines to it. `again` returns to that state, and `stops` are the statements to stop its load at. */
+  async function grownTranscript(added: object[], expected: (string | string[])[]) {
     put(file('a'), [title('A title'), prompt('a', 'a-1', 'words'), reply('a', 'a-2'), pr(7)]);
     await start();
     grow(file('a'), reply('a', 'a-3'));
     await pass(['a-3']);
     await app.close();
     copyFileSync(process.env.DUCKDB_PATH!, saved());
+    const [old, { mtime }] = [readFileSync(file('a')), statSync(file('a'))];
+    const restoreOld = (): void => {
+      writeFileSync(file('a'), old);
+      utimesSync(file('a'), mtime, mtime);
+    };
     grow(file('a'), ...added);
     const grown = readFileSync(file('a'));
     const again = async (): Promise<void> => {
@@ -457,6 +465,11 @@ describe('a load that stops halfway', () => {
       (n) => n > loading && n <= loaded && /^(INSERT|UPDATE|DELETE FROM (?!stage\.))/.test(statements[n]!),
     );
     expect(writes.at(-1)).toBe(loaded);
+    return { again, restoreOld, statements, stops: [...writes, loaded + 1] };
+  }
+
+  it.each(LOADS)('at any write leaves no event missing or doubled, when it reads %s', async (_, added, expected) => {
+    const { again, statements, stops } = await grownTranscript(added, expected);
 
     // Without the time of the file, which differs between the rounds.
     const withoutFiles = ({ files: _, ...tables }: Record<string, Row[]>): Record<string, Row[]> => tables;
@@ -464,7 +477,7 @@ describe('a load that stops halfway', () => {
     const last = reply('a', 'a-5');
     grow(file('a'), last);
     const complete = withoutFiles(await freshBuild());
-    for (const at of [...writes, loaded + 1]) {
+    for (const at of stops) {
       for (const [how, count] of [['crash', Infinity], ['failure', 1]] as const) {
         await again();
         failFrom(at, count);
@@ -481,6 +494,25 @@ describe('a load that stops halfway', () => {
         await app.reindex();
         await reload(app);
         expect(withoutFiles(await contentsOf(app)), `${how} at ${statements[at]}, then grown`).toEqual(complete);
+      }
+    }
+  });
+
+  it.each(LOADS)('at any write leaves nothing of the longer version once the old one is back with its old time, when it reads %s', async (_, added, expected) => {
+    const { again, restoreOld, statements, stops } = await grownTranscript(added, expected);
+    restoreOld();
+    const old = await freshBuild();
+    for (const at of stops) {
+      for (const [how, count] of [['crash', Infinity], ['failure', 1]] as const) {
+        await again();
+        failFrom(at, count);
+        await app.reindex().catch(() => {});
+        vi.mocked(DuckDBConnection.prototype.run).mockRestore();
+        expect(reads).toEqual(expected);
+        restoreOld();
+        if (how === 'crash') await restart();
+        await app.reindex();
+        expect(await contentsOf(app), `${how} at ${statements[at]}`).toEqual(old);
       }
     }
   });

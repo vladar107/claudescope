@@ -1,6 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { chmodSync, mkdirSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DuckDBConnection } from '@duckdb/node-api';
 import Fastify from 'fastify';
@@ -99,18 +99,18 @@ afterAll(async () => {
   rmSync(box.work, { recursive: true, force: true });
 });
 
-async function rewrittenAndFailed(s: string, x: string, when: When = 'halfway'): Promise<{ kept: string; failed: string; oldTime: Date }> {
+async function rewrittenAndFailed(s: string, x: string, when: When = 'halfway'): Promise<{ kept: string; failed: string; old: { mtime: Date; size: number } }> {
   const kept = transcript(localRoot, `${s}-kept`);
   const failed = transcript(localRoot, `${s}-failed`);
   put(kept, s, 'kept');
   put(failed, s, 'old');
   await reindex();
   expect(await editsOf(s)).toEqual(edited('kept', 'old'));
-  const oldTime = statSync(failed).mtime;
+  const old = statSync(failed);
   put(failed, x, 'new');
   await failedLoadOf(failed, when);
   expect(await uuidsIn(failed)).toEqual(when === 'halfway' ? [] : messages(s, 'old'));
-  return { kept, failed, oldTime };
+  return { kept, failed, old };
 }
 
 describe('a file of a session is rewritten to another session and its load fails halfway', () => {
@@ -125,6 +125,30 @@ describe('a file of a session is rewritten to another session and its load fails
     await reindex();
     expect(await editsOf('deleted')).toEqual(edited('kept'));
     expect(await editsOf('deleted-x')).toEqual([]);
+  });
+});
+
+describe('a file is rewritten but still holds its session, and its load fails halfway', () => {
+  it('loads the old version again when it comes back with its old time and size', async () => {
+    const [kept, path] = [transcript(localRoot, 'restored-kept'), transcript(localRoot, 'restored')];
+    const sizeOf = async (): Promise<unknown> => (await rows(`SELECT size_bytes FROM sessions WHERE id = 'restored'`))[0]?.size_bytes;
+    put(kept, 'restored', 'kept');
+    put(path, 'restored', 'old', 'older');
+    await reindex();
+    const old = { content: readFileSync(path), time: statSync(path).mtime };
+    put(path, 'restored', 'new');
+    await failedLoadOf(path);
+    expect(await uuidsIn(path)).toEqual([]);
+    expect(await sizeOf()).toBe(statSync(kept).size);
+
+    writeFileSync(path, old.content);
+    utimesSync(path, old.time, old.time);
+    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+    expect(await uuidsIn(path)).toEqual(messages('restored', 'old', 'older'));
+    expect(await editsOf('restored')).toEqual(edited('kept', 'old', 'older'));
+    expect(await shownOf('restored')).toEqual(messages('restored', 'kept', 'old', 'older'));
+    expect(await sizeOf()).toBe(statSync(kept).size + old.content.length);
+    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 0 });
   });
 });
 
@@ -153,11 +177,10 @@ describe.each(WHENS)('a load fails %s', (when) => {
 
   it('loads the old version of the file again when it comes back with its old time and size', async () => {
     const [s, x] = [id('back'), id('back-x')];
-    const { failed, oldTime } = await rewrittenAndFailed(s, x, when);
+    const { failed, old } = await rewrittenAndFailed(s, x, when);
     put(failed, s, 'old');
-    utimesSync(failed, oldTime, oldTime);
-    const [row] = await rows(`SELECT size_bytes FROM files WHERE path = '${failed}'`);
-    expect(statSync(failed).size).toBe(Number(row!.size_bytes));
+    utimesSync(failed, old.mtime, old.mtime);
+    expect(statSync(failed).size).toBe(old.size);
 
     expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
     expect(await editsOf(s)).toEqual(edited('kept', 'old'));

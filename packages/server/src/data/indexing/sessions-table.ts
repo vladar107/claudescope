@@ -64,7 +64,7 @@ export async function rebuildSessions(
   await conn.run(`
     INSERT INTO sessions
     WITH file_size AS (
-      SELECT session_id, sum(size_bytes) AS size_bytes
+      SELECT session_id, sum(greatest(size_bytes, 0)) AS size_bytes
       FROM files WHERE session_id IS NOT NULL ${scoped('AND')} GROUP BY session_id
     ),
     session_source AS (
