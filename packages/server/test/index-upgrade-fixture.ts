@@ -60,7 +60,10 @@ export async function idle(app: App): Promise<void> {
 
 export const OLD_SEARCH_SCHEMA = `SELECT schema_name FROM duckdb_schemas() WHERE schema_name = 'fts_main_events'`;
 
-/** Gives the index the search index that versions up to 0.34 kept, rebuilt until it lost space as theirs did. */
+/**
+ * Gives the index the search index that versions up to 0.34 kept. DuckDB 2 loses no space in its rebuilds as 1.5 did,
+ * so the file is larger than its copy only by this search index and by free blocks.
+ */
 export async function writeOldSearchIndex(app: App): Promise<void> {
   for (const table of ['search_docs', 'search_terms', 'search_stop_words']) await app.run(`DROP TABLE ${table}`);
   for (let n = 0; n < 10; n++) {

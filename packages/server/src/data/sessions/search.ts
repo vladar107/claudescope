@@ -85,7 +85,7 @@ export async function searchSessions(
        ORDER BY ${order}
        LIMIT 50
      )
-     SELECT *, (${matchedWordsSql(sqlString(q), identifierQuery, 'text_content', 'found')}) AS matched_words
+     SELECT *, (${matchedWordsSql(sqlString(q), 'text_content', 'found')}) AS matched_words
      FROM found
      ORDER BY ${order}`,
   );

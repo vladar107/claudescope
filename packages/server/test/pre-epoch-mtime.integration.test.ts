@@ -2,6 +2,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { isPreEpochMtime } from '../src/util/mtime.js';
 import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-pre-epoch-'));
@@ -41,8 +42,7 @@ afterAll(async () => {
 });
 
 describe('a transcript dated before 1970', () => {
-  // DuckDB on Windows cannot read such a file. The lines added to one reach it through a file of our own.
-  it('fails only its own full load, keeps its indexed rows, and leaves the index usable', async (ctx) => {
+  it('is loaded like any other, whether it is new, rewritten or longer', async (ctx) => {
     const appended = writeSession('appended');
     const rewritten = writeSession('rewritten');
     const epoch = writeSession('epoch');
@@ -60,28 +60,35 @@ describe('a transcript dated before 1970', () => {
     for (const path of [appended, rewritten, created]) {
       try {
         utimesSync(path, past, past);
-      } catch {
-        ctx.skip();
-      }
-      if (process.platform !== 'win32' && statSync(path).mtimeMs >= 0) ctx.skip();
+      } catch {}
+      if (isPreEpochMtime(statSync(path).mtimeMs)) continue;
+      // DuckDB 1.5 failed on Windows only, so a skip there would hide the case that matters.
+      expect(process.platform).not.toBe('win32');
+      ctx.skip();
     }
     utimesSync(epoch, new Date(0), new Date(0));
     writeSession('later');
 
-    const { failed } = await reindex();
+    expect(await reindex()).toMatchObject({ reindexed: 5, failed: 0 });
 
     const conn = await duck.getConnection();
-    const indexed = (await duck.queryRows(conn, 'SELECT uuid FROM events ORDER BY uuid')).map((r) => r.uuid);
-    const unreadable = process.platform === 'win32';
-    expect(failed).toBe(unreadable ? 2 : 0);
-    expect(indexed).toEqual([
+    const indexed = async () =>
+      (await duck.queryRows(conn, 'SELECT uuid FROM events ORDER BY uuid')).map((r) => r.uuid);
+    const all = [
       'appended-u1',
       'appended-u2',
-      ...(unreadable ? [] : ['created-u1']),
+      'created-u1',
       'epoch-u1',
       'epoch-u2',
       'later-u1',
-      ...(unreadable ? ['rewritten-u1'] : ['rewritten-u3', 'rewritten-u4']),
-    ]);
+      'rewritten-u3',
+      'rewritten-u4',
+    ];
+    expect(await indexed()).toEqual(all);
+
+    // The date must not make the next pass read the files again.
+    writeSession('last');
+    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+    expect(await indexed()).toEqual([...all, 'last-u1'].sort());
   });
 });

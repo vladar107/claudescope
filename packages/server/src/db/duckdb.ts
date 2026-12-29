@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { mkdirSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, rmSync } from 'node:fs';
 import { dirname } from 'node:path';
 import { DuckDBInstance } from '@duckdb/node-api';
 import type { DuckDBConnection } from '@duckdb/node-api';
@@ -9,7 +9,6 @@ import {
   DUCKDB_PATH,
   ensureStateDir,
 } from '../config.js';
-import { isPreEpochMtime } from '../util/mtime.js';
 import { compactIndex, hasLostSpace } from './compact.js';
 import { migrateIndex } from './migrate.js';
 import { READ_POSITIONS_DDL, SCHEMA_DDL, SCHEMA_VERSION } from './schema.js';
@@ -246,14 +245,5 @@ export function sqlLikeEscape(value: string): string {
 
 // DuckDB treats file arguments as globs, even for a single file.
 export function sqlPath(path: string): string {
-  assertDuckDbCanStat(path);
   return sqlString(path.replace(/[*?[]/g, (c) => `[${c}]`));
-}
-
-function assertDuckDbCanStat(path: string): void {
-  if (process.platform !== 'win32') return;
-  const mtimeMs = statSync(path, { throwIfNoEntry: false })?.mtimeMs;
-  if (mtimeMs !== undefined && isPreEpochMtime(mtimeMs)) {
-    throw new Error(`DuckDB on Windows cannot read a file modified before 1970: ${path}`);
-  }
 }
