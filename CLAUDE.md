@@ -75,7 +75,7 @@ npm-workspaces monorepo (`packages/*`):
   `config.ts`, never a bare `mkdirSync`. Every file writer passes
   `STATE_FILE_MODE`, and the server sets `umask 0077` at boot for the files
   DuckDB creates itself.
-- DuckDB downloads the `json`/`fts` extensions itself (~31 MB, first run and
+- DuckDB downloads the `json`/`fts` extensions itself (~50 MB, first run and
   after every DuckDB bump), so `openAndPrepare` points `extension_directory` at
   `DUCKDB_EXTENSION_DIR` (`~/.claudescope/duckdb-extensions`) — never the default
   `~/.duckdb`, which would write outside the state dir. Tests pin it to the
@@ -533,11 +533,9 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `file_path` column and every `WHERE file_path =` keep the raw path because
   `files.path` is compared literally. Only the Claude Code connector reads
   source paths directly; the normalize cache's sha1 names carry no
-  metacharacters. `sqlPath` also refuses a file dated before 1970 on Windows:
-  DuckDB's stat of it throws an InternalException that invalidates the shared
-  database until a restart. Node on Windows reports such an mtime wrapped past
-  2038, never negative, so `mtimeMs < 0` alone never detects it there: test
-  a stat'ed mtime with `isPreEpochMtime` (`util/mtime.ts`), as the sync
+  metacharacters.
+  Node on Windows reports an mtime before 1970 wrapped past 2038, never negative,
+  so test a stat'ed mtime with `isPreEpochMtime` (`util/mtime.ts`), as the sync
   upload does.
 - **Every SIGTERM of a recorded daemon PID goes through `terminateDaemon`**,
   which checks ownership first (`daemonOwnsPid` → `planWedgeAction`): a crashed
@@ -583,10 +581,10 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   and `loadSession` reads only the paths it gets. A connector that rewrites a
   row in place must not declare it.
 - **Never `ALTER TABLE … DROP COLUMN` in the index, nor run
-  `create_fts_index` on it.** DuckDB 1.5 never frees the other columns' blocks
+  `create_fts_index` on it.** DuckDB 1.5 never freed the other columns' blocks
   of such a table, and the index file grew by 9 MB with every search rebuild
-  (plan 0152). 1.5.6 also leaks when an added column is updated; 2.0.1 does
-  neither. The daemon logs `indexMb` with every refresh.
+  (plan 0152). 2.0.1 frees them in a small test, not checked on the index. The
+  daemon logs `indexMb` with every refresh.
 - **The schema `fts_main_events` marks an index that lost space up to 0.34.**
   `compactIndex` (`db/compact.ts`) copies the tables of such an index into a new
   file at the first start. Never drop that schema elsewhere: the space would stay
@@ -648,8 +646,7 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   words. An update compares the text hashes in `search_docs` with `events`, so
   it needs no list of changed files, and it writes a document's hash last, so
   one that stopped halfway is completed by the next. Scores must stay equal to
-  the extension's `match_bm25`, which a test compares; only a query that needs
-  every word (one with a digit) differs, as it skips stop words and empty words.
+  the extension's `match_bm25`, which a test compares.
   A ranked snippet marks the words the index matched (`matchedWordsSql`), not the
   query's text, so `makeRankedSnippet` must split words as `searchWordsSql` does.
   The tables are not in `SCHEMA_DDL`: a change there reads every transcript again.

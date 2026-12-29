@@ -133,6 +133,19 @@ describe('a ranked query with a digit', () => {
   });
 });
 
+describe('the stop words of a ranked query', () => {
+  it('find nothing, although other words have the same stem', async () => {
+    // `ts` stems to the stop word `t`, and `ins` to `in`.
+    put('stems', ['src/app_2.ts has the ins']);
+    put('dont', ["don't panic"]);
+    await app.reindex();
+
+    for (const q of ["don't", 'don’t', 'in the don']) expect(await sessionsFor(q), q).toEqual(['dont']);
+    for (const q of ['t', 'in', 'in the', "'t"]) expect(await sessionsFor(q), q).toEqual([]);
+    expect(await sessionsFor('ts')).toEqual(['stems']);
+  });
+});
+
 describe('the snippet of a ranked hit', () => {
   const filler = (chars: number): string => 'lorem ipsum '.repeat(Math.ceil(chars / 12)).slice(0, chars - 1) + ' ';
   const unmarked = (html: string): string =>
@@ -169,6 +182,7 @@ describe('the snippet of a ranked hit', () => {
   it.each([
     ['running', 'I run, she runs; Running a rerun, runny', 'I <mark>run</mark>, she <mark>runs</mark>; <mark>Running</mark> a rerun, runny'],
     ['the deploy', 'the other deploying of the redeploy', 'the other <mark>deploying</mark> of the redeploy'],
+    ["don't", "don't open app.ts", "<mark>don</mark>'t open app.ts"],
     ['222', '1222 2220 x222 v222 (222) #222', '1222 2220 x222 v222 (<mark>222</mark>) #<mark>222</mark>'],
     ['cafe', '<b>Café</b> & cafe\u0301s, cafeteria', '&lt;b&gt;<mark>Café</mark>&lt;/b&gt; &amp; <mark>cafe\u0301s</mark>, cafeteria'],
     ['CAFÉ', 'İİ 👩‍💻cafe🚀 naïve cafe', 'İİ 👩‍💻<mark>cafe</mark>🚀 naïve <mark>cafe</mark>'],
@@ -213,11 +227,6 @@ describe('scores', () => {
     'deploy', 'deploying servers', 'the deploy', 'the', 'café', 'CAFE naïve', 'deploy deploy', 'server, (error)!',
     'error 404', 'error 404?', '404 nowhere9', 'the 404', 'v2.10.3', 'src/app_2.ts', "don't", 'привет', '???', 'nosuchword',
   ];
-  // match_bm25 counts stop words and the empty words around punctuation as terms, so with every term required it misses
-  // texts for these queries. Ours must score them as the words that the index holds.
-  const INDEXED_WORDS: Record<string, string> = {
-    'the deploy': 'deploy', 'server, (error)!': 'server error', 'error 404?': 'error 404', 'the 404': '404', "don't": 'don',
-  };
   let copies = 0;
 
   // match_bm25 ranks a copy, because an index over `events` itself is what the app removes.
@@ -233,10 +242,9 @@ describe('scores', () => {
       for (const everyTerm of [false, true]) {
         const scores = async (sql: string) =>
           new Map((await app.rows(`SELECT doc_id::VARCHAR AS doc, score FROM (${sql})`)).map((r) => [String(r.doc), Number(r.score)]));
-        const expected = everyTerm ? (INDEXED_WORDS[q] ?? q) : q;
         const theirs = await scores(`
           SELECT * FROM (
-            SELECT doc_id, fts_main_${copy}.match_bm25(doc_id, ${sqlString(expected)}${everyTerm ? ', conjunctive := true' : ''}) AS score
+            SELECT doc_id, fts_main_${copy}.match_bm25(doc_id, ${sqlString(q)}${everyTerm ? ', conjunctive := true' : ''}) AS score
             FROM ${copy}
           ) WHERE score IS NOT NULL`);
         const ours = await scores(searchScoresSql(sqlString(q), everyTerm));

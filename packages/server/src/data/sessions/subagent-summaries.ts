@@ -83,7 +83,7 @@ async function indexedRuns(sessionId: string): Promise<Map<string, IndexedRun>> 
              epoch_ms(min(ts) FILTER (WHERE ${IS_TURN})) AS started_ms,
              epoch_ms(min(ts) FILTER (WHERE type = 'user' AND trim(text_content) <> '')) AS prompt_ms,
              sum(tool_use_count) AS tools,
-             sum(len(list_filter(tools, t -> t IN ('Edit', 'MultiEdit', 'Write')))) AS edit_calls,
+             sum(len(list_filter(tools, lambda t: t IN ('Edit', 'MultiEdit', 'Write')))) AS edit_calls,
              bool_or(list_has_any(tools, ${names([...SUBAGENT_TOOL_NAMES, WORKFLOW_TOOL_NAME])})) AS spawned
       FROM turns GROUP BY file_path
     ),

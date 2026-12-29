@@ -11,6 +11,12 @@ const connection = await instance.connect();
 await connection.run('SELECT 1');
 process.stdout.write('locked\n');
 
+// The handlers must use the database: without a reference, garbage collection closes it and releases the lock.
+const release = () => {
+  connection.closeSync();
+  instance.closeSync();
+  process.exit(0);
+};
 process.stdin.resume();
-process.stdin.on('end', () => process.exit(0));
-process.stdin.on('close', () => process.exit(0));
+process.stdin.on('end', release);
+process.stdin.on('close', release);

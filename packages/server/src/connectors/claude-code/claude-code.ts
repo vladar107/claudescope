@@ -36,10 +36,10 @@ const ERROR_BODY = `
             list_filter(
               list_transform(
                 CAST(json_extract(b.value, '$.content') AS JSON[]),
-                x -> CASE WHEN json_extract_string(x, '$.type') = 'text'
+                lambda x: CASE WHEN json_extract_string(x, '$.type') = 'text'
                           THEN json_extract_string(x, '$.text') END
               ),
-              t -> t IS NOT NULL
+              lambda t: t IS NOT NULL
             ), chr(10))
         END`;
 

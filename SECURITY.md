@@ -100,7 +100,7 @@ The settings and sync APIs report secrets only as set or unset.
   Both are GET requests that **send no data** beyond the request itself.
 - **DuckDB fetches its own extensions.** The index needs the `json` and `fts`
   extensions, which the node client doesn't bundle, so on first run — and again
-  after a DuckDB version bump — DuckDB downloads them (~31 MB) into
+  after a DuckDB version bump — DuckDB downloads them (~50 MB) into
   `~/.claudescope/duckdb-extensions/` (override: `$DUCKDB_EXTENSION_DIR`). This
   is a GET that sends nothing about you, but note it goes over **plain HTTP** to
   `http://extensions.duckdb.org/<duckdb-version>/<platform>/…` — DuckDB's own
