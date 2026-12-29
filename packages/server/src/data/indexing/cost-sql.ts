@@ -22,7 +22,17 @@ export const RATES_ALIAS = 'pr';
 
 export const PRICED_MODEL = `COALESCE(${EVENTS_ALIAS}.pricing_model, ${EVENTS_ALIAS}.model)`;
 
+// loadPricing returns the same object until a rates file changes.
+const syncedPricing = new WeakMap<DuckDBConnection, PricingConfig>();
+
 export async function syncPricingTable(conn: DuckDBConnection, pricing: PricingConfig): Promise<void> {
+  if (syncedPricing.get(conn) === pricing) return;
+  syncedPricing.delete(conn);
+  await writePricingTable(conn, pricing);
+  syncedPricing.set(conn, pricing);
+}
+
+async function writePricingTable(conn: DuckDBConnection, pricing: PricingConfig): Promise<void> {
   await conn.run('DROP TABLE IF EXISTS pricing_rates');
   await conn.run(`
     CREATE TABLE pricing_rates (

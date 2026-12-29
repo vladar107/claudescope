@@ -1,11 +1,11 @@
-import { createReadStream, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { createReadStream, existsSync, readFileSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { RawEvent } from '@claudescope/shared';
 import { claudeHome, claudeProjectsDir } from '../../settings.js';
 import { eventsSelectList } from '../canonical.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
 import type { LoadSessionOptions, SessionData, SubagentHead, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SubagentFiles, SyncFiles } from '../types.js';
+import type { AgentConnector, AuxProjections, SubagentFiles, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { SERVED_IMAGE_TYPES } from '../safe-image.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
@@ -20,6 +20,7 @@ import {
   claudeCodeRefusalKindSql,
   claudeJsonPath,
 } from './extensions.js';
+import { discoverTranscripts } from './discover.js';
 import { claudeInterAgentSignals } from './inter-agent.js';
 import { claudeCodeSkills } from './skills.js';
 import { claudeCodeProjectSubagents, claudeCodeSubagents } from './subagents.js';
@@ -130,33 +131,6 @@ const SUBAGENT_NAMES_EXPR = `
     WHEN message IS NULL OR ${STRING_CONTENT} THEN ''
     ELSE COALESCE(blocks.subagent_names, '')
   END`;
-
-function discover(root: SourceRoot): DiscoveredFile[] {
-  const out: DiscoveredFile[] = [];
-
-  const walk = (dir: string): void => {
-    let entries: import('node:fs').Dirent[];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
-        try {
-          const st = statSync(full);
-          out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-        } catch {}
-      }
-    }
-  };
-
-  walk(root.path);
-  return out;
-}
 
 // Each extraction in the events projection copies `message`, so images left in it use many times their size in memory.
 // A longer minimum length than 100 makes the pattern slow to compile, and every thread compiles it for every file.
@@ -545,7 +519,7 @@ export const claudeCodeConnector: AgentConnector = {
     return claudeProjectsDir();
   },
   roots: () => [{ name: 'projects', path: claudeProjectsDir() }],
-  discover,
+  discover: discoverTranscripts,
   transcriptSql,
   eventsProjectionSql,
   auxProjections,

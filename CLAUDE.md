@@ -658,6 +658,11 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   A ranked snippet marks the words the index matched (`matchedWordsSql`), not the
   query's text, so `makeRankedSnippet` must split words as `searchWordsSql` does.
   The tables are not in `SCHEMA_DDL`: a change there reads every transcript again.
+- **Claude Code's directories are read again only when they changed**
+  (`connectors/claude-code/discover.ts`). The key is `ctime`, as `mtime` can be
+  set back, and a directory that changed less than 10 s before it was read is
+  not trusted. Growth does not change a directory, so each transcript still
+  gets its `stat`.
 - **Codex walks its sessions dir once per pass.** `listRollouts()` remembers
   its last walk and `getCodexContext()` fingerprints that list instead of
   walking again per subagent rollout. Whole-file re-normalization of a

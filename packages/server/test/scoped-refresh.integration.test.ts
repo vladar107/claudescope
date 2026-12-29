@@ -215,6 +215,25 @@ describe('after every pass the index equals a fresh build', () => {
     await pass('scoped');
   });
 
+  it('when an edit call arrives for the other session in a file, which counts for the session of the file', async () => {
+    put(file('shared'), [reply('a', 'a-1', { edit: '/tmp/proj/a.ts' }), reply('b', 'b-1')]);
+    put(file('a-more'), [reply('a', 'a-2')]);
+    await start();
+    expect(await editsOf('a')).toEqual(['/tmp/proj/a.ts']);
+
+    loads = [];
+    grow(file('shared'), reply('b', 'b-3', { edit: '/tmp/proj/b.ts' }));
+    await pass('scoped');
+    expect(loads).toContain('a');
+    expect(await editsOf('a')).toEqual(['/tmp/proj/a.ts', '/tmp/proj/b.ts']);
+
+    loads = [];
+    grow(file('a-more'), reply('a', 'a-3'));
+    await pass('scoped');
+    expect(loads).toEqual([]);
+    expect(await editsOf('a')).toEqual(['/tmp/proj/a.ts', '/tmp/proj/b.ts']);
+  });
+
   it('when a file grows during and after the reload that follows an upgrade', async () => {
     for (const id of ['a', 'b']) put(file(id), [prompt(id, `${id}-1`, `words of ${id}`), reply(id, `${id}-2`, { edit: `/tmp/proj/${id}.ts` })]);
     await start();

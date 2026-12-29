@@ -22,14 +22,15 @@ export function pruneNdjsonCaches(live: Map<string, Iterable<string>>): number {
     const dir = join(CACHE_ROOT, agentId);
     let entries: string[];
     try {
-      entries = readdirSync(dir);
+      entries = readdirSync(dir).filter((entry) => entry.endsWith('.ndjson'));
     } catch {
       continue;
     }
+    if (entries.length === 0) continue;
     const keep = new Set<string>();
     for (const p of sourcePaths) keep.add(cacheFileName(p));
     for (const entry of entries) {
-      if (!entry.endsWith('.ndjson') || keep.has(entry)) continue;
+      if (keep.has(entry)) continue;
       try {
         rmSync(join(dir, entry), { force: true });
         removed += 1;

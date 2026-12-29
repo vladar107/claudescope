@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { DuckDBConnection } from '@duckdb/node-api';
 import { jsonl } from './helpers.js';
 import { bumpMtime } from './helpers.js';
 
@@ -153,5 +154,67 @@ describe('POST /api/index/rebuild', () => {
     );
     expect((await get('/api/health')).json().ready).toBe(true);
     expect(await sessionIds()).toEqual(['sessX', 'sessY']);
+  });
+});
+
+describe('the table of model rates', () => {
+  const ratesOf = (input: number) => ({ 'claude-opus-4-8': { input, output: 0, cacheWrite: 0, cacheRead: 0 } });
+  const isRatesWrite = (sql: string): boolean => /^\s*(DROP|CREATE|INSERT|DELETE|UPDATE)\b[^(]*\bpricing_rates\b/.test(sql);
+  const put = (id: string): void => {
+    const message = { role: 'assistant', id: `msg-${id}`, model: 'claude-opus-4-8', content: [{ type: 'text', text: id }], usage: { input_tokens: 1000, output_tokens: 0 } };
+    writeFileSync(
+      join(projectsDir, 'enc-rebuild', `${id}.jsonl`),
+      jsonl([{ sessionId: id, cwd: '/tmp/rebuildproj', type: 'assistant', uuid: `${id}-1`, parentUuid: null, timestamp: '2026-01-03T10:00:00.000Z', isSidechain: false, message }]),
+    );
+  };
+
+  it('is written again only when the rates change, and new fetched rates price the next file', async () => {
+    writePricing({ ...RATES_V1, models: ratesOf(10) });
+    put('rates-1');
+    await data.reindex();
+
+    const run = vi.spyOn(DuckDBConnection.prototype, 'run');
+    try {
+      put('rates-2');
+      expect(await data.reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+      expect(run.mock.calls.map(([sql]) => sql).filter(isRatesWrite)).toEqual([]);
+
+      const fetched = process.env.FETCHED_PRICING_PATH!;
+      writeFileSync(fetched, JSON.stringify({ fetchedAt: '2026-01-03T10:00:00.000Z', models: ratesOf(30) }));
+      put('rates-3');
+      expect(await data.reindex()).toMatchObject({ reindexed: 1, failed: 0 });
+      expect(run.mock.calls.map(([sql]) => sql).filter(isRatesWrite)).not.toEqual([]);
+      rmSync(fetched);
+    } finally {
+      run.mockRestore();
+    }
+    expect([await costOf('rates-1'), await costOf('rates-2'), await costOf('rates-3')]).toEqual([0.01, 0.01, 0.03]);
+  });
+
+  it('is written by the next pass when a write stopped halfway', async () => {
+    writePricing({ ...RATES_V1, models: ratesOf(50) });
+    put('half-1');
+    const realRun = DuckDBConnection.prototype.run;
+    let failures = 0;
+    const run = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, sql, ...rest) {
+      if (failures === 0 && /^\s*INSERT INTO pricing_rates\b/.test(sql)) {
+        failures += 1;
+        return Promise.reject(new Error('injected write failure'));
+      }
+      return realRun.call(this, sql, ...rest);
+    });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    try {
+      expect(await data.reindex()).toMatchObject({ reindexed: 0, failed: 1 });
+    } finally {
+      run.mockRestore();
+      warn.mockRestore();
+    }
+    expect(failures).toBe(1);
+
+    data.expireFailedLoadBackoffForTests();
+    put('half-2');
+    expect(await data.reindex()).toMatchObject({ reindexed: 2, failed: 0 });
+    expect([await costOf('half-1'), await costOf('half-2')]).toEqual([0.05, 0.05]);
   });
 });
