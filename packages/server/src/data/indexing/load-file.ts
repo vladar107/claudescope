@@ -254,16 +254,8 @@ export async function loadFile(
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${path}`);
   if (beatenPairs.length > 0) {
-    const won = [...shadowing.beaten.keys()].map(sqlString).join(', ');
-    await conn.run(`DELETE FROM titles   WHERE session_id IN (${won})`);
-    await conn.run(`DELETE FROM pr_links WHERE session_id IN (${won})`);
     const beaten = `(VALUES ${beatenPairs.join(', ')}) AS b(file_path, session_id)`;
-    await conn.run(
-      `DELETE FROM events USING ${beaten} WHERE events.file_path = b.file_path AND events.session_id = b.session_id`,
-    );
-    await conn.run(
-      `DELETE FROM compactions USING ${beaten} WHERE compactions.file_path = b.file_path AND compactions.session_id = b.session_id`,
-    );
+    // First, because after a crash only these rows tell that the other copy exists.
     await conn.run(`
       INSERT INTO shadowed_sessions (file_path, session_id)
       SELECT b.file_path, b.session_id FROM ${beaten}
@@ -271,6 +263,15 @@ export async function loadFile(
         SELECT 1 FROM shadowed_sessions s WHERE s.file_path = b.file_path AND s.session_id = b.session_id
       )
     `);
+    const won = [...shadowing.beaten.keys()].map(sqlString).join(', ');
+    await conn.run(`DELETE FROM titles   WHERE session_id IN (${won})`);
+    await conn.run(`DELETE FROM pr_links WHERE session_id IN (${won})`);
+    await conn.run(
+      `DELETE FROM events USING ${beaten} WHERE events.file_path = b.file_path AND events.session_id = b.session_id`,
+    );
+    await conn.run(
+      `DELETE FROM compactions USING ${beaten} WHERE compactions.file_path = b.file_path AND compactions.session_id = b.session_id`,
+    );
     const beatenPaths = [...new Set([...shadowing.beaten.values()].flat())].map(sqlString).join(', ');
     await conn.run(`
       UPDATE files SET
@@ -299,15 +300,21 @@ export async function loadFile(
   return { lost: shadowing.lost, beaten: [...shadowing.beaten.keys()], previous, stored, lostCalls, written: rowsChanged };
 }
 
-export async function releaseShadowedCopies(conn: DuckDBConnection, sessionIds: string[]): Promise<string[]> {
-  const ids = sessionIds.filter((s) => s.length > 0);
-  if (ids.length === 0) return [];
+/** Without `sessionIds`, checks every shadowed session. */
+export async function releaseShadowedCopies(conn: DuckDBConnection, sessionIds?: string[]): Promise<string[]> {
+  const ids = sessionIds?.filter((s) => s.length > 0);
+  if (ids?.length === 0) return [];
+  // A shadowed copy that still has events was left by a load that stopped halfway, so it does not count as a winner.
   const rows = await queryRows(
     conn,
     `
     SELECT DISTINCT s.file_path FROM shadowed_sessions s
-    WHERE s.session_id IN (${ids.map(sqlString).join(', ')})
-      AND NOT EXISTS (SELECT 1 FROM events e WHERE e.session_id = s.session_id)
+    WHERE ${ids ? `s.session_id IN (${ids.map(sqlString).join(', ')})` : 'TRUE'}
+      AND NOT EXISTS (
+        SELECT 1 FROM events e
+        WHERE e.session_id = s.session_id
+          AND (e.file_path, e.session_id) NOT IN (SELECT (file_path, session_id) FROM shadowed_sessions)
+      )
     `,
   );
   const paths = rows.map((r) => String(r.file_path));
