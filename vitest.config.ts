@@ -15,6 +15,7 @@ export default defineConfig({
   test: {
     environment: 'node',
     include: ['packages/*/test/**/*.test.ts'],
+    globalSetup: ['packages/server/test/install-duckdb-extensions.ts'],
     setupFiles: ['packages/server/test/sandbox-env.ts'],
     env: {
       // A shared cache avoids downloading extensions for each temporary test home.
@@ -22,7 +23,5 @@ export default defineConfig({
     },
     testTimeout: 30_000,
     hookTimeout: 30_000,
-    // Concurrent DuckDB installs contend for the same file lock on Windows.
-    fileParallelism: process.platform !== 'win32',
   },
 });
