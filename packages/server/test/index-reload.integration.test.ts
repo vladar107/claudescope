@@ -267,9 +267,9 @@ describe('a session of several files', () => {
     for (const c of connectors) {
       if (c.id !== 'pi' && c.id !== 'claude-code') continue;
       const project = c.eventsProjectionSql.bind(c);
-      c.eventsProjectionSql = (path) => {
+      c.eventsProjectionSql = (path, source) => {
         const child = /subagents[\\/]agent-(\w+)\.jsonl$/.exec(path)?.[1] ?? (/run-0[\\/]session\.jsonl$/.test(path) ? 'pi-child' : null);
-        return child === null ? project(path) : `SELECT * REPLACE ('own-${child}' AS session_id, FALSE AS is_sidechain) FROM (${project(path)})`;
+        return child === null ? project(path, source) : `SELECT * REPLACE ('own-${child}' AS session_id, FALSE AS is_sidechain) FROM (${project(path, source)})`;
       };
     }
   };

@@ -41,8 +41,10 @@ afterAll(async () => {
 });
 
 describe('a transcript dated before 1970', () => {
-  it('fails only its own load and leaves the index usable', async (ctx) => {
-    const preEpoch = writeSession('pre-epoch');
+  // DuckDB on Windows cannot read such a file. The lines added to one reach it through a file of our own.
+  it('fails only its own full load, keeps its indexed rows, and leaves the index usable', async (ctx) => {
+    const appended = writeSession('appended');
+    const rewritten = writeSession('rewritten');
     const epoch = writeSession('epoch');
 
     const duck = await import('../src/db/duckdb.js');
@@ -50,29 +52,36 @@ describe('a transcript dated before 1970', () => {
     const { reindex } = await import('../src/data/indexing/index.js');
     await reindex();
 
-    appendFileSync(preEpoch, jsonl([turn('pre-epoch', 2)]));
+    appendFileSync(appended, jsonl([turn('appended', 2)]));
+    writeFileSync(rewritten, jsonl([turn('rewritten', 3), turn('rewritten', 4)]));
+    const created = writeSession('created');
     appendFileSync(epoch, jsonl([turn('epoch', 2)]));
     const past = new Date(-86_400_000);
-    try {
-      utimesSync(preEpoch, past, past);
-    } catch {
-      ctx.skip();
+    for (const path of [appended, rewritten, created]) {
+      try {
+        utimesSync(path, past, past);
+      } catch {
+        ctx.skip();
+      }
+      if (process.platform !== 'win32' && statSync(path).mtimeMs >= 0) ctx.skip();
     }
-    if (process.platform !== 'win32' && statSync(preEpoch).mtimeMs >= 0) ctx.skip();
     utimesSync(epoch, new Date(0), new Date(0));
-    writeSession('after');
+    writeSession('later');
 
-    await reindex();
+    const { failed } = await reindex();
 
     const conn = await duck.getConnection();
-    const counts = await duck.queryRows(
-      conn,
-      'SELECT session_id, count(*) AS n FROM events GROUP BY session_id ORDER BY session_id',
-    );
-    expect(counts).toEqual([
-      { session_id: 'after', n: 1 },
-      { session_id: 'epoch', n: 2 },
-      { session_id: 'pre-epoch', n: process.platform === 'win32' ? 1 : 2 },
+    const indexed = (await duck.queryRows(conn, 'SELECT uuid FROM events ORDER BY uuid')).map((r) => r.uuid);
+    const unreadable = process.platform === 'win32';
+    expect(failed).toBe(unreadable ? 2 : 0);
+    expect(indexed).toEqual([
+      'appended-u1',
+      'appended-u2',
+      ...(unreadable ? [] : ['created-u1']),
+      'epoch-u1',
+      'epoch-u2',
+      'later-u1',
+      ...(unreadable ? ['rewritten-u1'] : ['rewritten-u3', 'rewritten-u4']),
     ]);
   });
 });
