@@ -39,8 +39,12 @@ async function editRowsOf(conn: DuckDBConnection, sessionIds: string[]): Promise
                hash(e.session_id, f.session_id, f.connector_id, e.file_path, e.uuid, e.ts, e.is_sidechain,
                     e.tool_names, e.message_id, e.forked_from_session_id) AS h
         FROM events e JOIN files f ON f.path = e.file_path
-        WHERE list_has_any(string_split(e.tool_names, ','), ['Edit', 'MultiEdit', 'Write'])
-          AND (e.session_id IN (${ids}) OR e.file_path IN (SELECT path FROM files WHERE session_id IN (${ids})))
+        -- By rowid, or DuckDB reads the hashed columns of every row with an edit call in the index.
+        WHERE e.rowid IN (
+          SELECT rowid FROM events
+          WHERE list_has_any(string_split(tool_names, ','), ['Edit', 'MultiEdit', 'Write'])
+            AND (session_id IN (${ids}) OR file_path IN (SELECT path FROM files WHERE session_id IN (${ids})))
+        )
       )
       SELECT id, count(*) || ':' || sum(h) AS signature, sum(calls) AS calls, bool_or(own) AS own,
              bool_and(fixed) AND id NOT IN (
