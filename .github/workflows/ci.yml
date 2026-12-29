@@ -101,12 +101,17 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        # Windows runs the same tests about 1.5 times slower, so two runners share them.
+        tests:
+          - { os: ubuntu-latest, shard: '1/1' }
+          - { os: windows-latest, shard: '1/2' }
+          - { os: windows-latest, shard: '2/2' }
         node: ['22.13.0', '24'] # exact engines floor + latest
     uses: ./.github/workflows/build-test.yml
     with:
-      os: ${{ matrix.os }}
+      os: ${{ matrix.tests.os }}
       node: ${{ matrix.node }}
+      shard: ${{ matrix.tests.shard }}
 
   # Build the Nix flake so a broken flake or stale deps hash is caught on PRs, not
   # first at release time. Gated on `infra` (deps/flake/build-tooling) — a pure

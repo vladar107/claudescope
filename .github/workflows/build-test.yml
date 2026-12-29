@@ -14,6 +14,10 @@ on:
         description: Node major version as a string (e.g. "22")
         required: true
         type: string
+      shard:
+        description: Part of the test files to run (e.g. "1/2")
+        default: '1/1'
+        type: string
 
 # Reusable workflows do not inherit caller permissions — declare our own.
 permissions:
@@ -38,4 +42,5 @@ jobs:
         run: npm run build
 
       - name: Test
-        run: npm test
+        shell: bash # PowerShell drops the `--`
+        run: npm test -- --shard=${{ inputs.shard }}
