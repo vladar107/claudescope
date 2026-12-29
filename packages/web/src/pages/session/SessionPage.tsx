@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowUpRight, GitBranch, GitPullRequest, MessageSquare, RefreshCw, RotateCcw, Wrench } from 'lucide-react';
-import type { SessionDetailResponse, SessionMeta, SubagentRun } from '@claudescope/shared';
+import type { SessionMeta, SessionPageResponse } from '@claudescope/shared';
+import { findTurnIndex } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
 import { useMachines } from '../../api/useMachines.js';
+import { getHighlighter } from '../../components/highlighter.js';
 import { AgentBadge, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, ModelChips, Spinner } from '../../components';
 import {
   contextLabel,
@@ -18,6 +20,7 @@ import {
   ancestorRunIds,
   SubagentBlock,
   SubagentJumpMenu,
+  SubagentsByToolUseContext,
   ThreadList,
   useHashTarget,
 } from './ThreadView.js';
@@ -33,17 +36,34 @@ import {
   buildSearchCorpus,
   findMatches,
   revealForMatch,
+  sameMatch,
   type FinderMatch,
   type RoleFilter,
 } from './search.js';
 import { SessionFinder } from './SessionFinder.js';
 import { highlightMatchInBlock, clearHighlights } from './finderDom.js';
 import { resolveHash, type HashAnchor } from './hashAnchor.js';
+import { mergeUpdate } from './sessionUpdate.js';
+import { SubagentThreadsContext, useSubagentThreads } from './useSubagentThreads.js';
 import './session.css';
+
+function groupByToolUse<T extends { toolUseId?: string; startedAt?: string }>(runs: T[]): Map<string, T[]> {
+  const map = new Map<string, T[]>();
+  for (const run of runs) {
+    if (!run.toolUseId) continue;
+    const list = map.get(run.toolUseId);
+    if (list) list.push(run);
+    else map.set(run.toolUseId, [run]);
+  }
+  for (const list of map.values()) list.sort((a, b) => (a.startedAt ?? '').localeCompare(b.startedAt ?? ''));
+  return map;
+}
 
 export function SessionPage() {
   const { id } = useParams<{ id: string }>();
-  const [data, setData] = useState<SessionDetailResponse | null>(null);
+  const [data, setData] = useState<SessionPageResponse | null>(null);
+  const shown = useRef(data);
+  shown.current = data;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<unknown>(null);
   const [reloadKey, setReloadKey] = useState(0);
@@ -57,7 +77,7 @@ export function SessionPage() {
     setError(null);
     setData(null);
     api
-      .getSession(id, controller.signal)
+      .getSessionPage(id, {}, controller.signal)
       .then((res) => {
         setData(res);
         setLoading(false);
@@ -89,7 +109,9 @@ export function SessionPage() {
       refreshController.current = controller;
       if (!opts?.silent) setRefreshing(true);
       try {
-        const res = await api.getSession(id, controller.signal);
+        const known = shown.current;
+        const update = await api.getSessionPage(id, { settled: known?.settled }, controller.signal);
+        const res = known ? mergeUpdate(known, update) : update;
         const scroller = document.querySelector('main.tv-main');
         const pin = scroller instanceof HTMLElement && isNearBottom(scroller);
         setData(res);
@@ -139,7 +161,7 @@ function SessionView({
   onRefresh,
   refreshing,
 }: {
-  data: SessionDetailResponse;
+  data: SessionPageResponse;
   onRefresh: () => void;
   refreshing: boolean;
 }) {
@@ -151,21 +173,16 @@ function SessionView({
 
   const items = useMemo(() => thread.filter((t) => hasRenderableContent(t.blocks)), [thread]);
 
-  const subagentsByToolUseId = useMemo(() => {
-    const map = new Map<string, SubagentRun[]>();
-    for (const s of subagents) {
-      if (!s.toolUseId) continue;
-      const list = map.get(s.toolUseId);
-      if (list) list.push(s);
-      else map.set(s.toolUseId, [s]);
-    }
-    for (const list of map.values()) {
-      list.sort((a, b) => (a.thread[0]?.timestamp ?? '').localeCompare(b.thread[0]?.timestamp ?? ''));
-    }
-    return map;
-  }, [subagents]);
+  const subagentsByToolUseId = useMemo(() => groupByToolUse(subagents), [subagents]);
   const orphanSubagents = useMemo(() => subagents.filter((s) => !s.toolUseId), [subagents]);
   const runById = useMemo(() => new Map(subagents.map((s) => [s.agentId, s])), [subagents]);
+  const subagentThreads = useSubagentThreads(meta.id, subagents);
+  const { threads, errors, hold, retry, findTurn, searchedTurn } = subagentThreads;
+  const runs = useMemo(
+    () => subagents.map((s) => ({ ...s, thread: threads.get(s.agentId) ?? [] })),
+    [subagents, threads],
+  );
+  const isLoading = (agentId: string): boolean => !threads.has(agentId) && !errors.has(agentId);
 
   const { visibleItems, allMounted, mounted, ensureMounted, sentinelRef } =
     useProgressiveMount(items);
@@ -192,8 +209,24 @@ function SessionView({
   }, [items, subagents, subagentsByToolUseId, runById]);
 
   const hashTarget = useHashTarget();
-  const hashAnchor = useMemo(() => resolveHash(hashTarget, thread, subagents), [hashTarget, thread, subagents]);
+  const hashAnchor = useMemo(() => resolveHash(hashTarget, thread, runs), [hashTarget, thread, runs]);
   const hashIsRun = hashTarget.startsWith('subagent-');
+  const hashRunId = hashAnchor?.runId;
+  // A link can name a turn inside a run that is not loaded.
+  const hashUnknown =
+    hashTarget !== '' && hashRunId === undefined && subagents.length > 0 && findTurnIndex(thread, hashTarget) < 0;
+  useEffect(() => {
+    if (hashUnknown) findTurn(hashTarget);
+  }, [hashUnknown, hashTarget, findTurn]);
+  // The runs that hold the target element, which exists only once their threads are shown.
+  const hashChain = useMemo(() => {
+    const run = hashRunId === undefined ? undefined : runById.get(hashRunId);
+    if (!run) return [];
+    return [...(hashIsRun ? [] : [run.agentId]), ...ancestorRunIds(run, runById)];
+  }, [hashRunId, hashIsRun, runById]);
+  useEffect(() => hold(hashChain), [hold, hashChain]);
+  const hashSearching = hashUnknown && searchedTurn !== hashTarget;
+  const hashPending = hashSearching || hashChain.some(isLoading);
   const mountHashAnchor = useCallback(
     ({ elementId, runId }: HashAnchor) => {
       const turn = runId === undefined ? elementId : spawnTurnBySubagentId.get(runId);
@@ -202,9 +235,9 @@ function SessionView({
     [spawnTurnBySubagentId, ensureMounted],
   );
   useEffect(() => {
-    if (!hashAnchor || allMounted) return;
+    if (!hashAnchor || allMounted || hashSearching) return;
     if (!document.getElementById(hashAnchor.elementId)) mountHashAnchor(hashAnchor);
-  }, [hashAnchor, allMounted, mounted, mountHashAnchor]);
+  }, [hashAnchor, allMounted, hashSearching, mounted, mountHashAnchor]);
 
   const hashScrolledForId = useRef<string | null>(null);
   useEffect(() => {
@@ -216,10 +249,10 @@ function SessionView({
     const el = document.getElementById(hashAnchor.elementId);
     if (!el) {
       if (allMounted) {
-        hashScrolledForId.current = meta.id;
+        if (!hashPending) hashScrolledForId.current = meta.id;
         return;
       }
-      mountHashAnchor(hashAnchor);
+      if (!hashSearching) mountHashAnchor(hashAnchor);
       return;
     }
     hashScrolledForId.current = meta.id;
@@ -240,17 +273,33 @@ function SessionView({
     }
     el.classList.add('is-targeted');
     window.setTimeout(() => el.classList.remove('is-targeted'), 2400);
-  }, [meta.id, mounted, allMounted, hashAnchor, hashIsRun, mountHashAnchor]);
+  }, [meta.id, mounted, allMounted, hashAnchor, hashIsRun, hashSearching, hashPending, threads, mountHashAnchor]);
 
-  const changes = useMemo(() => buildChangeset(thread, subagents), [thread, subagents]);
-  const [tab, setTab] = useState<'conversation' | 'changes'>(() =>
-    searchParams.get('tab') === 'changes' && changes.length > 0 ? 'changes' : 'conversation',
+  const mainPaths = useMemo(() => buildChangeset(thread, []).map((c) => c.path), [thread]);
+  const changedFileCount = useMemo(
+    () => new Set([...mainPaths, ...subagents.flatMap((s) => s.editedFiles ?? [])]).size,
+    [mainPaths, subagents],
   );
+  const editingRunIds = useMemo(() => subagents.filter((s) => s.editedFiles).map((s) => s.agentId), [subagents]);
+  const [tab, setTab] = useState<'conversation' | 'changes'>(() =>
+    searchParams.get('tab') === 'changes' && changedFileCount > 0 ? 'changes' : 'conversation',
+  );
+  const [changesOpened, setChangesOpened] = useState(tab === 'changes');
+  if (tab === 'changes' && !changesOpened) setChangesOpened(true);
+  useEffect(() => {
+    if (tab === 'changes') return hold(editingRunIds);
+  }, [tab, hold, editingRunIds]);
+  // Once shown, the changes stay while a run that starts to edit is loading.
+  const [changesReady, setChangesReady] = useState(false);
+  if (changesOpened && !changesReady && !editingRunIds.some(isLoading)) setChangesReady(true);
+  const changes = useMemo(() => (changesReady ? buildChangeset(thread, runs) : null), [changesReady, thread, runs]);
+  const hasFailed = (agentId: string): boolean => errors.has(agentId) && !threads.has(agentId);
+  const failedEditingRunIds = editingRunIds.filter(hasFailed);
 
   const [query, setQuery] = useState(() => searchParams.get('find') ?? '');
   const [debouncedQuery, setDebouncedQuery] = useState('');
   const [roleFilter, setRoleFilter] = useState<RoleFilter>('all');
-  const [activeIndex, setActiveIndex] = useState(0);
+  const [active, setActive] = useState<{ match: FinderMatch; query: string; role: RoleFilter } | null>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -266,9 +315,13 @@ function SessionView({
 
   const searching = debouncedQuery.length > 0;
   const corpus = useMemo(
-    () => (searching ? buildSearchCorpus(thread, subagents, subagentsByToolUseId) : null),
-    [searching, thread, subagents, subagentsByToolUseId],
+    () => (searching ? buildSearchCorpus(thread, runs, groupByToolUse(runs)) : null),
+    [searching, thread, runs],
   );
+  useEffect(() => {
+    if (searching) return hold(subagents.map((s) => s.agentId));
+  }, [searching, hold, subagents]);
+  const unsearchedRunIds = searching ? subagents.map((s) => s.agentId).filter(hasFailed) : [];
 
   const matches = useMemo(
     () => (corpus ? findMatches(corpus, debouncedQuery, roleFilter) : []),
@@ -276,10 +329,12 @@ function SessionView({
   );
   const count = matches.length;
 
-  useEffect(() => setActiveIndex(0), [matches]);
-
-  const activeMatch = count > 0 ? matches[Math.min(activeIndex, count - 1)] : undefined;
-  const hashRunId = hashAnchor?.runId;
+  // The matches change while subagents load, and the reader stays at the same one.
+  const activeIndex = useMemo(() => {
+    if (!active || active.query !== debouncedQuery || active.role !== roleFilter) return 0;
+    return Math.max(0, matches.findIndex((m) => sameMatch(m, active.match)));
+  }, [active, matches, debouncedQuery, roleFilter]);
+  const activeMatch = matches[activeIndex];
   const reveal = useMemo(() => {
     const base = revealForMatch(activeMatch);
     const subagentIds = new Set(base.subagentIds);
@@ -297,7 +352,7 @@ function SessionView({
   const highlighted = useRef<{ match: FinderMatch; query: string } | null>(null);
   useEffect(() => {
     const done = highlighted.current;
-    if (done && done.match === activeMatch && done.query === debouncedQuery) return;
+    if (done && activeMatch && sameMatch(done.match, activeMatch) && done.query === debouncedQuery) return;
     const container = threadRef.current;
     clearHighlights();
     highlighted.current = null;
@@ -309,14 +364,18 @@ function SessionView({
     const run = () => {
       if (highlightMatchInBlock(container, activeMatch, debouncedQuery)) {
         highlighted.current = { match: activeMatch, query: debouncedQuery };
+        setActive({ match: activeMatch, query: debouncedQuery, role: roleFilter });
       }
     };
     run();
     const t = window.setTimeout(run, 200);
     return () => window.clearTimeout(t);
-  }, [activeMatch, debouncedQuery, mounted, spawnTurnBySubagentId, ensureMounted]);
+  }, [activeMatch, debouncedQuery, roleFilter, mounted, spawnTurnBySubagentId, ensureMounted]);
 
   useEffect(() => clearHighlights, []);
+
+  // A block that gets its colours later replaces its text, and with it the marked match.
+  useEffect(() => void getHighlighter(), []);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -331,7 +390,8 @@ function SessionView({
   }, []);
 
   const step = (delta: number) => {
-    setActiveIndex((i) => (count === 0 ? 0 : (i + delta + count) % count));
+    const match = matches[(activeIndex + delta + count) % count];
+    if (match) setActive({ match, query: debouncedQuery, role: roleFilter });
   };
 
   const threadView = useMemo(
@@ -355,7 +415,7 @@ function SessionView({
           {items.length === 0 ? (
             <p className="tv-muted">This session has no renderable messages.</p>
           ) : (
-            <ThreadList items={visibleItems} subagentsByToolUseId={subagentsByToolUseId} />
+            <ThreadList items={visibleItems} />
           )}
           {allMounted ? null : (
             <p className="tv-muted" ref={sentinelRef}>
@@ -370,18 +430,14 @@ function SessionView({
                 <span className="tv-muted"> (not linked to a tool call)</span>
               </h2>
               {orphanSubagents.map((run) => (
-                <SubagentBlock
-                  key={run.agentId}
-                  run={run}
-                  subagentsByToolUseId={subagentsByToolUseId}
-                />
+                <SubagentBlock key={run.agentId} run={run} />
               ))}
             </section>
           ) : null}
         </div>
       </SessionSearchContext.Provider>
     ),
-    [reveal, items, visibleItems, allMounted, subagentsByToolUseId, orphanSubagents, sentinelRef],
+    [reveal, items, visibleItems, allMounted, orphanSubagents, sentinelRef],
   );
 
   return (
@@ -414,7 +470,7 @@ function SessionView({
               branch={meta.gitBranch}
             />
           ) : null}
-          <ExportMenu data={data} />
+          <ExportMenu meta={meta} load={() => api.getSession(meta.id)} />
           <button
             type="button"
             className="tv-session__action"
@@ -437,6 +493,7 @@ function SessionView({
             onRoleFilter={setRoleFilter}
             count={count}
             activeIndex={activeIndex}
+            pending={searching && subagents.some((s) => isLoading(s.agentId))}
             onPrev={() => step(-1)}
             onNext={() => step(1)}
             inputRef={inputRef}
@@ -514,9 +571,16 @@ function SessionView({
           </span>
           <span>{formatBytes(meta.sizeBytes)}</span>
         </div>
+        {unsearchedRunIds.length > 0 ? (
+          <ErrorBox
+            error={errors.get(unsearchedRunIds[0]!)}
+            title="Some subagents failed to load and were not searched"
+            onRetry={() => retry(unsearchedRunIds)}
+          />
+        ) : null}
       </header>
 
-      {changes.length > 0 ? (
+      {changedFileCount > 0 ? (
         <div className="tv-session__tabs" role="tablist">
           <button
             type="button"
@@ -534,20 +598,35 @@ function SessionView({
             className={tab === 'changes' ? 'tv-tab is-active' : 'tv-tab'}
             onClick={() => setTab('changes')}
           >
-            Files changed <span className="tv-tab__count">{changes.length}</span>
+            Files changed <span className="tv-tab__count">{changedFileCount}</span>
           </button>
         </div>
       ) : null}
 
       {/* Switching tabs keeps the memoized thread mounted to avoid a full render. */}
-      <div style={tab === 'conversation' ? undefined : { display: 'none' }}>{threadView}</div>
+      <div style={tab === 'conversation' ? undefined : { display: 'none' }}>
+        <SubagentsByToolUseContext.Provider value={subagentsByToolUseId}>
+          <SubagentThreadsContext.Provider value={subagentThreads}>{threadView}</SubagentThreadsContext.Provider>
+        </SubagentsByToolUseContext.Provider>
+      </div>
 
-      {changes.length > 0 ? (
+      {changedFileCount > 0 ? (
         <div
           className="tv-session__changes"
           style={tab === 'changes' ? undefined : { display: 'none' }}
         >
-          <ChangesetPanel changes={changes} active={tab === 'changes'} />
+          {failedEditingRunIds.length > 0 ? (
+            <ErrorBox
+              error={errors.get(failedEditingRunIds[0]!)}
+              title="The changes of some subagents failed to load"
+              onRetry={() => retry(failedEditingRunIds)}
+            />
+          ) : null}
+          {changes ? (
+            <ChangesetPanel changes={changes} active={tab === 'changes'} />
+          ) : (
+            <Spinner label="Loading the subagents’ changes…" />
+          )}
         </div>
       ) : null}
     </div>

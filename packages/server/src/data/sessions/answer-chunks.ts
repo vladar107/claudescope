@@ -1,5 +1,10 @@
 import { setImmediate as nextTurn } from 'node:timers/promises';
-import type { SessionDetailResponse, ThreadItem } from '@claudescope/shared';
+import type {
+  SessionDetailResponse,
+  SessionPageResponse,
+  SubagentThreadsResponse,
+  ThreadItem,
+} from '@claudescope/shared';
 
 const CHUNK_CHARS = 4 << 20;
 
@@ -31,21 +36,29 @@ function* objectParts<T extends object>(object: T, split: PartsOf<T>): Generator
 
 const threadParts = (thread: ThreadItem[]): Iterable<string> => arrayParts(thread, whole);
 
-const answerParts = (answer: SessionDetailResponse): Iterable<string> =>
-  objectParts(answer, {
-    thread: threadParts,
-    subagents: (runs) => arrayParts(runs, (run) => objectParts(run, { thread: threadParts })),
-  });
+const runParts = (runs: { thread?: ThreadItem[] }[]): Iterable<string> =>
+  arrayParts(runs, (run) => objectParts(run, { thread: threadParts }));
 
 /**
  * The bytes of `JSON.stringify(answer)`, made one thread item at a time: the whole answer can exceed
  * Node's longest string, and one call for all of it stops every other request for seconds.
  */
-export async function answerChunks(answer: SessionDetailResponse, signal: AbortSignal): Promise<Buffer[]> {
+export function answerChunks(
+  answer: SessionDetailResponse | SessionPageResponse,
+  signal: AbortSignal,
+): Promise<Buffer[]> {
+  return chunksOf(objectParts(answer, { thread: threadParts, subagents: runParts }), signal);
+}
+
+export function threadsAnswerChunks(answer: SubagentThreadsResponse, signal: AbortSignal): Promise<Buffer[]> {
+  return chunksOf(objectParts(answer, { runs: runParts }), signal);
+}
+
+async function chunksOf(answerParts: Iterable<string>, signal: AbortSignal): Promise<Buffer[]> {
   const chunks: Buffer[] = [];
   let parts: string[] = [];
   let chars = 0;
-  for (const part of answerParts(answer)) {
+  for (const part of answerParts) {
     parts.push(part);
     chars += part.length;
     if (chars < CHUNK_CHARS) continue;

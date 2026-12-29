@@ -11,13 +11,14 @@ import {
   type ReactNode,
 } from 'react';
 import { Puzzle, RotateCcw } from 'lucide-react';
-import type { CompactionInfo, SubagentRun, ThreadBlock, ThreadItem } from '@claudescope/shared';
+import type { CompactionInfo, SubagentSummary, ThreadBlock, ThreadItem } from '@claudescope/shared';
 import {
   ClampedText,
   Collapsible,
   ErrorBoundary,
   ErrorBox,
   formatCount,
+  Spinner,
   TokenChips,
 } from '../../components';
 import { formatDateTime, shortModel } from '../browse/format.js';
@@ -31,6 +32,7 @@ import {
 } from './text.js';
 import { SessionSearchContext } from './SearchContext.js';
 import { blockRevealId } from './search.js';
+import { SubagentThreadsContext } from './useSubagentThreads.js';
 
 function subagentAnchor(agentId: string): string {
   return `subagent-${agentId}`;
@@ -40,7 +42,10 @@ const MAX_PARENT_HOPS = 32;
 
 const NestDepthContext = createContext(0);
 
-export function ancestorRunIds(run: SubagentRun, runById: Map<string, SubagentRun>): string[] {
+// Not a prop of each turn, or a change in one run renders every turn again.
+export const SubagentsByToolUseContext = createContext<ReadonlyMap<string, SubagentSummary[]>>(new Map());
+
+export function ancestorRunIds(run: SubagentSummary, runById: Map<string, SubagentSummary>): string[] {
   const out: string[] = [];
   let cur = run;
   for (let hop = 0; hop < MAX_PARENT_HOPS; hop++) {
@@ -52,10 +57,10 @@ export function ancestorRunIds(run: SubagentRun, runById: Map<string, SubagentRu
   return out;
 }
 
-function nestedRunOrder(runs: SubagentRun[]): { run: SubagentRun; depth: number }[] {
+function nestedRunOrder(runs: SubagentSummary[]): { run: SubagentSummary; depth: number }[] {
   const known = new Set(runs.map((r) => r.agentId));
-  const childrenOf = new Map<string, SubagentRun[]>();
-  const roots: SubagentRun[] = [];
+  const childrenOf = new Map<string, SubagentSummary[]>();
+  const roots: SubagentSummary[] = [];
   for (const run of runs) {
     const parent = run.parentAgentId;
     if (parent && parent !== run.agentId && known.has(parent)) {
@@ -66,9 +71,9 @@ function nestedRunOrder(runs: SubagentRun[]): { run: SubagentRun; depth: number 
       roots.push(run);
     }
   }
-  const out: { run: SubagentRun; depth: number }[] = [];
+  const out: { run: SubagentSummary; depth: number }[] = [];
   const seen = new Set<string>();
-  const walk = (run: SubagentRun, depth: number) => {
+  const walk = (run: SubagentSummary, depth: number) => {
     if (seen.has(run.agentId) || depth > MAX_PARENT_HOPS) return;
     seen.add(run.agentId);
     out.push({ run, depth });
@@ -95,32 +100,20 @@ export function useHashTarget(): string {
   return hash;
 }
 
-export function ThreadList({
-  items,
-  subagentsByToolUseId,
-}: {
-  items: ThreadItem[];
-  subagentsByToolUseId?: Map<string, SubagentRun[]>;
-}) {
+export function ThreadList({ items }: { items: ThreadItem[] }) {
   return (
     <>
       {items.flatMap((item) => [
         item.compaction ? (
           <CompactionDivider key={`${item.uuid}-compaction`} compaction={item.compaction} />
         ) : null,
-        <Turn key={item.uuid} item={item} subagentsByToolUseId={subagentsByToolUseId} />,
+        <Turn key={item.uuid} item={item} />,
       ])}
     </>
   );
 }
 
-const Turn = memo(function Turn({
-  item,
-  subagentsByToolUseId,
-}: {
-  item: ThreadItem;
-  subagentsByToolUseId?: Map<string, SubagentRun[]>;
-}) {
+const Turn = memo(function Turn({ item }: { item: ThreadItem }) {
   if (item.compaction?.isSummaryTurn && item.blocks.every((b) => b.kind === 'text')) {
     return (
       <SystemTurn item={item} label="Compaction summary" subtitle="replaced the compacted context" />
@@ -156,31 +149,28 @@ const Turn = memo(function Turn({
           ) : null}
         </header>
         <div className="tv-turn__content">
-          {item.blocks.map((block, i) => {
-            const runs =
-              block.kind === 'tool' ? subagentsByToolUseId?.get(block.id) : undefined;
-            return (
-              <Fragment key={i}>
-                <RevealableBlock
-                  blockId={blockRevealId(item.uuid, i)}
-                  block={block}
-                  role={item.role}
-                />
-                {runs?.map((run) => (
-                  <SubagentBlock
-                    key={run.agentId}
-                    run={run}
-                    subagentsByToolUseId={subagentsByToolUseId}
-                  />
-                ))}
-              </Fragment>
-            );
-          })}
+          {item.blocks.map((block, i) => (
+            <Fragment key={i}>
+              <RevealableBlock
+                blockId={blockRevealId(item.uuid, i)}
+                block={block}
+                role={item.role}
+              />
+              {block.kind === 'tool' ? <SpawnedSubagents toolUseId={block.id} /> : null}
+            </Fragment>
+          ))}
         </div>
       </div>
     </article>
   );
 });
+
+function SpawnedSubagents({ toolUseId }: { toolUseId: string }) {
+  const runs = useContext(SubagentsByToolUseContext).get(toolUseId);
+  const depth = useContext(NestDepthContext);
+  if (!runs || depth > MAX_PARENT_HOPS) return null;
+  return runs.map((run) => <SubagentBlock key={run.agentId} run={run} />);
+}
 
 function RevealableBlock({
   blockId,
@@ -351,13 +341,7 @@ function CommandOutput({ stdout, stderr }: { stdout: string; stderr: string }) {
   );
 }
 
-export function SubagentBlock({
-  run,
-  subagentsByToolUseId,
-}: {
-  run: SubagentRun;
-  subagentsByToolUseId?: Map<string, SubagentRun[]>;
-}) {
+export function SubagentBlock({ run }: { run: SubagentSummary }) {
   const anchor = subagentAnchor(run.agentId);
   const hashTarget = useHashTarget();
   const { subagentIds, hashRunIds } = useContext(SessionSearchContext);
@@ -365,11 +349,21 @@ export function SubagentBlock({
   const forceOpen = subagentIds.has(run.agentId);
   const holdsHashTurn = hashRunIds.has(run.agentId);
   const [open, setOpen] = useState(holdsHashTurn);
+  const [heldHashTurn, setHeldHashTurn] = useState(holdsHashTurn);
+  // Not in an effect: the page looks for the turn right after the render that names its run.
+  if (holdsHashTurn !== heldHashTurn) {
+    setHeldHashTurn(holdsHashTurn);
+    if (holdsHashTurn) setOpen(true);
+  }
+  const isOpen = open || forceOpen;
   const ref = useRef<HTMLDivElement>(null);
 
+  const { threads, errors, hold, retry } = useContext(SubagentThreadsContext);
+  const thread = threads.get(run.agentId);
+  const error = errors.get(run.agentId);
   useEffect(() => {
-    if (holdsHashTurn) setOpen(true);
-  }, [holdsHashTurn]);
+    if (isOpen) return hold([run.agentId]);
+  }, [isOpen, hold, run.agentId]);
 
   useEffect(() => {
     if (hashTarget !== anchor) return;
@@ -389,13 +383,13 @@ export function SubagentBlock({
     };
   }, [hashTarget, anchor]);
 
-  const items = run.thread.filter((t) => hasRenderableContent(t.blocks));
+  const items = useMemo(() => thread?.filter((t) => hasRenderableContent(t.blocks)), [thread]);
 
   return (
     <div id={anchor} ref={ref} className="tv-subagent">
       <Collapsible
         className="tv-collapsible--subagent"
-        open={open || forceOpen}
+        open={isOpen}
         onToggle={setOpen}
         icon="🧩"
         title={
@@ -414,14 +408,16 @@ export function SubagentBlock({
         }
       >
         <div className="tv-subagent__thread">
-          {items.length === 0 ? (
+          {error === undefined ? null : (
+            <ErrorBox error={error} title="This subagent failed to load" onRetry={() => retry([run.agentId])} />
+          )}
+          {items === undefined ? (
+            error === undefined ? <Spinner size="sm" label="Loading subagent…" /> : null
+          ) : items.length === 0 ? (
             <p className="tv-muted">No renderable messages in this subagent run.</p>
           ) : (
             <NestDepthContext.Provider value={depth + 1}>
-              <ThreadList
-                items={items}
-                subagentsByToolUseId={depth < MAX_PARENT_HOPS ? subagentsByToolUseId : undefined}
-              />
+              <ThreadList items={items} />
             </NestDepthContext.Provider>
           )}
         </div>
@@ -430,7 +426,7 @@ export function SubagentBlock({
   );
 }
 
-export function SubagentJumpMenu({ subagents }: { subagents: SubagentRun[] }) {
+export function SubagentJumpMenu({ subagents }: { subagents: SubagentSummary[] }) {
   const [open, setOpen] = useState(false);
   const ref = useRef<HTMLDetailsElement>(null);
   const ordered = useMemo(() => nestedRunOrder(subagents), [subagents]);

@@ -68,6 +68,17 @@ export interface SessionDetailQuery {
   tail?: number;
   maxToolChars?: number;
   images?: 'url';
+  subagents?: 'summary';
+  /** With `subagents=summary`: the `settled` of an earlier answer. Turns it names are left out while
+   *  they are still the same, and the answer's `window` then starts after them. */
+  settled?: string;
+}
+
+/** Runs to read: `ids`, joined by commas, or the run that holds `turn`. Every run without either.
+ *  Images are always links. */
+export interface SubagentThreadsQuery {
+  ids?: string;
+  turn?: string;
 }
 
 export type SearchType = 'user' | 'assistant' | 'all';
@@ -107,6 +118,32 @@ export interface SessionDetailResponse {
   subagents: SubagentRun[];
   resume?: ResumeInfo;
   window?: SessionWindow;
+}
+
+/** A subagent run without its thread. */
+export interface SubagentSummary extends Omit<SubagentRun, 'thread'> {
+  startedAt?: string;
+  /** Paths of the files the run edited. */
+  editedFiles?: string[];
+  /** Differs once the run's thread has changed. */
+  version: string;
+}
+
+/** The answer with `subagents=summary`. A window does not limit the runs. */
+export interface SessionPageResponse extends Omit<SessionDetailResponse, 'subagents'> {
+  subagents: SubagentSummary[];
+  /** Stands for the main thread without its last turns. */
+  settled: string;
+}
+
+export interface SubagentThread {
+  agentId: string;
+  version: string;
+  thread: ThreadItem[];
+}
+
+export interface SubagentThreadsResponse {
+  runs: SubagentThread[];
 }
 
 export interface SessionFingerprintResponse {

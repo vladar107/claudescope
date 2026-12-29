@@ -1,8 +1,10 @@
 import type { RawEvent } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectorById } from '../../connectors/registry.js';
+import type { AgentConnector } from '../../connectors/types.js';
 
-export interface SubagentSource {
+/** What places and names a subagent run. */
+export interface SubagentHead {
   agentId: string;
   agentType: string;
   description: string;
@@ -11,6 +13,9 @@ export interface SubagentSource {
   parentAgentId?: string;
   prompt?: string;
   workflowId?: string;
+}
+
+export interface SubagentSource extends SubagentHead {
   events: RawEvent[];
 }
 
@@ -29,18 +34,20 @@ export interface LoadSessionOptions {
   signal?: AbortSignal;
 }
 
+export async function sessionFiles(sessionId: string): Promise<{ connector: AgentConnector; paths: string[] }> {
+  const rows = await queryRows(
+    await getConnection(),
+    `SELECT path, connector_id FROM files WHERE session_id = ${sqlString(sessionId)} ORDER BY path`,
+  );
+  const connectorId = rows[0]?.connector_id != null ? String(rows[0].connector_id) : null;
+  return { connector: connectorById(connectorId), paths: rows.map((r) => String(r.path)) };
+}
+
 export async function loadSessionData(
   sessionId: string,
   opts?: LoadSessionOptions,
 ): Promise<SessionData> {
-  const conn = await getConnection();
-  const rows = await queryRows(
-    conn,
-    `SELECT path, connector_id FROM files WHERE session_id = ${sqlString(sessionId)} ORDER BY path`,
-  );
-  const paths = rows.map((r) => String(r.path));
+  const { connector, paths } = await sessionFiles(sessionId);
   if (paths.length === 0) return { mainEvents: [], subagents: [] };
-
-  const connectorId = rows[0]?.connector_id != null ? String(rows[0].connector_id) : null;
-  return connectorById(connectorId).loadSession(sessionId, paths, opts);
+  return connector.loadSession(sessionId, paths, opts);
 }
