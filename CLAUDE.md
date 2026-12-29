@@ -596,6 +596,12 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `data/sessions/images.ts`). Screenshots of one session can exceed the longest
   string Node can build, which made the route answer 500. Without the parameter
   images stay inline, for CLI `--json` readers.
+- **The Claude Code reader drops bytes before it parses them**
+  (`connectors/claude-code/claude-code.ts`). A line that names none of
+  `READ_TYPES` is skipped, so a record type that the thread starts to use must be
+  added there, or it vanishes without an error. With `imageChars: 0` long
+  `"data":"` values are replaced by a mark, and a line whose mark is left after
+  parsing (a PDF, a tool's input) is parsed again whole.
 - **A session's answer is shared, limited and built in chunks.** Overlapping
   equal requests get the bytes of one build (`data/sessions/shared-answer.ts`),
   at most two builds run at a time, and a build stops when its last client has
