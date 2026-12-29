@@ -101,7 +101,9 @@ forget and silently render nothing in the UI.
    `packages/server/src/connectors/<agent>/` (interface in
    [`connectors/types.ts`](./packages/server/src/connectors/types.ts)): `id`,
    `label`, `sourceDir`, `roots()`, `discover()`, `eventsProjectionSql()`,
-   `loadSession()`, and `auxProjections()` (titles, PR links, compactions). If
+   `loadSession()` (it must reject once `opts.signal` is aborted, see
+   `connectors/read-each.ts`), and `auxProjections()` (titles, PR links,
+   compactions). If
    the raw format can't be projected per-row by DuckDB (multiple record types, a
    separate `cwd`/result record, a SQLite DB), add a `prepare()` pass that
    normalizes a session to **canonical NDJSON** first (the Codex / pi / opencode

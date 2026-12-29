@@ -3,11 +3,12 @@ import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
 import { junieHome, junieSessionsDir } from '../../settings.js';
 import { contractHome } from '../../util/paths.js';
-import type { SessionData } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { filterJsonlEntries, segmentsUnder, sharedFileAt } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import { parseSession, toCanonicalRows } from './normalize.js';
 import { junieHooks, junieMcpServers, juniePlugins, junieProjectPlugins } from './extensions.js';
 import { junieSkills } from './skills.js';
@@ -61,8 +62,12 @@ function auxProjections(filePath: string): AuxProjections {
   return { titles: titlesProjectionSql(cache.path(filePath)) };
 }
 
-async function loadSession(_sessionId: string, paths: string[]): Promise<SessionData> {
-  const mainEvents = paths.flatMap((p) => parseSession(p)?.events ?? []);
+async function loadSession(
+  _sessionId: string,
+  paths: string[],
+  opts: LoadSessionOptions = {},
+): Promise<SessionData> {
+  const mainEvents = (await readEach(paths, opts.signal, (p) => parseSession(p)?.events ?? [])).flat();
   return { mainEvents, subagents: [] };
 }
 

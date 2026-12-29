@@ -1,11 +1,12 @@
 import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { grokHome, grokSessionsDir } from '../../settings.js';
-import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import {
   parentSessionDirOf,
@@ -101,7 +102,11 @@ function isInLinkCycle(chatPath: string): boolean {
   return parentSessionDirOf(chatPath) !== null && rootSessionDirOf(chatPath) === dirname(chatPath);
 }
 
-async function loadSession(_sessionId: string, paths: string[]): Promise<SessionData> {
+async function loadSession(
+  _sessionId: string,
+  paths: string[],
+  opts: LoadSessionOptions = {},
+): Promise<SessionData> {
   const pathSet = new Set(paths);
   const hasIndexedAncestor = (path: string): boolean => {
     const seen = new Set([path]);
@@ -114,7 +119,7 @@ async function loadSession(_sessionId: string, paths: string[]): Promise<Session
   let mainPaths = paths.filter((p) => rootSessionDirOf(p) === dirname(p));
   if (mainPaths.length === 0) mainPaths = paths.filter((p) => !hasIndexedAncestor(p));
   const mainSet = new Set(mainPaths);
-  const mainEvents = mainPaths.flatMap((p) => parseGrokSession(p)?.events ?? []);
+  const mainEvents = (await readEach(mainPaths, opts.signal, (p) => parseGrokSession(p)?.events ?? [])).flat();
 
   const metaByPath = new Map<string, { meta: GrokSubagentMeta; parentPath: string }>();
   const visited = new Set<string>();
@@ -132,9 +137,8 @@ async function loadSession(_sessionId: string, paths: string[]): Promise<Session
   for (const p of [...mainPaths, ...paths]) collectMetas(p);
 
   const subagents: SubagentSource[] = [];
-  for (const p of new Set([...metaByPath.keys(), ...paths])) {
-    if (mainSet.has(p)) continue;
-    const child = parseGrokSession(p);
+  const childPaths = [...new Set([...metaByPath.keys(), ...paths])].filter((p) => !mainSet.has(p));
+  for (const { p, child } of await readEach(childPaths, opts.signal, (p) => ({ p, child: parseGrokSession(p) }))) {
     if (!child) continue;
     const link = metaByPath.get(p);
     const parentPath = link?.parentPath ?? parentChatPath(p);

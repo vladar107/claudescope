@@ -1,10 +1,11 @@
 import { join } from 'node:path';
 import { codexHome, codexSessionsDir } from '../../settings.js';
-import type { SessionData, SubagentSource } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import { codexGlobalMemory } from './memory.js';
 import {
@@ -78,9 +79,12 @@ function fallbackTitleCandidateSql(sourceExpr: string, textExpr: string): string
     END`;
 }
 
-async function loadSession(sessionId: string, paths: string[]): Promise<SessionData> {
-  const sessions = paths
-    .map((p) => parseRollout(p))
+async function loadSession(
+  sessionId: string,
+  paths: string[],
+  opts: LoadSessionOptions = {},
+): Promise<SessionData> {
+  const sessions = (await readEach(paths, opts.signal, (p) => parseRollout(p)))
     .filter((s): s is CodexSession => s !== null);
   const main = sessions.find((s) => s.sessionId === sessionId);
   const ordered = main ? [main, ...sessions.filter((s) => s !== main)] : sessions;

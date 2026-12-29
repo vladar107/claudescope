@@ -2,12 +2,13 @@ import { readFileSync, readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
 import { freehandHome, freehandSessionsDir } from '../../settings.js';
-import type { SessionData } from '../../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData } from '../../data/sessions/loader.js';
 import { contractHome } from '../../util/paths.js';
 import type { AgentConnector, AuxProjections, DiscoveredFile, SkillEntry, SourceRoot, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
+import { readEach } from '../read-each.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import { readSkillDirs } from '../skill-md.js';
 import { filesIn } from '../extensions/config-files.js';
@@ -79,10 +80,12 @@ function auxProjections(filePath: string): AuxProjections {
 async function loadSession(
   _sessionId: string,
   paths: string[],
-  opts: { resolveImages?: boolean } = {},
+  opts: LoadSessionOptions = {},
 ): Promise<SessionData> {
   const resolveImages = opts.resolveImages ?? true;
-  const mainEvents = paths.flatMap((p) => parseFreehandSession(p, { resolveImages })?.events ?? []);
+  const mainEvents = (
+    await readEach(paths, opts.signal, (p) => parseFreehandSession(p, { resolveImages })?.events ?? [])
+  ).flat();
   return { mainEvents, subagents: [] };
 }
 

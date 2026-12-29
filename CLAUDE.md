@@ -585,6 +585,15 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `data/sessions/images.ts`). Screenshots of one session can exceed the longest
   string Node can build, which made the route answer 500. Without the parameter
   images stay inline, for CLI `--json` readers.
+- **A session's answer is shared, limited and built in chunks.** Overlapping
+  equal requests get the bytes of one build (`data/sessions/shared-answer.ts`),
+  at most two builds run at a time, and a build stops when its last client has
+  gone. The bytes stay shared until the last response has closed. Its key holds the files' fingerprint, or a page that reloads after a
+  change could join a read that began before it. A connector's `loadSession`
+  must reject once `opts.signal` is aborted, never return what it has so far
+  (`connectors/read-each.ts` does it per file). `answerChunks` finishes before
+  the first byte is sent, so an error still answers 500. It must stay
+  byte-equal to `JSON.stringify` of the whole answer.
 - **Sessions paging is stable by construction.** `GET /api/sessions` clamps
   `limit` (default 50, max 500), takes `offset`, and every sort order carries
   an `, id` tie-break so pages never overlap or skip on tied values. The
