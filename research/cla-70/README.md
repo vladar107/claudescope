@@ -15,10 +15,12 @@ the transcripts, and `home/`, its own state directory. `<tree>` is the repositor
 | `index-hash.ts <tree> <index.duckdb>` | A hash of every column of the index tables. |
 | `make-huge.ts <tree> <projectsDir>` | Writes the synthetic 4.8 GB session. |
 | `shape.py <files>` | How many bytes of a transcript are base64 and `toolUseResult`. |
+| `main-only.ts <tree> <main transcript without .jsonl>` | Time of loading a session with and without its subagent files. |
 
 `filters/` holds the same filter in Go, Rust and Node: it copies JSONL files to
 stdout and empties every long base64 `data` value. `PROTO_HELPER=<executable>` makes
-the Claude Code reader read through one of them.
+the Claude Code reader read through one of them. `parse/` holds a program in the
+same three languages that parses every line of JSONL files into a generic value.
 
-The prototype flags are `PROTO_BYTECUT`, `PROTO_LOAD_SHARE`, `PROTO_LOAD_LIMIT=<n>`,
+The prototype flags are `PROTO_BYTECUT`, `PROTO_SKIP`, `PROTO_LOAD_SHARE`, `PROTO_LOAD_LIMIT=<n>`,
 `PROTO_STREAM`, `PROTO_ONESCAN`, `PROTO_TAIL`, `PROTO_SCOPED` and `PROTO_EDITS`.
