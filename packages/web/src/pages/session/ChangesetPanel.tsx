@@ -30,8 +30,7 @@ export function ChangesetPanel({ changes, active }: { changes: FileChange[]; act
     [everActive, changes],
   );
 
-  const [selected, setSelected] = useState(0);
-  useEffect(() => setSelected(0), [changes]);
+  const [selected, setSelected] = useState<string | null>(null);
 
   if (changes.length === 0) {
     return <p className="tv-muted">This session changed no files.</p>;
@@ -43,7 +42,7 @@ export function ChangesetPanel({ changes, active }: { changes: FileChange[]; act
         { additions: 0, deletions: 0 },
       )
     : null;
-  const idx = Math.min(selected, changes.length - 1);
+  const idx = Math.max(0, changes.findIndex((c) => c.path === selected));
   const current = changes[idx];
   if (!current) return null;
   const currentStat = stats?.[idx] ?? null;
@@ -73,7 +72,7 @@ export function ChangesetPanel({ changes, active }: { changes: FileChange[]; act
                 <button
                   type="button"
                   className={i === idx ? 'tv-changeset__railbtn is-active' : 'tv-changeset__railbtn'}
-                  onClick={() => setSelected(i)}
+                  onClick={() => setSelected(c.path)}
                   title={c.path}
                 >
                   <span className="tv-mono tv-changeset__railpath">{shortPath(c.path)}</span>

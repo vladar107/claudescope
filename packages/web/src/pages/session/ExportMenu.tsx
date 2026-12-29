@@ -1,12 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
 import { Copy, Download } from 'lucide-react';
-import type { SessionDetailResponse } from '@claudescope/shared';
+import type { SessionDetailResponse, SessionMeta } from '@claudescope/shared';
 import { sessionToMarkdown } from '@claudescope/shared';
 
-export function ExportMenu({ data }: { data: SessionDetailResponse }) {
+type Work = 'idle' | 'working' | 'failed';
+
+export function ExportMenu({ meta, load }: { meta: SessionMeta; load: () => Promise<SessionDetailResponse> }) {
   const [open, setOpen] = useState(false);
   const [redact, setRedact] = useState(false);
   const [copied, setCopied] = useState(false);
+  const [work, setWork] = useState<Work>('idle');
   const ref = useRef<HTMLDetailsElement>(null);
 
   useEffect(() => {
@@ -23,10 +26,23 @@ export function ExportMenu({ data }: { data: SessionDetailResponse }) {
     };
   }, [open]);
 
-  const filename = `${(data.meta.title || data.meta.id).replace(/[^\w.-]+/g, '-').slice(0, 60)}.md`;
+  const filename = `${(meta.title || meta.id).replace(/[^\w.-]+/g, '-').slice(0, 60)}.md`;
 
-  const download = () => {
-    const md = sessionToMarkdown(data, { redact });
+  const markdown = async (): Promise<string> => sessionToMarkdown(await load(), { redact });
+
+  const run = async (write: () => Promise<void>) => {
+    setWork('working');
+    try {
+      await write();
+      setWork('idle');
+    } catch (err: unknown) {
+      console.error('Session export failed', err);
+      setWork('failed');
+    }
+  };
+
+  const download = async () => {
+    const md = await markdown();
     const url = URL.createObjectURL(new Blob([md], { type: 'text/markdown' }));
     const a = document.createElement('a');
     a.href = url;
@@ -37,11 +53,11 @@ export function ExportMenu({ data }: { data: SessionDetailResponse }) {
   };
 
   const copy = async () => {
-    try {
-      await navigator.clipboard.writeText(sessionToMarkdown(data, { redact }));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {}
+    // A write that starts after the session has loaded is no longer part of the click, and is refused.
+    const text = markdown().then((md) => new Blob([md], { type: 'text/plain' }));
+    await navigator.clipboard.write([new ClipboardItem({ 'text/plain': text })]);
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1500);
   };
 
   return (
@@ -82,10 +98,10 @@ export function ExportMenu({ data }: { data: SessionDetailResponse }) {
         </label>
 
         <div className="tv-export__actions">
-          <button type="button" className="tv-btn tv-btn--primary tv-export__download" onClick={download}>
-            <Download size={14} aria-hidden="true" /> Download .md
+          <button type="button" className="tv-btn tv-btn--primary tv-export__download" disabled={work === 'working'} onClick={() => void run(download)}>
+            <Download size={14} aria-hidden="true" /> {work === 'working' ? 'Preparing…' : 'Download .md'}
           </button>
-          <button type="button" className="tv-btn tv-btn--secondary" onClick={copy}>
+          <button type="button" className="tv-btn tv-btn--secondary" disabled={work === 'working'} onClick={() => void run(copy)}>
             {copied ? (
               'Copied!'
             ) : (
@@ -95,6 +111,7 @@ export function ExportMenu({ data }: { data: SessionDetailResponse }) {
             )}
           </button>
         </div>
+        {work === 'failed' ? <p role="alert">The export failed. Try again.</p> : null}
       </div>
     </details>
   );

@@ -9,9 +9,16 @@ export interface SessionFinderProps {
   onRoleFilter: (r: RoleFilter) => void;
   count: number;
   activeIndex: number;
+  /** More matches can follow, from subagents that are still loading. */
+  pending: boolean;
   onPrev: () => void;
   onNext: () => void;
   inputRef: RefObject<HTMLInputElement | null>;
+}
+
+function finderCount(count: number, activeIndex: number, pending: boolean): string {
+  if (count === 0) return pending ? 'Searching…' : 'No matches';
+  return `${activeIndex + 1}/${count}${pending ? '…' : ''}`;
 }
 
 export function SessionFinder({
@@ -21,6 +28,7 @@ export function SessionFinder({
   onRoleFilter,
   count,
   activeIndex,
+  pending,
   onPrev,
   onNext,
   inputRef,
@@ -60,7 +68,7 @@ export function SessionFinder({
         <option value="assistant">Assistant</option>
       </select>
       <span className="tv-finder__count">
-        {hasQuery ? (count > 0 ? `${activeIndex + 1}/${count}` : 'No matches') : ''}
+        {hasQuery ? finderCount(count, activeIndex, pending) : ''}
       </span>
       <button
         type="button"

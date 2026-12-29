@@ -6,7 +6,10 @@ import type {
   SessionFingerprintResponse,
   SessionMeta,
   SessionDetailQuery,
+  SessionPageResponse,
+  SessionWindow,
   SessionsQuery,
+  SubagentThreadsQuery,
 } from '@claudescope/shared';
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import { readRow } from '../db/row.js';
@@ -14,9 +17,12 @@ import { BadRequestError, type RawQuery } from '../params.js';
 import { assembleThread, buildSubagentRuns } from '../data/sessions/parser.js';
 import { listSessions, sessionRow } from '../data/sessions/list.js';
 import { linkImages, loadSessionImage, type ImageRef } from '../data/sessions/images.js';
-import { answerChunks } from '../data/sessions/answer-chunks.js';
+import { answerChunks, threadsAnswerChunks } from '../data/sessions/answer-chunks.js';
 import { sharedAnswer } from '../data/sessions/shared-answer.js';
 import { loadSessionData } from '../data/sessions/loader.js';
+import { loadSessionPage } from '../data/sessions/subagent-summaries.js';
+import { loadSubagentThreads } from '../data/sessions/subagent-threads.js';
+import { settledTurns } from '../data/sessions/thread-digest.js';
 import { rowToSessionMeta } from '../data/sessions/meta.js';
 import { computeSessionFingerprint } from '../data/sessions/fingerprint.js';
 import { hasPromptSizedUsage } from '../data/agents/capabilities.js';
@@ -41,6 +47,26 @@ function whenClosed({ raw }: FastifyReply): AbortSignal {
   if (raw.destroyed) closed.abort();
   else raw.once('close', () => closed.abort());
   return closed.signal;
+}
+
+/** `key` names everything the answer depends on. */
+async function sendShared(
+  reply: FastifyReply,
+  key: unknown[],
+  build: (signal: AbortSignal) => Promise<Buffer[]>,
+  clientDone: AbortSignal,
+): Promise<FastifyReply> {
+  try {
+    const chunks = await sharedAnswer(JSON.stringify(key), clientDone, build);
+    if (clientDone.aborted) return reply.hijack();
+    return reply
+      .type('application/json; charset=utf-8')
+      .header('content-length', chunks.reduce((sum, chunk) => sum + chunk.length, 0))
+      .send(Readable.from(chunks, { objectMode: false }));
+  } catch (err) {
+    if (clientDone.aborted) return reply.hijack();
+    throw err;
+  }
 }
 
 export async function registerSessionsRoutes(app: FastifyInstance): Promise<void> {
@@ -72,6 +98,30 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
     },
   );
 
+  app.get<{ Params: { id: string }; Querystring: RawQuery<SubagentThreadsQuery> }>(
+    '/api/sessions/:id/subagents',
+    async (req, reply) => {
+      const clientDone = whenClosed(reply);
+      const { id } = req.params;
+      const { turn } = req.query;
+      const ids = req.query.ids?.split(',').filter(Boolean);
+      if (ids && turn !== undefined) throw new BadRequestError('ids cannot be combined with turn');
+      const row = await sessionRow(id);
+      if (!row) return reply.code(404).send({ error: 'Session not found' });
+      const assemble = { deriveContextSizes: hasPromptSizedUsage(rowToSessionMeta(row).connectorId) };
+
+      const build = async (signal: AbortSignal): Promise<Buffer[]> => {
+        const loaded = await loadSubagentThreads(id, { ids, turn }, signal, assemble);
+        await nextTurn();
+        signal.throwIfAborted();
+        const runs = loaded.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, (ref) => imageUrl(id, ref)) }));
+        return threadsAnswerChunks({ runs }, signal);
+      };
+      const version = await computeSessionFingerprint(id);
+      return sendShared(reply, ['subagents', id, version, ids, turn], build, clientDone);
+    },
+  );
+
   app.get<{
     Params: { id: string };
     Querystring: RawQuery<SessionDetailQuery>;
@@ -99,59 +149,55 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       const meta = rowToSessionMeta(row);
 
       const linksOnly = req.query.images === 'url';
+      const summaries = req.query.subagents === 'summary';
+      const known = req.query.settled;
       const cwd = readRow(row, 'sessions').str('cwd');
       const isLocal = readRow(row, 'sessions').str('machine_id') === localMachine().id;
       const resume = isLocal ? buildResumeInfo(connectorById(meta.connectorId), id, cwd || null) : undefined;
 
       const build = async (signal: AbortSignal): Promise<Buffer[]> => {
-        const { mainEvents, subagents: subagentSources } = await loadSessionData(id, {
-          ...(linksOnly ? { imageChars: 0 } : {}),
-          signal,
-        });
+        const opts = { ...(linksOnly ? { imageChars: 0 } : {}), signal };
+        const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
+        const page = summaries ? await loadSessionPage(id, opts, assemble) : undefined;
+        const data = page ? undefined : await loadSessionData(id, opts);
         // A synchronous reader kept the news that the client has left from arriving.
         await nextTurn();
         signal.throwIfAborted();
-        const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
-        let thread = assembleThread(mainEvents, assemble);
-        let subagents = buildSubagentRuns(thread, subagentSources, assemble);
-        const res: SessionDetailResponse = { meta, thread, subagents };
+        let thread = page?.thread ?? assembleThread(data!.mainEvents, assemble);
+        let runs = data ? buildSubagentRuns(thread, data.subagents, assemble) : [];
 
+        const turns = page ? await settledTurns(thread, known, signal) : undefined;
+        let window: SessionWindow | undefined;
         if (offset !== undefined || limit !== undefined || around !== undefined || tail !== undefined) {
-          const window = resolveWindow(thread, subagents, { offset, limit, around, radius, tail });
+          window = resolveWindow(thread, runs, { offset, limit, around, radius, tail });
           thread = thread.slice(window.offset, window.offset + window.limit);
-          subagents = subagentsInWindow(thread, subagents);
-          res.window = window;
+          runs = subagentsInWindow(thread, runs);
+        } else if (turns && turns.unchanged > 0) {
+          const total = thread.length;
+          thread = thread.slice(turns.unchanged);
+          window = { offset: turns.unchanged, limit: thread.length, total };
         }
         if (maxToolChars !== undefined && maxToolChars > 0) {
           thread = truncateToolChars(thread, maxToolChars);
-          subagents = subagents.map((r) => ({ ...r, thread: truncateToolChars(r.thread, maxToolChars) }));
+          runs = runs.map((r) => ({ ...r, thread: truncateToolChars(r.thread, maxToolChars) }));
         }
         if (linksOnly) {
           const urlOf = (ref: ImageRef) => imageUrl(id, ref);
           thread = linkImages(thread, undefined, urlOf);
-          subagents = subagents.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
+          runs = runs.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
         }
-        res.thread = thread;
-        res.subagents = subagents;
-
-        if (resume) res.resume = resume;
+        const rest = { ...(window ? { window } : {}), ...(resume ? { resume } : {}) };
+        const res: SessionDetailResponse | SessionPageResponse =
+          page && turns
+            ? { meta, thread, subagents: page.subagents, settled: turns.settled, ...rest }
+            : { meta, thread, subagents: runs, ...rest };
         return answerChunks(res, signal);
       };
 
       // The fingerprint keeps a page that reloads after a change from getting the answer of an older read.
       const version = await computeSessionFingerprint(id);
-      const key = JSON.stringify([meta, resume, version, linksOnly, offset, limit, around, radius, tail, maxToolChars]);
-      try {
-        const chunks = await sharedAnswer(key, clientDone, build);
-        if (clientDone.aborted) return reply.hijack();
-        return reply
-          .type('application/json; charset=utf-8')
-          .header('content-length', chunks.reduce((sum, chunk) => sum + chunk.length, 0))
-          .send(Readable.from(chunks, { objectMode: false }));
-      } catch (err) {
-        if (clientDone.aborted) return reply.hijack();
-        throw err;
-      }
+      const key = [meta, resume, version, linksOnly, summaries, known, offset, limit, around, radius, tail, maxToolChars];
+      return sendShared(reply, key, build, clientDone);
     },
   );
 }

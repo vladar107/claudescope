@@ -11,7 +11,7 @@ import type {
   ToolInteraction,
   UserEvent,
 } from '@claudescope/shared';
-import type { SubagentSource } from './loader.js';
+import type { SubagentHead, SubagentSource } from './loader.js';
 
 function isConversational(e: RawEvent): e is UserEvent | AssistantEvent {
   return e.type === 'user' || e.type === 'assistant';
@@ -171,6 +171,7 @@ export function assembleThread(events: RawEvent[], opts: AssembleOptions = {}): 
 }
 
 export const SUBAGENT_TOOL_NAMES = new Set(['Agent', 'Task']);
+export const WORKFLOW_TOOL_NAME = 'Workflow';
 
 function usageTokens(usage?: MessageUsage): number {
   if (!usage) return 0;
@@ -239,7 +240,7 @@ function collectSpawns(
           prompt: typeof input.prompt === 'string' ? input.prompt : undefined,
           used: false,
         });
-      } else if (block.name === 'Workflow') {
+      } else if (block.name === WORKFLOW_TOOL_NAME) {
         workflowSpawns.push({
           toolUseId: block.id,
           spawnUuid: item.uuid,
@@ -282,29 +283,42 @@ function resultText(tool: ToolInteraction): string {
     .join(' ');
 }
 
+export interface AssembledRun {
+  src: SubagentHead;
+  /** Empty for a run that was not read in full, which must not have spawned another. */
+  thread: ThreadItem[];
+  messageCount: number;
+  toolCallCount: number;
+  totalTokens: number;
+}
+
+export function assembleRun(src: SubagentSource, opts: AssembleOptions = {}): AssembledRun {
+  const thread = assembleThread(src.events, opts);
+  const toolCallCount = thread.reduce(
+    (n, t) => n + t.blocks.filter((b) => b.kind === 'tool').length,
+    0,
+  );
+  return { src, thread, messageCount: thread.length, toolCallCount, totalTokens: subagentUsageTokens(src.events) };
+}
+
 export function buildSubagentRuns(
   mainThread: ThreadItem[],
   sources: SubagentSource[],
   opts: AssembleOptions = {},
 ): SubagentRun[] {
+  return linkSubagentRuns(mainThread, sources.map((src) => assembleRun(src, opts)));
+}
+
+/** Finds the call that spawned each run. The order of `assembled` decides between equal calls. */
+export function linkSubagentRuns(mainThread: ThreadItem[], assembled: AssembledRun[]): SubagentRun[] {
   const spawns: SpawnPoint[] = [];
   const workflowSpawns: WorkflowSpawn[] = [];
   collectSpawns(mainThread, undefined, spawns, workflowSpawns);
-
-  const assembled = sources.map((src) => {
-    const thread = assembleThread(src.events, opts);
-    const toolCallCount = thread.reduce(
-      (n, t) => n + t.blocks.filter((b) => b.kind === 'tool').length,
-      0,
-    );
-    const totalTokens = subagentUsageTokens(src.events);
-    return { src, thread, toolCallCount, totalTokens };
-  });
-  const runIds = new Set(sources.map((s) => s.agentId));
+  const runIds = new Set(assembled.map((a) => a.src.agentId));
   for (const a of assembled) collectSpawns(a.thread, a.src.agentId, spawns, workflowSpawns);
 
   const runs: SubagentRun[] = [];
-  for (const { src, thread, toolCallCount, totalTokens } of assembled) {
+  for (const { src, thread, messageCount, toolCallCount, totalTokens } of assembled) {
     // Siblings can reuse the same description under different parents.
     const parent =
       src.parentAgentId && src.parentAgentId !== src.agentId && runIds.has(src.parentAgentId)
@@ -369,7 +383,7 @@ export function buildSubagentRuns(
       agentId: src.agentId,
       agentType: src.agentType,
       description: src.description,
-      messageCount: thread.length,
+      messageCount,
       toolCallCount,
       totalTokens,
       thread,

@@ -4,8 +4,8 @@ import type { RawEvent } from '@claudescope/shared';
 import { claudeHome, claudeProjectsDir } from '../../settings.js';
 import { eventsSelectList } from '../canonical.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
-import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type { LoadSessionOptions, SessionData, SubagentHead, SubagentSource } from '../../data/sessions/loader.js';
+import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SubagentFiles, SyncFiles } from '../types.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { SERVED_IMAGE_TYPES } from '../safe-image.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
@@ -359,26 +359,35 @@ function parseLine(line: Buffer, budget: ImageBudget): RawEvent | undefined {
 }
 
 // Read in chunks: a transcript can exceed Node's longest string, and other requests run between chunks.
-async function parseJsonl(path: string, budget: ImageBudget, signal?: AbortSignal): Promise<RawEvent[]> {
+async function parseJsonl(
+  path: string,
+  budget: ImageBudget,
+  signal?: AbortSignal,
+  isLast?: (event: RawEvent) => boolean,
+): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
+  let ended = false;
   const push = (parts: Buffer[]): void => {
     try {
       const line = parts.length === 1 ? parts[0]! : Buffer.concat(parts);
       if (!namesReadType(line)) return;
       const event = parseLine(line, budget);
-      if (event !== undefined) out.push(event);
+      if (event === undefined) return;
+      out.push(event);
+      ended = isLast?.(event) ?? false;
     } catch {}
   };
   let pending: Buffer[] = [];
   try {
     // Large chunks save the joining of long lines, and a buffer of this size is allocated for every
     // read, so a small file gets a small one.
-    const maxChunk = budget.chars === 0 ? 1 << 23 : 1 << 20;
+    const maxChunk = isLast ? 1 << 16 : budget.chars === 0 ? 1 << 23 : 1 << 20;
     const highWaterMark = Math.min(maxChunk, Math.max(1 << 16, statSync(path).size));
     for await (const chunk of createReadStream(path, { highWaterMark, signal }) as AsyncIterable<Buffer>) {
       let start = 0;
       for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
         push([...pending, chunk.subarray(start, end)]);
+        if (ended) return out;
         pending = [];
         start = end + 1;
       }
@@ -463,6 +472,36 @@ function deriveLabel(prompt: string): string {
   return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
+function isSubagentFile(sessionId: string, path: string): boolean {
+  return path.includes(join(sessionId, 'subagents'));
+}
+
+function headOf(path: string, events: RawEvent[]): SubagentHead {
+  const meta = readSubagentMeta(path);
+  const slug = firstSlug(events);
+  const workflowId = workflowIdFromPath(path);
+  const prompt = firstUserPrompt(events);
+  return {
+    agentId: agentIdFromPath(path),
+    agentType: meta.agentType,
+    description: meta.description || (prompt ? deriveLabel(prompt) : ''),
+    ...(meta.toolUseId ? { toolUseId: meta.toolUseId } : {}),
+    ...(meta.parentAgentId ? { parentAgentId: meta.parentAgentId } : {}),
+    ...(slug ? { slug } : {}),
+    ...(prompt ? { prompt } : {}),
+    ...(workflowId ? { workflowId } : {}),
+  };
+}
+
+const subagentFiles: SubagentFiles = {
+  agentIdOf: (sessionId, path) => (isSubagentFile(sessionId, path) ? agentIdFromPath(path) : undefined),
+  async readHead(path, signal) {
+    const isPrompt = (event: RawEvent): boolean => firstUserPrompt([event]) !== undefined;
+    const events = await parseJsonl(path, { chars: 0 }, signal, isPrompt);
+    return { ...headOf(path, events), events };
+  },
+};
+
 async function loadSession(
   sessionId: string,
   paths: string[],
@@ -473,9 +512,8 @@ async function loadSession(
   const present = paths.filter((p) => existsSync(p));
   if (present.length === 0) return { mainEvents: [], subagents: [] };
 
-  const marker = `${join(sessionId, 'subagents')}`;
-  const mainFiles = present.filter((p) => !p.includes(marker)).sort();
-  const subFiles = present.filter((p) => p.includes(marker)).sort();
+  const mainFiles = present.filter((p) => !isSubagentFile(sessionId, p)).sort();
+  const subFiles = present.filter((p) => isSubagentFile(sessionId, p)).sort();
 
   const mainEvents: RawEvent[] = [];
   for (const p of mainFiles) for (const e of await parseJsonl(p, budget, opts.signal)) mainEvents.push(e);
@@ -484,22 +522,7 @@ async function loadSession(
   for (const p of subFiles) {
     const events = await parseJsonl(p, budget, opts.signal);
     events.sort((a, b) => timestampOf(a).localeCompare(timestampOf(b)));
-    const meta = readSubagentMeta(p);
-    const slug = firstSlug(events);
-    const workflowId = workflowIdFromPath(p);
-    const prompt = firstUserPrompt(events);
-    const description = meta.description || (prompt ? deriveLabel(prompt) : '');
-    subagents.push({
-      agentId: agentIdFromPath(p),
-      agentType: meta.agentType,
-      description,
-      ...(meta.toolUseId ? { toolUseId: meta.toolUseId } : {}),
-      ...(meta.parentAgentId ? { parentAgentId: meta.parentAgentId } : {}),
-      ...(slug ? { slug } : {}),
-      ...(prompt ? { prompt } : {}),
-      ...(workflowId ? { workflowId } : {}),
-      events,
-    });
+    subagents.push({ ...headOf(p, events), events });
   }
 
   return { mainEvents, subagents };
@@ -527,6 +550,7 @@ export const claudeCodeConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   loadSession,
+  subagentFiles,
   fixedEditCalls: true,
   sync,
   globalMemory,

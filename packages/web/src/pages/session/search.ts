@@ -36,6 +36,10 @@ export interface FinderMatch {
   occurrenceInBlock: number;
 }
 
+export function sameMatch(a: FinderMatch, b: FinderMatch): boolean {
+  return a.blockId === b.blockId && a.subagentId === b.subagentId && a.occurrenceInBlock === b.occurrenceInBlock;
+}
+
 export interface RevealSets {
   blockIds: Set<string>;
   subagentIds: Set<string>;

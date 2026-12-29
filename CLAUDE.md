@@ -611,6 +611,15 @@ The CLI `update` command (`cli.ts`) detects the install method and defers to
   `data/sessions/images.ts`). Screenshots of one session can exceed the longest
   string Node can build, which made the route answer 500. Without the parameter
   images stay inline, for CLI `--json` readers.
+- **The session page gets runs without their threads** (`?subagents=summary`,
+  `data/sessions/subagent-summaries.ts`) and loads a thread when it is shown
+  (`/api/sessions/:id/subagents`, `useSubagentThreads.ts`). For a connector with
+  `subagentFiles` a run's totals come from the index, but only while its `files`
+  row has the file's time and size and the run spawned no other; every other run
+  is read in full. A new field of a run must come from the index or the head of
+  its file, or every file is read again. On the page a run's `thread` may be
+  absent: whatever needs it calls `hold`, which also keeps it fresh. A live page
+  sends `settled`, a digest of the turns it has, and gets the turns after them.
 - **The Claude Code reader drops bytes before it parses them**
   (`connectors/claude-code/claude-code.ts`). A line that names none of
   `READ_TYPES` is skipped, so a record type that the thread starts to use must be

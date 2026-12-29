@@ -27,11 +27,13 @@ import type {
   ReindexResponse,
   SearchQuery,
   SearchResponse,
+  SessionDetailQuery,
   SessionDetailResponse,
   SessionEfficiencyQuery,
   SessionEfficiencyResponse,
   SessionFingerprintResponse,
   SessionMeta,
+  SessionPageResponse,
   SessionsQuery,
   SessionsResponse,
   SettingsResponse,
@@ -39,6 +41,8 @@ import type {
   SettingsUpdateResponse,
   SkillsResponse,
   SourcesResponse,
+  SubagentThreadsQuery,
+  SubagentThreadsResponse,
   SubagentsResponse,
   SyncCredentialsRequest,
   SyncPassphraseRequest,
@@ -156,6 +160,20 @@ export const api = {
 
   getSession(id: string, signal?: AbortSignal): Promise<SessionDetailResponse> {
     return request<SessionDetailResponse>(`/sessions/${encodeURIComponent(id)}?images=url`, { signal });
+  },
+
+  /** The session with its subagent runs summarized, without the turns that `settled` names. */
+  getSessionPage(id: string, params: Pick<SessionDetailQuery, 'settled'>, signal?: AbortSignal): Promise<SessionPageResponse> {
+    const query = qs({ images: 'url', subagents: 'summary', ...params });
+    return request<SessionPageResponse>(`/sessions/${encodeURIComponent(id)}${query}`, { signal });
+  },
+
+  getSubagentThreads(
+    id: string,
+    params: SubagentThreadsQuery,
+    signal?: AbortSignal,
+  ): Promise<SubagentThreadsResponse> {
+    return request<SubagentThreadsResponse>(`/sessions/${encodeURIComponent(id)}/subagents${qs(params)}`, { signal });
   },
 
   sessionFingerprint(id: string, signal?: AbortSignal): Promise<SessionFingerprintResponse> {

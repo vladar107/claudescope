@@ -8,7 +8,7 @@ import type {
   SkillPlugin,
 } from '@claudescope/shared';
 import type { AgentId } from '../data/agents/capabilities.js';
-import type { LoadSessionOptions, SessionData } from '../data/sessions/loader.js';
+import type { LoadSessionOptions, SessionData, SubagentSource } from '../data/sessions/loader.js';
 
 export interface InterAgentCall {
   kind: 'message' | 'wait' | 'stop';
@@ -53,6 +53,13 @@ export interface AuxProjections {
   compactions?: string;
 }
 
+export interface SubagentFiles {
+  /** The run that the file holds, or nothing for a file of the main thread. */
+  agentIdOf(sessionId: string, path: string): string | undefined;
+  /** The run with its events up to the prompt, which is where the reading stops. */
+  readHead(path: string, signal?: AbortSignal): Promise<SubagentSource>;
+}
+
 export interface AgentConnector {
   id: AgentId;
 
@@ -87,6 +94,10 @@ export interface AgentConnector {
     paths: string[],
     opts?: LoadSessionOptions,
   ): Promise<SessionData>;
+
+  // Declared when each subagent run has a file of its own, which loadSession can read without the
+  // others. The session page then reads only the files of the runs it shows.
+  subagentFiles?: SubagentFiles;
 
   // An indexed edit call never changes, and loadSession reads only the paths it gets. The indexer then
   // keeps the file edits of a session until its rows with edit calls change.
