@@ -5,14 +5,14 @@ import type {
   SnippetFormat,
 } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
-import { searchScoresSql } from '../../db/search-index.js';
+import { matchedWordsSql, searchScoresSql } from '../../db/search-index.js';
 import { readRow, type RowReader, toIso } from '../../db/row.js';
 import { projectIdFromCwd } from '../projects/id.js';
 import { machineFilter, projectFilter } from '../analytics/scope.js';
 import { getKnownMachines } from '../projects/machines.js';
 import { DEFAULT_CONNECTOR_ID } from '../agents/capabilities.js';
 import { collectMemory } from '../memory/sources.js';
-import { makeSnippet } from './snippet.js';
+import { makeRankedSnippet, makeSnippet } from './snippet.js';
 
 const MEMORY_LIMIT = 50;
 
@@ -40,7 +40,6 @@ function sessionFields(rd: RowReader): SessionFields {
 
 export async function searchSessions(
   q: string,
-  terms: string[],
   type: SearchType,
   project: string | undefined,
   machine: unknown,
@@ -55,34 +54,43 @@ export async function searchSessions(
   const machineCond = machineFilter(machine);
   if (machineCond) filters.push(machineCond);
 
+  const order = 'exact_match DESC, round(score, 9) DESC, ts DESC NULLS LAST, session_id, message_uuid, file_path';
+
   const rows = await queryRows(
     conn,
-    `SELECT * FROM (
-       SELECT
-         e.uuid AS message_uuid,
-         e.session_id AS session_id,
-         e.role AS role,
-         e.ts AS ts,
-         e.file_path AS file_path,
-         e.text_content AS text_content,
-         s.project_cwd AS project_cwd,
-         s.title AS title,
-         ${SESSION_COLUMNS},
-         ${
-           identifierQuery
-             ? `contains(lower(e.text_content), ${sqlString(q.toLowerCase())})`
-             : 'FALSE'
-         } AS exact_match,
-         scores.score AS score
-       FROM (${searchScoresSql(sqlString(q), identifierQuery)}) scores
-       JOIN events e ON e.doc_id = scores.doc_id
-       JOIN sessions s ON s.id = e.session_id
-       WHERE e.text_content IS NOT NULL
+    `WITH found AS MATERIALIZED (
+       SELECT * FROM (
+         SELECT
+           e.uuid AS message_uuid,
+           e.session_id AS session_id,
+           e.role AS role,
+           e.ts AS ts,
+           e.file_path AS file_path,
+           e.text_content AS text_content,
+           s.project_cwd AS project_cwd,
+           s.title AS title,
+           ${SESSION_COLUMNS},
+           ${
+             identifierQuery
+               ? `contains(lower(e.text_content), ${sqlString(q.toLowerCase())})`
+               : 'FALSE'
+           } AS exact_match,
+           scores.score AS score
+         FROM (${searchScoresSql(sqlString(q), identifierQuery)}) scores
+         JOIN events e ON e.doc_id = scores.doc_id
+         JOIN sessions s ON s.id = e.session_id
+         WHERE e.text_content IS NOT NULL
+       )
+       WHERE ${filters.join(' AND ')}
+       ORDER BY ${order}
+       LIMIT 50
      )
-     WHERE ${filters.join(' AND ')}
-     ORDER BY exact_match DESC, round(score, 9) DESC, ts DESC NULLS LAST, session_id, message_uuid, file_path
-     LIMIT 50`,
+     SELECT *, (${matchedWordsSql(sqlString(q), identifierQuery, 'text_content', 'found')}) AS matched_words
+     FROM found
+     ORDER BY ${order}`,
   );
+  const matched = rows[0] ? readRow(rows[0], 'search').str('matched_words') : '';
+  const termOfWord = new Map(matched.split(',').map((pair) => pair.split(' ') as [string, string]));
 
   return rows.map((r): SearchResult => {
     const rd = readRow(r, 'search');
@@ -92,7 +100,7 @@ export async function searchSessions(
       sessionId: rd.str('session_id'),
       projectId: cwd ? projectIdFromCwd(cwd) : '',
       title: rd.str('title'),
-      snippet: makeSnippet(text, terms, format),
+      snippet: makeRankedSnippet(text, termOfWord, format),
       score: rd.num('score'),
       messageUuid: rd.str('message_uuid'),
       role: rd.str('role'),

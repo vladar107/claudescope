@@ -38,7 +38,7 @@ async function restart(patch?: (connectors: readonly AgentConnector[]) => void):
 
 async function sessionsFor(q: string): Promise<string[]> {
   const { searchSessions } = await import('../src/data/sessions/search.js');
-  return (await searchSessions(q, [q], 'all', undefined, undefined, 'plain')).map((r) => r.sessionId).sort();
+  return (await searchSessions(q, 'all', undefined, undefined, 'plain')).map((r) => r.sessionId).sort();
 }
 
 const indexRows = async (): Promise<Row[][]> => [
@@ -129,6 +129,81 @@ describe('a ranked query with a digit', () => {
     for (const q of found) expect(await sessionsFor(q), q).toEqual(['all']);
     for (const q of ['#223', '/api/v3', 'v0.34.1.', 'the 222 nosuchword', '#222 nosuchword']) {
       expect(await sessionsFor(q), q).toEqual([]);
+    }
+  });
+});
+
+describe('the snippet of a ranked hit', () => {
+  const filler = (chars: number): string => 'lorem ipsum '.repeat(Math.ceil(chars / 12)).slice(0, chars - 1) + ' ';
+  const unmarked = (html: string): string =>
+    html.replace(/<\/?mark>/g, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&');
+  const marks = (html: string): string[] => [...html.matchAll(/<mark>(.*?)<\/mark>/gsu)].map((m) => m[1]!);
+
+  /** The html snippets by message, after a check that the plain ones show the same window. */
+  async function snippetsFor(q: string): Promise<Record<string, string>> {
+    const { registerRoutes } = await import('../src/routes/index.js');
+    const server = Fastify();
+    await registerRoutes(server);
+    const search = async (format: string): Promise<Record<string, string>> => {
+      const res = await server.inject({ method: 'GET', url: `/api/search?${new URLSearchParams({ q, format })}` });
+      const hits = res.json().sessions as { messageUuid: string; snippet: string }[];
+      return Object.fromEntries(hits.map((h) => [h.messageUuid, h.snippet]));
+    };
+    const html = await search('html');
+    const plain = await search('plain');
+    await server.close();
+    expect(plain, q).toEqual(Object.fromEntries(Object.entries(html).map(([uuid, s]) => [uuid, unmarked(s)])));
+    return html;
+  }
+
+  it('shows a match in the middle of a long message, whatever punctuation or stop word the query has', async () => {
+    put('s', [`the other task. ${filler(1_000)}see issue 222. ${filler(1_000)}`]);
+    await app.reindex();
+    for (const q of ['222', '222?', '#222', 'the 222']) {
+      const snippet = (await snippetsFor(q))['s-0']!;
+      expect(snippet, q).toContain('see issue <mark>222</mark>. lorem');
+      expect(marks(snippet), q).toEqual(['222']);
+    }
+  });
+
+  it.each([
+    ['running', 'I run, she runs; Running a rerun, runny', 'I <mark>run</mark>, she <mark>runs</mark>; <mark>Running</mark> a rerun, runny'],
+    ['the deploy', 'the other deploying of the redeploy', 'the other <mark>deploying</mark> of the redeploy'],
+    ['222', '1222 2220 x222 v222 (222) #222', '1222 2220 x222 v222 (<mark>222</mark>) #<mark>222</mark>'],
+    ['cafe', '<b>Café</b> & cafe\u0301s, cafeteria', '&lt;b&gt;<mark>Café</mark>&lt;/b&gt; &amp; <mark>cafe\u0301s</mark>, cafeteria'],
+    ['CAFÉ', 'İİ 👩‍💻cafe🚀 naïve cafe', 'İİ 👩‍💻<mark>cafe</mark>🚀 naïve <mark>cafe</mark>'],
+    ['info 7', 'для İNFO7 İnfo мир7мир', 'для İNFO7 <mark>İnfo</mark> мир<mark>7</mark>мир'],
+  ])('marks for %j the words that the index matched, and nothing else', async (q, text, expected) => {
+    put('s', [text]);
+    await app.reindex();
+    expect(await snippetsFor(q)).toEqual({ 's-0': expected });
+  });
+
+  it('is the first window with the most different words of the query', async () => {
+    put('s', [`api notes. api. ${filler(1_000)}GET /api/v2 one ${filler(1_000)}GET /api/v2 two ${filler(1_000)}`]);
+    await app.reindex();
+    const snippet = (await snippetsFor('/api/v2'))['s-0']!;
+    expect(snippet).toContain('GET /<mark>api</mark>/<mark>v2</mark> one');
+    expect(marks(snippet)).toEqual(['api', 'v2']);
+  });
+
+  it('counts the words on both sides of the match that the window is cut around', async () => {
+    put('s', [`${filler(1_000)}quokka ${filler(90)}numbat ${filler(210)}wombat ${filler(1_000)}`]);
+    await app.reindex();
+    expect(marks((await snippetsFor('quokka numbat wombat'))['s-0']!)).toEqual(['quokka', 'numbat', 'wombat']);
+  });
+
+  it('never marks a piece of a word that the window cuts, wherever the cut falls', async () => {
+    const cut = 'redeployer ';
+    // Each message moves both cuts by one character; the text before the match changes length when it is lowercased.
+    put('s', Array.from({ length: cut.length }, (_, n) =>
+      `${'İ🚀e\u0301 '.repeat(50)}${cut.repeat(30)}${'-'.repeat(n)} deploy ${'-'.repeat(n)}${cut.repeat(60)}`));
+    await app.reindex();
+    const snippets = Object.values(await snippetsFor('deploy'));
+    expect(snippets).toHaveLength(cut.length);
+    for (const s of snippets) {
+      expect(s).toMatch(/^….* <mark>deploy<\/mark> .*…$/su);
+      expect(marks(s)).toEqual(['deploy']);
     }
   });
 });
