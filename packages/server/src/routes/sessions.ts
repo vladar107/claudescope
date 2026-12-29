@@ -1,3 +1,4 @@
+import { Readable } from 'node:stream';
 import type { FastifyInstance } from 'fastify';
 import type {
   SessionDetailResponse,
@@ -21,18 +22,51 @@ import { connectorById } from '../connectors/registry.js';
 import { buildResumeInfo } from '../connectors/resume.js';
 import { resolveWindow, subagentsInWindow, truncateToolChars } from '../data/sessions/window.js';
 
-// PROTOTYPE (CLA-70). PROTO_LOAD_SHARE=1: requests for one session share one read and one thread.
-// PROTO_LOAD_LIMIT=n: at most n sessions are read at once, and a read stops when its last client left.
+// PROTOTYPE (CLA-70). PROTO_LOAD_SHARE=1: equal requests that overlap share one read, one thread and
+// the bytes of one answer. PROTO_LOAD_LIMIT=n: at most n answers are built at once, and a read stops
+// when its last client left. PROTO_STREAM=1: the answer is serialized one thread item at a time, with
+// a pause for other requests every few megabytes, and is never one string.
 const SHARE_LOADS = process.env.PROTO_LOAD_SHARE === '1';
 const LOAD_LIMIT = Number(process.env.PROTO_LOAD_LIMIT ?? 0);
+const STREAM = process.env.PROTO_STREAM === '1';
+const STREAM_CHUNK_CHARS = 4 << 20;
 
-interface LoadedSession {
-  thread: ReturnType<typeof assembleThread>;
-  subagents: ReturnType<typeof buildSubagentRuns>;
+async function serialize(res: SessionDetailResponse): Promise<Buffer[]> {
+  if (!STREAM) return [Buffer.from(JSON.stringify(res))];
+  const chunks: Buffer[] = [];
+  let pending: string[] = [];
+  let size = 0;
+  const flush = async (): Promise<void> => {
+    chunks.push(Buffer.from(pending.join('')));
+    pending = [];
+    size = 0;
+    await new Promise<void>((resolve) => setImmediate(resolve));
+  };
+  const push = async (text: string): Promise<void> => {
+    pending.push(text);
+    size += text.length;
+    if (size >= STREAM_CHUNK_CHARS) await flush();
+  };
+  const items = async (list: readonly unknown[]): Promise<void> => {
+    for (let i = 0; i < list.length; i += 1) await push(`${i ? ',' : ''}${JSON.stringify(list[i])}`);
+  };
+  const { thread, subagents, ...rest } = res;
+  await push(`${JSON.stringify(rest).slice(0, -1)},"thread":[`);
+  await items(thread);
+  await push('],"subagents":[');
+  for (let i = 0; i < subagents.length; i += 1) {
+    const { thread: runThread, ...run } = subagents[i] as (typeof subagents)[number];
+    await push(`${i ? ',' : ''}${JSON.stringify(run).slice(0, -1)},"thread":[`);
+    await items(runThread);
+    await push(']}');
+  }
+  await push(']}');
+  await flush();
+  return chunks;
 }
 
 interface RunningLoad {
-  loaded: Promise<LoadedSession>;
+  loaded: Promise<Buffer[]>;
   clients: number;
   stop: AbortController;
 }
@@ -54,7 +88,7 @@ async function withLoadSlot<T>(signal: AbortSignal, fn: () => Promise<T>): Promi
   }
 }
 
-function loadShared(key: string, onClientGone: (gone: () => void) => void, load: (signal: AbortSignal) => Promise<LoadedSession>): Promise<LoadedSession> {
+function loadShared(key: string, onClientGone: (gone: () => void) => void, load: (signal: AbortSignal) => Promise<Buffer[]>): Promise<Buffer[]> {
   let entry = SHARE_LOADS ? running.get(key) : undefined;
   if (!entry) {
     const stop = new AbortController();
@@ -123,7 +157,7 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
     Querystring: RawQuery<SessionDetailQuery>;
   }>(
     '/api/sessions/:id',
-    async (req, reply): Promise<SessionDetailResponse | void> => {
+    async (req, reply) => {
       const id = req.params.id;
 
       const offset = intParam(req.query.offset);
@@ -145,49 +179,51 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
 
       const linksOnly = req.query.images === 'url';
       const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
-      let loaded: LoadedSession;
-      try {
-        loaded = await loadShared(
-          `${id}:${linksOnly}`,
-          (gone) => reply.raw.once('close', () => { if (!reply.raw.writableFinished) gone(); }),
-          async (signal) => {
-            const { mainEvents, subagents: sources } = await loadSessionData(id, { ...(linksOnly ? { imageChars: 0 } : {}), signal });
-            const main = assembleThread(mainEvents, assemble);
-            return { thread: main, subagents: buildSubagentRuns(main, sources, assemble) };
-          },
-        );
-      } catch (err) {
-        if (reply.raw.destroyed) return;
-        throw err;
-      }
-      let { thread, subagents } = loaded;
-
       const cwd = readRow(row, 'sessions').str('cwd');
       const isLocal = readRow(row, 'sessions').str('machine_id') === localMachine().id;
       const resume = isLocal ? buildResumeInfo(connectorById(meta.connectorId), id, cwd || null) : undefined;
 
-      const res: SessionDetailResponse = { meta, thread, subagents };
+      const build = async (signal: AbortSignal): Promise<Buffer[]> => {
+        const { mainEvents, subagents: sources } = await loadSessionData(id, { ...(linksOnly ? { imageChars: 0 } : {}), signal });
+        let thread = assembleThread(mainEvents, assemble);
+        let subagents = buildSubagentRuns(thread, sources, assemble);
+        const res: SessionDetailResponse = { meta, thread, subagents };
 
-      if (offset !== undefined || limit !== undefined || around !== undefined || tail !== undefined) {
-        const window = resolveWindow(thread, subagents, { offset, limit, around, radius, tail });
-        thread = thread.slice(window.offset, window.offset + window.limit);
-        subagents = subagentsInWindow(thread, subagents);
-        res.window = window;
-      }
-      if (maxToolChars !== undefined && maxToolChars > 0) {
-        thread = truncateToolChars(thread, maxToolChars);
-        subagents = subagents.map((r) => ({ ...r, thread: truncateToolChars(r.thread, maxToolChars) }));
-      }
-      if (linksOnly) {
-        const urlOf = (ref: ImageRef) => imageUrl(id, ref);
-        thread = linkImages(thread, undefined, urlOf);
-        subagents = subagents.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
-      }
-      res.thread = thread;
-      res.subagents = subagents;
+        if (offset !== undefined || limit !== undefined || around !== undefined || tail !== undefined) {
+          const window = resolveWindow(thread, subagents, { offset, limit, around, radius, tail });
+          thread = thread.slice(window.offset, window.offset + window.limit);
+          subagents = subagentsInWindow(thread, subagents);
+          res.window = window;
+        }
+        if (maxToolChars !== undefined && maxToolChars > 0) {
+          thread = truncateToolChars(thread, maxToolChars);
+          subagents = subagents.map((r) => ({ ...r, thread: truncateToolChars(r.thread, maxToolChars) }));
+        }
+        if (linksOnly) {
+          const urlOf = (ref: ImageRef) => imageUrl(id, ref);
+          thread = linkImages(thread, undefined, urlOf);
+          subagents = subagents.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
+        }
+        res.thread = thread;
+        res.subagents = subagents;
 
-      if (resume) res.resume = resume;
-      return res;
+        if (resume) res.resume = resume;
+        return serialize(res);
+      };
+
+      const key = `${id}?${new URLSearchParams(req.query as Record<string, string>).toString()}`;
+      try {
+        const body = await loadShared(
+          key,
+          (gone) => reply.raw.once('close', () => { if (!reply.raw.writableFinished) gone(); }),
+          build,
+        );
+        reply.type('application/json; charset=utf-8');
+        return await reply.send(body.length === 1 ? body[0] : Readable.from(body, { objectMode: false }));
+      } catch (err) {
+        if (reply.raw.destroyed) return;
+        throw err;
+      }
     },
   );
 }
