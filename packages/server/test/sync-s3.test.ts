@@ -1,5 +1,7 @@
 import { inspect } from 'node:util';
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { setFlagsFromString } from 'node:v8';
+import { runInNewContext } from 'node:vm';
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from 'vitest';
 import {
   ClockSkewError,
   S3Client,
@@ -366,6 +368,19 @@ describe('S3Client against the fake S3', () => {
     expect(err).toBeInstanceOf(S3Error);
     expect(err).toMatchObject({ status: 0, code: 'NetworkError' });
   });
+
+  it('a stalled body still times out when a garbage collection runs during the stall', async () => {
+    setFlagsFromString('--expose-gc');
+    const gc = runInNewContext('gc') as () => void;
+    await client.putObject('slow', new Uint8Array(100_000));
+    s3.stallNext((r) => r.key === 'slow');
+    // Repeated, because the moment the first half has reached the client is not observable from here.
+    const collecting = setInterval(gc, 50);
+    onTestFinished(() => clearInterval(collecting));
+    const err = await client.getObject('slow', { timeoutMs: 1_000 }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(S3Error);
+    expect(err).toMatchObject({ status: 0, code: 'NetworkError' });
+  }, 5_000);
 
   it('a missing bucket is an error, never an absent object', async () => {
     const other = new S3Client({
