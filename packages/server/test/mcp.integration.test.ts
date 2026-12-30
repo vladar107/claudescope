@@ -111,6 +111,13 @@ describe('claudescope mcp tools', () => {
     expect(text).toContain('----- end recorded transcript -----');
   });
 
+  it('search_transcripts lists a session with several matches once', async () => {
+    const text = toolText(await client.callTool({ name: 'search_transcripts', arguments: { query: 'haystack', limit: 5 } }));
+    const entries = text.split('\n').filter((line) => line.includes('session sessM'));
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatch(/uuid (u1|a3)\) · 2 matches$/u);
+  });
+
   it('list_sessions rows name no machine while only this one is known', async () => {
     const text = toolText(await client.callTool({ name: 'list_sessions', arguments: {} }));
     expect(text).toContain('sessM');

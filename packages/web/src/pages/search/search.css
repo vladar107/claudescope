@@ -146,8 +146,7 @@
   text-decoration: none;
   color: inherit;
 }
-.tv-search__match + .tv-search__match,
-.tv-search__more {
+.tv-search__match + .tv-search__match {
   border-top: 1px solid var(--tv-border);
 }
 .tv-search__match:hover {
@@ -158,25 +157,6 @@
 }
 .tv-search__match .tv-search__snippet {
   flex: 1 1 auto;
-}
-.tv-search__more {
-  display: flex;
-  align-items: center;
-  gap: var(--tv-space-1);
-  width: 100%;
-  background: transparent;
-  border-left: 0;
-  border-right: 0;
-  border-bottom: 0;
-  color: var(--tv-accent);
-  cursor: pointer;
-  padding: var(--tv-space-2) var(--tv-space-4);
-  font-size: var(--tv-fs-sm);
-  font-family: inherit;
-  text-align: left;
-}
-.tv-search__more:hover {
-  background: var(--tv-bg-hover);
 }
 
 .tv-relbar {

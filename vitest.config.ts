@@ -22,6 +22,7 @@ export default defineConfig({
       DUCKDB_EXTENSION_DIR: join(homedir(), '.duckdb', 'extensions'),
     },
     testTimeout: 30_000,
-    hookTimeout: 30_000,
+    // Many hooks build an index, which takes long on a loaded machine or a Windows runner.
+    hookTimeout: 120_000,
   },
 });

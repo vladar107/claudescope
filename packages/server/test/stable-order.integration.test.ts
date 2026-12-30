@@ -1,7 +1,7 @@
 import { join } from 'node:path';
 import Fastify, { type FastifyInstance } from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import type { InsightsResponse } from '@claudescope/shared';
+import type { InsightsResponse, SearchResponse } from '@claudescope/shared';
 import { sandboxUser } from './golden-fixtures/index.js';
 import { clock, envDir, LOCAL_MACHINE, put, putLines } from './golden-fixtures/shared.js';
 import { normalise, readTable } from './golden.js';
@@ -121,6 +121,9 @@ const RESPONSES = [
   '/api/sessions/pi-tie',
   '/api/search?q=tied%20words',
   '/api/search?q=tied%20words&literal=true',
+  // The three files of `cost-split` each have a match with the same time.
+  '/api/search?q=part',
+  '/api/search?q=part&literal=true',
   ...['project', 'model', 'agent', 'day'].map((groupBy) => `/api/analytics?${WINDOW}&groupBy=${groupBy}`),
   ...['cost', 'costPerResponse'].map((sort) => `/api/analytics/sessions?${WINDOW}&sort=${sort}`),
   `/api/analytics/activity?${WINDOW}&today=2026-07-06`,
@@ -175,6 +178,12 @@ afterAll(async () => {
 describe('tied rows keep their order whatever order the files were indexed in', () => {
   it.each([...RESPONSES, 'files'])('%s', (name) => {
     expect(backward.get(name)).toEqual(forward.get(name));
+  });
+
+  it.each(['', '&literal=true'])('with tied messages in one search result (%j)', (mode) => {
+    const { sessions } = forward.get(`/api/search?q=part${mode}`) as SearchResponse;
+    expect(sessions).toMatchObject([{ sessionId: 'cost-split', matchCount: 3 }]);
+    expect(sessions[0]!.moreMatches).toHaveLength(2);
   });
 
   it('with tied evidence in every insight that lists sessions', () => {

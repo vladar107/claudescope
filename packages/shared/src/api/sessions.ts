@@ -29,14 +29,22 @@ export interface SessionMeta {
   machineName?: string;
 }
 
-export interface SearchResult {
+export interface SearchMatch {
+  messageUuid: string;
+  role: string;
+  snippet: string;
+  score: number;
+}
+
+/** A session, with its best matching message. */
+export interface SearchResult extends SearchMatch {
   sessionId: string;
   projectId: string;
   title: string;
-  snippet: string;
-  score: number;
-  messageUuid: string;
-  role: string;
+  /** All matching messages of the session. */
+  matchCount: number;
+  /** The next best ones, only the first few. */
+  moreMatches: SearchMatch[];
   connectorId?: string;
   endedAt?: string;
   totalCostUsd?: number;

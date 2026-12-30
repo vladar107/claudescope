@@ -1,16 +1,18 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
-import { plainWordSql, WORD_PATTERN, wordsSql } from '../src/db/search-words.js';
+import { plainWordSql, termSql, WORD_PATTERN, wordsLikeTerms, wordsSql } from '../src/db/search-words.js';
 
 let conn: DuckDBConnection;
 
 beforeAll(async () => {
   conn = await (await DuckDBInstance.create(':memory:')).connect();
+  // The global setup has installed it.
+  await conn.run(`SET extension_directory = '${process.env.DUCKDB_EXTENSION_DIR!.replace(/'/g, "''")}'; LOAD fts;`);
 });
 
-async function wordsInDuckDb(texts: string[], query?: string): Promise<string[][]> {
+async function wordsInDuckDb(texts: string[]): Promise<string[][]> {
   const list = texts.map((t) => `'${t.replace(/'/g, "''")}'`).join(', ');
-  const result = await conn.run(`SELECT ${wordsSql('text', query)} AS words FROM (SELECT unnest([${list}]) AS text, unnest(range(${texts.length})) AS n) ORDER BY n`);
+  const result = await conn.run(`SELECT ${wordsSql('text')} AS words FROM (SELECT unnest([${list}]) AS text, unnest(range(${texts.length})) AS n) ORDER BY n`);
   return (await result.getRowObjectsJson()).map((r) => r.words as string[]);
 }
 
@@ -49,27 +51,61 @@ describe('the words of a text', () => {
     expect(texts.filter((text, n) => wordsInJs(text).join('|') !== theirs[n]!.join('|'))).toEqual([]);
   });
 
-  it('for a query with only Latin words are the Latin ones of all its words, and for any other query all', async () => {
-    const texts = mixedTexts();
-    const all = await wordsInDuckDb(texts);
-    const latin = all.map((words) => words.filter((word) => /^[0-9A-Za-zÀ-ʯḀ-ỿ]/.test(word)));
-    const found = await wordsInDuckDb(texts, "'Café, v2 42º?'");
-    expect(texts.filter((_, n) => found[n]!.join('|') !== latin[n]!.join('|'))).toEqual([]);
-    for (const query of ['deploy привет', 'deploy部署', 'ﬁ']) expect(wordsSql('text', query), query).toBe(wordsSql('text'));
-  });
-
-  it('are all Latin or all not when they are the same word in the index', async () => {
-    // Otherwise a query with only Latin words would match a word that its snippet does not mark.
+  it('do not depend on the case or the accents of a letter', async () => {
+    // Otherwise a query would find a word next to such a letter in only one of its forms.
     const result = await conn.run(`
       SELECT plain, string_agg(ch, ' ' ORDER BY ch) AS chars
       FROM (
-        SELECT ch, ${plainWordSql('ch')} AS plain, len(${wordsSql('ch', 'x')}) > 0 AS latin
+        SELECT ch, ${plainWordSql('ch')} AS plain, len(${wordsSql("'a' || ch || 'a'")}) = 1 AS joined
         FROM (SELECT chr(n::INTEGER) AS ch FROM range(1, 1114112) t(n) WHERE n NOT BETWEEN 55296 AND 57343)
         WHERE len(${wordsSql('ch')}) > 0
       )
       WHERE plain <> ''
       GROUP BY plain
-      HAVING count(DISTINCT latin) > 1`);
+      HAVING count(DISTINCT joined) > 1`);
     expect(await result.getRowObjectsJson()).toEqual([]);
+  });
+});
+
+describe('the words that can have a term', () => {
+  /** The words among `texts` that would be left out. `s` has an empty term, but is a stop word and so never in the index. */
+  async function leftOut(texts: string[]): Promise<string[]> {
+    const words = [...new Set(texts.flatMap(wordsInJs))];
+    const list = words.map((w) => `'${w}'`).join(', ');
+    const result = await conn.run(`
+      SELECT word, ${termSql('plain')} AS term
+      FROM (SELECT word, ${plainWordSql('word')} AS plain FROM (SELECT unnest([${list}]) AS word))
+      WHERE plain NOT IN ('', 's')`);
+    const rows = (await result.getRowObjectsJson()) as { word: string; term: string }[];
+    expect(rows.length).toBeGreaterThan(words.length / 2);
+    return rows.filter(({ word, term }) => !wordsLikeTerms(word, [term]).some((w) => w.word === word)).map(({ word, term }) => `${word} (${term})`);
+  }
+
+  it('are never without a word that has it, whatever character the word starts with', async () => {
+    const chars: string[] = [];
+    for (let n = 1; n < 0x110000; n += 1) {
+      const ch = n >= 0xd800 && n <= 0xdfff ? '' : String.fromCodePoint(n);
+      // Those of Chinese and Korean have no case, accent or stem, and are most of all.
+      if (/[\p{L}\p{N}\p{M}]/u.test(ch) && !/[\p{Script=Han}가-힣]/u.test(ch)) chars.push(ch);
+    }
+    expect(await leftOut(chars.flatMap((ch) => [ch, `${ch}ings`, `${ch}иями`]))).toEqual([]);
+  });
+
+  it('are never without a word that has it, for every sequence of three kinds of character', async () => {
+    expect(await leftOut(mixedTexts())).toEqual([]);
+  });
+
+  it.each([
+    ['deploying', 'Deploy, deployed: DEPLOYS dé\u0301ploy', ['Deploy', 'deployed', 'DEPLOYS', 'dé\u0301ploy']],
+    ['новый', 'НОВЫЙ новая но\u0301вы\u0438\u0306', ['НОВЫЙ', 'новая', 'но\u0301вы\u0438\u0306']],
+    ['Йод', '\u0438\u0306од ЙОДА \u0418\u0306ОД', ['\u0438\u0306од', 'ЙОДА', '\u0418\u0306ОД']],
+    ['ёлка', 'елка Ёлки \u0415\u0308ЛКОЙ', ['елка', 'Ёлки', '\u0415\u0308ЛКОЙ']],
+    ['info', 'İnfo INFO i\u0307nfo', ['İnfo', 'INFO', 'i\u0307nfo']],
+    ['Ωmega', '\u2126 ωμέγα', ['\u2126', 'ωμέγα']],
+  ])('has for a text every form of %j', async (query, text, forms) => {
+    const result = await conn.run(`SELECT ${termSql('plain')} AS term FROM (SELECT ${plainWordSql(`'${query}'`)} AS plain)`);
+    const [{ term }] = (await result.getRowObjectsJson()) as [{ term: string }];
+    const words = new Set(wordsLikeTerms(text, ['unrelated', term]).map((w) => w.word));
+    expect(forms.filter((form) => !words.has(form))).toEqual([]);
   });
 });

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { ChevronDown, MessageSquare } from 'lucide-react';
+import { MessageSquare } from 'lucide-react';
 import type {
   MachineInfo,
   MemorySearchHit,
@@ -13,15 +13,6 @@ import { api, ApiError } from '../../api/client.js';
 import { useMachines } from '../../api/useMachines.js';
 import { AgentBadge, ErrorBox, MachineBadge, machineLabel, SearchField, Spinner } from '../../components';
 import './search.css';
-
-interface SessionGroup {
-  sessionId: string;
-  projectId: string;
-  title: string;
-  machineId?: string;
-  machineName?: string;
-  matches: SearchResult[];
-}
 
 function shortRole(role: string): string {
   if (role === 'assistant') return 'Asst';
@@ -43,8 +34,6 @@ function RelevanceBar({ ratio }: { ratio: number }) {
   );
 }
 
-const GROUP_COLLAPSE = 2;
-
 function SearchGroup({
   group,
   projectName,
@@ -53,16 +42,14 @@ function SearchGroup({
   showMachine,
   machines,
 }: {
-  group: SessionGroup;
+  group: SearchResult;
   projectName?: string;
   maxScore: number;
   showRelevance: boolean;
   showMachine: boolean;
   machines: MachineInfo[];
 }) {
-  const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? group.matches : group.matches.slice(0, GROUP_COLLAPSE);
-  const hidden = group.matches.length - shown.length;
+  const matches = [group, ...group.moreMatches];
   return (
     <div className="tv-card tv-search__group">
       <div className="tv-search__group-head">
@@ -82,11 +69,12 @@ function SearchGroup({
           <MachineBadge machineId={group.machineId} machineName={group.machineName} machines={machines} />
         ) : null}
         <span className="tv-search__group-count">
-          {group.matches.length} match{group.matches.length === 1 ? '' : 'es'}
+          {matches.length < group.matchCount ? `${matches.length} of ` : ''}
+          {group.matchCount} match{group.matchCount === 1 ? '' : 'es'}
         </span>
       </div>
       <div className="tv-search__matches">
-        {shown.map((m) => (
+        {matches.map((m) => (
           <Link
             key={m.messageUuid}
             to={`/sessions/${encodeURIComponent(group.sessionId)}#${encodeURIComponent(m.messageUuid)}`}
@@ -100,12 +88,6 @@ function SearchGroup({
             {showRelevance ? <RelevanceBar ratio={m.score / maxScore} /> : null}
           </Link>
         ))}
-        {hidden > 0 ? (
-          <button type="button" className="tv-search__more" onClick={() => setExpanded(true)}>
-            <ChevronDown size={14} aria-hidden="true" /> Show {hidden} more match
-            {hidden === 1 ? '' : 'es'}
-          </button>
-        ) : null}
       </div>
     </div>
   );
@@ -263,26 +245,9 @@ export function SearchPage() {
     return m;
   }, [projects]);
 
-  const sessionGroups = useMemo(() => {
-    const map = new Map<string, SessionGroup>();
-    for (const r of sessions) {
-      const g = map.get(r.sessionId);
-      if (g) g.matches.push(r);
-      else {
-        map.set(r.sessionId, {
-          sessionId: r.sessionId,
-          projectId: r.projectId,
-          title: r.title,
-          machineId: r.machineId,
-          machineName: r.machineName,
-          matches: [r],
-        });
-      }
-    }
-    return [...map.values()];
-  }, [sessions]);
+  const matchCount = useMemo(() => sessions.reduce((n, r) => n + r.matchCount, 0), [sessions]);
 
-  const maxScore = useMemo(() => sessions.reduce((m, r) => Math.max(m, r.score), 0) || 1, [sessions]);
+  const maxScore = useMemo(() => Math.max(0, ...sessions.flatMap((r) => [r, ...r.moreMatches]).map((m) => m.score)) || 1, [sessions]);
 
   const showSessions = scope !== 'memory';
   const showMemory = scope !== 'sessions';
@@ -395,8 +360,8 @@ export function SearchPage() {
           <div className="tv-search__meta">
             {showSessions && sessions.length > 0 ? (
               <>
-                {sessions.length} match{sessions.length === 1 ? '' : 'es'} across{' '}
-                {sessionGroups.length} session{sessionGroups.length === 1 ? '' : 's'}
+                {matchCount} match{matchCount === 1 ? '' : 'es'} across{' '}
+                {sessions.length} session{sessions.length === 1 ? '' : 's'}
                 {showMemory && memory.length > 0
                   ? ` · ${memory.length} in memory`
                   : ''}
@@ -408,10 +373,10 @@ export function SearchPage() {
             )}
           </div>
 
-          {showSessions && sessionGroups.length > 0 ? (
+          {showSessions && sessions.length > 0 ? (
             <section className="tv-search__section">
               <div className="tv-search__results">
-                {sessionGroups.map((g) => (
+                {sessions.map((g) => (
                   <SearchGroup
                     key={g.sessionId}
                     group={g}
