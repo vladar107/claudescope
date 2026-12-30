@@ -65,10 +65,10 @@ export function shapeSearchResults(res: SearchResponse, limit: number): string {
   const parts: string[] = [];
   if (sessions.length > 0) {
     parts.push(
-      `${sessions.length} transcript hit(s):`,
+      `${sessions.length} session(s), each with its best match:`,
       ...sessions.map(
         (h) =>
-          `- [${h.role}] ${h.title} (session ${h.sessionId}, project ${h.projectId}, uuid ${h.messageUuid})\n` +
+          `- [${h.role}] ${h.title} (session ${h.sessionId}, project ${h.projectId}, uuid ${h.messageUuid})${h.matchCount > 1 ? ` · ${h.matchCount} matches` : ''}\n` +
           `  "${h.snippet}"`,
       ),
     );

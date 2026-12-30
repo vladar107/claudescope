@@ -145,6 +145,22 @@ describe('cli query subcommands', () => {
     expect(miss).toBe('No matches.');
   });
 
+  it('search prints one entry per session with its number of matches, and --limit counts sessions', async () => {
+    const entries = async (args: { literal?: boolean; limit?: number; query: string }): Promise<string[]> =>
+      (await query.querySearch(client, args)).split('\n').filter((line) => line.startsWith('- ['));
+
+    const both = await entries({ query: 'needle unrelated' });
+    expect(both).toHaveLength(2);
+    expect(both.find((line) => line.includes('session sessQ1'))).toMatch(/ · 2 matches$/u);
+    expect(both.find((line) => line.includes('session sessQ2'))).toMatch(/uuid q2u1\)$/u);
+    expect(await entries({ query: 'needle unrelated', limit: 2 })).toEqual(both);
+    expect(await entries({ query: 'needle unrelated', limit: 1 })).toEqual([both[0]]);
+
+    const [newest, ...rest] = await entries({ query: 'needle', literal: true });
+    expect(newest).toMatch(/session sessQ1, .*uuid q1a1\) · 2 matches$/u);
+    expect(rest).toEqual([]);
+  });
+
   it('search --literal survives the boolean→query-param hop', async () => {
     const hit = await query.querySearch(client, { query: 'secret/needle.txt', literal: true });
     expect(hit).toContain('sessQ1');

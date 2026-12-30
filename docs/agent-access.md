@@ -15,7 +15,7 @@ claude mcp add claudescope -- claudescope mcp
 
 `claudescope mcp` speaks MCP over stdio and starts the background server on
 first use if it isn't already running. Tools: `search_transcripts` (full-text
-search with snippet hits), `list_sessions` / `list_projects` (compact listings),
+search that lists each session once, with its best match), `list_sessions` / `list_projects` (compact listings),
 `get_session` (a windowed Markdown slice of one session — pageable, tool
 payloads truncated), `get_analytics` (token/cost aggregates, or tool/skill call
 counts), `get_insights` (ranked findings on how one harness is used), and

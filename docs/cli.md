@@ -28,7 +28,7 @@ start the background server on first use and print tables (or raw JSON with
 `--json`, handy with `jq`):
 
 ```bash
-claudescope search "duckdb lock" --limit 5      # where did I hit this before?
+claudescope search "duckdb lock" --limit 5      # the 5 best sessions: where did I hit this before?
 claudescope search --literal "ENOENT: no such file" --limit 5  # exact string, no ranking
 claudescope sessions --agent codex --sort cost  # priciest Codex sessions
 claudescope sessions --cwd "$PWD" --branch "$(git rev-parse --abbrev-ref HEAD)" # this project + branch

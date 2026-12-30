@@ -1,5 +1,5 @@
 import type { SnippetFormat } from '@claudescope/shared';
-import { WORD_PATTERN } from '../../db/search-words.js';
+import type { Word } from '../../db/search-words.js';
 
 const SNIPPET_RADIUS = 120;
 
@@ -70,15 +70,6 @@ interface WordMatch {
   end: number;
 }
 
-function matchedWords(text: string, termOfWord: ReadonlyMap<string, string>): WordMatch[] {
-  const matches: WordMatch[] = [];
-  for (const { 0: word, index } of text.matchAll(WORD_PATTERN)) {
-    const term = termOfWord.get(word);
-    if (term !== undefined) matches.push({ term, start: index, end: index + word.length });
-  }
-  return matches;
-}
-
 // The first match whose window holds the most different terms, so that one common word
 // far away does not hide the place where the query's words stand together.
 function bestAnchor(matches: WordMatch[]): number {
@@ -104,13 +95,17 @@ function bestAnchor(matches: WordMatch[]): number {
   return anchor;
 }
 
-// `termOfWord` maps each word that ranked search matched to its term in the index.
+// `words` are words of the text, and `termOfWord` maps those that ranked search matched to their term in the index.
 export function makeRankedSnippet(
   text: string,
+  words: Word[],
   termOfWord: ReadonlyMap<string, string>,
   format: SnippetFormat = 'html',
 ): string {
-  const matches = matchedWords(text, termOfWord);
+  const matches = words.flatMap(({ word, start, end }): WordMatch[] => {
+    const term = termOfWord.get(word);
+    return term === undefined ? [] : [{ term, start, end }];
+  });
   const cut = cutWindow(text, bestAnchor(matches));
   if (format === 'plain') return cut.window;
   const shift = cut.start > 0 ? 1 - cut.start : 0;

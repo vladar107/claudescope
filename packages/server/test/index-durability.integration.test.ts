@@ -104,7 +104,7 @@ let conn: DuckDBConnection;
 let queryRows: typeof import('../src/db/duckdb.js').queryRows;
 let sqlString: typeof import('../src/db/duckdb.js').sqlString;
 let closeConnection: () => Promise<void>;
-let searchScoresSql: typeof import('../src/db/search-index.js').searchScoresSql;
+let searchIndex: typeof import('../src/db/search-query.js');
 
 const countEvents = async (file?: string): Promise<number> => {
   const where = file ? ` WHERE file_path = '${file}'` : '';
@@ -114,7 +114,7 @@ const countEvents = async (file?: string): Promise<number> => {
 const rankedFinds = async (term: string, sessionId: string): Promise<boolean> => {
   const rows = await queryRows(
     conn,
-    `SELECT session_id FROM events JOIN (${searchScoresSql(sqlString(term))}) USING (doc_id)
+    `SELECT session_id FROM events JOIN (${searchIndex.searchScoresSql((await searchIndex.queryTerms(conn, term)).terms)}) USING (doc_id)
      WHERE session_id = ${sqlString(sessionId)}`,
   );
   return rows.length > 0;
@@ -129,7 +129,7 @@ beforeAll(async () => {
   ({ reindex, failNextFinalizeForTests, expireFailedLoadBackoffForTests } = await import('../src/data/indexing/index.js'));
   const duck = await import('../src/db/duckdb.js');
   ({ queryRows, sqlString, closeConnection } = duck);
-  ({ searchScoresSql } = await import('../src/db/search-index.js'));
+  searchIndex = await import('../src/db/search-query.js');
   conn = await duck.getConnection();
 });
 

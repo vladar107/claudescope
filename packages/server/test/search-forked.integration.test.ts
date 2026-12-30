@@ -124,6 +124,15 @@ describe('GET /api/search over forked sessions', () => {
     expect(hitSessions).toEqual(new Set(['sessOrig', 'sessFork']));
   });
 
+  it.each(['', '&literal=true'])('counts for each session only its own copy of a message (%j)', async (mode) => {
+    const { sessions } = (await app.inject({ method: 'GET', url: `/api/search?q=${NEEDLE}${mode}` })).json();
+    expect(sessions).toHaveLength(2);
+    for (const s of sessions) {
+      expect(s.matchCount).toBe(2);
+      expect([s.messageUuid, ...s.moreMatches.map((m: { messageUuid: string }) => m.messageUuid)].sort()).toEqual(['shared-a1', 'shared-u1']);
+    }
+  });
+
   it('works on a connection that has served no prior search', async () => {
     const Fastify = (await import('fastify')).default;
     const { registerRoutes } = await import('../src/routes/index.js');

@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import type { SearchResult } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-it-'));
@@ -283,8 +284,11 @@ describe('GET /api/search', () => {
 });
 
 describe('GET /api/search filters', () => {
-  const found = async (query: string): Promise<string[]> =>
-    (await get(`/api/search?${query}`)).json().sessions.map((r: { messageUuid: string }) => r.messageUuid).sort();
+  const found = async (query: string): Promise<string[]> => {
+    const sessions: SearchResult[] = (await get(`/api/search?${query}`)).json().sessions;
+    for (const s of sessions) expect(s.matchCount, query).toBe(1 + s.moreMatches.length);
+    return sessions.flatMap((s) => [s, ...s.moreMatches]).map((m) => m.messageUuid).sort();
+  };
 
   describe.each([['ranked', ''], ['literal', '&literal=true']])('%s', (_mode, mode) => {
     it('keeps only the asked role', async () => {
@@ -377,7 +381,7 @@ describe('DTO completeness (alias-drift guard)', () => {
   });
 
   it('/api/search populates every SearchResult field', async () => {
-    const { sessions: results } = (await get('/api/search?q=needle')).json();
+    const { sessions: results } = (await get('/api/search?q=inspect')).json();
     const hit = results.find((r: { sessionId: string }) => r.sessionId === 'sessA');
     expect(hit.messageUuid.length).toBeGreaterThan(0);
     expect(hit.projectId).toBe(projAId);
@@ -385,6 +389,11 @@ describe('DTO completeness (alias-drift guard)', () => {
     expect(hit.role.length).toBeGreaterThan(0);
     expect(hit.snippet.length).toBeGreaterThan(0);
     expect(Number.isFinite(hit.score)).toBe(true);
+    expect(hit.matchCount).toBe(2);
+    expect(hit.moreMatches).toEqual([
+      { messageUuid: expect.any(String), role: expect.stringMatching(/^(user|assistant)$/), snippet: expect.stringContaining('<mark>'), score: expect.any(Number) },
+    ]);
+    expect(hit.moreMatches[0].messageUuid).not.toBe(hit.messageUuid);
   });
 });
 

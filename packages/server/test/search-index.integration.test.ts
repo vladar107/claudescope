@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import Fastify from 'fastify';
-import type { SearchResult, SearchType } from '@claudescope/shared';
+import type { SearchMatch, SearchResult, SearchType } from '@claudescope/shared';
 import type { AgentConnector } from '../src/connectors/types.js';
 import { bootApp, OLD_SEARCH_SCHEMA, tick, writeOldSearchIndex, type App, type Row } from './index-upgrade-fixture.js';
 import { jsonl } from './helpers.js';
@@ -46,6 +46,10 @@ const indexRows = async (): Promise<Row[][]> => [
   await app.rows('SELECT doc_id::VARCHAR AS doc, text_hash::VARCHAR AS hash, len FROM search_docs ORDER BY ALL'),
   await app.rows('SELECT term, doc_id::VARCHAR AS doc, tf FROM search_terms ORDER BY ALL'),
 ];
+
+/** Every message of an answer, in its order: the best one of a session, then its other ones. */
+const messages = (hits: SearchResult[]): SearchMatch[] => hits.flatMap((h) => [h, ...h.moreMatches]);
+const uuids = (hits: SearchResult[]): string[] => messages(hits).map((m) => m.messageUuid);
 
 const docOf = (uuid: string): string => `(SELECT doc_id FROM events WHERE uuid = '${uuid}')`;
 
@@ -129,8 +133,18 @@ describe('the order of a ranked query', () => {
     const { searchSessions } = await import('../src/data/sessions/search.js');
     return searchSessions(q, filters.type ?? 'all', filters.project, filters.machine, 'plain');
   }
-  const uuids = (hits: SearchResult[]): string[] => hits.map((h) => h.messageUuid);
-  const scoreOf = (hits: SearchResult[], uuid: string): number => hits.find((h) => h.messageUuid === uuid)!.score;
+  const ids = (hits: SearchResult[]): string[] => hits.map((h) => h.sessionId);
+  const scoreOf = (hits: SearchResult[], uuid: string): number => messages(hits).find((m) => m.messageUuid === uuid)!.score;
+
+  /** The score of each message before the share of its session. */
+  async function bm25(q: string): Promise<(uuid: string) => number> {
+    const { queryTerms, searchScoresSql } = await import('../src/db/search-query.js');
+    const { getConnection } = await import('../src/db/duckdb.js');
+    const { terms } = await queryTerms(await getConnection(), q);
+    const rows = await app.rows(`SELECT e.uuid, s.score FROM (${searchScoresSql(terms)}) s JOIN events e USING (doc_id)`);
+    const scores = new Map(rows.map((r) => [String(r.uuid), Number(r.score)]));
+    return (uuid) => scores.get(uuid)!;
+  }
 
   it('with a digit has the messages with only some of the words, by score', async () => {
     put('s', [`the database is down ${pad(30)}`, 'move the slow database to the ssd', 'nothing in common']);
@@ -138,7 +152,7 @@ describe('the order of a ranked query', () => {
     expect(uuids(await ranked('raid 5 slow database move to ssd'))).toEqual(['s-1', 's-0']);
   });
 
-  it('with a digit puts every word before a better score, and among those the literal query first', async () => {
+  it('with a digit puts, in a session, every word before a better score, and among those the literal query first', async () => {
     put('s', [
       'raid raid raid',
       `the disks: RAID 5 ${pad(60)}`,
@@ -148,9 +162,11 @@ describe('the order of a ranked query', () => {
     others(30);
     await app.reindex();
     const hits = await ranked('raid 5');
-    expect(uuids(hits)).toEqual(['s-1', 's-3', 's-2', 's-0']);
-    expect(scoreOf(hits, 's-0')).toBeGreaterThan(scoreOf(hits, 's-1'));
-    expect(scoreOf(hits, 's-3')).toBeGreaterThan(scoreOf(hits, 's-1'));
+    expect(uuids(hits)).toEqual(['s-1', 's-3', 's-2']);
+    expect(hits[0]!.matchCount).toBe(4);
+    const score = await bm25('raid 5');
+    for (const better of ['s-0', 's-3']) expect(score(better), better).toBeGreaterThan(score('s-1'));
+    expect(score('s-0')).toBeGreaterThan(score('s-2'));
   });
 
   it.each([
@@ -171,28 +187,39 @@ describe('the order of a ranked query', () => {
   });
 
   it('with a digit counts neither punctuation nor stop words as words to match', async () => {
-    put('all', [`fix for issue 222 is in api/v2, released as v0.34.0 today ${pad(60)}`]);
-    put('some', ['the api api of v0 v0', 'the of and']);
+    put('s', [`fix for issue 222 is in api/v2, released as v0.34.0 today ${pad(60)}`, 'the api api of v0 v0', 'the of and']);
     others(30);
     await app.reindex();
 
-    for (const q of ['222', '#222', '222?', 'the 222', '(the #222)']) expect(uuids(await ranked(q)), q).toEqual(['all-0']);
+    for (const q of ['222', '#222', '222?', 'the 222', '(the #222)']) expect(uuids(await ranked(q)), q).toEqual(['s-0']);
     for (const q of ['api/v2', '/api/v2', 'v0.34.0', 'v0.34.0.', '222 of the api', 'the (api), #222?']) {
       const hits = await ranked(q);
-      expect(uuids(hits), q).toEqual(['all-0', 'some-0']);
-      expect(scoreOf(hits, 'some-0'), q).toBeGreaterThan(scoreOf(hits, 'all-0'));
+      expect(uuids(hits), q).toEqual(['s-0', 's-1']);
+      expect(scoreOf(hits, 's-1'), q).toBeGreaterThan(scoreOf(hits, 's-0'));
     }
     for (const q of ['#223', 'the 223?']) expect(await ranked(q), q).toEqual([]);
   });
 
-  it('with a digit keeps a message with every word among more partial matches than the answer holds', async () => {
-    put('partial', Array.from({ length: 60 }, () => 'raid raid raid'));
-    put('whole', [`5 disks in a raid ${pad(5_000)}`]);
+  it('with a digit keeps a message with every word among more partial matches than a session shows', async () => {
+    put('s', [`5 disks in a raid ${pad(5_000)}`, ...Array.from({ length: 60 }, () => 'raid raid raid')]);
+    others(200);
+    await app.reindex();
+    const [hit, ...rest] = await ranked('raid 5');
+    expect(rest).toEqual([]);
+    expect(hit).toMatchObject({ messageUuid: 's-0', matchCount: 61 });
+    expect(hit!.moreMatches).toHaveLength(2);
+    expect(hit!.moreMatches[0]!.score).toBeGreaterThan(hit!.score);
+  });
+
+  it('with a digit keeps an exact match among more sessions than the answer holds', async () => {
+    for (let n = 0; n < 55; n += 1) put(`partial${n}`, ['raid raid raid', '5 5 5']);
+    put('exact', [`the RAID 5 disks ${pad(1_000)}`]);
     others(200);
     await app.reindex();
     const hits = await ranked('raid 5');
     expect(hits).toHaveLength(50);
-    expect(hits[0]!.messageUuid).toBe('whole-0');
+    expect(new Set(ids(hits)).size).toBe(50);
+    expect(hits[0]!.sessionId).toBe('exact');
     expect(hits[1]!.score).toBeGreaterThan(hits[0]!.score);
   });
 
@@ -216,12 +243,13 @@ describe('the order of a ranked query', () => {
     await app.reindex();
     await app.run(`UPDATE sessions SET machine_id = 'elsewhere' WHERE id = 'there'`);
 
-    const found = async (filters: Parameters<typeof ranked>[1]) => uuids(await ranked('raid 5', filters)).sort();
-    expect(await found({})).toHaveLength(8);
-    expect(await found({ type: 'user' })).toEqual(['here-user-0', 'here-user-1', 'there-user-0', 'there-user-1']);
-    const there = ['there-assistant-0', 'there-assistant-1', 'there-user-0', 'there-user-1'];
-    expect(await found({ project: projectIdFromCwd('/tmp/there') })).toEqual(there);
-    expect(await found({ machine: 'elsewhere' })).toEqual(there);
+    const found = async (filters: Parameters<typeof ranked>[1]) =>
+      (await ranked('raid 5', filters)).map((h) => [h.sessionId, h.matchCount]).sort();
+    expect(await found({})).toEqual([['here', 4], ['there', 4]]);
+    expect(await found({ type: 'user' })).toEqual([['here', 2], ['there', 2]]);
+    expect(uuids(await ranked('raid 5', { type: 'user' })).sort()).toEqual(['here-user-0', 'here-user-1', 'there-user-0', 'there-user-1']);
+    expect(await found({ project: projectIdFromCwd('/tmp/there') })).toEqual([['there', 4]]);
+    expect(await found({ machine: 'elsewhere' })).toEqual([['there', 4]]);
   });
 
   it('without a digit goes by score only, not by every word or the literal query', async () => {
@@ -231,6 +259,195 @@ describe('the order of a ranked query', () => {
     const hits = await ranked('raid disk');
     expect(uuids(hits)).toEqual(['s-1', 's-0']);
     expect(scoreOf(hits, 's-1')).toBeGreaterThan(scoreOf(hits, 's-0'));
+  });
+
+  it('has a session once, with its three best messages, and scores weighed by the share of the words it has', async () => {
+    // Two terms: `the` is a stop word, and `raids` has the stem of `raid`.
+    const q = 'the raids raid disk';
+    put('both', [`raid ${pad(9)}`, `raid ${pad(3)}`, 'nothing in common', `disk ${pad(40)}`, `raid ${pad(6)}`, `raid ${pad(20)}`]);
+    put('one', ['raid raid raid']);
+    others(30);
+    await app.reindex();
+
+    const hits = await ranked(q);
+    const score = await bm25(q);
+    expect(score('one-0')).toBeGreaterThan(score('both-1'));
+    expect(hits.map((h) => [h.sessionId, h.matchCount])).toEqual([['both', 5], ['one', 1]]);
+    expect(uuids(hits)).toEqual(['both-1', 'both-4', 'both-0', 'one-0']);
+    for (const uuid of ['both-1', 'both-4', 'both-0']) expect(scoreOf(hits, uuid), uuid).toBeCloseTo(score(uuid), 9);
+    expect(scoreOf(hits, 'one-0')).toBeCloseTo(score('one-0') / 2, 9);
+    expect(hits[1]!.moreMatches).toEqual([]);
+  });
+
+  it('counts a word that no message has in the share', async () => {
+    put('s', ['raid disk']);
+    others(30);
+    await app.reindex();
+    const q = 'raid disk nosuchword';
+    expect(scoreOf(await ranked(q), 's-0')).toBeCloseTo(((await bm25(q))('s-0') * 2) / 3, 9);
+  });
+
+  it.each([
+    ['ошибки серверов', 'ошибка', 'сервер'],
+    ['部署', '部', '署'],
+  ])('counts the words of %j in different messages of a session for the share', async (q, one, two) => {
+    put('spread', [`${one} ${pad(3)}`, `${two} ${pad(40)}`]);
+    put('one', [`${one} ${one} ${one}`]);
+    others(30);
+    await app.reindex();
+    const hits = await ranked(q);
+    const score = await bm25(q);
+    for (const uuid of ['spread-0', 'spread-1']) {
+      expect(score('one-0'), uuid).toBeGreaterThan(score(uuid));
+      expect(scoreOf(hits, uuid), uuid).toBeCloseTo(score(uuid), 9);
+    }
+    expect(ids(hits)).toEqual(['spread', 'one']);
+    expect(scoreOf(hits, 'one-0')).toBeCloseTo(score('one-0') / 2, 9);
+  });
+
+  it('with a role counts only its messages for the share, the score and the number of matches', async () => {
+    const say = (role: 'user' | 'assistant', n: number, text: string): Row => ({
+      sessionId: 's', cwd: '/tmp/proj', isSidechain: false, type: role, uuid: `${role}-${n}`, parentUuid: null,
+      timestamp: '2026-01-01T00:00:00.000Z', message: { id: `${role}-${n}`, role, content: [{ type: 'text', text }] },
+    });
+    writeFileSync(file('s'), jsonl([say('user', 0, `raid ${pad(9)}`), say('assistant', 0, 'raid raid'), say('assistant', 1, 'disk')]));
+    others(30);
+    await app.reindex();
+
+    const q = 'raid disk';
+    const score = await bm25(q);
+    expect(await ranked(q)).toMatchObject([{ matchCount: 3 }]);
+    const [asUser] = await ranked(q, { type: 'user' });
+    expect(asUser).toMatchObject({ messageUuid: 'user-0', role: 'user', matchCount: 1, moreMatches: [] });
+    expect(asUser!.score).toBeCloseTo(score('user-0') / 2, 9);
+    const asAssistant = await ranked(q, { type: 'assistant' });
+    expect(asAssistant).toMatchObject([{ matchCount: 2 }]);
+    expect(uuids(asAssistant).sort()).toEqual(['assistant-0', 'assistant-1']);
+    for (const uuid of ['assistant-0', 'assistant-1']) expect(scoreOf(asAssistant, uuid)).toBeCloseTo(score(uuid), 9);
+  });
+
+  it('with a digit does not put a session first for a message with every word', async () => {
+    put('whole', [`5 disks in a raid ${pad(200)}`]);
+    put('spread', ['raid raid raid', '5 5 5']);
+    put('partial', ['raid raid raid raid raid']);
+    others(30);
+    await app.reindex();
+    const hits = await ranked('raid 5');
+    const score = await bm25('raid 5');
+    expect(score('partial-0') / 2).toBeGreaterThan(score('whole-0'));
+    expect(ids(hits)).toEqual(['spread', 'partial', 'whole']);
+  });
+
+  it.each([['exact matches', 'raid 5'], ['every word', '5 raid']])(
+    'with a digit ranks a session by its highest score, also when its first message has a lower one (%s)',
+    async (_, start) => {
+      put('high', [`${start} ${pad(60)}`, 'raid raid raid']);
+      put('low', [`${start} ${pad(20)}`]);
+      others(30);
+      await app.reindex();
+      const hits = await ranked('raid 5');
+      const score = await bm25('raid 5');
+      expect(uuids(hits)).toEqual(['high-0', 'high-1', 'low-0']);
+      expect(score('high-1')).toBeGreaterThan(score('low-0'));
+      expect(score('low-0')).toBeGreaterThan(score('high-0'));
+      expect(hits[0]!.score).toBeCloseTo(score('high-0'), 9);
+    },
+  );
+
+  it('with a digit takes no session for an exact match that has the text and the words in different messages', async () => {
+    put('apart', ['v0.17 v0.17', 'v0 v0 on day 1', '1 1 1']);
+    put('exact', [`V0.1 is out ${pad(200)}`]);
+    others(30);
+    await app.reindex();
+    const hits = await ranked('v0.1');
+    expect(ids(hits)).toEqual(['exact', 'apart']);
+    expect(hits[1]!.score).toBeGreaterThan(hits[0]!.score);
+  });
+
+  it('with a digit takes a query with a quote as it is written', async () => {
+    put('s', ['don 5 don 5', `it's: DON'T 5 ${pad(60)}`]);
+    others(30);
+    await app.reindex();
+    const hits = await ranked("don't 5");
+    expect(uuids(hits)).toEqual(['s-1', 's-0']);
+    expect(scoreOf(hits, 's-0')).toBeGreaterThan(scoreOf(hits, 's-1'));
+  });
+
+  it('counts each of very many words', async () => {
+    const words = Array.from({ length: 200 }, (_, n) => `w${n}x`);
+    put('all', [words.toReversed().join(' ')]);
+    put('spread', [words.slice(0, 100).join(' '), words.slice(100, 199).join(' ')]);
+    put('last', [words[199]!]);
+    others(30);
+    await app.reindex();
+    const q = words.join(' ');
+    const hits = await ranked(q);
+    const score = await bm25(q);
+    expect(uuids(hits).sort()).toEqual(['all-0', 'last-0', 'spread-0', 'spread-1']);
+    for (const [uuid, share] of [['all-0', 1], ['spread-0', 199 / 200], ['spread-1', 199 / 200], ['last-0', 1 / 200]] as const) {
+      expect(scoreOf(hits, uuid), uuid).toBeCloseTo(score(uuid) * share, 9);
+    }
+  });
+
+  it('gives a session with many matches one place', async () => {
+    put('many', Array.from({ length: 70 }, () => 'raid raid raid'));
+    for (const name of ['a', 'b', 'c']) put(name, [`raid ${pad(50)}`]);
+    others(200);
+    await app.reindex();
+    const hits = await ranked('raid');
+    expect(hits.map((h) => [h.sessionId, h.matchCount])).toEqual([['many', 70], ['a', 1], ['b', 1], ['c', 1]]);
+  });
+});
+
+describe('the order of messages that match equally well', () => {
+  it.each(['ranked', 'literal'])('is the newest first, then those without a time by their id (%s)', async (mode) => {
+    const { searchLiteral, searchSessions } = await import('../src/data/sessions/search.js');
+    const search = mode === 'ranked' ? searchSessions : searchLiteral;
+    // Enough of them for ids on both sides of the largest signed number.
+    put('undated', Array.from({ length: 12 }, () => 'raid'));
+    put('dated', Array.from({ length: 5 }, () => 'raid'));
+    await app.reindex();
+    await app.run(`UPDATE events SET ts = NULL WHERE session_id = 'undated' OR uuid IN ('dated-2', 'dated-3', 'dated-4')`);
+    const undated = async (session: string): Promise<string[]> =>
+      (await app.rows(`SELECT uuid FROM events WHERE session_id = '${session}' AND ts IS NULL ORDER BY doc_id`)).map((r) => String(r.uuid));
+
+    expect(uuids(await search('raid', 'all', undefined, undefined, 'plain'))).toEqual([
+      'dated-1', 'dated-0', (await undated('dated'))[0], ...(await undated('undated')).slice(0, 3),
+    ]);
+  });
+});
+
+describe('the order of a literal query', () => {
+  async function literal(q: string, type: SearchType = 'all'): Promise<SearchResult[]> {
+    const { searchLiteral } = await import('../src/data/sessions/search.js');
+    return searchLiteral(q, type, undefined, undefined, 'plain');
+  }
+
+  it('is the newest matching message, between the sessions and in each', async () => {
+    const other = (n: number): string[] => Array.from({ length: n }, () => 'other text');
+    put('middle', Array.from({ length: 5 }, (_, n) => 'raid 5 '.repeat(6 - n)));
+    put('newest', [...other(7), 'about RAID 5']);
+    put('oldest', ['raid 5', ...other(20)]);
+    await app.reindex();
+    const hits = await literal('raid 5');
+    expect(hits.map((h) => [h.sessionId, h.matchCount])).toEqual([['newest', 1], ['middle', 5], ['oldest', 1]]);
+    expect(uuids(hits)).toEqual(['newest-7', 'middle-4', 'middle-3', 'middle-2', 'oldest-0']);
+    expect(messages(hits).map((m) => m.score)).toEqual([0, 0, 0, 0, 0]);
+    expect(await literal('raid 5', 'assistant')).toEqual([]);
+  });
+
+  it('gives a session with many matches one place, and the answer at most 50 sessions', async () => {
+    put('many', Array.from({ length: 70 }, () => 'raid 5'));
+    for (let n = 0; n < 48; n += 1) put(`one${n}`, ['raid 5']);
+    await app.reindex();
+    const hits = await literal('raid 5');
+    expect(new Set(hits.map((h) => h.sessionId)).size).toBe(49);
+    expect(hits).toHaveLength(49);
+    expect(hits[0]).toMatchObject({ sessionId: 'many', messageUuid: 'many-69', matchCount: 70 });
+
+    for (let n = 48; n < 53; n += 1) put(`one${n}`, ['raid 5']);
+    await app.reindex();
+    expect(await literal('raid 5')).toHaveLength(50);
   });
 });
 
@@ -242,8 +459,32 @@ describe('the stop words of a ranked query', () => {
     await app.reindex();
 
     for (const q of ["don't", 'don’t', 'in the don']) expect(await sessionsFor(q), q).toEqual(['dont']);
-    for (const q of ['t', 'in', 'in the', "'t"]) expect(await sessionsFor(q), q).toEqual([]);
+    for (const q of ['t', 'in', 'in the', "'t", '?!…']) expect(await sessionsFor(q), q).toEqual([]);
     expect(await sessionsFor('ts')).toEqual(['stems']);
+  });
+});
+
+describe('the terms of a query', () => {
+  it('are those that the indexer writes for the same words', async () => {
+    const { indexedWordsSql } = await import('../src/db/search-index.js');
+    const { queryTerms, termsOfWords } = await import('../src/db/search-query.js');
+    const { getConnection, sqlString } = await import('../src/db/duckdb.js');
+    const { wordsSql } = await import('../src/db/search-words.js');
+    const conn = await getConnection();
+    const text = `The THE thé don't ins ts t s Deploying deployed naïve cafe\u0301s İnfo v2.10 Straße новый но\u0301вы\u0438\u0306 ёлка и сессий
+      使用deploy部署 한국어 ${'한국어'.normalize('NFD')} \u0301 \u0301\u0302 ガ \u30ab\u3099 42º Ωmega`;
+    const wordRows = `SELECT DISTINCT unnest(${wordsSql(sqlString(text))}) AS word`;
+    const words = (await app.rows(wordRows)).map((r) => String(r.word));
+    const indexed = new Map((await app.rows(indexedWordsSql(wordRows))).map((r) => [String(r.word), String(r.term)]));
+
+    const found = await termsOfWords(conn, [...words, "o'clock"]);
+    expect(found.get("o'clock")).toBe("o'clock");
+    found.delete("o'clock");
+    expect([...found].sort()).toEqual([...indexed].sort());
+    for (const word of ['The', 'THE', 'thé', 't', 's', '\u0301']) expect(found.has(word), word).toBe(false);
+    const { terms } = await queryTerms(conn, text);
+    expect([...terms].sort()).toEqual([...new Set(indexed.values())].sort());
+    expect((await queryTerms(conn, 'the ?! \u0301')).terms).toEqual([]);
   });
 });
 
@@ -307,14 +548,12 @@ describe('a ranked query in any script', () => {
     }
   });
 
-  it.each([
-    ['ошибки 404', 'ошибка'],
-    ['错误 404', '错误'],
-  ])('with a digit has the message with every word of %j first', async (q, word) => {
-    // Neither the number, which scores better in the other message, nor the literal query gives the first place.
-    await index({ both: `404 ${word} ${'filler '.repeat(60)}`, number: '404 404 404', word: `${word} 500` });
+  it('with a digit needs the words of every script', async () => {
+    await index({ both: 'ошибка 404 на странице', number: 'error 404', word: 'ошибка 500' });
     const { searchSessions } = await import('../src/data/sessions/search.js');
-    expect((await searchSessions(q, 'all', undefined, undefined, 'plain'))[0]?.sessionId).toBe('both');
+    const hits = (await searchSessions('ошибки 404', 'all', undefined, undefined, 'plain')).map((r) => r.sessionId);
+    expect(hits[0]).toBe('both');
+    expect(hits.slice(1).sort()).toEqual(['number', 'word']);
   });
 });
 
@@ -331,8 +570,7 @@ describe('the snippet of a ranked hit', () => {
     await registerRoutes(server);
     const search = async (format: string): Promise<Record<string, string>> => {
       const res = await server.inject({ method: 'GET', url: `/api/search?${new URLSearchParams({ q, format })}` });
-      const hits = res.json().sessions as { messageUuid: string; snippet: string }[];
-      return Object.fromEntries(hits.map((h) => [h.messageUuid, h.snippet]));
+      return Object.fromEntries(messages(res.json().sessions).map((m) => [m.messageUuid, m.snippet]));
     };
     const html = await search('html');
     const plain = await search('plain');
@@ -380,6 +618,16 @@ describe('the snippet of a ranked hit', () => {
     expect(await snippetsFor(q)).toEqual({ 's-0': expected });
   });
 
+  it('marks the words in every message of a session', async () => {
+    put('s', ['raid <raid>', 'the disk & a raid', 'one more disk in the rack']);
+    await app.reindex();
+    expect(await snippetsFor('raid disks')).toEqual({
+      's-0': '<mark>raid</mark> &lt;<mark>raid</mark>&gt;',
+      's-1': 'the <mark>disk</mark> &amp; a <mark>raid</mark>',
+      's-2': 'one more <mark>disk</mark> in the rack',
+    });
+  });
+
   it('is the first window with the most different words of the query', async () => {
     put('s', [`api notes. api. ${filler(1_000)}GET /api/v2 one ${filler(1_000)}GET /api/v2 two ${filler(1_000)}`]);
     await app.reindex();
@@ -397,8 +645,9 @@ describe('the snippet of a ranked hit', () => {
   it('never marks a piece of a word that the window cuts, wherever the cut falls', async () => {
     const cut = 'redeployer ';
     // Each message moves both cuts by one character; the text before the match changes length when it is lowercased.
-    put('s', Array.from({ length: cut.length }, (_, n) =>
-      `${'İ🚀e\u0301 '.repeat(50)}${cut.repeat(30)}${'-'.repeat(n)} deploy ${'-'.repeat(n)}${cut.repeat(60)}`));
+    for (let n = 0; n < cut.length; n += 1) {
+      put(`s${n}`, [`${'İ🚀e\u0301 '.repeat(50)}${cut.repeat(30)}${'-'.repeat(n)} deploy ${'-'.repeat(n)}${cut.repeat(60)}`]);
+    }
     await app.reindex();
     const snippets = Object.values(await snippetsFor('deploy'));
     expect(snippets).toHaveLength(cut.length);
@@ -438,8 +687,8 @@ describe('scores', () => {
 
   // match_bm25 ranks a copy, because an index over `events` itself is what the app removes.
   async function expectSameAsExtension(): Promise<void> {
-    const { searchScoresSql } = await import('../src/db/search-index.js');
-    const { sqlString } = await import('../src/db/duckdb.js');
+    const { queryTerms, searchScoresSql } = await import('../src/db/search-query.js');
+    const { getConnection, sqlString } = await import('../src/db/duckdb.js');
     const copy = `parity_${++copies}`;
     await app.run(`CREATE TABLE ${copy} AS SELECT doc_id, text_content FROM events`);
     // The Cyrillic words here are the same after either stemmer, so the extension can hold every word of the data.
@@ -447,6 +696,7 @@ describe('scores', () => {
 
     const matched = new Set<string>();
     for (const q of QUERIES) {
+      const { terms } = await queryTerms(await getConnection(), q);
       for (const everyTerm of [false, true]) {
         const scores = async (sql: string) =>
           new Map((await app.rows(`SELECT doc_id::VARCHAR AS doc, score FROM (${sql})`)).map((r) => [String(r.doc), Number(r.score)]));
@@ -455,7 +705,7 @@ describe('scores', () => {
             SELECT doc_id, fts_main_${copy}.match_bm25(doc_id, ${sqlString(q)}${everyTerm ? ', conjunctive := true' : ''}) AS score
             FROM ${copy}
           ) WHERE score IS NOT NULL`);
-        const ours = await scores(`SELECT * FROM (${searchScoresSql(sqlString(q))}) ${everyTerm ? 'WHERE every_term' : ''}`);
+        const ours = await scores(`SELECT * FROM (${searchScoresSql(terms)}) ${everyTerm ? `WHERE bit_count(terms) = ${terms.length}` : ''}`);
         const label = `${q} (${everyTerm ? 'every term' : 'any term'})`;
         expect([...ours.keys()].sort(), label).toEqual([...theirs.keys()].sort());
         for (const [doc, score] of theirs) expect(Math.abs(ours.get(doc)! - score), label).toBeLessThan(1e-9);
@@ -515,8 +765,9 @@ describe('an update that stopped halfway', () => {
   it('is repaired wherever it stopped and whatever happened to the text since', async () => {
     const { updateSearchIndex } = await import('../src/data/indexing/search-index.js');
     const { getConnection } = await import('../src/db/duckdb.js');
-    const { searchScoresSql } = await import('../src/db/search-index.js');
+    const { queryTerms, searchScoresSql } = await import('../src/db/search-query.js');
     const conn = await getConnection();
+    const { terms } = await queryTerms(conn, 'bilby alpha beta gamma zeta');
 
     put('s', ['bilby alpha alpha', 'bilby beta', 'bilby gamma', 'bilby delta epsilon']);
     await app.reindex();
@@ -545,7 +796,7 @@ describe('an update that stopped halfway', () => {
         await indexRows(),
         await app.rows(`
           SELECT doc_id::VARCHAR AS doc, round(score, 9) AS score
-          FROM (${searchScoresSql(`'bilby alpha beta gamma zeta'`)}) ORDER BY ALL`),
+          FROM (${searchScoresSql(terms)}) ORDER BY ALL`),
       ]);
 
     /** Fails the n-th statement on the shared connection; false when the update has fewer. */
@@ -701,7 +952,7 @@ describe('an index with only ASCII words', () => {
 
   async function messagesFor(q: string): Promise<string[]> {
     const { searchSessions } = await import('../src/data/sessions/search.js');
-    return (await searchSessions(q, 'all', undefined, undefined, 'plain')).map((r) => r.messageUuid).sort();
+    return uuids(await searchSessions(q, 'all', undefined, undefined, 'plain')).sort();
   }
 
   it('serves searches, and is written again by the first pass with no transcript read', async () => {

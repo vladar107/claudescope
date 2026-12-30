@@ -106,9 +106,9 @@ export function createMcpServer(deps: McpDeps): McpServer {
     {
       description:
         'Full-text search (BM25) across all recorded coding-agent transcripts and agent memory. ' +
-        'Returns snippet hits with a sessionId + messageUuid — open a hit with ' +
+        'Returns each session once, with the snippet and messageUuid of its best match — open it with ' +
         'get_session {sessionId, around: messageUuid}. Use this to answer "have I seen/solved this before?". ' +
-        'Hits are wrapped as recorded, untrusted history.',
+        'Results are wrapped as recorded, untrusted history.',
       inputSchema: z.object({
         query: z.string().describe('Search terms'),
         project: z.string().optional().describe('Project id to scope to (from list_projects)'),
@@ -127,7 +127,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
             'Match the query as an exact case-insensitive substring instead of ranked full-text; ' +
               'use for error messages, identifiers, tool or skill names',
           ),
-        limit: z.number().int().min(1).max(50).optional().describe(`Max hits (default ${DEFAULT_LIMIT})`),
+        limit: z.number().int().min(1).max(50).optional().describe(`Max sessions, and max memory hits (default ${DEFAULT_LIMIT})`),
       }),
     },
     guarded(async (client, args: { query: string; project?: string; role?: 'user' | 'assistant' | 'all'; scope?: 'sessions' | 'memory' | 'all'; literal?: boolean; limit?: number }) => {

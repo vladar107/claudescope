@@ -13,8 +13,8 @@ const { getLastPass, reindex, requestRelink } = await import('../src/data/indexi
 const { resetKnownMachinesForTests, seedKnownMachines } = await import('../src/data/projects/machines.js');
 const { deleteProjectLinkRule, getProjectLinks, resetProjectLinksForTests, seedProjectLinks, setProjectLinkRule } =
   await import('../src/data/projects/links.js');
-const { closeConnection } = await import('../src/db/duckdb.js');
-const { searchScoresSql } = await import('../src/db/search-index.js');
+const { closeConnection, getConnection } = await import('../src/db/duckdb.js');
+const { queryTerms, searchScoresSql } = await import('../src/db/search-query.js');
 const { projectIdFromCwd } = await import('../src/data/projects/id.js');
 const { PROJECT_MAP_PATH } = await import('../src/config.js');
 
@@ -114,7 +114,7 @@ describe('rules regroup through requestRelink()', () => {
       Number(
         (
           await rows(
-            `SELECT count(*) AS n FROM (${searchScoresSql(`'${marker}'`)})`,
+            `SELECT count(*) AS n FROM (${searchScoresSql((await queryTerms(await getConnection(), marker)).terms)})`,
           )
         )[0]!.n,
       );
