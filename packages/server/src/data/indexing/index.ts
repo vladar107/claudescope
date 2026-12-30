@@ -18,7 +18,7 @@ import {
   sessionsWithLostRows,
   type LoadedFile,
 } from './load-file.js';
-import { markFilesCurrent, outdatedFilesOf } from './outdated-files.js';
+import { markFilesCurrent, markSessionFilesOutdated, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
 import {
@@ -48,6 +48,8 @@ const fullyDerived = new WeakSet<DuckDBConnection>();
 // Connections on which no load or removal has stopped halfway since the last check for its leftovers.
 const intact = new WeakSet<DuckDBConnection>();
 const pendingEditSessions = new Set<string>();
+// Not pending: a write that always fails would make every pass a full one.
+const failedEdits = new Map<string, { attempts: number; retryAtMs: number }>();
 let relinkOwed = false;
 // A pass already rebuilding sessions could clear a request it never saw.
 let relinkRequested = false;
@@ -79,8 +81,11 @@ const failedLoads = new Map<
 const FAILED_LOAD_BASE_DELAY_MS = 60_000;
 const FAILED_LOAD_MAX_DELAY_MS = 3_600_000;
 
+const retryDelayMs = (attempts: number): number =>
+  Math.min(FAILED_LOAD_BASE_DELAY_MS * 2 ** (attempts - 1), FAILED_LOAD_MAX_DELAY_MS);
+
 export function expireFailedLoadBackoffForTests(): void {
-  for (const meta of failedLoads.values()) meta.retryAtMs = 0;
+  for (const meta of [...failedLoads.values(), ...failedEdits.values()]) meta.retryAtMs = 0;
 }
 
 const PARTIAL_REBUILD_MS = Number(process.env.PARTIAL_REBUILD_MS ?? 3000);
@@ -180,6 +185,7 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
       discardDbFiles();
       await getConnection();
       failedLoads.clear();
+      failedEdits.clear();
       outdatedLeft = 0;
       reloadedCount = 0;
       loadedPaths.clear();
@@ -434,6 +440,12 @@ async function doReindex(): Promise<ReindexResponse> {
   if (reloads.length < outdated.length) relinkOwed = true;
   outdatedLeft = outdated.length;
 
+  for (const [s, { retryAtMs }] of failedEdits) {
+    if (Date.now() < retryAtMs) continue;
+    pendingEditSessions.add(s);
+    derivedDirty = true;
+  }
+
   const queue = [...changed, ...reloads];
   let onlyLoads =
     fullyDerived.has(conn) && !derivedDirty && !relinkOwed && removed === 0 && reloads.length === 0;
@@ -521,14 +533,13 @@ async function doReindex(): Promise<ReindexResponse> {
         const prior = failedLoads.get(file.path);
         const attempts =
           prior && prior.mtime === file.mtimeMs && prior.size === file.size ? prior.attempts + 1 : 1;
-        const delay = Math.min(FAILED_LOAD_BASE_DELAY_MS * 2 ** (attempts - 1), FAILED_LOAD_MAX_DELAY_MS);
         failedLoads.set(file.path, {
           mtime: file.mtimeMs,
           size: file.size,
           connectorId: connector.id,
           machineId: file.machineId,
           attempts,
-          retryAtMs: Date.now() + delay,
+          retryAtMs: Date.now() + retryDelayMs(attempts),
           sessionChecked: false,
         });
         console.warn(`claudescope: skipping unreadable transcript ${file.path}:`, err);
@@ -595,8 +606,18 @@ async function doReindex(): Promise<ReindexResponse> {
     }
     timer.end('usage');
     const finished = [...pendingEditSessions].filter((s) => !unfinished.has(s));
-    const editsWritten = await refreshFileEdits(conn, finished);
-    if (editsWritten || only === null) await electCanonicalEdits(conn);
+    const edits = await refreshFileEdits(conn, finished);
+    for (const s of finished) {
+      if (!edits.failed.has(s)) {
+        failedEdits.delete(s);
+        continue;
+      }
+      const attempts = (failedEdits.get(s)?.attempts ?? 0) + 1;
+      failedEdits.set(s, { attempts, retryAtMs: Date.now() + retryDelayMs(attempts) });
+    }
+    // A restart forgets the failed edits, so it has to load their files again.
+    for (const [path, s] of await markSessionFilesOutdated(conn, [...edits.failed])) loadedPaths.set(path, s);
+    if (edits.written || only === null) await electCanonicalEdits(conn);
     timer.end('edits');
     await rebuildSessions(conn, local.id, only);
     timer.end('sessions');
@@ -606,7 +627,9 @@ async function doReindex(): Promise<ReindexResponse> {
     searchIndexChecked = true;
     timer.end('search');
 
-    const current = [...loadedPaths].flatMap(([path, s]) => (s !== null && unfinished.has(s) ? [] : [path]));
+    const current = [...loadedPaths].flatMap(([path, s]) =>
+      s !== null && (unfinished.has(s) || failedEdits.has(s)) ? [] : [path],
+    );
     await markFilesCurrent(conn, current);
     for (const path of current) loadedPaths.delete(path);
     for (const s of finished) pendingEditSessions.delete(s);

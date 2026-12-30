@@ -72,18 +72,19 @@ async function editRowsOf(conn: DuckDBConnection, sessionIds: string[]): Promise
   return out;
 }
 
-/** Returns whether any session's edits were written again. */
+/** Returns whether any session's edits were written again, and the sessions whose edits could not be written. */
 export async function refreshFileEdits(
   conn: DuckDBConnection,
   sessionIds: Iterable<string>,
-): Promise<boolean> {
+): Promise<{ written: boolean; failed: Set<string> }> {
+  const failed = new Set<string>();
   const known = extractedFrom.get(conn) ?? new Map<string, string>();
   extractedFrom.set(conn, known);
   const candidates = [...new Set(sessionIds)].filter((s) => s.length > 0);
   const editRows = await editRowsOf(conn, candidates);
   const signatureOf = (s: string): string => editRows.get(s)?.signature ?? '';
   const affected = candidates.filter((s) => editRows.get(s)?.fixed === false || known.get(s) !== signatureOf(s));
-  if (affected.length === 0) return false;
+  if (affected.length === 0) return { written: false, failed };
 
   for (const s of affected) known.delete(s);
   for (let i = 0; i < affected.length; i += INSERT_CHUNK) {
@@ -116,10 +117,15 @@ export async function refreshFileEdits(
             ${sqlString(call.toolName)}, ${sqlString(call.path)}, ${additions}, ${deletions}, TRUE)`,
         );
       }
-      for (let i = 0; i < values.length; i += INSERT_CHUNK) {
-        await conn.run(
-          `INSERT INTO file_edits VALUES ${values.slice(i, i + INSERT_CHUNK).join(', ')}`,
-        );
+      try {
+        for (let i = 0; i < values.length; i += INSERT_CHUNK) {
+          await conn.run(
+            `INSERT INTO file_edits VALUES ${values.slice(i, i + INSERT_CHUNK).join(', ')}`,
+          );
+        }
+      } catch (err) {
+        failed.add(sessionId);
+        throw err;
       }
       // Fewer edits than indexed calls can mean that a file could not be read, so the next change tries again.
       const { signature, calls, fixed } = editRows.get(sessionId)!;
@@ -128,7 +134,7 @@ export async function refreshFileEdits(
       console.warn(`claudescope: skipping file-edit extraction for session ${sessionId}:`, err);
     }
   }
-  return true;
+  return { written: true, failed };
 }
 
 // Forks can change tool IDs while preserving the billed message ID and edit order.
