@@ -40,8 +40,9 @@ jobs:
             perf:
               - 'package.json'
               - 'package-lock.json'
-              - 'packages/shared/**'
-              - 'packages/server/**'
+              # Not a separate '!' line: a file counts when it matches any one pattern.
+              - 'packages/shared/**/!(*.md)'
+              - 'packages/server/**/!(*.md)'
               - '.github/workflows/perf.yml'
               - '.github/actions/**'
 
