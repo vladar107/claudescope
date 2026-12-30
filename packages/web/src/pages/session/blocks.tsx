@@ -89,7 +89,7 @@ function CodexContextBlock({
       subtitle={subtitle}
       open={forceOpen || undefined}
     >
-      <ClampedText className="tv-system-turn__pre" text={value.context} />
+      <ClampedText className="tv-system-turn__pre" text={value.context} forceExpand={forceOpen} />
     </Collapsible>
   );
 }
