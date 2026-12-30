@@ -182,3 +182,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0155 | [Update DuckDB from 1.5.3 to 2.0.1](./0155-duckdb-2.md) | done |
 | 0156 | [Shrink the agent guide](./0156-shrink-agent-guide.md) | done |
 | 0157 | [Find in session lands on the match](./0157-find-lands-on-match.md) | done |
+| 0158 | [Compress synced transcripts before they are encrypted](./0158-sync-compression.md) | done |

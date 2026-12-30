@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import type { FakeRequest } from './fake-s3.js';
 import { jsonl } from './helpers.js';
 import { writeAgentSession, type SyncedAgent } from './mirror-fixture.js';
-import { bucketText, fileEntry, reassemble } from './sync-bucket-reader.js';
+import { bucketText, fileEntry, reassemble, segmentBytes } from './sync-bucket-reader.js';
 import {
   extraTurn,
   isManifestPut,
@@ -24,7 +24,7 @@ const { box, keys, machineId, newBucket, newClaudeProject, nextProjectNumber } =
 const { reindex } = await import('../src/data/indexing/index.js');
 const { localMachine } = await import('../src/machine.js');
 const { S3Error } = await import('../src/sync/s3.js');
-const { open, seal } = await import('../src/sync/envelope.js');
+const { seal } = await import('../src/sync/envelope.js');
 const { manifestAad, manifestKey, segmentAad, segmentKey } = await import('../src/sync/format.js');
 const {
   ClonedStateDirError,
@@ -76,8 +76,7 @@ describe('push', () => {
     expect(after.segments[0]).toEqual(before.segments[0]);
     const newId = after.segments[1]!.id;
     expect(puts[0]!.key).toBe(segmentKey(machineId, newId));
-    const sealed = bucket.fake.objects.get(segmentKey(machineId, newId))!.body;
-    expect(open(keys.encKey, sealed, segmentAad(machineId, newId, 1)).toString('utf8')).toBe(tail);
+    expect(segmentBytes(bucket.fake, keys, machineId, after, 1).toString('utf8')).toBe(tail);
     expect(reassemble(bucket.fake, keys, machineId, after)).toEqual(readFileSync(p.path));
   });
 
@@ -392,19 +391,23 @@ describe('shared files', () => {
         ]);
   }
 
-  async function pushedSession(agent: SyncedAgent, label: string) {
+  async function pushedSession(agent: SyncedAgent, label: string, extra: { compress?: boolean } = {}) {
     const sessionId = randomUUID();
     const cwd = `/tmp/upload-${label}-${nextProjectNumber()}`;
     const prompt = `prompt-${label}-${randomBytes(4).toString('hex')}`;
     writeAgentSession(agent, box.localRoots[agent], { sessionId, cwd, prompt });
     await reindex();
     const bucket = await newBucket();
-    await bucket.push([cwd]);
+    await bucket.push([cwd], extra);
     const sharedRel = SHARED[agent]!;
     const sharedPath = join(box.localRoots[agent], sharedRel);
     const uploaded = () =>
       reassemble(bucket.fake, keys, machineId, fileEntry(bucket.manifest(), sharedRel, agent)).toString('utf8');
-    return { sessionId, cwd, prompt, bucket, sharedPath, uploaded };
+    const dropCache = () => {
+      const state = JSON.parse(readFileSync(bucket.statePath, 'utf8')) as Record<string, unknown>;
+      writeFileSync(bucket.statePath, JSON.stringify({ ...state, sharedCache: {} }));
+    };
+    return { sessionId, cwd, prompt, bucket, sharedRel, sharedPath, uploaded, dropCache };
   }
 
   it.each(['antigravity', 'junie'] as const)(
@@ -428,8 +431,7 @@ describe('shared files', () => {
     const before = s.uploaded();
     const later = `later-${randomBytes(6).toString('hex')}`;
     appendFileSync(s.sharedPath, sharedLine('antigravity', s.sessionId, s.cwd, later));
-    const state = JSON.parse(readFileSync(s.bucket.statePath, 'utf8')) as Record<string, unknown>;
-    writeFileSync(s.bucket.statePath, JSON.stringify({ ...state, sharedCache: {} }));
+    s.dropCache();
     s.bucket.mark();
 
     await s.bucket.push([]);
@@ -439,13 +441,48 @@ describe('shared files', () => {
     expect(s.uploaded()).toBe(before);
   });
 
-  it('refuses to push when the uploaded copy cannot be read back', async () => {
+  it.each([
+    ['antigravity', true],
+    ['antigravity', false],
+    ['junie', true],
+    ['junie', false],
+  ] as const)(
+    '%s: reads back an uploaded copy of plain and compressed segments when the setting is %s',
+    async (agent, compress) => {
+      const s = await pushedSession(agent, `mixed-${agent}`, { compress: false });
+      const second = `second ${'line '.repeat(100)}`;
+      appendFileSync(s.sharedPath, sharedLine(agent, s.sessionId, s.cwd, second));
+      await s.bucket.push([s.cwd], { compress: true });
+      const entry = fileEntry(s.bucket.manifest(), s.sharedRel, agent);
+      expect(entry.segments.map((seg) => seg.compression)).toEqual([undefined, 'gzip']);
+      const before = s.uploaded();
+      expect(before).toContain(second);
+      const later = `later-${randomBytes(6).toString('hex')}`;
+      appendFileSync(s.sharedPath, sharedLine(agent, s.sessionId, s.cwd, later));
+      s.dropCache();
+      s.bucket.mark();
+
+      await s.bucket.push([], { compress });
+
+      const read = s.bucket.since().filter((r) => r.method === 'GET').map((r) => r.key);
+      for (const seg of entry.segments) expect(read).toContain(segmentKey(machineId, seg.id));
+      expect(s.uploaded()).toBe(before);
+      expect(bucketText(s.bucket.fake, keys)).not.toContain(later);
+    },
+  );
+
+  it.each(['is missing', 'is not gzip'] as const)('refuses to push when a segment of the uploaded copy %s', async (fault) => {
     const s = await pushedSession('antigravity', 'refetch-fails');
-    const state = JSON.parse(readFileSync(s.bucket.statePath, 'utf8')) as Record<string, unknown>;
-    writeFileSync(s.bucket.statePath, JSON.stringify({ ...state, sharedCache: {} }));
-    for (const seg of fileEntry(s.bucket.manifest(), 'history.jsonl', 'antigravity').segments) {
-      s.bucket.fake.objects.delete(segmentKey(machineId, seg.id));
-    }
+    s.dropCache();
+    fileEntry(s.bucket.manifest(), 'history.jsonl', 'antigravity').segments.forEach((seg, index) => {
+      const key = segmentKey(machineId, seg.id);
+      if (fault === 'is missing') s.bucket.fake.objects.delete(key);
+      else {
+        expect(seg.compression).toBe('gzip');
+        const body = seal(keys.encKey, Buffer.from('not gzip'), segmentAad(machineId, seg.id, index));
+        s.bucket.fake.objects.set(key, { body, etag: '"damaged"' });
+      }
+    });
     s.bucket.mark();
 
     await expect(s.bucket.push([])).rejects.toBeInstanceOf(PreviousSharedFileError);

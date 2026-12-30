@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { gunzipSync } from 'node:zlib';
 import { open, type SyncKeys } from '../src/sync/envelope.js';
 import {
   BUCKET_JSON_KEY,
@@ -38,18 +39,26 @@ export function fileEntry(manifest: Manifest, relPath: string, agent?: string): 
   return f;
 }
 
+export function segmentBytes(
+  bucket: FakeS3 | Objects,
+  keys: SyncKeys,
+  machineId: string,
+  file: ManifestFile,
+  index: number,
+): Buffer {
+  const seg = file.segments[index]!;
+  const obj = objectsOf(bucket).get(segmentKey(machineId, seg.id));
+  if (!obj) throw new Error(`segment ${index} of ${file.relPath} is missing`);
+  const body = open(keys.encKey, obj.body, segmentAad(machineId, seg.id, index));
+  const bytes = seg.compression === 'gzip' ? gunzipSync(body) : body;
+  if (bytes.length !== seg.size || sha256(bytes) !== seg.sha256) {
+    throw new Error(`segment ${index} of ${file.relPath} does not match its manifest entry`);
+  }
+  return bytes;
+}
+
 export function reassemble(bucket: FakeS3 | Objects, keys: SyncKeys, machineId: string, file: ManifestFile): Buffer {
-  const objects = objectsOf(bucket);
-  const parts = file.segments.map((seg, index) => {
-    const obj = objects.get(segmentKey(machineId, seg.id));
-    if (!obj) throw new Error(`segment ${index} of ${file.relPath} is missing`);
-    const bytes = open(keys.encKey, obj.body, segmentAad(machineId, seg.id, index));
-    if (bytes.length !== seg.size || sha256(bytes) !== seg.sha256) {
-      throw new Error(`segment ${index} of ${file.relPath} does not match its manifest entry`);
-    }
-    return bytes;
-  });
-  const whole = Buffer.concat(parts);
+  const whole = Buffer.concat(file.segments.map((_, index) => segmentBytes(bucket, keys, machineId, file, index)));
   if (whole.length !== file.size || sha256(whole) !== file.sha256) {
     throw new Error(`${file.relPath} does not match its manifest size/sha256`);
   }
@@ -63,6 +72,11 @@ interface DecryptedObject {
 }
 
 const MAX_ORPHAN_INDEX = 1024;
+const GZIP_MAGIC = Buffer.from([0x1f, 0x8b]);
+
+// An orphan has no manifest entry that says whether it is compressed.
+const inflated = (body: Buffer | null): Buffer | null =>
+  body?.subarray(0, 2).equals(GZIP_MAGIC) ? gunzipSync(body) : body;
 
 function decryptAll(bucket: FakeS3 | Objects, keys: SyncKeys): DecryptedObject[] {
   const objects = objectsOf(bucket);
@@ -78,7 +92,7 @@ function decryptAll(bucket: FakeS3 | Objects, keys: SyncKeys): DecryptedObject[]
   }
   const out: DecryptedObject[] = [];
   for (const [key, { body }] of objects) {
-    out.push({ key, raw: body, plaintext: decryptOne(key, body, keys, indexOf) });
+    out.push({ key, raw: body, plaintext: inflated(decryptOne(key, body, keys, indexOf)) });
   }
   return out;
 }

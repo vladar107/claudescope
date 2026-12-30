@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { hold, sha256, sleep, until } from './helpers.js';
 import type { FakeRequest, FakeS3 } from './fake-s3.js';
 import { writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
+import { requireManifest } from './sync-bucket-reader.js';
 import { floorKdf, isManifestPut, nextTurn, relTo, uploadHarness, type Bucket } from './sync-upload-fixture.js';
 import type { SyncKeys } from '../src/sync/envelope.js';
 import type { Manifest } from '../src/sync/format.js';
@@ -203,7 +204,7 @@ beforeEach(() => {
 afterEach(async () => {
   scheduler.stopSyncScheduler();
   vi.useRealTimers();
-  settings.saveSettings({ syncDownload: null });
+  settings.saveSettings({ syncDownload: null, syncCompress: null });
   heldPass.held = null;
   while (isReindexInFlight()) await reindex().catch(() => {});
 });
@@ -328,6 +329,27 @@ describe('push schedule', () => {
     await scheduler.pushNow();
 
     expect(scheduler.getSyncStatus().lastPush?.outcome).toBe('pushed');
+  });
+
+  it('each push uses the compression setting of that moment, on by default', async () => {
+    const { bucket, keys } = await connect();
+    const p = h.newClaudeProject('compress');
+    config.saveProjects([p.cwd]);
+    await reindex();
+    const pushedAs = async () => {
+      await scheduler.pushNow();
+      expect(scheduler.getSyncStatus().lastPush?.outcome).toBe('pushed');
+      return requireManifest(bucket.fake, keys, h.machineId).files[0]!.segments.map((s) => s.compression);
+    };
+    const line = () => nextTurn(p, 'follow-up '.repeat(50));
+
+    expect(await pushedAs()).toEqual(['gzip']);
+    settings.saveSettings({ syncCompress: false });
+    appendFileSync(p.path, line());
+    expect(await pushedAs()).toEqual(['gzip', undefined]);
+    settings.saveSettings({ syncCompress: true });
+    appendFileSync(p.path, line());
+    expect(await pushedAs()).toEqual(['gzip', undefined, 'gzip']);
   });
 
   it('a push cancelled by a purge is a skipped tick, not an error', async () => {

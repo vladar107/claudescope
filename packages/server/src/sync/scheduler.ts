@@ -8,7 +8,14 @@ import { MIRROR_DIR, ensureStateDir } from '../config.js';
 import { isReindexInFlight, reindex } from '../data/indexing/index.js';
 import { getIndexerStatus } from '../indexer-lifecycle.js';
 import { isMachineId, localMachine } from '../machine.js';
-import { MAX_TIMER_MS, resolveSetting, syncDownload, syncPullIntervalMs, syncPushIntervalMs } from '../settings.js';
+import {
+  MAX_TIMER_MS,
+  resolveSetting,
+  syncCompress,
+  syncDownload,
+  syncPullIntervalMs,
+  syncPushIntervalMs,
+} from '../settings.js';
 import {
   SYNC_STATE_DIR,
   addForgotten,
@@ -236,6 +243,7 @@ async function runPush(): Promise<void> {
       keys,
       target: { endpoint: target.endpoint, bucket: target.bucket },
       projects: prefs.projects,
+      compress: syncCompress(),
       signal,
     });
     if (signal.aborted) return;

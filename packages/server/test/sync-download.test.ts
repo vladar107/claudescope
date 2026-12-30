@@ -14,11 +14,13 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, relative, sep } from 'node:path';
+import { gzipSync } from 'node:zlib';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { pullAll, type MachinePullReport, type PullOptions, type PullResult } from '../src/sync/download.js';
 import { seal, type SyncKeys } from '../src/sync/envelope.js';
 import {
   MACHINES_PREFIX,
+  MAX_SEGMENT_BYTES,
   manifestAad,
   manifestKey,
   newSegmentId,
@@ -40,6 +42,13 @@ interface FileOpts {
   root?: string;
 }
 
+/** A gzip segment; `body` replaces what is sealed, to plant a damaged one. */
+interface GzipChunk {
+  gzip: string;
+  body?: Buffer;
+}
+type Chunk = string | GzipChunk;
+
 class Writer {
   seq = 0;
   readonly files: ManifestFile[] = [];
@@ -59,17 +68,19 @@ class Writer {
     return this.files.find((f) => f.agent === agent && f.root === root && f.relPath === relPath);
   }
 
-  #segment(data: Buffer, index: number): ManifestFile['segments'][number] {
+  #segment(chunk: Chunk, index: number): ManifestFile['segments'][number] {
     const id = newSegmentId();
+    const compressed = typeof chunk !== 'string';
+    const data = Buffer.from(compressed ? chunk.gzip : chunk);
+    const body = compressed ? (chunk.body ?? gzipSync(data)) : data;
     this.#plain.set(id, data);
-    this.put(segmentKey(this.id, id), seal(this.keys.encKey, data, segmentAad(this.id, id, index)));
-    return { id, size: data.length, sha256: sha256(data) };
+    this.put(segmentKey(this.id, id), seal(this.keys.encKey, body, segmentAad(this.id, id, index)));
+    return { id, size: data.length, sha256: sha256(data), ...(compressed ? { compression: 'gzip' as const } : {}) };
   }
 
-  set(relPath: string, chunks: string[], opts: FileOpts = {}): ManifestFile {
+  set(relPath: string, chunks: Chunk[], opts: FileOpts = {}): ManifestFile {
     this.remove(relPath, opts);
-    const buffers = chunks.map((c) => Buffer.from(c));
-    const all = Buffer.concat(buffers);
+    const all = Buffer.from(chunks.map((c) => (typeof c === 'string' ? c : c.gzip)).join(''));
     const file: ManifestFile = {
       agent: opts.agent ?? 'claude-code',
       root: opts.root ?? 'projects',
@@ -77,16 +88,17 @@ class Writer {
       size: all.length,
       mtimeMs: 1_765_000_000_000 + this.files.length * 1000,
       sha256: sha256(all),
-      segments: buffers.map((b, i) => this.#segment(b, i)),
+      segments: chunks.map((c, i) => this.#segment(c, i)),
     };
     this.files.push(file);
     return file;
   }
 
-  append(relPath: string, chunk: string, opts: FileOpts = {}): void {
+  append(relPath: string, chunk: Chunk, opts: FileOpts = {}): void {
     const file = this.#find(relPath, opts)!;
-    file.segments.push(this.#segment(Buffer.from(chunk), file.segments.length));
-    file.size += Buffer.byteLength(chunk);
+    const segment = this.#segment(chunk, file.segments.length);
+    file.segments.push(segment);
+    file.size += segment.size;
     file.sha256 = sha256(this.content(relPath, opts));
     file.mtimeMs += 1000;
   }
@@ -102,9 +114,10 @@ class Writer {
   }
 
   manifest(patch: Partial<Manifest> = {}): Manifest {
+    const version = this.files.some((f) => f.segments.some((s) => s.compression)) ? 2 : 1;
     return {
-      formatVersion: 1,
-      minReaderVersion: 1,
+      formatVersion: version,
+      minReaderVersion: version,
       seq: this.seq,
       writtenAt: new Date().toISOString(),
       machine: { id: this.id, name: 'laptop', installNonce: 'nonce', home: '/Users/me' },
@@ -471,9 +484,9 @@ describe('sync download', () => {
 
     const newer = new Writer(fake, keys);
     newer.set('p/x.jsonl', ['x']);
-    newer.push({ formatVersion: 2, minReaderVersion: 2 });
+    newer.push({ formatVersion: 3, minReaderVersion: 3 });
     const res = await pull();
-    expect(machineReport(res, newer.id)).toMatchObject({ status: 'skipped', reason: 'too-new', minReaderVersion: 2 });
+    expect(machineReport(res, newer.id)).toMatchObject({ status: 'skipped', reason: 'too-new', minReaderVersion: 3 });
     expect(existsSync(join(mirrorDir, newer.id))).toBe(false);
     expect(machineReport(res, w.id).counts.filesPruned).toBe(1);
 
@@ -494,7 +507,7 @@ describe('sync download', () => {
     const before = snapshot(join(mirrorDir, w.id));
     w.remove('p/b.jsonl');
     w.set('p/a.jsonl', ['a2']);
-    w.push({ formatVersion: 2, minReaderVersion: 2 });
+    w.push({ formatVersion: 3, minReaderVersion: 3 });
     expect(await pullOne(w)).toMatchObject({ status: 'skipped', reason: 'too-new', counts: { filesPruned: 0 } });
     expect(snapshot(join(mirrorDir, w.id))).toEqual(before);
   });
@@ -556,6 +569,53 @@ describe('sync download', () => {
     expect(await pullOne(w)).toMatchObject({ status: 'skipped', reason: 'hash-mismatch' });
     expect(existsSync(file(w, 'p/a.jsonl'))).toBe(false);
     expect(existsSync(file(w, 'p/b.jsonl'))).toBe(false);
+    expect(existsSync(join(mirrorDir, w.id, '.staging'))).toBe(false);
+  });
+
+  it('an appended file of plain and compressed segments fetches only the new one, whichever kind it is', async () => {
+    const w = new Writer(fake, keys);
+    w.set('p/a.jsonl', ['plain 1\n', { gzip: 'gzip 2\n' }]);
+    w.push();
+    expect(await pullOne(w)).toMatchObject({ status: 'updated', counts: { filesWritten: 1 } });
+    expect(read(w, 'p/a.jsonl')).toBe('plain 1\ngzip 2\n');
+
+    let content = 'plain 1\ngzip 2\n';
+    for (const chunk of ['plain 3\n', { gzip: 'gzip 4\n' }]) {
+      w.append('p/a.jsonl', chunk);
+      content += typeof chunk === 'string' ? chunk : chunk.gzip;
+      w.push();
+      resetRequests();
+      expect(await pullOne(w)).toMatchObject({ status: 'updated', counts: { filesWritten: 1 } });
+      expect(segmentGets()).toEqual([segKeysOf(w, 'p/a.jsonl').at(-1)]);
+      expect(read(w, 'p/a.jsonl')).toBe(content);
+    }
+  });
+
+  it.each([
+    ['decompresses to more than the limit', gzipSync(Buffer.alloc(MAX_SEGMENT_BYTES + 1))],
+    ['is not gzip', Buffer.from('new content')],
+    ['is cut short', gzipSync('new content').subarray(0, -4)],
+    ['decompresses to other content of the same size', gzipSync('bad content')],
+    ['is empty', Buffer.alloc(0)],
+  ])('a compressed segment that %s is hash-mismatch, and only its file is left as it was', async (_, body) => {
+    const w = new Writer(fake, keys);
+    w.set('p/a.jsonl', ['old content']);
+    w.push();
+    await pullOne(w);
+    w.set('p/a.jsonl', [{ gzip: 'new content', body }]);
+    w.set('p/new.jsonl', [{ gzip: 'new content', body }]);
+    w.set('p/good.jsonl', [{ gzip: 'good content' }]);
+    w.push();
+
+    expect(await pullOne(w)).toMatchObject({
+      status: 'skipped',
+      reason: 'hash-mismatch',
+      counts: { filesWritten: 1 },
+    });
+
+    expect(read(w, 'p/a.jsonl')).toBe('old content');
+    expect(existsSync(file(w, 'p/new.jsonl'))).toBe(false);
+    expect(read(w, 'p/good.jsonl')).toBe('good content');
     expect(existsSync(join(mirrorDir, w.id, '.staging'))).toBe(false);
   });
 

@@ -11,10 +11,10 @@ import {
 import {
   BUCKET_JSON_KEY,
   BucketFormatError,
+  COMPRESSED_READER_VERSION,
   FORMAT_VERSION,
   KdfDowngradeError,
   MAX_SEGMENT_BYTES,
-  MIN_READER_VERSION,
   WrongPassphraseError,
   initBucket,
   isSafeRelPath,
@@ -63,7 +63,7 @@ describe('bucket init and open', () => {
     expect(await initBucket(client, 'another passphrase', { kdf: kdf() })).toEqual({ status: 'exists' });
     expect(s3.objects.get(BUCKET_JSON_KEY)!.body.equals(bucketJson)).toBe(true);
     expect(s3.requests.filter((r) => r.method === 'PUT').length).toBe(puts);
-    expect(JSON.parse(bucketJson.toString('utf8')).formatVersion).toBe(FORMAT_VERSION);
+    expect(JSON.parse(bucketJson.toString('utf8')).formatVersion).toBe(1);
   });
 
   it('init racing another machine (bucket.json appears after the HEAD) reports exists', async () => {
@@ -251,6 +251,35 @@ describe('manifest', () => {
     expect(parseManifest(JSON.stringify(m)).status).toBe('invalid');
   });
 
+  describe('segment compression', () => {
+    const withCompression = (compression: unknown, versions: Partial<Manifest>): string => {
+      const m = { ...valid(), ...versions };
+      Object.assign(m.files[0]!.segments[1]!, { compression });
+      return JSON.stringify(m);
+    };
+    const V2 = { formatVersion: 2, minReaderVersion: 2 };
+
+    it('reads a version 2 manifest whose file holds a plain and a gzip segment', () => {
+      const json = withCompression('gzip', V2);
+      expect(parseManifest(json)).toEqual({ status: 'ok', manifest: JSON.parse(json) });
+    });
+
+    it('reads a version 2 manifest without a compressed segment', () => {
+      expect(parseManifest(JSON.stringify({ ...valid(), ...V2 }))).toEqual({
+        status: 'ok',
+        manifest: { ...valid(), ...V2 },
+      });
+    });
+
+    it.each(['zstd', 'GZIP', '', null, true])('rejects the unknown compression %j', (compression) => {
+      expect(parseManifest(withCompression(compression, V2)).status).toBe('invalid');
+    });
+
+    it.each([1, 2])('rejects a gzip segment that a version 1 reader is let in to (formatVersion %i)', (formatVersion) => {
+      expect(parseManifest(withCompression('gzip', { formatVersion, minReaderVersion: 1 })).status).toBe('invalid');
+    });
+  });
+
   it('rejects a missing or unsafe root, and a segment over the size cap', () => {
     expect(parseManifest(withFile({ root: undefined as unknown as string })).status).toBe('invalid');
     expect(parseManifest(withFile({ root: '../x' })).status).toBe('invalid');
@@ -272,12 +301,13 @@ describe('manifest', () => {
   it('a sealed manifest from a newer format still decrypts and reads as too-new', async () => {
     const keys = await deriveKeys(PASS, kdf());
     const machineId = valid().machine.id;
-    const newer = { ...valid(), formatVersion: MIN_READER_VERSION + 1, minReaderVersion: MIN_READER_VERSION + 1 };
+    const version = COMPRESSED_READER_VERSION + 1;
+    const newer = { ...valid(), formatVersion: version, minReaderVersion: version };
     expect(Object.keys(manifestAad(machineId)).sort()).toEqual(['machineId', 'objectKey', 'segmentIndex']);
     const sealed = seal(keys.encKey, Buffer.from(JSON.stringify(newer)), manifestAad(machineId));
     expect(parseManifest(open(keys.encKey, sealed, manifestAad(machineId)).toString('utf8'))).toEqual({
       status: 'too-new',
-      minReaderVersion: MIN_READER_VERSION + 1,
+      minReaderVersion: version,
     });
   });
 
@@ -301,9 +331,9 @@ describe('manifest', () => {
   });
 
   it('a manifest needing a newer reader is too-new, before its shape is judged', () => {
-    expect(parseManifest(JSON.stringify({ ...valid(), minReaderVersion: 2, formatVersion: 2 }))).toEqual({
+    expect(parseManifest(JSON.stringify({ ...valid(), minReaderVersion: 3, formatVersion: 3 }))).toEqual({
       status: 'too-new',
-      minReaderVersion: 2,
+      minReaderVersion: 3,
     });
     expect(parseManifest(JSON.stringify({ minReaderVersion: 7, files: 'reshaped' }))).toEqual({
       status: 'too-new',

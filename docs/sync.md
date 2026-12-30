@@ -56,6 +56,16 @@ Transcripts only grow, so a push usually uploads just the new tail of each
 file. The receiving machine indexes the raw transcripts itself and prices them
 with its own `pricing.json`.
 
+Uploads are compressed with gzip before they are encrypted. **Compress
+uploads** under **This machine** turns that off for new uploads. A change of the
+setting uploads nothing again: versions after 0.35.0 read both kinds, whatever
+their own setting is.
+
+Claudescope 0.35.0 and older cannot read compressed uploads. Such a machine
+keeps what it already downloaded from the uploading machine, but gets nothing
+new until you update it. Turning compression off later does not help, because
+the compressed uploads stay in the bucket until you purge them.
+
 ## What the bucket provider can see
 
 Every object is encrypted with AES-256-GCM under a key derived from your

@@ -23,6 +23,7 @@ All optional — set via environment variables.
 | `CLAUDESCOPE_SYNC_BUCKET` | unset         | Bucket that holds the synced transcripts. |
 | `CLAUDESCOPE_SYNC_ACCESS_KEY_ID` | unset  | Access key ID for the sync bucket. |
 | `CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY` | unset | Secret access key for the sync bucket. Overrides the saved one. |
+| `CLAUDESCOPE_SYNC_COMPRESS` | on          | Compress this machine's sync uploads. `1` turns it on, any other value turns it off. |
 | `CLAUDESCOPE_SYNC_DOWNLOAD` | off         | Set to `1` to download other machines' sessions. |
 | `CLAUDESCOPE_SYNC_PUSH_INTERVAL_MS` | `300000` | How often to push this machine's opted-in projects. `0` disables; otherwise at least `60000`. |
 | `CLAUDESCOPE_SYNC_PULL_INTERVAL_MS` | `300000` | How often to pull other machines' sessions. `0` disables; otherwise at least `60000`. |

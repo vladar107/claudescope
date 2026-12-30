@@ -540,7 +540,7 @@ export function SyncTab({
             <div className="tv-sync__stat">
               <span className="tv-settings__label">Bucket size</span>
               <span className="tv-sync__stat-value">≈ {formatBytes(status.bucketBytes)}</span>
-              <span className="tv-settings__hint">this machine + last pulled</span>
+              <span className="tv-settings__hint">this machine + last pulled, before compression</span>
             </div>
           </div>
         </div>
@@ -756,6 +756,11 @@ export function SyncTab({
             <span className="tv-settings__hint">
               Other machines show this machine’s sessions under this name. ID{' '}
               <code className="tv-mono">{sync.machineId}</code>
+            </span>
+            {renderRow('syncCompress')}
+            <span className="tv-settings__hint">
+              Applies to new uploads only. Claudescope 0.35.0 and older can’t download from a machine
+              that has uploaded compressed data.
             </span>
           </div>
         </section>

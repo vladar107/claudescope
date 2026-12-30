@@ -87,7 +87,7 @@ describe.skipIf(!enabled)('sync push against live R2', () => {
     const path = writeAgentSession('claude-code', box.localRoots['claude-code'], { sessionId, cwd });
     const relPath = relative(box.localRoots['claude-code'], path).split(sep).join('/');
     await mods.reindex();
-    const push = () => mods.pushOnce({ client: client!, keys, target, projects: [cwd] });
+    const push = () => mods.pushOnce({ client: client!, keys, target, projects: [cwd], compress: true });
 
     expect(await push()).toMatchObject({ status: 'pushed', seq: 1, filesUploaded: 1, segmentsUploaded: 1 });
     let objects = await download();

@@ -9,6 +9,7 @@ import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { open, type SyncKeys } from './envelope.js';
 import { isSafeRelPath, segmentAad, segmentKey, type Manifest, type ManifestFile } from './format.js';
 import { sha256Hex, type S3Client } from './s3.js';
+import { unpackSegment } from './segment.js';
 import type { SkippedFile } from './upload.js';
 import type { UploadState } from './upload-state.js';
 
@@ -206,16 +207,17 @@ async function previousSharedContent(ctx: SelectContext, entry: ManifestFile): P
       throw new PreviousSharedFileError(entry.relPath, 'segment read failed', { cause: err });
     }
     if (res.status !== 'ok') throw new PreviousSharedFileError(entry.relPath, 'a segment is missing');
-    let bytes: Buffer;
+    let body: Buffer;
     try {
-      bytes = open(ctx.keys.encKey, res.body, segmentAad(ctx.machineId, seg.id, index));
+      body = open(ctx.keys.encKey, res.body, segmentAad(ctx.machineId, seg.id, index));
     } catch {
       throw new PreviousSharedFileError(entry.relPath, 'a segment does not decrypt');
     }
-    if (bytes.length !== seg.size || sha256Hex(bytes) !== seg.sha256) {
+    try {
+      parts.push(await unpackSegment(body, seg));
+    } catch {
       throw new PreviousSharedFileError(entry.relPath, 'a segment does not match the manifest');
     }
-    parts.push(bytes);
   }
   const whole = Buffer.concat(parts);
   if (whole.length !== entry.size || sha256Hex(whole) !== entry.sha256) {
