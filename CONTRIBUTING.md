@@ -23,6 +23,7 @@ server. Useful commands:
 npm run build       # production build (shared → web → server)
 npm run serve       # run the already-built server without rebuilding
 npm test            # Vitest (run once)   |  npm run test:watch
+npm run test:browser # browser tests; run `npm run build` first (once: npx playwright install chromium)
 npm run typecheck   # tsc -b across all packages
 npm run bundle      # assemble the publishable single package into dist/
 npm run screenshots # regenerate the README screenshots from synthetic demo data
