@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import Fastify from 'fastify';
+import type { SearchResult, SearchType } from '@claudescope/shared';
 import type { AgentConnector } from '../src/connectors/types.js';
 import { bootApp, OLD_SEARCH_SCHEMA, tick, writeOldSearchIndex, type App, type Row } from './index-upgrade-fixture.js';
 import { jsonl } from './helpers.js';
@@ -119,17 +120,117 @@ describe('ranked search after each pass', () => {
   });
 });
 
-describe('a ranked query with a digit', () => {
-  it('needs each of its words, but no punctuation around them and no stop word', async () => {
-    put('all', ['the fix for issue 222 is in api/v2, released as v0.34.0 today']);
-    put('some', ['the api of v0 has no issue']);
+describe('the order of a ranked query', () => {
+  const pad = (words: number): string => 'filler '.repeat(words);
+  /** Messages that match no query, so that a word of the query is rare enough to score. */
+  const others = (n: number): void => put('others', Array.from({ length: n }, () => 'unrelated message'));
+
+  async function ranked(q: string, filters: { type?: SearchType; project?: string; machine?: string } = {}): Promise<SearchResult[]> {
+    const { searchSessions } = await import('../src/data/sessions/search.js');
+    return searchSessions(q, filters.type ?? 'all', filters.project, filters.machine, 'plain');
+  }
+  const uuids = (hits: SearchResult[]): string[] => hits.map((h) => h.messageUuid);
+  const scoreOf = (hits: SearchResult[], uuid: string): number => hits.find((h) => h.messageUuid === uuid)!.score;
+
+  it('with a digit has the messages with only some of the words, by score', async () => {
+    put('s', [`the database is down ${pad(30)}`, 'move the slow database to the ssd', 'nothing in common']);
+    await app.reindex();
+    expect(uuids(await ranked('raid 5 slow database move to ssd'))).toEqual(['s-1', 's-0']);
+  });
+
+  it('with a digit puts every word before a better score, and among those the literal query first', async () => {
+    put('s', [
+      'raid raid raid',
+      `the disks: RAID 5 ${pad(60)}`,
+      `5 disks in a raid ${pad(20)}`,
+      '5 of the raid',
+    ]);
+    others(30);
+    await app.reindex();
+    const hits = await ranked('raid 5');
+    expect(uuids(hits)).toEqual(['s-1', 's-3', 's-2', 's-0']);
+    expect(scoreOf(hits, 's-0')).toBeGreaterThan(scoreOf(hits, 's-1'));
+    expect(scoreOf(hits, 's-3')).toBeGreaterThan(scoreOf(hits, 's-1'));
+  });
+
+  it.each([
+    ['v0.1', 'v0.17 v0.17 v0.17', 'v0 was out on day 1'],
+    ['CLA-10', 'CLA-100 cla cla', '10 cards of cla'],
+  ])('does not take longer words for the words of %j', async (q, longer, apart) => {
+    put('s', [longer, `${apart} ${pad(60)}`, `${q.toLowerCase()} ${pad(60)}`]);
+    await app.reindex();
+    expect(uuids(await ranked(q))).toEqual(['s-2', 's-1', 's-0']);
+  });
+
+  it('with a digit ranks partial matches by score, also when longer words contain the query', async () => {
+    put('s', [`CLA-100 ${pad(60)}`, 'cla cla cla']);
+    await app.reindex();
+    const hits = await ranked('CLA-10');
+    expect(scoreOf(hits, 's-1')).toBeGreaterThan(scoreOf(hits, 's-0'));
+    expect(uuids(hits)).toEqual(['s-1', 's-0']);
+  });
+
+  it('with a digit counts neither punctuation nor stop words as words to match', async () => {
+    put('all', [`fix for issue 222 is in api/v2, released as v0.34.0 today ${pad(60)}`]);
+    put('some', ['the api api of v0 v0', 'the of and']);
+    others(30);
     await app.reindex();
 
-    const found = ['222', 'api/v2', 'v0.34.0', '#222', '222?', '/api/v2', 'v0.34.0.', 'the 222', '222 of the api', '(the #222)'];
-    for (const q of found) expect(await sessionsFor(q), q).toEqual(['all']);
-    for (const q of ['#223', '/api/v3', 'v0.34.1.', 'the 222 nosuchword', '#222 nosuchword']) {
-      expect(await sessionsFor(q), q).toEqual([]);
+    for (const q of ['222', '#222', '222?', 'the 222', '(the #222)']) expect(uuids(await ranked(q)), q).toEqual(['all-0']);
+    for (const q of ['api/v2', '/api/v2', 'v0.34.0', 'v0.34.0.', '222 of the api', 'the (api), #222?']) {
+      const hits = await ranked(q);
+      expect(uuids(hits), q).toEqual(['all-0', 'some-0']);
+      expect(scoreOf(hits, 'some-0'), q).toBeGreaterThan(scoreOf(hits, 'all-0'));
     }
+    for (const q of ['#223', 'the 223?']) expect(await ranked(q), q).toEqual([]);
+  });
+
+  it('with a digit keeps a message with every word among more partial matches than the answer holds', async () => {
+    put('partial', Array.from({ length: 60 }, () => 'raid raid raid'));
+    put('whole', [`5 disks in a raid ${pad(5_000)}`]);
+    others(200);
+    await app.reindex();
+    const hits = await ranked('raid 5');
+    expect(hits).toHaveLength(50);
+    expect(hits[0]!.messageUuid).toBe('whole-0');
+    expect(hits[1]!.score).toBeGreaterThan(hits[0]!.score);
+  });
+
+  it('with a digit keeps to the role, project and machine filters', async () => {
+    const { projectIdFromCwd } = await import('../src/data/projects/id.js');
+    const write = (session: string, cwd: string): void =>
+      writeFileSync(
+        file(session),
+        jsonl(
+          (['user', 'assistant'] as const).flatMap((role) =>
+            ['raid 5', 'raid'].map((text, n) => ({
+              sessionId: session, cwd, isSidechain: false, type: role, uuid: `${session}-${role}-${n}`, parentUuid: null,
+              timestamp: new Date(Date.UTC(2026, 0, 1) + n * 1000).toISOString(),
+              message: { id: `${session}-${role}-${n}`, role, content: [{ type: 'text', text }] },
+            })),
+          ),
+        ),
+      );
+    write('here', '/tmp/here');
+    write('there', '/tmp/there');
+    await app.reindex();
+    await app.run(`UPDATE sessions SET machine_id = 'elsewhere' WHERE id = 'there'`);
+
+    const found = async (filters: Parameters<typeof ranked>[1]) => uuids(await ranked('raid 5', filters)).sort();
+    expect(await found({})).toHaveLength(8);
+    expect(await found({ type: 'user' })).toEqual(['here-user-0', 'here-user-1', 'there-user-0', 'there-user-1']);
+    const there = ['there-assistant-0', 'there-assistant-1', 'there-user-0', 'there-user-1'];
+    expect(await found({ project: projectIdFromCwd('/tmp/there') })).toEqual(there);
+    expect(await found({ machine: 'elsewhere' })).toEqual(there);
+  });
+
+  it('without a digit goes by score only, not by every word or the literal query', async () => {
+    put('s', [`raid disk ${pad(60)}`, 'raid raid raid']);
+    others(30);
+    await app.reindex();
+    const hits = await ranked('raid disk');
+    expect(uuids(hits)).toEqual(['s-1', 's-0']);
+    expect(scoreOf(hits, 's-1')).toBeGreaterThan(scoreOf(hits, 's-0'));
   });
 });
 
@@ -247,7 +348,7 @@ describe('scores', () => {
             SELECT doc_id, fts_main_${copy}.match_bm25(doc_id, ${sqlString(q)}${everyTerm ? ', conjunctive := true' : ''}) AS score
             FROM ${copy}
           ) WHERE score IS NOT NULL`);
-        const ours = await scores(searchScoresSql(sqlString(q), everyTerm));
+        const ours = await scores(`SELECT * FROM (${searchScoresSql(sqlString(q))}) ${everyTerm ? 'WHERE every_term' : ''}`);
         const label = `${q} (${everyTerm ? 'every term' : 'any term'})`;
         expect([...ours.keys()].sort(), label).toEqual([...theirs.keys()].sort());
         for (const [doc, score] of theirs) expect(Math.abs(ours.get(doc)! - score), label).toBeLessThan(1e-9);
@@ -337,7 +438,7 @@ describe('an update that stopped halfway', () => {
         await indexRows(),
         await app.rows(`
           SELECT doc_id::VARCHAR AS doc, round(score, 9) AS score
-          FROM (${searchScoresSql(`'bilby alpha beta gamma zeta'`, false)}) ORDER BY ALL`),
+          FROM (${searchScoresSql(`'bilby alpha beta gamma zeta'`)}) ORDER BY ALL`),
       ]);
 
     /** Fails the n-th statement on the shared connection; false when the update has fewer. */

@@ -24,7 +24,7 @@ const schemaOf = async (app: App): Promise<Row[][]> => [
 ];
 
 const ranked = (word: string): string => `
-  SELECT DISTINCT session_id FROM events JOIN (${searchScoresSql(`'${word}'`, false)}) USING (doc_id) ORDER BY session_id`;
+  SELECT DISTINCT session_id FROM events JOIN (${searchScoresSql(`'${word}'`)}) USING (doc_id) ORDER BY session_id`;
 
 const warnings = () => vi.mocked(console.warn).mock.calls.map((c) => String(c[0])).join('\n');
 
