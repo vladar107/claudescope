@@ -1,4 +1,5 @@
-import { vi } from 'vitest';
+import { expect, vi } from 'vitest';
+import { DuckDBConnection } from '@duckdb/node-api';
 import type { AgentConnector } from '../src/connectors/types.js';
 
 export type Row = Record<string, unknown>;
@@ -39,6 +40,25 @@ export async function reload(app: App, afterEach: () => Promise<void> = async ()
     await afterEach();
   }
   return n;
+}
+
+/** Runs one pass in which the first write that matches fails. */
+export async function passWithFailedWrite(write: RegExp, pass: () => Promise<void>): Promise<void> {
+  const run = DuckDBConnection.prototype.run;
+  let failures = 0;
+  const spy = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, sql, ...rest) {
+    if (failures === 0 && write.test(sql)) {
+      failures += 1;
+      return Promise.reject(new Error('injected write failure'));
+    }
+    return run.call(this, sql, ...rest);
+  });
+  try {
+    await pass();
+  } finally {
+    spy.mockRestore();
+  }
+  expect(failures).toBe(1);
 }
 
 export const tick = (): Promise<void> => new Promise((r) => setImmediate(r));

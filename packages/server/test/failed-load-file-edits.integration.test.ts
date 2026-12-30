@@ -2,10 +2,10 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { randomUUID } from 'node:crypto';
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { DuckDBConnection } from '@duckdb/node-api';
 import Fastify from 'fastify';
 import type { SessionDetailResponse } from '@claudescope/shared';
 import { jsonl, ts } from './helpers.js';
+import { passWithFailedWrite } from './index-upgrade-fixture.js';
 import { mirrorRoot, rows, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
 
 const box = sandboxEnv('claudescope-failed-load-');
@@ -50,25 +50,6 @@ const WHENS = Object.keys(WRITE_OF) as When[];
 
 const uuidsIn = async (path: string): Promise<unknown[]> =>
   (await rows(`SELECT uuid FROM events WHERE file_path = '${path}' ORDER BY uuid`)).map((r) => r.uuid);
-
-/** Runs one pass in which the first write that matches fails. */
-async function passWithFailedWrite(write: RegExp, pass: () => Promise<void>): Promise<void> {
-  const run = DuckDBConnection.prototype.run;
-  let failures = 0;
-  const spy = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, sql, ...rest) {
-    if (failures === 0 && write.test(sql)) {
-      failures += 1;
-      return Promise.reject(new Error('injected write failure'));
-    }
-    return run.call(this, sql, ...rest);
-  });
-  try {
-    await pass();
-  } finally {
-    spy.mockRestore();
-  }
-  expect(failures).toBe(1);
-}
 
 async function failedLoadOf(path: string, when: When = 'halfway'): Promise<void> {
   await passWithFailedWrite(WRITE_OF[when], async () => {

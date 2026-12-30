@@ -1,10 +1,10 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, mkdtempSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { AgentConnector } from '../src/connectors/types.js';
-import { bootApp, reload, type App, type Row } from './index-upgrade-fixture.js';
+import { bootApp, passWithFailedWrite, reload, type App, type Row } from './index-upgrade-fixture.js';
 import { mirrorRoot, writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
 import { jsonl, ts } from './helpers.js';
 
@@ -314,6 +314,71 @@ describe('after every pass the index equals a fresh build', () => {
     expect(await sessions('title, title_derived, pr_url, compaction_count')).toEqual(
       ['a', 'b'].map((id) => ({ id, title: `Title of ${id}`, title_derived: false, pr_url: `https://github.com/acme/app/pull/${id}`, compaction_count: 1 })),
     );
+  });
+});
+
+describe('a pass that removes deleted files stops at a failed write', () => {
+  const failingAt = (table: string, path: string): Promise<void> =>
+    passWithFailedWrite(new RegExp(`^\\s*DELETE FROM ${table}\\b.*\\b${basename(path)}'`), () =>
+      expect(app.reindex()).rejects.toThrow('injected write failure'));
+  async function expectRest(): Promise<void> {
+    await expectFreshBuild();
+    const version = app.getDataVersion();
+    expect(await app.reindex()).toMatchObject({ reindexed: 0, failed: 0 });
+    expect(app.getDataVersion()).toBe(version);
+  }
+
+  it.each([
+    ['comes back, untouched by the failed removal', 'read_positions', true],
+    ['comes back, removed by half', 'compactions', true],
+    ['stays away', 'compactions', false],
+  ] as const)('and the file it stopped at %s', async (_, table, back) => {
+    const [a, part, b] = [file('a'), file('a-part'), file('b')];
+    put(a, [reply('a', 'a-1', { edit: '/tmp/proj/a.ts' })]);
+    put(part, [reply('keeps', 'p-1', { edit: '/tmp/proj/p.ts' })]);
+    put(b, [title('b', 'Title of b'), reply('b', 'b-1', { edit: '/tmp/proj/b.ts' })]);
+    put(file('keeps'), [reply('keeps', 'k-1', { edit: '/tmp/proj/k.ts' })]);
+    await start();
+    const before = await app.rows(`SELECT * FROM sessions WHERE id = 'b'`);
+    const old = { content: readFileSync(b), time: statSync(b).mtime };
+
+    for (const path of [a, part, b]) rmSync(path);
+    await failingAt(table, b);
+    const left = [b, file('keeps'), file('other')];
+    expect((await app.rows('SELECT path FROM files ORDER BY path')).map((r) => r.path)).toEqual(left);
+    expect((await app.rows('SELECT DISTINCT file_path FROM events ORDER BY file_path')).map((r) => r.file_path)).toEqual(
+      table === 'compactions' ? left.slice(1) : left,
+    );
+
+    if (back) {
+      writeFileSync(b, old.content);
+      utimesSync(b, old.time, old.time);
+    }
+    await app.reindex();
+    expect((await sessions('message_count')).map((r) => r.id)).toEqual(back ? ['b', 'keeps'] : ['keeps']);
+    expect(await app.rows(`SELECT * FROM sessions WHERE id = 'b'`)).toEqual(back ? before : []);
+    expect([await editsOf('a'), await editsOf('b'), await editsOf('keeps')]).toEqual([[], back ? ['/tmp/proj/b.ts'] : [], ['/tmp/proj/k.ts']]);
+    await expectRest();
+  });
+
+  it('and the file with the counted copy of a billed call comes back without it', async () => {
+    put(file('s1'), [reply('s1', 's1-own'), reply('s1', 'x-1', { call: 'x', out: 20, edit: '/tmp/proj/old.ts' })]);
+    put(file('s2'), [reply('s2', 's2-own'), reply('s2', 'x-2', { call: 'x', out: 10 })]);
+    await start();
+    const counted = (): Promise<Row[]> => app.rows(`SELECT uuid FROM events WHERE message_id = 'x' AND usage_canonical`);
+    expect(await counted()).toEqual([{ uuid: 'x-1' }]);
+    expect(await sessions('input_tokens, output_tokens')).toEqual([{ id: 's1', input_tokens: 20, output_tokens: 25 }, { id: 's2', input_tokens: 10, output_tokens: 5 }]);
+    const [own] = await app.rows(`SELECT total_cost_usd AS cost FROM sessions WHERE id = 's2'`);
+
+    rmSync(file('s1'));
+    await failingAt('compactions', file('s1'));
+    put(file('s1'), [reply('s1', 's1-own', { edit: '/tmp/proj/new.ts' })]);
+    await app.reindex();
+    expect(await counted()).toEqual([{ uuid: 'x-2' }]);
+    expect(await sessions('input_tokens, output_tokens')).toEqual([{ id: 's1', input_tokens: 10, output_tokens: 5 }, { id: 's2', input_tokens: 20, output_tokens: 15 }]);
+    expect((await app.rows(`SELECT total_cost_usd AS cost FROM sessions WHERE id = 's2'`))[0]!.cost).toBeGreaterThan(Number(own!.cost));
+    expect(await editsOf('s1')).toEqual(['/tmp/proj/new.ts']);
+    await expectRest();
   });
 });
 
