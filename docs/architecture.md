@@ -2,9 +2,9 @@
 
 Claudescope drawn as [C4 model](https://c4model.com) diagrams — level 1 (system
 context), level 2 (containers), and level 3 (components of the server package).
-[`CLAUDE.md`](../CLAUDE.md) stays the prose source of truth for the
-architecture, the runtime-state rules, and the per-connector quirks; this file
-only visualizes it. For the dev loop and the connector checklist see
+[`CLAUDE.md`](../CLAUDE.md) holds the rules for changing the code, and
+[`connectors/CLAUDE.md`](../packages/server/src/connectors/CLAUDE.md) the facts
+about each agent's format. For the dev loop and the connector checklist see
 [`CONTRIBUTING.md`](../CONTRIBUTING.md).
 
 The diagrams keep C4's element kinds and colors — person, system, container,

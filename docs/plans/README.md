@@ -180,3 +180,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0153 | [Give back the disk space that 0.34.0 lost in the index](./0153-compact-leaked-index.md) | done |
 | 0154 | [Cut the refresh steps that cost the same however little changed](./0154-refresh-fixed-costs.md) | done |
 | 0155 | [Update DuckDB from 1.5.3 to 2.0.1](./0155-duckdb-2.md) | done |
+| 0156 | [Shrink the agent guide](./0156-shrink-agent-guide.md) | done |
