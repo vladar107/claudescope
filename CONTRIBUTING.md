@@ -1,7 +1,7 @@
 # Contributing to Claudescope
 
 Thanks for contributing! This guide covers how to set up, make changes, and get
-them merged. For architecture and conventions, see [`CLAUDE.md`](./CLAUDE.md)
+them merged. For the rules and conventions, see [`CLAUDE.md`](./CLAUDE.md)
 (the source of truth, shared by humans and agents).
 
 ## Prerequisites
@@ -65,7 +65,7 @@ never touched — and exercises every API endpoint end-to-end via Fastify
 
 **Key rule:** the app is **read-only** over every agent source (`~/.claude`,
 `~/.codex`, `~/.junie`, `~/.pi`, opencode's database); its own state lives in
-`~/.claudescope/`. See [`CLAUDE.md`](./CLAUDE.md) for the full architecture and
+`~/.claudescope/`. See [`CLAUDE.md`](./CLAUDE.md) for the rules and
 [`docs/architecture.md`](./docs/architecture.md) for C4 architecture diagrams.
 
 ## Making changes
@@ -234,8 +234,8 @@ forget and silently render nothing in the UI.
       repository.
     - [`SECURITY.md`](./SECURITY.md): the **Filesystem → Reads** list of read-only
       source dirs.
-    - [`CLAUDE.md`](./CLAUDE.md): the architecture/connector notes and the
-      **Gotchas** + read-only-source list.
+    - [`connectors/CLAUDE.md`](./packages/server/src/connectors/CLAUDE.md): a short
+      section with the format facts that the code does not show.
     - The **How it works** list of normalized formats above, if `prepare()` is
       involved.
 

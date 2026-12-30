@@ -1,0 +1,141 @@
+# Connectors — agent guide
+
+Format facts and rules that the code does not show. The checklist for a new
+connector is in
+[`CONTRIBUTING.md`](../../../../CONTRIBUTING.md#adding-an-agent-connector), and
+what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
+
+## Rules for every connector
+
+- Link subagents only by what the format records. An empty or ambiguous match
+  stays detached; no fuzzy matching.
+- An edit becomes a canonical `Write`/`Edit`/`MultiEdit` only when it succeeded.
+  A failed, denied or unconfirmed one keeps its raw name, so Files changed never
+  lists it.
+- `RawEvent.sessionId` holds the index's session id.
+- Declare `transcriptSql` only if each event row depends on its own line alone,
+  and `fixedEditCalls` only if an indexed edit call never changes.
+- Compactions are synthesized as Claude Code's `system`/`compact_boundary` row.
+  Count one marker per compaction.
+- Context size needs one usage row per model call. Junie, Grok and Copilot record
+  only totals, so theirs is absent.
+
+## Skills, subagents and extension config
+
+- They are read live, never indexed. Usage comes from `events.skill_names` and
+  `events.subagent_names`.
+- A skill load is a canonical `Skill` call or a call that names
+  `…/skills/<name>/SKILL.md`. Never map a file read to a `Skill` block.
+- An untyped spawn records no subagent name. Built-in subagents are never
+  hardcoded.
+- **Build config entries only through `connectors/extensions/`**, which redacts
+  them. `~/.claude.json` also holds OAuth data: read only its `mcpServers`.
+  Extend `extensions-secrets.test.ts` for every new source.
+- A redaction pattern must be linear, or one long word blocks the server.
+- **Files in a repository are untrusted.** Read them only at the project root of a
+  local project, after `isReadableRepoConfig`, and frontmatter through
+  `readHead`. Links can loop, leave the repository, or name a device or a network
+  mount, so check a path by its text before any disk access.
+- An agent that is not installed must not appear because a repository, or another
+  agent, holds a file it would read.
+- `null` means the agent has no such concept; an empty list means none are set up.
+- Security checks are opt-in and send package identity only. An unknown launch
+  flag makes a row "not checkable". A private repository never reaches skills.sh.
+  An incomplete answer is never shown as clean, and nothing is shown as "safe".
+
+## Claude Code
+
+- Thinking is stored as a signature only, so it renders empty.
+- A line that names none of `READ_TYPES` is skipped before parsing. Add a record
+  type there when the thread starts to use it, or it vanishes without an error.
+- One message is split across rows that repeat its usage; dedup by `message.id`.
+- A nested subagent is a sibling file in the same `subagents/` directory. Its meta
+  names the call (`toolUseId`) and the parent (`parentAgentId`).
+- Compactions: some files hold both a `compact_boundary` and an
+  `isCompactSummary` row for one compaction. Boundaries win.
+- Discovery reads a directory again when its `ctime` changed; `mtime` can be set
+  back.
+
+## Codex
+
+- No stored title, and reasoning is encrypted.
+- Subagent rollouts are separate files, keyed under their root thread. Old output
+  links by `agent_id`, new output by `task_name` and the child's `agent_path`.
+- `apply_patch` arrives as `custom_tool_call`, or inside a JavaScript `exec` call.
+  Only one static call is unwrapped; dynamic ones stay raw.
+- Tool output is a string or an array of text items.
+- A changed rollout is normalized again in full on purpose, because rows depend on
+  records elsewhere in the file.
+- A fork replays the parent's records with new timestamps and no marker. Tell
+  copies by their UUIDv7 turn id (`copiedPrefixLength`), never by timestamp.
+- The compaction marker is the top-level `compacted` record. The `compaction` item
+  and the `context_compacted` event belong to the same one.
+
+## pi
+
+- `cwd` is on the `session` line and tool results are separate records. The
+  model comes from each assistant message, not from `model_change`.
+- The native parent chain runs through non-message records, so `parentUuid` is
+  synthesized.
+- Subagent runs are linked by path, `<session>/<runId>/run-N/`, at every depth.
+
+## opencode
+
+- One SQLite database, read with `node:sqlite`. A session is a synthetic file
+  `<dbPath>#<id>`.
+- `discover()` throws on an unreadable database, so its sessions are kept.
+- Edits come from `apply_patch` metadata. Child sessions carry `parent_id`, and
+  the parent's `task` part names the child.
+
+## GitHub Copilot CLI
+
+- Tokens exist only in `session.shutdown`, so a session without it costs zero.
+- Subagents are inline: `agentId` on an event is the id of the spawning `task`
+  call.
+- Compaction is `session.context_changed` with reason `compaction`.
+
+## Google Antigravity
+
+- Read `transcript_full.jsonl`, never the buggy `transcript.jsonl`. `cwd`
+  comes from `~/.gemini/<surface>/history.jsonl`.
+- The CLI answers each call with a `GENERIC` record by position; one missing
+  result makes the whole response uncertain. The desktop app writes typed records.
+- Subagents are separate conversations. The CLI's spawn result names the child;
+  otherwise the exact prompt links it. Never pair by completion order.
+- `cache_read_tokens` is not part of `input_tokens`. Desktop transcripts may have
+  no tokens.
+- A compaction is a `CHECKPOINT` that starts `# Resuming from a compaction`, not
+  the desktop's `{{ CHECKPOINT n }}`.
+
+## Grok
+
+- A session is a directory: messages in `chat_history.jsonl`, times and usage in
+  `updates.jsonl` (once per user turn), `cwd` and title in `summary.json`.
+- `cachedReadTokens` is part of `inputTokens`.
+- A user row without `prompt_index` is injected context and is skipped.
+- The link to a subagent is only in the parent's `subagents/<child-id>/meta.json`.
+- An MCP call is `use_tool` with `<server>__<tool>`. Its `{file}` form gets its
+  target from `updates.jsonl`.
+- Plugins follow Grok's own rules, not `readPluginBundle`: the highest config layer
+  that has a list replaces it, only the first manifest counts, and a repository
+  turns on only the plugins it keeps itself.
+
+## FreeHand
+
+- Read `log/journal.jsonl`, never `transcript.json`, which the model rewrites.
+- `input_tokens` includes cached and cache-write tokens.
+- Tool calls pair in order with the next result of the same tool. A refused call
+  has no result.
+- Compactions are `compaction` records and the `transcript_edit`s made `between
+  turns` that shrank the context, not the model's own trimming. The compaction
+  call itself is a usage-only sidechain row.
+- A fork copies the journal but not `log/outputs/`. Find an output by its recorded
+  session id under the root the session came from, not the local one.
+- `freehand -p` children record no parent, so they stay separate sessions.
+
+## Junie
+
+- An event stream without assistant prose or thinking. Old sessions have no `cwd`
+  and go to the `(unknown — Junie)` project.
+- Child sessions are started by a plain `junie …` command with no recorded link.
+  They stay separate on purpose.
