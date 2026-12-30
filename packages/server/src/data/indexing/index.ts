@@ -391,7 +391,9 @@ async function doReindex(): Promise<ReindexResponse> {
   for (const [path, meta] of existing) {
     if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) {
       const gone = await sessionsOfFile(conn, path);
-      for (const s of gone) editSessions.add(s);
+      // Noted before the first delete, because a write that fails here ends the pass.
+      derivedDirty = true;
+      for (const s of gone) pendingEditSessions.add(s);
       await deleteFileRows(conn, path);
       for (const p of await releaseShadowedCopies(conn, gone)) {
         const prev = existing.get(p);
@@ -437,7 +439,7 @@ async function doReindex(): Promise<ReindexResponse> {
     fullyDerived.has(conn) && !derivedDirty && !relinkOwed && removed === 0 && reloads.length === 0;
   const touchedSessions = new Set<string>();
   const lostCalls: string[] = [];
-  if (queue.length > 0 || removed > 0) derivedDirty = true;
+  if (queue.length > 0) derivedDirty = true;
 
   let reindexed = 0;
   let failed = 0;
