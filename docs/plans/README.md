@@ -184,3 +184,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0157 | [Find in session lands on the match](./0157-find-lands-on-match.md) | done |
 | 0158 | [Compress synced transcripts before they are encrypted](./0158-sync-compression.md) | done |
 | 0159 | [Several sync storages, and one per project](./0159-sync-several-storages.md) | done |
+| 0160 | [Do links between sessions improve search?](./0160-search-quality-eval.md) | done |
