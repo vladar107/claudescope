@@ -93,13 +93,16 @@ export type PullResult =
   | { status: 'failed'; error: string; cause?: unknown }
   | { status: 'done'; machines: MachinePullReport[]; invalidPrefixes: number };
 
-let inFlight: Promise<PullResult> | undefined;
+const inFlight = new Map<string, Promise<PullResult>>();
 
 export function pullAll(opts: PullOptions): Promise<PullResult> {
-  inFlight ??= runPull(opts).finally(() => {
-    inFlight = undefined;
-  });
-  return inFlight;
+  const mirrorDir = opts.mirrorDir ?? MIRROR_DIR;
+  let run = inFlight.get(mirrorDir);
+  if (!run) {
+    run = runPull(opts).finally(() => inFlight.delete(mirrorDir));
+    inFlight.set(mirrorDir, run);
+  }
+  return run;
 }
 
 interface PullContext {

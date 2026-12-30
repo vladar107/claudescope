@@ -7,7 +7,7 @@ import { afterAll, describe, expect, it } from 'vitest';
 const home = mkdtempSync(join(tmpdir(), 'claudescope-sync-status-'));
 process.env.CLAUDESCOPE_HOME = home;
 
-const { STATUS_PATH, bucketBytes, readStatus, toSyncError, writeStatus } = await import('../src/sync/status.js');
+const { LEGACY_STATUS_PATH, readStatus, statusPath, storageFacts, toSyncError, writeStatus } = await import('../src/sync/status.js');
 const { ClockSkewError, S3Error } = await import('../src/sync/s3.js');
 const {
   ClonedStateDirError,
@@ -40,6 +40,19 @@ describe('toSyncError', () => {
       [Object.assign(new TypeError('fetch failed'), { cause: { code: 'ECONNREFUSED' } }), 'network'],
       [new DOMException('The operation timed out', 'TimeoutError'), 'network'],
       [new Error('boom'), 'unknown'],
+      ...[
+        'DEPTH_ZERO_SELF_SIGNED_CERT',
+        'SELF_SIGNED_CERT_IN_CHAIN',
+        'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',
+        'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
+        'CERT_HAS_EXPIRED',
+        'ERR_TLS_CERT_ALTNAME_INVALID',
+      ].map((tls): [unknown, string] => [
+        new S3Error(0, 'NetworkError', 'S3 GET x failed: fetch failed', {
+          cause: Object.assign(new TypeError('fetch failed'), { cause: { code: tls } }),
+        }),
+        'certificate',
+      ]),
     ];
     for (const [err, code] of cases) expect(toSyncError(err, NOW).code, String(err)).toBe(code);
 
@@ -74,7 +87,8 @@ describe('toSyncError', () => {
   });
 });
 
-describe('status.json', () => {
+describe('status file', () => {
+  const EMPTY = { bucketBytes: 0, uploaded: [], leaving: [], moved: [] };
   const HASH = 'a'.repeat(32);
   const lastPush = {
     at: NOW.toISOString(),
@@ -86,27 +100,70 @@ describe('status.json', () => {
   };
 
   it('round-trips for the same target and never writes running', () => {
-    writeStatus(HASH, { lastPush, bucketBytes: 123, running: { push: true, pull: true } } as never);
-    expect(readStatus(HASH)).toEqual({ lastPush, bucketBytes: 123 });
-    const onDisk = readFileSync(STATUS_PATH, 'utf8');
+    const status = {
+      lastPush,
+      bucketBytes: 123,
+      uploaded: ['/p', '/gone'],
+      leaving: [{ cwd: '/p', filesLeft: 2, sharedFiles: 1 }],
+      moved: [
+        { cwd: '/q', at: NOW.toISOString(), unknownFiles: 0 },
+        { cwd: '/r', unknownFiles: 3 },
+      ],
+    };
+    writeStatus(HASH, { ...status, running: { push: true, pull: true } } as never);
+    expect(readStatus(HASH)).toEqual(status);
+    const onDisk = readFileSync(statusPath(HASH), 'utf8');
     expect(onDisk).not.toContain('running');
-    if (process.platform !== 'win32') expect(statSync(STATUS_PATH).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect(statSync(statusPath(HASH)).mode & 0o777).toBe(0o600);
   });
 
   it('reads a torn, other-target, or other-schema file as empty', () => {
-    writeStatus(HASH, { lastPush, bucketBytes: 123 });
-    expect(readStatus('b'.repeat(32))).toEqual({ bucketBytes: 0 });
+    writeStatus(HASH, { ...EMPTY, lastPush, bucketBytes: 123 });
+    expect(readStatus('b'.repeat(32))).toEqual(EMPTY);
 
-    const doc = JSON.parse(readFileSync(STATUS_PATH, 'utf8'));
-    writeFileSync(STATUS_PATH, JSON.stringify({ ...doc, schema: 2 }));
-    expect(readStatus(HASH)).toEqual({ bucketBytes: 0 });
+    const doc = JSON.parse(readFileSync(statusPath(HASH), 'utf8'));
+    writeFileSync(statusPath(HASH), JSON.stringify({ ...doc, schema: 2 }));
+    expect(readStatus(HASH)).toEqual(EMPTY);
 
-    writeFileSync(STATUS_PATH, JSON.stringify(doc).slice(0, 40));
-    expect(readStatus(HASH)).toEqual({ bucketBytes: 0 });
+    writeFileSync(statusPath(HASH), JSON.stringify(doc).slice(0, 40));
+    expect(readStatus(HASH)).toEqual(EMPTY);
+  });
+
+  it('drops malformed entries one by one and keeps the rest', () => {
+    writeStatus(HASH, { ...EMPTY, lastPush, bucketBytes: 123 });
+    const doc = JSON.parse(readFileSync(statusPath(HASH), 'utf8'));
+    writeFileSync(
+      statusPath(HASH),
+      JSON.stringify({
+        ...doc,
+        bucketBytes: -1,
+        lastPull: { at: 'never' },
+        lastPushError: { code: 'made-up', at: NOW.toISOString() },
+        uploaded: ['/p', 3, null],
+        leaving: [null, { cwd: '/p', filesLeft: '2', sharedFiles: 0 }, { cwd: '/q', filesLeft: 1, sharedFiles: 0 }],
+        moved: 'all',
+      }),
+    );
+    expect(readStatus(HASH)).toEqual({
+      ...EMPTY,
+      lastPush,
+      uploaded: ['/p'],
+      leaving: [{ cwd: '/q', filesLeft: 1, sharedFiles: 0 }],
+    });
+  });
+
+  it('reads the status of a version with one storage for its own target only, until there is a new one', () => {
+    const old = 'c'.repeat(32);
+    writeFileSync(LEGACY_STATUS_PATH, JSON.stringify({ schema: 1, targetHash: old, lastPush, bucketBytes: 77 }));
+    expect(readStatus(old)).toEqual({ ...EMPTY, lastPush, bucketBytes: 77 });
+    expect(readStatus('d'.repeat(32))).toEqual(EMPTY);
+
+    writeStatus(old, { ...EMPTY, bucketBytes: 78 });
+    expect(readStatus(old)).toEqual({ ...EMPTY, bucketBytes: 78 });
   });
 });
 
-describe('bucketBytes', () => {
+describe('storageFacts', () => {
   function mirrorFile(relPath: string, size: number, c: string) {
     return [
       mirrorKey('claude', 'projects', relPath),
@@ -174,7 +231,7 @@ describe('bucketBytes', () => {
     writeMirrorState(mirrorDir, m2, [mirrorFile('q/z.jsonl', 7, 'c')]);
     writeMirrorState(mirrorDir, m3, [mirrorFile('r/w.jsonl', 100_000, 'd')]);
 
-    expect(await bucketBytes({ pushStatePath, mirrorDir, pulledMachineIds: [m1, m2] })).toBe(350 + 1024 + 7);
-    expect(await bucketBytes({ pushStatePath: join(dir, 'none.json'), mirrorDir, pulledMachineIds: [] })).toBe(0);
+    expect((await storageFacts({ pushStatePath, mirrorDir, pulledMachineIds: [m1, m2] })).bucketBytes).toBe(350 + 1024 + 7);
+    expect((await storageFacts({ pushStatePath: join(dir, 'none.json'), mirrorDir, pulledMachineIds: [] })).bucketBytes).toBe(0);
   });
 });

@@ -73,6 +73,8 @@ export const PROJECT_MAP_PATH = join(CLAUDESCOPE_HOME, 'project-map.json');
 
 export const MIRROR_DIR = join(CLAUDESCOPE_HOME, 'mirror');
 
+export const MIRRORS_DIR = join(CLAUDESCOPE_HOME, 'mirrors');
+
 export const DEFAULT_DUCKDB_EXTENSION_DIR = join(CLAUDESCOPE_HOME, 'duckdb-extensions');
 export const DUCKDB_EXTENSION_DIR = process.env.DUCKDB_EXTENSION_DIR ?? DEFAULT_DUCKDB_EXTENSION_DIR;
 

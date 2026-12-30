@@ -1,19 +1,17 @@
 import { createHash, type Hash } from 'node:crypto';
 import { open as openFile, stat, type FileHandle } from 'node:fs/promises';
-import { homedir } from 'node:os';
 import { isDeepStrictEqual } from 'node:util';
 import { localMachine } from '../machine.js';
 import { isPreEpochMtime } from '../util/mtime.js';
-import { ENVELOPE_OVERHEAD, EnvelopeAuthError, open, seal, type SyncKeys } from './envelope.js';
+import { EnvelopeAuthError, open, type SyncKeys } from './envelope.js';
 import {
   MAX_MANIFEST_BYTES,
+  entryKey,
   machinePrefix,
   manifestAad,
   manifestKey,
-  manifestVersions,
   newSegmentId,
   parseManifest,
-  segmentAad,
   segmentKey,
   type Manifest,
   type ManifestFile,
@@ -21,6 +19,20 @@ import {
 } from './format.js';
 import { sha256Hex, type S3Client } from './s3.js';
 import { packSegment } from './segment.js';
+import { noteOwners, receiveMoved, recordOwners, releaseMoved, unfinishedMoves } from './upload-move.js';
+import {
+  StateStore,
+  assertCommittable,
+  commitManifest,
+  differs,
+  manifestSegmentIds,
+  nextManifest,
+  putSegment,
+  type Pass,
+  type PushOptions,
+  type PushResult,
+  type PushSkipReason,
+} from './upload-pass.js';
 import {
   GC_GRACE_MS,
   dropCollisions,
@@ -33,46 +45,13 @@ import {
   segmentRanges,
   type FilePlan,
 } from './upload-plan.js';
-import { entryKey, select, type Candidate } from './upload-select.js';
+import { select, type Candidate } from './upload-select.js';
 import { purgeMachinePrefix, type PurgeResult } from './purge.js';
 import { loadUploadState, saveUploadState, uploadStatePath, type UploadState } from './upload-state.js';
 
 export { PreviousSharedFileError } from './upload-select.js';
 export { PurgeIncompleteError, type PurgeResult } from './purge.js';
-
-export interface PushOptions {
-  client: S3Client;
-  keys: SyncKeys;
-  target: { endpoint: string; bucket: string };
-  projects: readonly string[];
-  compress: boolean;
-  now?: () => number;
-  signal?: AbortSignal;
-  maxManifestBytes?: number;
-}
-
-export type PushSkipReason =
-  | 'unreadable'
-  | 'changed-while-reading'
-  | 'path-collision'
-  | 'outside-root'
-  | 'mixed-projects';
-
-export interface SkippedFile {
-  relPath: string;
-  agent: string;
-  reason: PushSkipReason;
-}
-
-export interface PushResult {
-  status: 'pushed' | 'unchanged';
-  seq: number;
-  filesUploaded: number;
-  segmentsUploaded: number;
-  bytesUploaded: number;
-  segmentsDeleted: number;
-  skipped: SkippedFile[];
-}
+export { ManifestTooLargeError, type PushOptions, type PushResult } from './upload-pass.js';
 
 export class ClonedStateDirError extends Error {
   constructor() {
@@ -114,20 +93,8 @@ export class PushCancelledError extends Error {
   }
 }
 
-export class ManifestTooLargeError extends Error {
-  constructor(
-    readonly bytes: number,
-    limit: number = MAX_MANIFEST_BYTES,
-  ) {
-    super(`The sync manifest would be ${bytes} bytes, over the ${limit}-byte limit; nothing was uploaded`);
-    this.name = 'ManifestTooLargeError';
-  }
-}
-
 const UPLOAD_CONCURRENCY = 4;
-const SEGMENT_ID_ATTEMPTS = 5;
-const SEGMENT_PUT_ATTEMPTS = 2;
-const SEGMENT_PUT_TIMEOUT_MS = 5 * 60 * 1000;
+const DELETE_CONCURRENCY = 8;
 const HASH_CHUNK_BYTES = 1024 * 1024;
 const PLACEHOLDER_SHA256 = '0'.repeat(64);
 
@@ -146,8 +113,8 @@ export function pushOnce(opts: PushOptions): Promise<PushResult> {
   if (!queue) queues.set(key, (queue = {}));
   const { running, waiting } = queue;
   if (waiting) {
-    const { projects, client, keys, compress } = opts;
-    waiting.opts = { ...waiting.opts, projects, client, keys, compress };
+    const { projects, client, keys, compress, receive, release } = opts;
+    waiting.opts = { ...waiting.opts, projects, client, keys, compress, receive, release };
     if (opts.signal) waiting.signals.push(opts.signal);
     return waiting.promise;
   }
@@ -206,7 +173,7 @@ export function purgeUploads(opts: PurgeOptions): Promise<PurgeResult> {
     const remote = await remoteSeq(opts.client, opts.keys, machineId);
     const seqFloor = Math.max(state.seqFloor ?? 0, state.manifest?.seq ?? 0, state.pendingSeq ?? 0, remote ?? 0);
     const result = await purgeMachinePrefix(opts.client, machineId, opts.signal);
-    saveUploadState(key, { gc: {}, sharedCache: {}, ...(seqFloor > 0 ? { seqFloor } : {}) });
+    saveUploadState(key, { gc: {}, sharedCache: {}, owners: {}, moved: {}, ...(seqFloor > 0 ? { seqFloor } : {}) });
     return result;
   });
   return occupy(key, run);
@@ -243,38 +210,6 @@ class SkipFile extends Error {
   }
 }
 
-const manifestSegmentIds = (m: Manifest | undefined): string[] =>
-  m?.files.flatMap((f) => f.segments.map((s) => s.id)) ?? [];
-
-class StateStore {
-  #saved: string;
-
-  constructor(
-    readonly path: string,
-    readonly state: UploadState,
-  ) {
-    this.#saved = JSON.stringify(state);
-  }
-
-  save(): void {
-    const serialized = JSON.stringify(this.state);
-    if (serialized === this.#saved) return;
-    saveUploadState(this.path, serialized);
-    this.#saved = serialized;
-  }
-}
-
-interface Pass {
-  opts: PushOptions;
-  machineId: string;
-  now: number;
-  store: StateStore;
-  result: PushResult;
-}
-
-const manifestLimit = (opts: PushOptions): number =>
-  Math.min(opts.maxManifestBytes ?? MAX_MANIFEST_BYTES, MAX_MANIFEST_BYTES);
-
 async function runPush(opts: PushOptions): Promise<PushResult> {
   const { client, keys, signal } = opts;
   signal?.throwIfAborted();
@@ -293,6 +228,7 @@ async function runPush(opts: PushOptions): Promise<PushResult> {
       segmentsUploaded: 0,
       bytesUploaded: 0,
       segmentsDeleted: 0,
+      leaving: [],
       skipped: [],
     },
   };
@@ -316,27 +252,16 @@ async function runPush(opts: PushOptions): Promise<PushResult> {
   });
 
   const { files, jobs } = await planFiles(pass, prev, selection.candidates.values());
-  const next: Manifest = {
-    ...manifestVersions(files),
-    seq: Math.max(prev?.seq ?? 0, state.seqFloor ?? 0) + 1,
-    writtenAt: new Date(pass.now).toISOString(),
-    machine: { id: machine.id, name: machine.name, installNonce: machine.installNonce, home: homedir() },
-    projects: nextProjects(prev, projects, selection.projectsWithEntries),
-    files,
-  };
-  const json = JSON.stringify(next);
-  const estimate = Buffer.byteLength(json, 'utf8') + ENVELOPE_OVERHEAD;
-  if (estimate > manifestLimit(opts)) throw new ManifestTooLargeError(estimate, manifestLimit(opts));
-  const planned = parseManifest(json);
-  if (planned.status !== 'ok') {
-    throw new Error(`Refusing to upload: the next manifest would not read back (${describeParse(planned)})`);
-  }
+  const next = nextManifest(pass, prev, files, nextProjects(prev, projects, selection.projectsWithEntries));
+  assertCommittable(next, opts);
 
+  noteOwners(state, selection.owners);
   if (differs(next, prev)) await uploadAndCommit(pass, prev, next, jobs);
+  recordOwners(state, selection.owners);
+  await receiveMoved(pass, selection.candidates, selection.sharedContent);
+  await releaseMoved(pass, selection.candidates, selection.sharedContent);
   return finishPass(pass, { sweepOwed, sharedContent: selection.sharedContent });
 }
-
-const describeParse = (r: ReturnType<typeof parseManifest>): string => (r.status === 'invalid' ? r.reason : r.status);
 
 async function planFiles(
   pass: Pass,
@@ -436,29 +361,7 @@ async function uploadAndCommit(
     return;
   }
 
-  opts.signal?.throwIfAborted();
-  Object.assign(next, manifestVersions(next.files));
-  const sealed = seal(opts.keys.encKey, Buffer.from(JSON.stringify(next), 'utf8'), manifestAad(pass.machineId));
-  if (sealed.length > manifestLimit(opts)) throw new ManifestTooLargeError(sealed.length, manifestLimit(opts));
-  const check = parseManifest(open(opts.keys.encKey, sealed, manifestAad(pass.machineId)).toString('utf8'));
-  if (check.status !== 'ok' || !isDeepStrictEqual(check.manifest, next)) {
-    throw new Error(`Refusing to commit a manifest that does not read back: ${describeParse(check)}`);
-  }
-  state.pendingSeq = next.seq;
-  store.save();
-  const put = await opts.client.putObject(manifestKey(pass.machineId), sealed);
-  pass.result.bytesUploaded += sealed.length;
-
-  const nextIds = new Set(manifestSegmentIds(next));
-  state.gc = retireSegments(state.gc, [...manifestSegmentIds(prev), ...orphans], nextIds, now);
-  state.manifest = next;
-  if (put.status === 'ok' && put.etag) state.etag = put.etag;
-  else delete state.etag;
-  state.interrupted = failure !== undefined;
-  delete state.pendingSeq;
-  store.save();
-  pass.result.status = 'pushed';
-  pass.result.seq = next.seq;
+  await commitManifest(pass, prev, next, orphans, failure !== undefined);
   if (failure) throw failure.error;
 }
 
@@ -470,25 +373,23 @@ async function finishPass(
   const { state } = pass.store;
   state.sharedCache = sharedCacheFor(state.manifest, state.sharedCache, opts.sharedContent);
   if (!pass.opts.signal?.aborted) {
+    const moves = unfinishedMoves(state);
+    const expedite = pass.expedite === true || moves.length > 0;
     pass.result.segmentsDeleted = await collectGarbage(pass.opts.client, pass.machineId, state, {
       now,
       nonceVerified: true,
-      sweep: opts.sweepOwed || state.lastSweepAt === undefined || now - state.lastSweepAt >= GC_GRACE_MS,
+      sweep: expedite || opts.sweepOwed || state.lastSweepAt === undefined || now - state.lastSweepAt >= GC_GRACE_MS,
       sweepOwed: opts.sweepOwed,
+      expedite,
       signal: pass.opts.signal,
     });
+    // Only a listing that found nothing else proves that the objects are gone.
+    if (state.lastSweepAt === now && Object.keys(state.gc).length === 0) {
+      for (const cwd of moves) state.moved[cwd]!.at = now;
+    }
   }
   pass.store.save();
   return pass.result;
-}
-
-function differs(next: Manifest, prev: Manifest | undefined): boolean {
-  if (!prev) return next.files.length > 0 || next.projects.length > 0;
-  return (
-    !isDeepStrictEqual(next.files, prev.files) ||
-    !isDeepStrictEqual(next.projects, prev.projects) ||
-    !isDeepStrictEqual(next.machine, prev.machine)
-  );
 }
 
 function sharedCacheFor(
@@ -704,46 +605,18 @@ async function uploadJob(pass: Pass, job: UploadJob): Promise<void> {
   job.entry.sha256 = job.hash.digest('hex');
 }
 
-async function putSegment(pass: Pass, body: Buffer, firstId: string, index: number): Promise<string> {
-  const { client, keys, signal } = pass.opts;
-  let id = firstId;
-  const landed = (sealed: Buffer): string => {
-    pass.result.segmentsUploaded++;
-    pass.result.bytesUploaded += sealed.length;
-    return id;
-  };
-  for (let attempt = 0; attempt < SEGMENT_ID_ATTEMPTS; attempt++) {
-    const key = segmentKey(pass.machineId, id);
-    const sealed = seal(keys.encKey, body, segmentAad(pass.machineId, id, index));
-    let threw = false;
-    for (let tries = 1; ; tries++) {
-      signal?.throwIfAborted();
-      let put;
-      try {
-        put = await client.putObject(key, sealed, { ifNoneMatch: '*', timeoutMs: SEGMENT_PUT_TIMEOUT_MS });
-      } catch (err) {
-        if (tries >= SEGMENT_PUT_ATTEMPTS) throw err;
-        threw = true;
-        continue;
-      }
-      if (put.status === 'ok') return landed(sealed);
-      if (threw) {
-        signal?.throwIfAborted();
-        const head = await client.headObject(key);
-        if (head.status === 'ok' && head.size === sealed.length) return landed(sealed);
-      }
-      break;
-    }
-    id = newSegmentId();
-  }
-  throw new Error(`No free segment id after ${SEGMENT_ID_ATTEMPTS} attempts`);
-}
-
 async function collectGarbage(
   client: S3Client,
   machineId: string,
   state: UploadState,
-  opts: { now: number; nonceVerified: boolean; sweep: boolean; sweepOwed: boolean; signal: AbortSignal | undefined },
+  opts: {
+    now: number;
+    nonceVerified: boolean;
+    sweep: boolean;
+    sweepOwed: boolean;
+    expedite: boolean;
+    signal: AbortSignal | undefined;
+  },
 ): Promise<number> {
   const { now } = opts;
   let listed: string[] | undefined;
@@ -764,15 +637,22 @@ async function collectGarbage(
   }
   const referenced = new Set(manifestSegmentIds(state.manifest));
   state.gc = observePass(state.gc, referenced, now, listed);
+  if (opts.expedite) {
+    for (const id of Object.keys(state.gc)) state.gc[id] = { firstUnreferencedAt: 0, sightings: 2 };
+  }
   const due = dueForDeletion(state.gc, referenced, now, { nonceVerified: opts.nonceVerified });
   const deleted: string[] = [];
-  for (const id of due) {
-    if (opts.signal?.aborted) break;
-    try {
-      await client.deleteObject(segmentKey(machineId, id));
-      deleted.push(id);
-    } catch {}
-  }
+  let next = 0;
+  const lane = async (): Promise<void> => {
+    while (next < due.length && !opts.signal?.aborted) {
+      const id = due[next++]!;
+      try {
+        await client.deleteObject(segmentKey(machineId, id));
+        deleted.push(id);
+      } catch {}
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(DELETE_CONCURRENCY, due.length) }, lane));
   state.gc = forgetDeleted(state.gc, deleted);
   return deleted.length;
 }

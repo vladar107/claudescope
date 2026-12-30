@@ -4,6 +4,7 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { startFakeS3, type FakeS3 } from './fake-s3.js';
+import { hold, until } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-sync-setup-'));
 const home = join(work, 'home');
@@ -12,9 +13,10 @@ mkdirSync(home, { recursive: true });
 
 const settings = await import('../src/settings.js');
 const config = await import('../src/sync/config.js');
+const storages = await import('../src/sync/storages.js');
 const { BUCKET_JSON_KEY, initBucket } = await import('../src/sync/format.js');
 const { S3Client } = await import('../src/sync/s3.js');
-const { setCredentials, setProjects, setupPassphrase } = await import('../src/sync/setup.js');
+const { setCredentials, setProjectStorage, setupPassphrase } = await import('../src/sync/setup.js');
 type KdfParams = import('../src/sync/envelope.js').KdfParams;
 
 const PASS = 'correct horse battery staple';
@@ -121,6 +123,30 @@ describe('setupPassphrase', () => {
     expect(await setupPassphrase({ passphrase: 'wrong but valid' })).toEqual({ error: 'wrong-passphrase' });
   });
 
+  it('is busy for the storage whose server does not answer, and not for another one', async () => {
+    await seedBucket();
+    const other = await startFakeS3({ bucket: 'other-bucket' });
+    try {
+      const { endpoint, bucket, region, accessKeyId, secretAccessKey } = other;
+      const added = storages.createStorage({ endpoint, bucket, region, accessKeyId });
+      if (!added.ok) throw new Error(added.error);
+      expect(setCredentials(secretAccessKey, added.id)).toEqual({ ok: true });
+      const gate = hold(s3, () => true);
+      const first = setupPassphrase({ passphrase: PASS });
+      await until(gate.held);
+
+      expect(await setupPassphrase({ passphrase: PASS, create: true }, added.id)).toEqual({ status: 'created' });
+      expect(config.loadKeys(other)).not.toBeNull();
+      expect(await setupPassphrase({ passphrase: PASS })).toEqual({ error: 'busy' });
+      expect(config.loadKeys(target)).toBeNull();
+
+      gate.release();
+      expect(await first).toEqual({ status: 'opened' });
+    } finally {
+      await other.close();
+    }
+  });
+
   it('a bucket edit while setup runs saves the keys under the original target only', async () => {
     await seedBucket();
     const running = setupPassphrase({ passphrase: PASS });
@@ -189,22 +215,20 @@ describe('setCredentials', () => {
   });
 });
 
-describe('setProjects', () => {
-  it('dedupes and saves valid projects, and rejects bad input without saving', () => {
-    expect(setProjects(['/a', '/b', '/a'])).toEqual({ ok: true, projects: ['/a', '/b'] });
-    expect(config.loadSyncPrefs().projects).toEqual(['/a', '/b']);
-    for (const bad of [
-      '/a',
-      null,
-      ['/a', ''],
-      ['/a', 3],
-      ['/a\nb'],
-      ['x'.repeat(4097)],
-      Array.from({ length: 10_001 }, (_, i) => `/p${i}`),
-    ]) {
-      expect(setProjects(bad)).toEqual({ error: 'invalid-projects' });
+describe('setProjectStorage', () => {
+  it('assigns and clears one project, and rejects bad input without saving', () => {
+    expect(setProjectStorage('/a', 'default')).toEqual({ ok: true });
+    expect(setProjectStorage('/b', 'default')).toEqual({ ok: true });
+    expect(setProjectStorage('/a', 'default')).toEqual({ ok: true });
+    expect(storages.loadSyncPrefs().projects).toEqual(['/a', '/b']);
+    for (const bad of [['/a'], null, undefined, '', 3, '/a\nb', 'x'.repeat(4097)]) {
+      expect(setProjectStorage(bad, 'default')).toEqual({ error: 'invalid-project' });
     }
-    expect(config.loadSyncPrefs().projects).toEqual(['/a', '/b']);
-    expect(setProjects([])).toEqual({ ok: true, projects: [] });
+    for (const bad of ['deadbeef', '../etc', '__proto__', '', 3, undefined, ['default']]) {
+      expect(setProjectStorage('/a', bad), String(bad)).toEqual({ error: 'unknown-storage' });
+    }
+    expect(storages.loadSyncPrefs().projects).toEqual(['/a', '/b']);
+    expect(setProjectStorage('/a', null)).toEqual({ ok: true });
+    expect(storages.loadSyncPrefs().projects).toEqual(['/b']);
   });
 });

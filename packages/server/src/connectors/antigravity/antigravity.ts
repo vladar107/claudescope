@@ -117,6 +117,7 @@ const sync: SyncFiles = {
     const convDir = convDirFromPath(filePath);
     return uploadedImagePaths(filePath).filter((p) => isFileWithin(convDir, p));
   },
+  sharedPaths: (root) => [join(root.path, 'history.jsonl')],
   sharedFiles: (root) => sharedFileAt(root, 'history.jsonl'),
   filterShared(sharedPath, content, selected, root) {
     if (sharedPath !== join(root.path, 'history.jsonl')) return '';

@@ -9,10 +9,11 @@ import type {
   SyncStatus,
 } from '@claudescope/shared';
 import { isMachineId } from '../machine.js';
-import { SYNC_STATE_DIR, writeJsonFile } from './config.js';
+import { SYNC_STATE_DIR } from './config.js';
 import type { PullResult } from './download.js';
 import { readSyncState, readerFingerprint, syncedRoots } from './mirror-fs.js';
 import { ClockSkewError, S3Error } from './s3.js';
+import { removeFile, writeJsonFile } from './state-files.js';
 import {
   ClonedStateDirError,
   ManifestMissingError,
@@ -26,7 +27,12 @@ import { loadUploadState } from './upload-state.js';
 export type PersistedSyncStatus = Omit<SyncStatus, 'running'>;
 
 const STATUS_SCHEMA = 1;
-export const STATUS_PATH = join(SYNC_STATE_DIR, 'status.json');
+/** Versions with one storage kept one status. It is read until the storage has a file of its own. */
+export const LEGACY_STATUS_PATH = join(SYNC_STATE_DIR, 'status.json');
+
+export function statusPath(targetHash: string): string {
+  return join(SYNC_STATE_DIR, `status-${targetHash}.json`);
+}
 
 const MESSAGES: Record<SyncErrorCode, string> = {
   'cloned-state-dir':
@@ -46,6 +52,9 @@ const MESSAGES: Record<SyncErrorCode, string> = {
     'by more than 15 minutes. Correct the system clock and retry.',
   s3: 'The storage server rejected a request.',
   network: 'The storage server could not be reached.',
+  certificate:
+    "The storage server's certificate is not trusted. If a private certificate authority signed it, " +
+    'set the certificate file of this storage.',
   'not-configured': 'Sync is not fully configured.',
   'passphrase-needed': 'Enter the sync passphrase for this bucket.',
   unknown: 'Sync failed with an unexpected error; see the server log.',
@@ -64,6 +73,7 @@ const NETWORK_ERRNO = new Set([
   'ENETDOWN',
   'EPIPE',
 ]);
+const CERTIFICATE_CODE_RE = /^(?:CERT_|ERR_TLS_CERT_|UNABLE_TO_(?:VERIFY|GET_ISSUER)_|SELF_SIGNED_CERT|DEPTH_ZERO_SELF_SIGNED_CERT)/;
 const MAX_CAUSE_DEPTH = 5;
 
 function syncError(code: SyncErrorCode, now: Date): SyncError {
@@ -78,16 +88,27 @@ export function passphraseNeededError(now: Date): SyncError {
   return syncError('passphrase-needed', now);
 }
 
-function isNetworkError(err: unknown): boolean {
+type ErrorLink = { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
+
+function anyCause(err: unknown, test: (e: ErrorLink) => boolean): boolean {
   let cur: unknown = err;
   for (let depth = 0; depth <= MAX_CAUSE_DEPTH && typeof cur === 'object' && cur !== null; depth++) {
-    const e = cur as { name?: unknown; message?: unknown; code?: unknown; cause?: unknown };
-    if (e.name === 'TimeoutError') return true;
-    if (cur instanceof TypeError && e.message === 'fetch failed') return true;
-    if (typeof e.code === 'string' && (NETWORK_ERRNO.has(e.code) || e.code.startsWith('UND_ERR_'))) return true;
-    cur = e.cause;
+    if (test(cur as ErrorLink)) return true;
+    cur = (cur as ErrorLink).cause;
   }
   return false;
+}
+
+function isNetworkError(err: unknown): boolean {
+  return anyCause(err, (e) => {
+    if (e.name === 'TimeoutError') return true;
+    if (e instanceof TypeError && e.message === 'fetch failed') return true;
+    return typeof e.code === 'string' && (NETWORK_ERRNO.has(e.code) || e.code.startsWith('UND_ERR_'));
+  });
+}
+
+function isCertificateError(err: unknown): boolean {
+  return anyCause(err, (e) => typeof e.code === 'string' && CERTIFICATE_CODE_RE.test(e.code));
 }
 
 export function toSyncError(err: unknown, now: Date): SyncError {
@@ -97,6 +118,7 @@ export function toSyncError(err: unknown, now: Date): SyncError {
   if (err instanceof ManifestTooLargeError) return syncError('manifest-too-large', now);
   if (err instanceof PreviousSharedFileError) return syncError('previous-shared-file', now);
   if (err instanceof ClockSkewError) return syncError('clock-skew', now);
+  if (isCertificateError(err)) return syncError('certificate', now);
   if (err instanceof S3Error) {
     if (err.status === 0 || err.code === 'NetworkError') return syncError('network', now);
     const out = syncError('s3', now);
@@ -140,13 +162,14 @@ export function pullSummary(result: PullResult, at: Date): SyncPullStatus {
   return summary;
 }
 
-export async function bucketBytes(opts: {
+export async function storageFacts(opts: {
   pushStatePath: string;
   mirrorDir: string;
   pulledMachineIds: Iterable<string>;
-}): Promise<number> {
+}): Promise<Pick<PersistedSyncStatus, 'bucketBytes' | 'uploaded' | 'moved'>> {
   let total = 0;
-  for (const file of loadUploadState(opts.pushStatePath).manifest?.files ?? []) {
+  const { manifest, moved } = loadUploadState(opts.pushStatePath);
+  for (const file of manifest?.files ?? []) {
     for (const segment of file.segments) total += segment.size;
   }
   const fingerprint = readerFingerprint(syncedRoots());
@@ -155,19 +178,25 @@ export async function bucketBytes(opts: {
     const state = await readSyncState(join(opts.mirrorDir, id), fingerprint);
     for (const file of Object.values(state.files)) total += file.size;
   }
-  return total;
+  const uploaded = manifest?.projects.map((p) => p.cwd) ?? [];
+  return {
+    bucketBytes: total,
+    uploaded,
+    moved: Object.entries(moved)
+      .filter(([cwd]) => !uploaded.includes(cwd))
+      .map(([cwd, m]) => ({
+        cwd,
+        ...(m.at === undefined ? {} : { at: new Date(m.at).toISOString() }),
+        unknownFiles: m.unknownFiles,
+      })),
+  };
 }
 
-const emptyStatus = (): PersistedSyncStatus => ({ bucketBytes: 0 });
+const emptyStatus = (): PersistedSyncStatus => ({ bucketBytes: 0, uploaded: [], leaving: [], moved: [] });
 
 export function readStatus(targetHash: string | null): PersistedSyncStatus {
   if (targetHash === null) return emptyStatus();
-  let raw: unknown;
-  try {
-    raw = JSON.parse(readFileSync(STATUS_PATH, 'utf8'));
-  } catch {
-    return emptyStatus();
-  }
+  const raw = readJson(statusPath(targetHash)) ?? readJson(LEGACY_STATUS_PATH);
   if (!isRecord(raw) || raw.schema !== STATUS_SCHEMA || raw.targetHash !== targetHash) return emptyStatus();
   const status = emptyStatus();
   if (isCount(raw.bucketBytes)) status.bucketBytes = raw.bucketBytes;
@@ -179,7 +208,28 @@ export function readStatus(targetHash: string | null): PersistedSyncStatus {
   if (lastPushError) status.lastPushError = lastPushError;
   const lastPullError = parseError(raw.lastPullError);
   if (lastPullError) status.lastPullError = lastPullError;
+  if (Array.isArray(raw.uploaded)) status.uploaded = raw.uploaded.filter((p): p is string => typeof p === 'string');
+  if (Array.isArray(raw.leaving)) {
+    for (const v of raw.leaving) {
+      if (!isRecord(v) || typeof v.cwd !== 'string' || !isCount(v.filesLeft) || !isCount(v.sharedFiles)) continue;
+      status.leaving.push({ cwd: v.cwd, filesLeft: v.filesLeft, sharedFiles: v.sharedFiles });
+    }
+  }
+  if (Array.isArray(raw.moved)) {
+    for (const v of raw.moved) {
+      if (!isRecord(v) || typeof v.cwd !== 'string' || !isCount(v.unknownFiles)) continue;
+      status.moved.push({ cwd: v.cwd, ...(isTimestamp(v.at) ? { at: v.at } : {}), unknownFiles: v.unknownFiles });
+    }
+  }
   return status;
+}
+
+function readJson(path: string): unknown {
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return undefined;
+  }
 }
 
 export function writeStatus(targetHash: string, status: PersistedSyncStatus): void {
@@ -191,8 +241,17 @@ export function writeStatus(targetHash: string, status: PersistedSyncStatus): vo
     lastPushError: status.lastPushError,
     lastPullError: status.lastPullError,
     bucketBytes: status.bucketBytes,
+    uploaded: status.uploaded,
+    leaving: status.leaving,
+    moved: status.moved,
   };
-  writeJsonFile(STATUS_PATH, doc);
+  writeJsonFile(statusPath(targetHash), doc);
+}
+
+export function removeStatus(targetHash: string): void {
+  removeFile(statusPath(targetHash));
+  const legacy = readJson(LEGACY_STATUS_PATH);
+  if (isRecord(legacy) && legacy.targetHash === targetHash) removeFile(LEGACY_STATUS_PATH);
 }
 
 export function updateStatus(

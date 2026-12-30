@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { readFileSync, readdirSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { CLAUDESCOPE_HOME, STATE_FILE_MODE, ensureStateDir } from '../config.js';
-import { isSegmentId, parseManifest, type Manifest } from './format.js';
+import { entryKey, isSegmentId, parseManifest, type Manifest } from './format.js';
 import type { GcState } from './upload-plan.js';
 
 export interface UploadState {
@@ -15,6 +15,10 @@ export interface UploadState {
   pendingSeq?: number;
   sharedCache: Record<string, { sha256: string; content: string }>;
   seqFloor?: number;
+  /** The projects of each uploaded file, by entry key. Files from before this was recorded have none. */
+  owners: Record<string, string[]>;
+  /** Projects that left for another storage. Without `at`, some of their objects may still be there. */
+  moved: Record<string, { at?: number; unknownFiles: number }>;
 }
 
 export const SYNC_STATE_DIR = join(CLAUDESCOPE_HOME, 'sync');
@@ -36,7 +40,7 @@ export function uploadStatePath(target: { endpoint: string; bucket: string }, ma
   return join(SYNC_STATE_DIR, `push-${id}.json`);
 }
 
-const emptyState = (): UploadState => ({ gc: {}, sharedCache: {} });
+const emptyState = (): UploadState => ({ gc: {}, sharedCache: {}, owners: {}, moved: {} });
 const SHARED_KEY_RE = /^[a-z0-9][a-z0-9-]*\/[a-z0-9][a-z0-9-]*\/[^/].*$/;
 const SHA256_RE = /^[0-9a-f]{64}$/;
 
@@ -87,6 +91,27 @@ export function loadUploadState(path: string): UploadState {
   if (isNonNegative(o.pendingSeq) && Number.isSafeInteger(o.pendingSeq)) state.pendingSeq = o.pendingSeq;
   if (isNonNegative(o.seqFloor) && Number.isSafeInteger(o.seqFloor)) state.seqFloor = o.seqFloor;
   if (o.interrupted === true) state.interrupted = true;
+  if (typeof o.owners === 'object' && o.owners !== null && !Array.isArray(o.owners)) {
+    for (const [key, cwds] of Object.entries(o.owners as Record<string, unknown>)) {
+      if (Array.isArray(cwds) && cwds.length > 0 && cwds.every((c) => typeof c === 'string')) state.owners[key] = cwds;
+    }
+  }
+  // A version that recorded no owners never took a project out of a manifest, so all files in one with a
+  // single project belong to it. Later that does not hold: files of a project that moved away can remain.
+  if (o.owners === undefined && state.manifest?.projects.length === 1) {
+    const { cwd } = state.manifest.projects[0]!;
+    for (const f of state.manifest.files) state.owners[entryKey(f)] = [cwd];
+  }
+  if (typeof o.moved === 'object' && o.moved !== null && !Array.isArray(o.moved)) {
+    for (const [cwd, entry] of Object.entries(o.moved as Record<string, unknown>)) {
+      if (typeof entry !== 'object' || entry === null) continue;
+      const { at, unknownFiles } = entry as Record<string, unknown>;
+      state.moved[cwd] = {
+        ...(isNonNegative(at) ? { at } : {}),
+        unknownFiles: isNonNegative(unknownFiles) ? unknownFiles : 0,
+      };
+    }
+  }
   return state;
 }
 

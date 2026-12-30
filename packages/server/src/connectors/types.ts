@@ -36,6 +36,8 @@ export interface SourceRoot {
 
 export interface SyncFiles {
   companions(filePath: string, root: SourceRoot): string[];
+  /** Where the root keeps files with records of several sessions, whether they exist now or not. */
+  sharedPaths(root: SourceRoot): string[];
   sharedFiles(root: SourceRoot): string[];
   // Unattributed records may belong to projects the user excluded from sync.
   filterShared(sharedPath: string, content: string, selected: readonly string[], root: SourceRoot): string;

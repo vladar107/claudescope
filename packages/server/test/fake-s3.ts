@@ -1,5 +1,6 @@
 import { createHash, createHmac } from 'node:crypto';
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import { createServer as createTlsServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 
 export interface FakeObject {
@@ -71,7 +72,13 @@ function readBody(req: IncomingMessage): Promise<Buffer> {
 }
 
 export async function startFakeS3(
-  opts: { bucket?: string; region?: string; accessKeyId?: string; secretAccessKey?: string } = {},
+  opts: {
+    bucket?: string;
+    region?: string;
+    accessKeyId?: string;
+    secretAccessKey?: string;
+    tls?: { key: string; cert: string };
+  } = {},
 ): Promise<FakeS3> {
   const bucket = opts.bucket ?? 'sync-test';
   const region = opts.region ?? 'auto';
@@ -279,17 +286,18 @@ export async function startFakeS3(
     }
   }
 
-  const server = createServer((req, res) => {
+  const listener = (req: IncomingMessage, res: ServerResponse): void => {
     handle(req, res).catch((err: unknown) => {
       res.writeHead(500);
       res.end(String(err));
     });
-  });
+  };
+  const server = opts.tls ? createTlsServer(opts.tls, listener) : createServer(listener);
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
 
   const fake: FakeS3 = {
-    endpoint: `http://127.0.0.1:${port}`,
+    endpoint: `${opts.tls ? 'https' : 'http'}://127.0.0.1:${port}`,
     bucket,
     region,
     accessKeyId,

@@ -1,19 +1,16 @@
-import { createHash, randomBytes } from 'node:crypto';
-import { readFileSync, renameSync, unlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import type { SyncMissing } from '@claudescope/shared';
-import { STATE_FILE_MODE, ensureStateDir } from '../config.js';
-import { isMachineId } from '../machine.js';
-import { syncAccessKeyId, syncBucket, syncEndpoint, syncRegion } from '../settings.js';
+import { caFetch } from './ca-fetch.js';
 import { checkKdfParams, type KdfParams, type SyncKeys } from './envelope.js';
 import { S3Client } from './s3.js';
+import { readJsonObject, removeFile, writeJsonFile } from './state-files.js';
+import { DEFAULT_STORAGE, hasOwnBucket, readCaFile, syncStorage } from './storages.js';
 import { SYNC_STATE_DIR, normalizeEndpoint, sweepTempFiles } from './upload-state.js';
 
 export { SYNC_STATE_DIR };
 export const SYNC_SECRET_ENV_VAR = 'CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY';
 
-const CREDENTIALS_PATH = join(SYNC_STATE_DIR, 'credentials.json');
-const PREFS_PATH = join(SYNC_STATE_DIR, 'sync.json');
 const KEY_BYTES = 32;
 const BASE64_RE = /^[A-Za-z0-9+/]+={0,2}$/;
 
@@ -24,69 +21,35 @@ export interface SyncTarget {
   accessKeyId: string;
 }
 
-export interface SyncPrefs {
-  projects: string[];
-  forgotten: string[];
+function credentialsPath(id: string): string {
+  return join(SYNC_STATE_DIR, id === DEFAULT_STORAGE ? 'credentials.json' : `credentials-${id}.json`);
 }
 
-function readJsonObject(path: string): Record<string, unknown> | null {
-  try {
-    const parsed: unknown = JSON.parse(readFileSync(path, 'utf8'));
-    if (parsed !== null && typeof parsed === 'object' && !Array.isArray(parsed)) {
-      return parsed as Record<string, unknown>;
-    }
-  } catch {}
-  return null;
-}
-
-export function writeJsonFile(path: string, data: unknown): void {
-  ensureStateDir();
-  ensureStateDir(SYNC_STATE_DIR);
-  sweepTempFiles(path);
-  const tmp = `${path}.${process.pid}.${randomBytes(4).toString('hex')}.tmp`;
-  try {
-    writeFileSync(tmp, `${JSON.stringify(data, null, 2)}\n`, { mode: STATE_FILE_MODE });
-    renameSync(tmp, path);
-  } catch (err) {
-    try {
-      unlinkSync(tmp);
-    } catch {}
-    throw err;
-  }
-}
-
-function removeFile(path: string): void {
-  try {
-    unlinkSync(path);
-  } catch (err) {
-    if ((err as NodeJS.ErrnoException).code !== 'ENOENT') throw err;
-  }
-}
-
-export function secretAccessKey(): { value: string; source: 'env' | 'file' } | null {
-  const env = process.env[SYNC_SECRET_ENV_VAR]?.trim();
+export function secretAccessKey(id: string = DEFAULT_STORAGE): { value: string; source: 'env' | 'file' } | null {
+  const env = id === DEFAULT_STORAGE ? process.env[SYNC_SECRET_ENV_VAR]?.trim() : undefined;
   if (env) return { value: env, source: 'env' };
-  const saved = readJsonObject(CREDENTIALS_PATH)?.secretAccessKey;
+  const saved = readJsonObject(credentialsPath(id))?.secretAccessKey;
   if (typeof saved === 'string' && saved.trim() !== '') return { value: saved.trim(), source: 'file' };
   return null;
 }
 
-export function saveSecretAccessKey(value: string | null): void {
+export function saveSecretAccessKey(value: string | null, id: string = DEFAULT_STORAGE): void {
+  const path = credentialsPath(id);
   if (value === null) {
-    removeFile(CREDENTIALS_PATH);
-    sweepTempFiles(CREDENTIALS_PATH, { anyPid: true });
+    removeFile(path);
+    sweepTempFiles(path, { anyPid: true });
     return;
   }
   const trimmed = value.trim();
   if (trimmed === '') throw new Error('secret access key must not be empty');
-  writeJsonFile(CREDENTIALS_PATH, { secretAccessKey: trimmed });
+  writeJsonFile(path, { secretAccessKey: trimmed });
 }
 
-export function syncTarget(): SyncTarget | null {
-  const endpoint = syncEndpoint();
-  const bucket = syncBucket();
-  if (endpoint === '' || bucket === '') return null;
-  return { endpoint, region: syncRegion(), bucket, accessKeyId: syncAccessKeyId() };
+/** Null also for a storage on another one's bucket: the keys, the status and the upload state are per bucket. */
+export function syncTarget(id: string = DEFAULT_STORAGE): SyncTarget | null {
+  const s = syncStorage(id);
+  if (!s || s.endpoint === '' || s.bucket === '' || !hasOwnBucket(s)) return null;
+  return { endpoint: s.endpoint, region: s.region, bucket: s.bucket, accessKeyId: s.accessKeyId };
 }
 
 export function targetHash(target: { endpoint: string; bucket: string }): string {
@@ -145,67 +108,44 @@ export function loadKeys(
   return { keys: { encKey, checkKey }, params };
 }
 
+export function removeKeys(target: { endpoint: string; bucket: string }): void {
+  removeFile(keysPath(target));
+}
+
 export function loadPinnedParams(target: { endpoint: string; bucket: string }): KdfParams | null {
   return loadKeys(target)?.params ?? null;
 }
 
-function cleanProjects(v: unknown): string[] {
-  if (!Array.isArray(v)) return [];
-  return [...new Set(v.filter((p): p is string => typeof p === 'string' && p !== ''))];
-}
-
-function cleanForgotten(v: unknown): string[] {
-  if (!Array.isArray(v)) return [];
-  return [...new Set(v.filter(isMachineId))];
-}
-
-export function loadSyncPrefs(): SyncPrefs {
-  const o = readJsonObject(PREFS_PATH);
-  return { projects: cleanProjects(o?.projects), forgotten: cleanForgotten(o?.forgotten) };
-}
-
-function saveSyncPrefs(prefs: SyncPrefs): void {
-  writeJsonFile(PREFS_PATH, prefs);
-}
-
-export function saveProjects(projects: readonly string[]): void {
-  saveSyncPrefs({ ...loadSyncPrefs(), projects: cleanProjects(projects) });
-}
-
-export function addForgotten(id: string): void {
-  if (!isMachineId(id)) throw new Error('not a machine id');
-  const prefs = loadSyncPrefs();
-  if (prefs.forgotten.includes(id)) return;
-  saveSyncPrefs({ ...prefs, forgotten: [...prefs.forgotten, id] });
-}
-
-export function removeForgotten(id: string): void {
-  const prefs = loadSyncPrefs();
-  if (!prefs.forgotten.includes(id)) return;
-  saveSyncPrefs({ ...prefs, forgotten: prefs.forgotten.filter((f) => f !== id) });
-}
-
-export function syncReadiness(): SyncMissing[] {
+export function syncReadiness(id: string = DEFAULT_STORAGE): SyncMissing[] {
   const missing: SyncMissing[] = [];
-  if (syncEndpoint() === '') missing.push('endpoint');
-  if (syncBucket() === '') missing.push('bucket');
-  if (syncAccessKeyId() === '') missing.push('accessKeyId');
-  if (!secretAccessKey()) missing.push('secretAccessKey');
-  const target = syncTarget();
+  const storage = syncStorage(id);
+  if (!storage?.endpoint) missing.push('endpoint');
+  if (!storage?.bucket) missing.push('bucket');
+  if (!storage?.accessKeyId) missing.push('accessKeyId');
+  if (!secretAccessKey(id)) missing.push('secretAccessKey');
+  if (storage?.caFile && !readCaFile(storage.caFile)) missing.push('caFile');
+  if (storage && !hasOwnBucket(storage)) return [...missing, 'ownBucket'];
+  const target = syncTarget(id);
   if (!target || !loadKeys(target)) missing.push('passphrase');
   return missing;
 }
 
-export function syncClient(): { client: S3Client; target: SyncTarget } | null {
-  const target = syncTarget();
-  const secret = secretAccessKey();
-  if (!target || target.accessKeyId === '' || !secret) return null;
-  const client = new S3Client({
-    endpoint: target.endpoint,
-    region: target.region,
-    bucket: target.bucket,
-    accessKeyId: target.accessKeyId,
-    secretAccessKey: secret.value,
-  });
+export function syncClient(id: string = DEFAULT_STORAGE): { client: S3Client; target: SyncTarget } | null {
+  const storage = syncStorage(id);
+  const target = syncTarget(id);
+  const secret = secretAccessKey(id);
+  if (!storage || !target || target.accessKeyId === '' || !secret) return null;
+  const certificates = storage.caFile === '' ? [] : readCaFile(storage.caFile);
+  if (!certificates) return null;
+  const client = new S3Client(
+    {
+      endpoint: target.endpoint,
+      region: target.region,
+      bucket: target.bucket,
+      accessKeyId: target.accessKeyId,
+      secretAccessKey: secret.value,
+    },
+    certificates.length > 0 && new URL(target.endpoint).protocol === 'https:' ? { fetch: caFetch(certificates) } : {},
+  );
   return { client, target };
 }

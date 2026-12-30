@@ -23,6 +23,7 @@ All optional — set via environment variables.
 | `CLAUDESCOPE_SYNC_BUCKET` | unset         | Bucket that holds the synced transcripts. |
 | `CLAUDESCOPE_SYNC_ACCESS_KEY_ID` | unset  | Access key ID for the sync bucket. |
 | `CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY` | unset | Secret access key for the sync bucket. Overrides the saved one. |
+| `CLAUDESCOPE_SYNC_CA_FILE` | unset        | Absolute path of a PEM file with the certificate authority of the sync endpoint, when it is a private one. |
 | `CLAUDESCOPE_SYNC_COMPRESS` | on          | Compress this machine's sync uploads. `1` turns it on, any other value turns it off. |
 | `CLAUDESCOPE_SYNC_DOWNLOAD` | off         | Set to `1` to download other machines' sessions. |
 | `CLAUDESCOPE_SYNC_PUSH_INTERVAL_MS` | `300000` | How often to push this machine's opted-in projects. `0` disables; otherwise at least `60000`. |
@@ -30,6 +31,10 @@ All optional — set via environment variables.
 | `CLAUDESCOPE_SECURITY_CHECKS` | off       | Set to `1` to look up MCP server packages on OSV.dev and CLI-installed skills on skills.sh. Sends package names and versions, and skill repository and skill names, only. |
 | `DUCKDB_EXTENSION_DIR`| `~/.claudescope/duckdb-extensions` | Where DuckDB keeps its `json`/`fts` extensions. Point it at `~/.duckdb/extensions` to reuse a machine-wide cache. |
 | `REINDEX_INTERVAL_MS` | `15000`                | How often to auto-pick-up new/updated sessions. Set `0` to disable.    |
+
+The endpoint, region, bucket, access key, secret, certificate file and download
+variables of sync belong to the first storage. Further storages are set up in
+**Settings → Sync**.
 
 Each agent source is optional — if a directory doesn't exist it's simply skipped,
 so the app works whether you use one agent or all eight.

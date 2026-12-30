@@ -11,6 +11,7 @@ mkdirSync(home, { recursive: true });
 
 const settings = await import('../src/settings.js');
 const config = await import('../src/sync/config.js');
+const storages = await import('../src/sync/storages.js');
 const { newKdfParams } = await import('../src/sync/envelope.js');
 
 const SECRET = 'planted-secret-value';
@@ -102,14 +103,14 @@ describe('torn files read as unset', () => {
   it('keys, credentials, and sync.json', () => {
     config.saveKeys(targetA, newKeys(), newKdfParams());
     config.saveSecretAccessKey(SECRET);
-    config.saveProjects(['/p']);
+    storages.saveProjects(['/p']);
     for (const name of [`keys-${config.targetHash(targetA)}.json`, 'credentials.json', 'sync.json']) {
       const path = join(config.SYNC_STATE_DIR, name);
       writeFileSync(path, readFileSync(path, 'utf8').slice(0, 20));
     }
     expect(config.loadKeys(targetA)).toBeNull();
     expect(config.secretAccessKey()).toBeNull();
-    expect(config.loadSyncPrefs()).toEqual({ projects: [], forgotten: [] });
+    expect(storages.loadSyncPrefs()).toEqual({ projects: [], forgotten: [] });
   });
 
   it('sync.json drops malformed entries one by one', () => {
@@ -119,7 +120,7 @@ describe('torn files read as unset', () => {
       join(config.SYNC_STATE_DIR, 'sync.json'),
       JSON.stringify({ projects: ['/p', '', 3, '/p'], forgotten: [id, '../etc', id.toUpperCase()] }),
     );
-    expect(config.loadSyncPrefs()).toEqual({ projects: ['/p'], forgotten: [id] });
+    expect(storages.loadSyncPrefs()).toEqual({ projects: ['/p'], forgotten: [id] });
   });
 });
 
@@ -127,7 +128,7 @@ describe.skipIf(process.platform === 'win32')('owner-only files', () => {
   it('creates the sync dir 0700 and every file 0600', () => {
     config.saveSecretAccessKey(SECRET);
     config.saveKeys(targetA, newKeys(), newKdfParams());
-    config.addForgotten('0f8fad5b-d9cb-469f-a165-70867728950e');
+    storages.addForgotten('0f8fad5b-d9cb-469f-a165-70867728950e');
     expect(statSync(config.SYNC_STATE_DIR).mode & 0o777).toBe(0o700);
     for (const name of ['credentials.json', `keys-${config.targetHash(targetA)}.json`, 'sync.json']) {
       expect(statSync(join(config.SYNC_STATE_DIR, name)).mode & 0o777).toBe(0o600);

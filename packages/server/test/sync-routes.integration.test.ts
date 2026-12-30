@@ -3,7 +3,7 @@ import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import type { SyncPurgeResponse, SyncResponse } from '@claudescope/shared';
+import type { SyncPurgeResponse, SyncResponse, SyncStorage } from '@claudescope/shared';
 import { hold, sha256, until } from './helpers.js';
 import { startFakeS3, type FakeS3 } from './fake-s3.js';
 import { mirrorRoot, rows, writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
@@ -27,7 +27,7 @@ const settings = await import('../src/settings.js');
 const config = await import('../src/sync/config.js');
 const format = await import('../src/sync/format.js');
 const { seal } = await import('../src/sync/envelope.js');
-const { STATUS_PATH } = await import('../src/sync/status.js');
+const { statusPath } = await import('../src/sync/status.js');
 const scheduler = await import('../src/sync/scheduler.js');
 
 const ENV = {
@@ -55,6 +55,8 @@ const app = Fastify({
 });
 await registerRoutes(app);
 await app.ready();
+
+const STORAGE = '/api/sync/storages/default';
 
 type Method = 'GET' | 'POST' | 'PUT' | 'DELETE';
 interface Seen {
@@ -86,6 +88,8 @@ async function outcomeOf(res: ReturnType<typeof call>): Promise<[number, unknown
   const r = await res;
   return [r.statusCode, r.json()];
 }
+
+const storageIn = (res: { json(): unknown }): SyncStorage => (res.json() as SyncResponse).storages[0]!;
 
 async function connect(): Promise<FakeS3> {
   const fake = await startFakeS3({ bucket: `routes-${++bucketCount}`, accessKeyId: ACCESS_KEY_ID, secretAccessKey: SECRET });
@@ -162,27 +166,27 @@ afterAll(async () => {
 });
 
 describe('secret hygiene', () => {
-  it('no response, error body, log line, or status.json carries the secret, the passphrase, or the key bytes', async () => {
+  it('no response, error body, log line, or status file carries the secret, the passphrase, or the key bytes', async () => {
     const fake = await connect();
     await seedBucket(fake);
     process.env[ENV.download] = '1';
 
-    expect((await call('PUT', '/api/sync/credentials', { secretAccessKey: `${SECRET} tail` })).json()).toEqual({
+    expect((await call('PUT', `${STORAGE}/credentials`, { secretAccessKey: `${SECRET} tail` })).json()).toEqual({
       error: 'invalid-secret',
     });
-    const saved = await call('PUT', '/api/sync/credentials', { secretAccessKey: SECRET });
+    const saved = await call('PUT', `${STORAGE}/credentials`, { secretAccessKey: SECRET });
     expect(saved.statusCode).toBe(200);
-    expect(saved.json()).toMatchObject({ secretSet: true, keysSet: false, missing: ['passphrase'] });
-    expect((await call('POST', '/api/sync/passphrase', { passphrase: `${PASSPHRASE}!` })).json()).toEqual({
+    expect(storageIn(saved)).toMatchObject({ secretSet: true, keysSet: false, missing: ['passphrase'] });
+    expect((await call('POST', `${STORAGE}/passphrase`, { passphrase: `${PASSPHRASE}!` })).json()).toEqual({
       error: 'wrong-passphrase',
     });
-    const opened = await call('POST', '/api/sync/passphrase', { passphrase: PASSPHRASE });
+    const opened = await call('POST', `${STORAGE}/passphrase`, { passphrase: PASSPHRASE });
     expect(opened.statusCode).toBe(200);
-    expect(opened.json()).toMatchObject({ keysSet: true, missing: [] });
+    expect(storageIn(opened)).toMatchObject({ keysSet: true, missing: [] });
 
     const p = h.newClaudeProject('leak');
     await reindex();
-    expect((await call('PUT', '/api/sync/projects', { projects: [p.cwd] })).statusCode).toBe(200);
+    expect((await call('PUT', '/api/sync/projects', { cwd: p.cwd, storage: 'default' })).statusCode).toBe(200);
     expect((await call('POST', '/api/sync/push')).statusCode).toBe(202);
     await scheduler.pushNow();
     appendFileSync(p.path, nextTurn(p));
@@ -193,51 +197,57 @@ describe('secret hygiene', () => {
     expect((await call('POST', '/api/sync/pull')).statusCode).toBe(202);
     await scheduler.pullNow();
 
-    const sync = (await call('GET', '/api/sync')).json() as SyncResponse;
-    expect(sync.status.lastPush?.outcome).toBe('pushed');
-    expect(sync.status.lastPushError).toMatchObject({ code: 's3', s3Code: 'AccessDenied', httpStatus: 403 });
-    expect(sync.status.lastPull?.outcome).toBe('done');
+    const { status } = storageIn(await call('GET', '/api/sync'));
+    expect(status.lastPush?.outcome).toBe('pushed');
+    expect(status.lastPushError).toMatchObject({ code: 's3', s3Code: 'AccessDenied', httpStatus: 403 });
+    expect(status.lastPull?.outcome).toBe('done');
 
-    expect((await call('PUT', '/api/sync/projects', { projects: [SECRET, 3] })).statusCode).toBe(400);
-    expect((await call('PUT', '/api/sync/credentials', [SECRET])).json()).toEqual({ error: 'invalid-body' });
-    expect((await call('POST', '/api/sync/passphrase', 'null')).json()).toEqual({ error: 'invalid-body' });
-    expect((await call('POST', '/api/sync/passphrase', `{"passphrase":"${PASSPHRASE}"`)).statusCode).toBe(400);
-    expect((await call('PUT', '/api/sync/credentials', `{"secretAccessKey":"${SECRET}`)).statusCode).toBe(400);
-    expect((await call('POST', `/api/sync/machines/${SECRET}/forget`)).json()).toEqual({ error: 'invalid-id' });
-    expect((await call('DELETE', `/api/sync/machines/${SECRET}/forget`)).json()).toEqual({ error: 'invalid-id' });
-    expect((await call('POST', `/api/sync/machines/${h.machineId}/forget`)).json()).toEqual({ error: 'local-machine' });
-    expect((await call('POST', '/api/sync/mirror/delete')).json()).toEqual({ error: 'download-forced-by-env' });
+    expect((await call('PUT', '/api/sync/projects', { cwd: `${SECRET}\n`, storage: 'default' })).json()).toEqual({
+      error: 'invalid-project',
+    });
+    expect((await call('PUT', '/api/sync/projects', { cwd: p.cwd, storage: SECRET })).json()).toEqual({
+      error: 'unknown-storage',
+    });
+    expect((await call('POST', '/api/sync/storages', { endpoint: `https://u:${SECRET}@s3.example` })).statusCode).toBe(400);
+    expect((await call('PUT', `${STORAGE}/credentials`, [SECRET])).json()).toEqual({ error: 'invalid-body' });
+    expect((await call('POST', `${STORAGE}/passphrase`, 'null')).json()).toEqual({ error: 'invalid-body' });
+    expect((await call('POST', `${STORAGE}/passphrase`, `{"passphrase":"${PASSPHRASE}"`)).statusCode).toBe(400);
+    expect((await call('PUT', `${STORAGE}/credentials`, `{"secretAccessKey":"${SECRET}`)).statusCode).toBe(400);
+    expect((await call('POST', `${STORAGE}/machines/${SECRET}/forget`)).json()).toEqual({ error: 'invalid-id' });
+    expect((await call('DELETE', `${STORAGE}/machines/${SECRET}/forget`)).json()).toEqual({ error: 'invalid-id' });
+    expect((await call('POST', `${STORAGE}/machines/${h.machineId}/forget`)).json()).toEqual({ error: 'local-machine' });
+    expect((await call('POST', `${STORAGE}/mirror/delete`)).json()).toEqual({ error: 'download-forced-by-env' });
     expect((await call('GET', '/api/settings')).statusCode).toBe(200);
 
     const { keys } = config.loadKeys({ endpoint: fake.endpoint, bucket: fake.bucket })!;
     const keyText = [keys.encKey, keys.checkKey].flatMap((k) => [k.toString('base64'), k.toString('hex')]);
     const secrets = [SECRET, PASSPHRASE, RAW_S3_TEXT, ...keyText];
     const errors = seen.filter((r) => r.status >= 400);
-    expect(errors.length).toBeGreaterThanOrEqual(11);
+    expect(errors.length).toBeGreaterThanOrEqual(13);
     for (const r of seen) {
       for (const leak of secrets) expect(r.body, `${r.method} ${r.url}`).not.toContain(leak);
     }
     for (const r of errors) {
       for (const leak of [ACCESS_KEY_ID, fake.endpoint]) expect(r.body, `${r.method} ${r.url}`).not.toContain(leak);
     }
-    const statusFile = readFileSync(STATUS_PATH, 'utf8');
+    const statusFile = readFileSync(statusPath(config.targetHash(fake)), 'utf8');
     for (const leak of [...secrets, ACCESS_KEY_ID, fake.endpoint]) expect(statusFile).not.toContain(leak);
     expect(logText).toContain('sync: push failed');
     for (const leak of [...secrets, ACCESS_KEY_ID]) expect(logText).not.toContain(leak);
   });
 });
 
-describe('POST /api/sync/passphrase', () => {
+describe('POST /api/sync/storages/:id/passphrase', () => {
   it('maps each setup outcome to its status code', async () => {
     const fake = await connect();
     process.env[config.SYNC_SECRET_ENV_VAR] = SECRET;
     const setup = (passphrase: string, create?: boolean) =>
-      call('POST', '/api/sync/passphrase', create === undefined ? { passphrase } : { passphrase, create });
+      call('POST', `${STORAGE}/passphrase`, create === undefined ? { passphrase } : { passphrase, create });
 
     expect(await outcomeOf(setup(PASSPHRASE))).toEqual([409, { error: 'not-initialized' }]);
     const created = await setup(PASSPHRASE, true);
     expect(created.statusCode).toBe(201);
-    expect(created.json()).toMatchObject({ keysSet: true, missing: [] });
+    expect(storageIn(created)).toMatchObject({ keysSet: true, missing: [] });
     expect((await setup(PASSPHRASE)).statusCode).toBe(200);
     expect(await outcomeOf(setup(`${PASSPHRASE}!`))).toEqual([400, { error: 'wrong-passphrase' }]);
 
@@ -268,8 +278,9 @@ describe('POST /api/sync/passphrase', () => {
   });
 });
 
-describe('POST /api/sync/mirror/delete', () => {
+describe('POST /api/sync/storages/:id/mirror/delete', () => {
   it('refuses while download is on, and with it off removes the mirror and its rows', async () => {
+    await connect();
     const id = randomUUID();
     const sessionId = randomUUID();
     writeMirrorMachine(MIRROR_DIR, id);
@@ -278,16 +289,16 @@ describe('POST /api/sync/mirror/delete', () => {
     expect(await sessionsOf(id)).toEqual([sessionId]);
 
     process.env[ENV.download] = '1';
-    expect(await outcomeOf(call('POST', '/api/sync/mirror/delete'))).toEqual([409, { error: 'download-forced-by-env' }]);
+    expect(await outcomeOf(call('POST', `${STORAGE}/mirror/delete`))).toEqual([409, { error: 'download-forced-by-env' }]);
     delete process.env[ENV.download];
     settings.saveSettings({ syncDownload: true });
-    expect(await outcomeOf(call('POST', '/api/sync/mirror/delete'))).toEqual([409, { error: 'download-on' }]);
+    expect(await outcomeOf(call('POST', `${STORAGE}/mirror/delete`))).toEqual([409, { error: 'download-on' }]);
     expect(existsSync(join(MIRROR_DIR, id))).toBe(true);
 
     settings.saveSettings({ syncDownload: false });
-    const deleted = await call('POST', '/api/sync/mirror/delete');
+    const deleted = await call('POST', `${STORAGE}/mirror/delete`);
     expect(deleted.statusCode).toBe(200);
-    expect(deleted.json()).toMatchObject({ download: false });
+    expect((deleted.json() as SyncResponse).kept).toEqual([]);
     expect(existsSync(MIRROR_DIR)).toBe(false);
     await requestPass();
     expect(await sessionsOf(id)).toEqual([]);
@@ -310,17 +321,17 @@ describe('forget and unforget', () => {
     expect(existsSync(dir)).toBe(true);
     expect(await sessionsOf(a.id)).toEqual([a.sessionId]);
 
-    const forgot = await call('POST', `/api/sync/machines/${a.id}/forget`);
+    const forgot = await call('POST', `${STORAGE}/machines/${a.id}/forget`);
     expect(forgot.statusCode).toBe(202);
-    expect((forgot.json() as SyncResponse).forgotten).toEqual([{ id: a.id, name: 'remote' }]);
+    expect(storageIn(forgot).forgotten).toEqual([{ id: a.id, name: 'remote' }]);
     await until(() => !existsSync(dir));
     expect((await call('POST', '/api/sync/pull')).statusCode).toBe(202);
     await scheduler.pullNow();
     expect(existsSync(dir)).toBe(false);
 
-    const unforgot = await call('DELETE', `/api/sync/machines/${a.id}/forget`);
+    const unforgot = await call('DELETE', `${STORAGE}/machines/${a.id}/forget`);
     expect(unforgot.statusCode).toBe(200);
-    expect((unforgot.json() as SyncResponse).forgotten).toEqual([]);
+    expect(storageIn(unforgot).forgotten).toEqual([]);
     expect((await call('POST', '/api/sync/pull')).statusCode).toBe(202);
     await scheduler.pullNow();
     expect(existsSync(dir)).toBe(true);
@@ -330,25 +341,36 @@ describe('forget and unforget', () => {
 
 describe('push and pull before setup', () => {
   it('answer 409 with what is missing, and pull with download off is download-off', async () => {
-    const missing = ['endpoint', 'bucket', 'accessKeyId', 'secretAccessKey', 'passphrase'];
-    expect(await outcomeOf(call('POST', '/api/sync/push'))).toEqual([409, { error: 'not-configured', missing }]);
-    expect(await outcomeOf(call('POST', '/api/sync/pull'))).toEqual([409, { error: 'not-configured', missing }]);
+    const runs = ['/api/sync/push', '/api/sync/pull', `${STORAGE}/push`, `${STORAGE}/pull`];
+    for (const url of runs.slice(0, 2)) expect(await outcomeOf(call('POST', url))).toEqual([409, { error: 'not-configured' }]);
+    for (const url of runs.slice(2)) expect(await outcomeOf(call('POST', url))).toEqual([404, { error: 'unknown-storage' }]);
+
+    process.env[ENV.accessKeyId] = ACCESS_KEY_ID;
+    const missing = ['endpoint', 'bucket', 'secretAccessKey', 'passphrase'];
+    for (const url of runs.slice(0, 2)) expect(await outcomeOf(call('POST', url))).toEqual([409, { error: 'not-configured' }]);
+    for (const url of runs.slice(2)) {
+      expect(await outcomeOf(call('POST', url))).toEqual([409, { error: 'not-configured', missing }]);
+    }
 
     const fake = await connect();
     process.env[config.SYNC_SECRET_ENV_VAR] = SECRET;
-    expect(await outcomeOf(call('POST', '/api/sync/push'))).toEqual([
+    expect(await outcomeOf(call('POST', `${STORAGE}/push`))).toEqual([
       409,
       { error: 'not-configured', missing: ['passphrase'] },
     ]);
     const { keys, params } = await seedBucket(fake);
     config.saveKeys({ endpoint: fake.endpoint, bucket: fake.bucket }, keys, params);
-    expect(await outcomeOf(call('POST', '/api/sync/push'))).toEqual([202, { started: true }]);
-    await scheduler.pushNow();
-    expect(await outcomeOf(call('POST', '/api/sync/pull'))).toEqual([409, { error: 'download-off' }]);
+    for (const url of ['/api/sync/push', `${STORAGE}/push`]) {
+      expect(await outcomeOf(call('POST', url))).toEqual([202, { started: true }]);
+      await scheduler.pushNow();
+    }
+    for (const url of ['/api/sync/pull', `${STORAGE}/pull`]) {
+      expect(await outcomeOf(call('POST', url))).toEqual([409, { error: 'download-off' }]);
+    }
   });
 });
 
-describe('POST /api/sync/uploads/purge', () => {
+describe('POST /api/sync/storages/:id/uploads/purge', () => {
   async function readyBucket(): Promise<{ fake: FakeS3; keys: SyncKeys }> {
     const fake = await connect();
     process.env[config.SYNC_SECRET_ENV_VAR] = SECRET;
@@ -360,20 +382,21 @@ describe('POST /api/sync/uploads/purge', () => {
   const ownKeys = (fake: FakeS3): string[] =>
     [...fake.objects.keys()].filter((k) => k.startsWith(format.machinePrefix(h.machineId)));
 
-  async function pushProject(label: string): Promise<Pick<SyncResponse['status'], 'lastPush' | 'lastPushError'>> {
+  async function pushProject(label: string): Promise<Pick<SyncStorage['status'], 'lastPush' | 'lastPushError'>> {
     while (isReindexInFlight()) await reindex().catch(() => {});
     const p = h.newClaudeProject(label);
     await reindex();
-    expect((await call('PUT', '/api/sync/projects', { projects: [p.cwd] })).statusCode).toBe(200);
+    expect((await call('PUT', '/api/sync/projects', { cwd: p.cwd, storage: 'default' })).statusCode).toBe(200);
     await scheduler.pushNow();
     const { lastPush, lastPushError } = scheduler.getSyncStatus();
     return { lastPush, lastPushError };
   }
 
   it('switches every project off and deletes only this machine’s uploads', async () => {
-    expect(await outcomeOf(call('POST', '/api/sync/uploads/purge'))).toEqual([
+    process.env[ENV.accessKeyId] = ACCESS_KEY_ID;
+    expect(await outcomeOf(call('POST', `${STORAGE}/uploads/purge`))).toEqual([
       409,
-      { error: 'not-configured', missing: ['endpoint', 'bucket', 'accessKeyId', 'secretAccessKey', 'passphrase'] },
+      { error: 'not-configured', missing: ['endpoint', 'bucket', 'secretAccessKey', 'passphrase'] },
     ]);
     const { fake, keys } = await readyBucket();
     const other = seedMachine(fake, keys);
@@ -382,12 +405,12 @@ describe('POST /api/sync/uploads/purge', () => {
     expect(before.length).toBeGreaterThanOrEqual(2);
     const others = [...fake.objects.keys()].filter((k) => !before.includes(k));
 
-    const res = await call('POST', '/api/sync/uploads/purge');
+    const res = await call('POST', `${STORAGE}/uploads/purge`);
     expect(res.statusCode).toBe(200);
     const body = res.json() as SyncPurgeResponse;
     expect(body.purged.objectsDeleted).toBe(before.length);
     expect(body.projects).toEqual([]);
-    expect(body.status.lastPush?.outcome).toBe('pushed');
+    expect(body.storages[0]?.status.lastPush?.outcome).toBe('pushed');
     expect(ownKeys(fake)).toEqual([]);
     expect([...fake.objects.keys()].sort()).toEqual(others.sort());
     expect(others).toContain(format.manifestKey(other.id));
@@ -400,11 +423,11 @@ describe('POST /api/sync/uploads/purge', () => {
     const { fake } = await readyBucket();
     await pushProject('purge-race');
     const gate = hold(fake, (r) => r.method === 'DELETE');
-    const purging = call('POST', '/api/sync/uploads/purge');
+    const purging = call('POST', `${STORAGE}/uploads/purge`);
     await until(gate.held);
     expect(scheduler.getSyncStatus().running.purge).toBe(true);
-    expect(await outcomeOf(call('PUT', '/api/sync/projects', { projects: [] }))).toEqual([409, { error: 'purge-running' }]);
-    const joined = call('POST', '/api/sync/uploads/purge');
+    expect(await outcomeOf(call('PUT', '/api/sync/projects', { cwd: '/tmp/routes-late', storage: 'default' }))).toEqual([409, { error: 'purge-running' }]);
+    const joined = call('POST', `${STORAGE}/uploads/purge`);
 
     expect((await call('POST', '/api/sync/push')).statusCode).toBe(202);
     const pushed = scheduler.pushNow();
@@ -424,7 +447,7 @@ describe('POST /api/sync/uploads/purge', () => {
     const manifest = format.manifestKey(h.machineId);
     fake.failNext({ status: 403, code: 'AccessDenied' }, (r) => r.method === 'DELETE' && r.key !== manifest);
 
-    const failed = await call('POST', '/api/sync/uploads/purge');
+    const failed = await call('POST', `${STORAGE}/uploads/purge`);
     expect(failed.statusCode).toBe(502);
     expect(failed.json()).toMatchObject({ error: 's3', syncError: { code: 's3', s3Code: 'AccessDenied' } });
     expect(ownKeys(fake).length).toBeGreaterThan(0);
@@ -433,9 +456,9 @@ describe('POST /api/sync/uploads/purge', () => {
     await pushProject('purge-partial-again');
     expect(scheduler.getSyncStatus().lastPushError?.code).toBe('manifest-missing');
 
-    const done = await call('POST', '/api/sync/uploads/purge');
+    const done = await call('POST', `${STORAGE}/uploads/purge`);
     expect(done.statusCode).toBe(200);
-    expect((done.json() as SyncPurgeResponse).status.lastPushError).toBeUndefined();
+    expect(storageIn(done).status.lastPushError).toBeUndefined();
     expect(ownKeys(fake)).toEqual([]);
   });
 });

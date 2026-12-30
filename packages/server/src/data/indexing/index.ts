@@ -4,8 +4,9 @@ import type { IndexingProgress, ReindexResponse } from '@claudescope/shared';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectorById, connectors } from '../../connectors/registry.js';
 import { pruneNdjsonCaches, writeAddedLines } from '../../connectors/ndjson-cache.js';
-import type { AgentConnector, SourceRoot } from '../../connectors/types.js';
+import type { AgentConnector, DiscoveredFile, SourceRoot } from '../../connectors/types.js';
 import { localMachine } from '../../machine.js';
+import { mirrorPlace } from '../../mirror-dirs.js';
 import { electCanonicalEdits, refreshFileEdits } from './file-edits.js';
 import { buildCostExpr, syncPricingTable } from './cost-sql.js';
 import {
@@ -20,7 +21,7 @@ import {
 } from './load-file.js';
 import { markFilesCurrent, markSessionFilesOutdated, outdatedFilesOf } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
-import { discoveryKey, mirrorRoots, scanMirror, type MachineFile } from './mirror-scan.js';
+import { discoveryKey, mirrorRoots, repeatedCopies, scanMirror, type MachineFile } from './mirror-scan.js';
 import {
   isWholeFile,
   noteReadPosition,
@@ -278,6 +279,7 @@ async function doReindex(): Promise<ReindexResponse> {
   const discoverMachine = (
     connector: AgentConnector,
     machineId: string,
+    place: string,
     roots: () => SourceRoot[],
   ): void => {
     try {
@@ -290,7 +292,7 @@ async function doReindex(): Promise<ReindexResponse> {
         discoveredByPath.set(file.path, { file, connector });
       }
     } catch (err) {
-      failedDiscovery.add(discoveryKey(connector.id, machineId));
+      failedDiscovery.add(discoveryKey(connector.id, place));
       const where = machineId === local.id ? '' : ` (mirror machine ${machineId})`;
       console.warn(
         `claudescope: ${connector.id} discovery failed${where}; preserving its indexed sessions this pass:`,
@@ -299,21 +301,24 @@ async function doReindex(): Promise<ReindexResponse> {
     }
   };
   for (const connector of connectors) {
-    discoverMachine(connector, local.id, () => connector.roots());
+    discoverMachine(connector, local.id, local.id, () => connector.roots());
     if (!connector.sync) continue;
-    for (const machine of mirror.machines) {
-      discoverMachine(connector, machine.id, () => mirrorRoots(connector, machine.id));
+    for (const { machineId, dir } of mirror.copies) {
+      discoverMachine(connector, machineId, dir, () => mirrorRoots(connector, dir));
     }
   }
-  const discovered = [...discoveredByPath.values()];
 
-  const scannedMachines = new Set(mirror.machines.map((m) => m.id));
-  const preserved = (connectorId: string | null, machineId: string | null): boolean => {
+  const scannedDirs = new Set(mirror.copies.map((c) => c.dir));
+  let repeated: ReadonlySet<string> = new Set();
+  const preserved = (path: string, connectorId: string | null, machineId: string | null): boolean => {
+    if (repeated.has(path)) return false;
+    let place = local.id;
     if (machineId !== null && machineId !== local.id) {
-      if (mirror.unreadable || mirror.failedMachines.has(machineId)) return true;
+      if (mirror.inDoubt(path)) return true;
+      const dir = mirrorPlace(path)?.machineDir;
+      if (dir !== undefined && scannedDirs.has(dir)) place = dir;
     }
-    const owner = machineId !== null && scannedMachines.has(machineId) ? machineId : local.id;
-    return connectorId !== null && failedDiscovery.has(discoveryKey(connectorId, owner));
+    return connectorId !== null && failedDiscovery.has(discoveryKey(connectorId, place));
   };
 
   const outdatedFiles = await outdatedFilesOf(conn);
@@ -345,6 +350,18 @@ async function doReindex(): Promise<ReindexResponse> {
       machineId: machineOfFile.get(String(r.path)) ?? null,
     });
   }
+  if (mirror.overlap) {
+    const candidates: DiscoveredFile[] = [];
+    for (const { file } of discoveredByPath.values()) if (file.machineId !== local.id) candidates.push(file);
+    // An indexed copy that stays because its mirror could not be read competes too.
+    for (const [path, m] of existing) {
+      if (m.machineId === local.id || discoveredByPath.has(path) || !preserved(path, m.connectorId, m.machineId)) continue;
+      candidates.push({ path, mtimeMs: m.mtime, size: m.size });
+    }
+    repeated = repeatedCopies(candidates);
+    for (const path of repeated) discoveredByPath.delete(path);
+  }
+  const discovered = [...discoveredByPath.values()];
   const multiMachine =
     discovered.some(({ file }) => file.machineId !== local.id) ||
     [...existing.values()].some((m) => m.machineId !== local.id);
@@ -352,7 +369,7 @@ async function doReindex(): Promise<ReindexResponse> {
   const liveByAgent = new Map<string, string[]>(connectors.map((c) => [c.id, []]));
   for (const { file, connector } of discovered) liveByAgent.get(connector.id)!.push(file.path);
   for (const [path, meta] of existing) {
-    if (meta.connectorId !== null && preserved(meta.connectorId, meta.machineId)) {
+    if (meta.connectorId !== null && preserved(path, meta.connectorId, meta.machineId)) {
       liveByAgent.get(meta.connectorId)?.push(path);
     }
   }
@@ -395,7 +412,7 @@ async function doReindex(): Promise<ReindexResponse> {
 
   let removed = 0;
   for (const [path, meta] of existing) {
-    if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) {
+    if (!discoveredPaths.has(path) && !preserved(path, meta.connectorId, meta.machineId)) {
       const gone = await sessionsOfFile(conn, path);
       // Noted before the first delete, because a write that fails here ends the pass.
       derivedDirty = true;
@@ -410,7 +427,7 @@ async function doReindex(): Promise<ReindexResponse> {
   }
 
   for (const [path, meta] of failedLoads) {
-    if (!discoveredPaths.has(path) && !preserved(meta.connectorId, meta.machineId)) failedLoads.delete(path);
+    if (!discoveredPaths.has(path) && !preserved(path, meta.connectorId, meta.machineId)) failedLoads.delete(path);
   }
   const loadable = discovered.filter(({ file }) => {
     const knownFailure = failedLoads.get(file.path);

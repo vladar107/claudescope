@@ -364,3 +364,6 @@ async function readBucketJson(client: S3Client): Promise<{ params: KdfParams; ke
 function sameKdfParams(a: KdfParams, b: KdfParams): boolean {
   return a.kdf === b.kdf && a.N === b.N && a.r === b.r && a.p === b.p && a.salt === b.salt;
 }
+
+export const entryKey = (f: { agent: string; root: string; relPath: string }): string =>
+  `${f.agent}/${f.root}/${f.relPath}`;
