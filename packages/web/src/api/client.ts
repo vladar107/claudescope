@@ -46,10 +46,13 @@ import type {
   SubagentsResponse,
   SyncCredentialsRequest,
   SyncPassphraseRequest,
-  SyncProjectsRequest,
+  SyncProjectRequest,
   SyncPurgeResponse,
   SyncResponse,
   SyncRunStartedResponse,
+  SyncStorageCreatedResponse,
+  SyncStorageRemoveRequest,
+  SyncStorageRequest,
   SystemInfoResponse,
   ToolUsageQuery,
   ToolUsageResponse,
@@ -115,6 +118,10 @@ async function requestWithHeaders<T>(
 
 async function request<T>(path: string, init?: RequestInitLite): Promise<T> {
   return (await requestWithHeaders<T>(path, init)).data;
+}
+
+function syncStoragePath(id: string): string {
+  return `/sync/storages/${encodeURIComponent(id)}`;
 }
 
 export interface ListSessionsResult {
@@ -371,46 +378,64 @@ export const api = {
     return request<SyncResponse>('/sync', { signal });
   },
 
-  syncPush(signal?: AbortSignal): Promise<SyncRunStartedResponse> {
-    return request<SyncRunStartedResponse>('/sync/push', { method: 'POST', body: {}, signal });
+  syncPush(storage?: string, signal?: AbortSignal): Promise<SyncRunStartedResponse> {
+    const path = storage === undefined ? '/sync/push' : `${syncStoragePath(storage)}/push`;
+    return request<SyncRunStartedResponse>(path, { method: 'POST', body: {}, signal });
   },
 
-  syncPull(signal?: AbortSignal): Promise<SyncRunStartedResponse> {
-    return request<SyncRunStartedResponse>('/sync/pull', { method: 'POST', body: {}, signal });
+  syncPull(storage?: string, signal?: AbortSignal): Promise<SyncRunStartedResponse> {
+    const path = storage === undefined ? '/sync/pull' : `${syncStoragePath(storage)}/pull`;
+    return request<SyncRunStartedResponse>(path, { method: 'POST', body: {}, signal });
   },
 
-  setSyncCredentials(req: SyncCredentialsRequest, signal?: AbortSignal): Promise<SyncResponse> {
-    return request<SyncResponse>('/sync/credentials', { method: 'PUT', body: req, signal });
+  createSyncStorage(req: SyncStorageRequest, signal?: AbortSignal): Promise<SyncStorageCreatedResponse> {
+    return request<SyncStorageCreatedResponse>('/sync/storages', { method: 'POST', body: req, signal });
   },
 
-  setupSyncPassphrase(req: SyncPassphraseRequest, signal?: AbortSignal): Promise<SyncResponse> {
-    return request<SyncResponse>('/sync/passphrase', { method: 'POST', body: req, signal });
+  updateSyncStorage(id: string, req: SyncStorageRequest, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(syncStoragePath(id), { method: 'PUT', body: req, signal });
   },
 
-  setSyncProjects(req: SyncProjectsRequest, signal?: AbortSignal): Promise<SyncResponse> {
+  removeSyncStorage(id: string, req: SyncStorageRemoveRequest, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(syncStoragePath(id), { method: 'DELETE', body: req, signal });
+  },
+
+  setSyncCredentials(id: string, req: SyncCredentialsRequest, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(`${syncStoragePath(id)}/credentials`, { method: 'PUT', body: req, signal });
+  },
+
+  setupSyncPassphrase(id: string, req: SyncPassphraseRequest, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(`${syncStoragePath(id)}/passphrase`, { method: 'POST', body: req, signal });
+  },
+
+  setSyncProject(req: SyncProjectRequest, signal?: AbortSignal): Promise<SyncResponse> {
     return request<SyncResponse>('/sync/projects', { method: 'PUT', body: req, signal });
   },
 
-  forgetSyncMachine(id: string, signal?: AbortSignal): Promise<SyncResponse> {
-    return request<SyncResponse>(`/sync/machines/${encodeURIComponent(id)}/forget`, {
+  forgetSyncMachine(id: string, machineId: string, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(`${syncStoragePath(id)}/machines/${encodeURIComponent(machineId)}/forget`, {
       method: 'POST',
       body: {},
       signal,
     });
   },
 
-  unforgetSyncMachine(id: string, signal?: AbortSignal): Promise<SyncResponse> {
-    return request<SyncResponse>(`/sync/machines/${encodeURIComponent(id)}/forget`, {
+  unforgetSyncMachine(id: string, machineId: string, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(`${syncStoragePath(id)}/machines/${encodeURIComponent(machineId)}/forget`, {
       method: 'DELETE',
       signal,
     });
   },
 
-  deleteSyncMirror(signal?: AbortSignal): Promise<SyncResponse> {
-    return request<SyncResponse>('/sync/mirror/delete', { method: 'POST', body: {}, signal });
+  deleteSyncMirror(id: string, signal?: AbortSignal): Promise<SyncResponse> {
+    return request<SyncResponse>(`${syncStoragePath(id)}/mirror/delete`, { method: 'POST', body: {}, signal });
   },
 
-  purgeSyncUploads(signal?: AbortSignal): Promise<SyncPurgeResponse> {
-    return request<SyncPurgeResponse>('/sync/uploads/purge', { method: 'POST', body: {}, signal });
+  purgeSyncUploads(id: string, signal?: AbortSignal): Promise<SyncPurgeResponse> {
+    return request<SyncPurgeResponse>(`${syncStoragePath(id)}/uploads/purge`, {
+      method: 'POST',
+      body: {},
+      signal,
+    });
   },
 };

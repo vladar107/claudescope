@@ -49,6 +49,7 @@ export type SettingKey =
   | 'syncRegion'
   | 'syncBucket'
   | 'syncAccessKeyId'
+  | 'syncCaFile'
   | 'syncCompress'
   | 'syncDownload'
   | 'syncPushIntervalMs'
@@ -261,6 +262,20 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     label: 'Sync access key ID',
     group: 'sync',
     maxLength: 256,
+    live: true,
+    defaultValue: () => '',
+  },
+  {
+    key: 'syncCaFile',
+    envVar: 'CLAUDESCOPE_SYNC_CA_FILE',
+    kind: 'string',
+    label: 'Sync certificate file',
+    group: 'sync',
+    maxLength: 4096,
+    format: {
+      test: (v) => isAbsolute(expandHome(v)),
+      message: 'must be an absolute path (a leading ~ is expanded)',
+    },
     live: true,
     defaultValue: () => '',
   },
@@ -630,6 +645,9 @@ export function syncBucket(): string {
 }
 export function syncAccessKeyId(): string {
   return resolveSetting('syncAccessKeyId').value as string;
+}
+export function syncCaFile(): string {
+  return resolveSetting('syncCaFile').value as string;
 }
 export function securityChecks(): boolean {
   return resolveSetting('securityChecks').value as boolean;

@@ -7,10 +7,10 @@ import { isFileWithin, segmentsUnder } from '../connectors/sync-files.js';
 import type { SourceRoot, SyncFiles } from '../connectors/types.js';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { open, type SyncKeys } from './envelope.js';
-import { isSafeRelPath, segmentAad, segmentKey, type Manifest, type ManifestFile } from './format.js';
+import { entryKey, isSafeRelPath, segmentAad, segmentKey, type Manifest, type ManifestFile } from './format.js';
 import { sha256Hex, type S3Client } from './s3.js';
 import { unpackSegment } from './segment.js';
-import type { SkippedFile } from './upload.js';
+import type { SkippedFile } from './upload-pass.js';
 import type { UploadState } from './upload-state.js';
 
 export class PreviousSharedFileError extends Error {
@@ -37,6 +37,8 @@ interface Selection {
   candidates: Map<string, Candidate>;
   projectsWithEntries: Set<string>;
   sharedContent: Map<string, string>;
+  /** The projects of each candidate that belongs to transcripts, by entry key. */
+  owners: Map<string, Set<string>>;
 }
 
 interface SelectContext {
@@ -50,14 +52,12 @@ interface SelectContext {
   signal: AbortSignal | undefined;
 }
 
-export const entryKey = (f: { agent: string; root: string; relPath: string }): string =>
-  `${f.agent}/${f.root}/${f.relPath}`;
-
 export async function select(ctx: SelectContext): Promise<Selection> {
   const { projects, prev, skipped } = ctx;
   const candidates = new Map<string, Candidate>();
   const projectsWithEntries = new Set<string>();
   const sharedContent = new Map<string, string>();
+  const owners = new Map<string, Set<string>>();
   const synced = new Map<string, { sync: SyncFiles; roots: SourceRoot[] }>();
   for (const c of connectors) {
     if (c.sync) synced.set(c.id, { sync: c.sync, roots: c.roots() });
@@ -88,8 +88,14 @@ export async function select(ctx: SelectContext): Promise<Selection> {
       if (located) skipped.push({ relPath: located.relPath, agent: row.agent, reason: 'mixed-projects' });
       continue;
     }
+    const own = (candidate: Candidate): void => {
+      const cwds = owners.get(candidate.key) ?? new Set();
+      for (const cwd of row.projects) cwds.add(cwd);
+      owners.set(candidate.key, cwds);
+    };
     const c = add(row.agent, s.roots, row.path, { kind: 'disk', path: row.path });
     if (!c) continue;
+    own(c);
     for (const cwd of row.projects) projectsWithEntries.add(cwd);
     const rootKey = `${row.agent}/${c.root.name}`;
     let list = selectedByRoot.get(rootKey);
@@ -101,7 +107,10 @@ export async function select(ctx: SelectContext): Promise<Selection> {
     } catch {
       companions = [];
     }
-    for (const companion of companions) add(row.agent, [c.root], companion, { kind: 'disk', path: companion });
+    for (const companion of companions) {
+      const added = add(row.agent, [c.root], companion, { kind: 'disk', path: companion });
+      if (added) own(added);
+    }
   }
 
   const prevByKey = new Map((prev?.files ?? []).map((f) => [entryKey(f), f]));
@@ -150,7 +159,7 @@ export async function select(ctx: SelectContext): Promise<Selection> {
       }
     }
   }
-  return { candidates, projectsWithEntries, sharedContent };
+  return { candidates, projectsWithEntries, sharedContent, owners };
 }
 
 interface TranscriptRow {
@@ -158,6 +167,24 @@ interface TranscriptRow {
   agent: string;
   allOpted: boolean;
   projects: string[];
+}
+
+/** The projects of every transcript of this machine, by path. '' stands for a session without one. */
+export async function transcriptProjects(machineId: string): Promise<{ path: string; agent: string; projects: string[] }[]> {
+  const rows = await queryRows(
+    await getConnection(),
+    `SELECT l.path, l.connector_id, to_json(list(DISTINCT COALESCE(s.project_cwd, ''))) AS projects
+       FROM (SELECT path, connector_id FROM files WHERE machine_id = ${sqlString(machineId)}) l
+       JOIN (SELECT DISTINCT file_path, session_id FROM events) e ON e.file_path = l.path
+       LEFT JOIN sessions s ON s.id = e.session_id
+      GROUP BY l.path, l.connector_id
+      ORDER BY l.path`,
+  );
+  return rows.map((r) => ({
+    path: String(r.path),
+    agent: String(r.connector_id ?? ''),
+    projects: JSON.parse(String(r.projects)) as string[],
+  }));
 }
 
 async function selectTranscripts(machineId: string, projects: string[]): Promise<TranscriptRow[]> {
@@ -192,7 +219,10 @@ async function selectTranscripts(machineId: string, projects: string[]): Promise
   }));
 }
 
-async function previousSharedContent(ctx: SelectContext, entry: ManifestFile): Promise<string> {
+export async function previousSharedContent(
+  ctx: Pick<SelectContext, 'client' | 'keys' | 'machineId' | 'signal'> & { state: Pick<UploadState, 'sharedCache'> },
+  entry: ManifestFile,
+): Promise<string> {
   const cached = ctx.state.sharedCache[entryKey(entry)];
   if (cached && cached.sha256 === entry.sha256 && sha256Hex(Buffer.from(cached.content, 'utf8')) === entry.sha256) {
     return cached.content;

@@ -38,7 +38,8 @@ export function filterJsonlEntries(content: string, keep: (entry: Record<string,
   return out.length > 0 ? `${out.join('\n')}\n` : '';
 }
 
-export const NO_SHARED_FILES: Pick<SyncFiles, 'sharedFiles' | 'filterShared'> = {
+export const NO_SHARED_FILES: Pick<SyncFiles, 'sharedPaths' | 'sharedFiles' | 'filterShared'> = {
+  sharedPaths: () => [],
   sharedFiles: () => [],
   filterShared: () => '',
 };

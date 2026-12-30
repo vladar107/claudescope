@@ -39,13 +39,14 @@ describe('purge', () => {
     const { bucket } = await pushedBucket('all');
     const before = ownKeys(bucket);
     expect(before.length).toBeGreaterThanOrEqual(3);
+    expect(Object.keys(loadUploadState(bucket.statePath).owners)).toHaveLength(2);
 
     const res = await purge(bucket);
 
     expect(res.objectsDeleted).toBe(before.length);
     expect(ownKeys(bucket)).toEqual([]);
     for (const k of otherKeys) expect(bucket.fake.objects.has(k)).toBe(true);
-    expect(loadUploadState(bucket.statePath)).toEqual({ gc: {}, sharedCache: {}, seqFloor: 1 });
+    expect(loadUploadState(bucket.statePath)).toEqual({ gc: {}, sharedCache: {}, owners: {}, moved: {}, seqFloor: 1 });
   });
 
   it('continues above the purged seq, so readers accept the next push and drop the purged files', async () => {

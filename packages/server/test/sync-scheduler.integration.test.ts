@@ -35,12 +35,12 @@ vi.mock('../src/sync/status.js', async (importOriginal) => {
   const mod = await importOriginal<typeof import('../src/sync/status.js')>();
   return {
     ...mod,
-    bucketBytes: async (opts: Parameters<typeof mod.bucketBytes>[0]) => {
+    storageFacts: async (opts: Parameters<typeof mod.storageFacts>[0]) => {
       if (heldBytes.held) {
         heldBytes.reached++;
         await heldBytes.held;
       }
-      return mod.bucketBytes(opts);
+      return mod.storageFacts(opts);
     },
   };
 });
@@ -88,10 +88,18 @@ const { MIRROR_DIR } = await import('../src/config.js');
 const { pauseIndexing, requestPass, resetIndexerLifecycle } = await import('../src/indexer-lifecycle.js');
 const settings = await import('../src/settings.js');
 const config = await import('../src/sync/config.js');
+const storages = await import('../src/sync/storages.js');
 const { seal } = await import('../src/sync/envelope.js');
 const format = await import('../src/sync/format.js');
-const { STATUS_PATH, passphraseNeededError, updateStatus } = await import('../src/sync/status.js');
+const { passphraseNeededError, updateStatus } = await import('../src/sync/status.js');
 const scheduler = await import('../src/sync/scheduler.js');
+
+const statusFiles = (): string[] =>
+  existsSync(config.SYNC_STATE_DIR)
+    ? readdirSync(config.SYNC_STATE_DIR)
+        .filter((name) => name.startsWith('status'))
+        .map((name) => join(config.SYNC_STATE_DIR, name))
+    : [];
 
 const quiet = { info() {}, warn() {}, error() {}, debug() {} } as unknown as Console;
 const logged: { fields: Record<string, unknown>; msg: string }[] = [];
@@ -197,7 +205,7 @@ beforeEach(() => {
   renameFault.times = Infinity;
   for (const name of Object.values(ENV)) delete process.env[name];
   rmSync(join(config.SYNC_STATE_DIR, 'sync.json'), { force: true });
-  rmSync(STATUS_PATH, { force: true });
+  for (const path of statusFiles()) rmSync(path);
   rmSync(MIRROR_DIR, { recursive: true, force: true });
 });
 
@@ -215,7 +223,7 @@ describe('push schedule', () => {
     process.env[ENV.pushInterval] = '60000';
     const { bucket } = await connect();
     const p = h.newClaudeProject('interval');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     scheduler.startSyncScheduler(quiet);
 
     await reindex();
@@ -240,7 +248,7 @@ describe('push schedule', () => {
     process.env[ENV.pushInterval] = '60000';
     const { bucket } = await connect();
     const p = h.newClaudeProject('join');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
     scheduler.startSyncScheduler(quiet);
 
@@ -248,8 +256,8 @@ describe('push schedule', () => {
     vi.advanceTimersByTime(60_000);
     await until(gate.held);
     vi.advanceTimersByTime(60_000);
-    const joined = scheduler.pushNow();
-    expect(scheduler.pushNow()).toBe(joined);
+    const joined = scheduler.pushStorage('default');
+    expect(scheduler.pushStorage('default')).toBe(joined);
     gate.release();
     await joined;
 
@@ -260,7 +268,7 @@ describe('push schedule', () => {
   it('records a push error as its code, without the raw error text', async () => {
     const { bucket } = await connect();
     const p = h.newClaudeProject('denied');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
     const planted = `denied at ${bucket.fake.endpoint} for ${bucket.fake.accessKeyId}`;
     bucket.fake.failNext({ status: 403, code: 'AccessDenied', message: planted });
@@ -270,7 +278,7 @@ describe('push schedule', () => {
     const status = scheduler.getSyncStatus();
     expect(status.lastPushError).toMatchObject({ code: 's3', s3Code: 'AccessDenied', httpStatus: 403 });
     expect(status.lastPush).toBeUndefined();
-    const onDisk = readFileSync(STATUS_PATH, 'utf8');
+    const onDisk = readFileSync(statusFiles()[0]!, 'utf8');
     for (const text of [JSON.stringify(status), onDisk]) {
       expect(text).not.toContain(bucket.fake.endpoint);
       expect(text).not.toContain(bucket.fake.accessKeyId);
@@ -281,7 +289,7 @@ describe('push schedule', () => {
   it('logs an unknown push error with its name, errno, and stack, an S3 error by its code only', async () => {
     const { bucket } = await connect();
     const p = h.newClaudeProject('log');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
     scheduler.startSyncScheduler(capture);
 
@@ -301,7 +309,7 @@ describe('push schedule', () => {
   it('a run that outlives a target change leaves the new target\'s status alone', async () => {
     await connect();
     const p = h.newClaudeProject('outlive');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
 
     let release!: () => void;
@@ -320,7 +328,7 @@ describe('push schedule', () => {
   it('pushes again after a stop and a fresh start', async () => {
     await connect();
     const p = h.newClaudeProject('restart');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
     scheduler.startSyncScheduler(quiet);
     scheduler.stopSyncScheduler();
@@ -334,7 +342,7 @@ describe('push schedule', () => {
   it('each push uses the compression setting of that moment, on by default', async () => {
     const { bucket, keys } = await connect();
     const p = h.newClaudeProject('compress');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
     const pushedAs = async () => {
       await scheduler.pushNow();
@@ -355,7 +363,7 @@ describe('push schedule', () => {
   it('a push cancelled by a purge is a skipped tick, not an error', async () => {
     await connect();
     const p = h.newClaudeProject('purged');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
     calls.cancelNextPush = true;
 
@@ -370,7 +378,7 @@ describe('push schedule', () => {
   it('asks for the passphrase once the bucket setting names another bucket', async () => {
     await connect();
     const p = h.newClaudeProject('retarget');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     process.env[ENV.bucket] = 'another-bucket';
 
     await scheduler.pushNow();
@@ -479,13 +487,13 @@ describe('pull, stop, forget, and delete', () => {
     await sleep(50);
 
     expect(calls.passes).toBe(0);
-    expect(existsSync(STATUS_PATH)).toBe(false);
+    expect(statusFiles()).toEqual([]);
   });
 
   it('after stop, a push whose status write was pending writes nothing', async () => {
     const { bucket } = await connect();
     const p = h.newClaudeProject('stop-record');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
 
     let release!: () => void;
@@ -497,7 +505,7 @@ describe('pull, stop, forget, and delete', () => {
     await run;
 
     expect(bucket.fake.requests.filter(isManifestPut)).toHaveLength(1);
-    expect(existsSync(STATUS_PATH)).toBe(false);
+    expect(statusFiles()).toEqual([]);
   });
 
   it('starts no pass once stopped while waiting for an in-flight pass to drain', async () => {
@@ -518,7 +526,7 @@ describe('pull, stop, forget, and delete', () => {
   it('a push from before a stop writes no status after a fresh start', async () => {
     await connect();
     const p = h.newClaudeProject('restart-record');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
 
     let release!: () => void;
@@ -530,7 +538,7 @@ describe('pull, stop, forget, and delete', () => {
     release();
     await run;
 
-    expect(existsSync(STATUS_PATH)).toBe(false);
+    expect(statusFiles()).toEqual([]);
   });
 
   it('a pass drain from before a stop starts no pass after a fresh start', async () => {
@@ -580,7 +588,7 @@ describe('pull, stop, forget, and delete', () => {
     const forgot = scheduler.forgetMachine(a.id);
     expect(forgot.ok).toBe(true);
     if (!forgot.ok) return;
-    expect(config.loadSyncPrefs().forgotten).toEqual([a.id]);
+    expect(storages.loadSyncPrefs().forgotten).toEqual([a.id]);
     expect(existsSync(join(MIRROR_DIR, a.id))).toBe(true);
     gate.release();
     await aborted;
@@ -602,7 +610,7 @@ describe('pull, stop, forget, and delete', () => {
   it('rejects forgetting this machine or a malformed id', () => {
     expect(scheduler.forgetMachine(h.machineId)).toEqual({ ok: false, error: 'local-machine' });
     expect(scheduler.forgetMachine('../etc')).toEqual({ ok: false, error: 'invalid-id' });
-    expect(config.loadSyncPrefs().forgotten).toEqual([]);
+    expect(storages.loadSyncPrefs().forgotten).toEqual([]);
   });
 
   it('retries a failed move to the trash on the next sweep', async () => {
@@ -688,7 +696,7 @@ describe('a restart', () => {
   it('keeps the status across a module reload, and a reloaded process runs nothing', async () => {
     const { bucket } = await connect();
     const p = h.newClaudeProject('reload');
-    config.saveProjects([p.cwd]);
+    storages.saveProjects([p.cwd]);
     await reindex();
     await scheduler.pushNow();
     const done = scheduler.getSyncStatus();

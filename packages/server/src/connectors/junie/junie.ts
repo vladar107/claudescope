@@ -93,6 +93,7 @@ function globalMemory(): MemorySource[] {
 
 const sync: SyncFiles = {
   companions: () => [],
+  sharedPaths: (root) => [join(root.path, 'index.jsonl')],
   sharedFiles: (root) => sharedFileAt(root, 'index.jsonl'),
   filterShared(sharedPath, content, selected, root) {
     if (sharedPath !== join(root.path, 'index.jsonl')) return '';

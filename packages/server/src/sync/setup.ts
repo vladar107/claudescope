@@ -1,8 +1,9 @@
 import type { SyncError } from '@claudescope/shared';
-import { loadPinnedParams, saveKeys, saveProjects, saveSecretAccessKey, syncClient } from './config.js';
+import { loadPinnedParams, saveKeys, saveSecretAccessKey, syncClient } from './config.js';
 import { InvalidKdfParamsError, WeakKdfParamsError, type KdfParams, type SyncKeys } from './envelope.js';
 import { BucketFormatError, KdfDowngradeError, WrongPassphraseError, initBucket, openBucket } from './format.js';
 import { toSyncError } from './status.js';
+import { DEFAULT_STORAGE, assignProject, syncStorage } from './storages.js';
 
 export type SetupErrorCode =
   | 'not-configured'
@@ -23,12 +24,11 @@ export type SetupResult =
 export const MIN_NEW_PASSPHRASE_CHARS = 12;
 export const MAX_PASSPHRASE_CHARS = 1024;
 const MAX_SECRET_CHARS = 256;
-const MAX_PROJECTS = 10_000;
 const MAX_PROJECT_LENGTH = 4096;
 const SECRET_RE = new RegExp(`^[^\\s\\p{Cc}]{1,${MAX_SECRET_CHARS}}$`, 'u');
 const CONTROL_RE = /\p{Cc}/u;
 
-let setupRunning = false;
+const setupRunning = new Set<string>();
 
 function charCount(s: string, limit: number): number {
   return s.length > 2 * limit ? Infinity : [...s].length;
@@ -52,14 +52,17 @@ function setupError(err: unknown): SetupResult {
   return { error: 's3', syncError: toSyncError(err, new Date()) };
 }
 
-export async function setupPassphrase(req: { passphrase: unknown; create?: unknown }): Promise<SetupResult> {
+export async function setupPassphrase(
+  req: { passphrase: unknown; create?: unknown },
+  storageId: string = DEFAULT_STORAGE,
+): Promise<SetupResult> {
   const create = req.create === true;
   if (!validPassphrase(req.passphrase, create)) return { error: 'invalid-passphrase' };
   const passphrase = req.passphrase;
-  const configured = syncClient();
+  const configured = syncClient(storageId);
   if (!configured) return { error: 'not-configured' };
-  if (setupRunning) return { error: 'busy' };
-  setupRunning = true;
+  if (setupRunning.has(storageId)) return { error: 'busy' };
+  setupRunning.add(storageId);
   const { client, target } = configured;
   let opened: { keys: SyncKeys; params: KdfParams } | undefined;
   try {
@@ -88,30 +91,33 @@ export async function setupPassphrase(req: { passphrase: unknown; create?: unkno
   } finally {
     opened?.keys.encKey.fill(0);
     opened?.keys.checkKey.fill(0);
-    setupRunning = false;
+    setupRunning.delete(storageId);
   }
 }
 
-export function setCredentials(secret: unknown): { ok: true } | { error: 'invalid-secret' } {
+export function setCredentials(
+  secret: unknown,
+  storageId: string = DEFAULT_STORAGE,
+): { ok: true } | { error: 'invalid-secret' } {
   if (secret === null) {
-    saveSecretAccessKey(null);
+    saveSecretAccessKey(null, storageId);
     return { ok: true };
   }
   if (typeof secret !== 'string') return { error: 'invalid-secret' };
   const trimmed = secret.trim();
   if (!SECRET_RE.test(trimmed)) return { error: 'invalid-secret' };
-  saveSecretAccessKey(trimmed);
+  saveSecretAccessKey(trimmed, storageId);
   return { ok: true };
 }
 
-export function setProjects(projects: unknown): { ok: true; projects: string[] } | { error: 'invalid-projects' } {
-  if (!Array.isArray(projects) || projects.length > MAX_PROJECTS) return { error: 'invalid-projects' };
-  for (const p of projects) {
-    if (typeof p !== 'string' || p === '' || p.length > MAX_PROJECT_LENGTH || CONTROL_RE.test(p)) {
-      return { error: 'invalid-projects' };
-    }
+export function setProjectStorage(
+  cwd: unknown,
+  storageId: unknown,
+): { ok: true } | { error: 'invalid-project' | 'unknown-storage' } {
+  if (typeof cwd !== 'string' || cwd === '' || cwd.length > MAX_PROJECT_LENGTH || CONTROL_RE.test(cwd)) {
+    return { error: 'invalid-project' };
   }
-  const unique = [...new Set(projects as string[])];
-  saveProjects(unique);
-  return { ok: true, projects: unique };
+  if (storageId !== null && (typeof storageId !== 'string' || !syncStorage(storageId))) return { error: 'unknown-storage' };
+  assignProject(cwd, storageId);
+  return { ok: true };
 }

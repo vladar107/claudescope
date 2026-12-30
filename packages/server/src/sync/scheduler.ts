@@ -4,46 +4,62 @@ import { readdir, rename, rm } from 'node:fs/promises';
 import { basename, join, resolve, sep } from 'node:path';
 import type { FastifyBaseLogger } from 'fastify';
 import type { SyncError, SyncStatus } from '@claudescope/shared';
-import { MIRROR_DIR, ensureStateDir } from '../config.js';
-import { isReindexInFlight, reindex } from '../data/indexing/index.js';
+import { ensureStateDir } from '../config.js';
+import { isIndexReady, isReindexInFlight, reindex } from '../data/indexing/index.js';
 import { getIndexerStatus } from '../indexer-lifecycle.js';
 import { isMachineId, localMachine } from '../machine.js';
+import { mirrorDirOf } from '../mirror-dirs.js';
 import {
   MAX_TIMER_MS,
-  resolveSetting,
   syncCompress,
-  syncDownload,
   syncPullIntervalMs,
   syncPushIntervalMs,
 } from '../settings.js';
 import {
   SYNC_STATE_DIR,
-  addForgotten,
   loadKeys,
-  loadSyncPrefs,
-  removeForgotten,
-  saveProjects,
+  removeKeys,
+  saveSecretAccessKey,
   syncClient,
   syncTarget,
   targetHash,
-  type SyncPrefs,
   type SyncTarget,
 } from './config.js';
 import { pullAll } from './download.js';
 import type { SyncKeys } from './envelope.js';
+import type { Manifest } from './format.js';
 import type { S3Client } from './s3.js';
 import {
-  bucketBytes,
   notConfiguredError,
   passphraseNeededError,
   pullSummary,
   pushSummary,
   readStatus,
+  removeStatus,
+  storageFacts,
   toSyncError,
   updateStatus,
   type PersistedSyncStatus,
 } from './status.js';
+import {
+  DEFAULT_STORAGE,
+  addForgotten,
+  dropKept,
+  dropStorage,
+  envFieldsOf,
+  keepMirror,
+  keptMirrors,
+  loadSyncPrefs,
+  projectStorages,
+  removeForgotten,
+  sameBucket,
+  saveProjects,
+  syncStorage,
+  syncStorages,
+  type SyncPrefs,
+} from './storages.js';
 import { PurgeIncompleteError, PushCancelledError, pushOnce, purgeUploads, type PurgeResult } from './upload.js';
+import type { MoveSource, PushOptions, ReleasedProjects } from './upload-pass.js';
 import { loadUploadState, uploadStatePath } from './upload-state.js';
 
 export const SYNC_TRASH_DIR = join(SYNC_STATE_DIR, 'trash');
@@ -69,21 +85,58 @@ export type DeleteDownloadedResult =
   | { ok: true }
   | { ok: false; error: 'download-on' | 'download-forced-by-env' | 'mirror-busy' };
 
+export type RemoveStorageResult =
+  | { ok: true }
+  | { ok: false; error: 'unknown-storage' | 'storage-from-env' | 'purge-running' | 'mirror-busy' };
+
+/** What runs for one storage. Storages never wait for each other. */
+interface Runs {
+  push: Promise<void> | null;
+  pull: Promise<void> | null;
+  purge: Promise<PurgeOutcome> | null;
+  pullController: AbortController | null;
+  /** Aborted when the storage is removed. */
+  removal: AbortController;
+  mirrorLock: Promise<unknown>;
+  /** The target whose manifest the last push of this process read or wrote. */
+  verified: string | null;
+  /** The running push may be deleting projects that moved away. */
+  releasing: boolean;
+}
+
 let log: Log = console;
 let started = false;
 let stopped = false;
 let stopController = new AbortController();
 let pushTimer: NodeJS.Timeout | null = null;
 let pullTimer: NodeJS.Timeout | null = null;
-let runningPush: Promise<void> | null = null;
-let runningPull: Promise<void> | null = null;
-let runningPurge: Promise<PurgeOutcome> | null = null;
-let pullController: AbortController | null = null;
-let mirrorLock: Promise<unknown> = Promise.resolve();
+const runs = new Map<string, Runs>();
+const followUps = new Set<Promise<void>>();
 
-function withMirrorLock<T>(fn: () => Promise<T>): Promise<T> {
-  const run = mirrorLock.then(fn, fn);
-  mirrorLock = run.catch(() => {});
+function runsOf(id: string): Runs {
+  let own = runs.get(id);
+  if (!own) {
+    own = {
+      push: null,
+      pull: null,
+      purge: null,
+      pullController: null,
+      removal: new AbortController(),
+      mirrorLock: Promise.resolve(),
+      verified: null,
+      releasing: false,
+    };
+    runs.set(id, own);
+  }
+  return own;
+}
+
+const downloads = (id: string): boolean => syncStorage(id)?.download === true;
+
+function withMirrorLock<T>(id: string, fn: () => Promise<T>): Promise<T> {
+  const own = runsOf(id);
+  const run = own.mirrorLock.then(fn, fn);
+  own.mirrorLock = run.catch(() => {});
   return run;
 }
 
@@ -102,19 +155,20 @@ function armTimer(intervalMs: number, tick: () => void): NodeJS.Timeout | null {
   return timer;
 }
 
+/** With the default one even when it is not set up, as its mirror and the trash can still hold something. */
+const sweptStorages = (): Set<string> => new Set([DEFAULT_STORAGE, ...syncStorages().map((s) => s.id)]);
+
 export function rearmSyncTimers(): void {
-  if (!syncDownload()) pullController?.abort();
+  for (const [id, own] of runs) if (!downloads(id)) own.pullController?.abort();
   disarmTimers();
   if (!started || stopped) return;
   pushTimer = armTimer(syncPushIntervalMs(), () => {
-    if (!syncDownload()) void sweepIfNeeded(stopController.signal);
-    if (!runningPush) void pushNow();
+    for (const id of sweptStorages()) if (!downloads(id)) void sweepIfNeeded(id, stopController.signal);
+    for (const { id } of syncStorages()) if (!runsOf(id).push) void pushStorage(id);
   });
-  if (syncDownload()) {
-    pullTimer = armTimer(syncPullIntervalMs(), () => {
-      if (!livePull()) void pullNow();
-    });
-  }
+  pullTimer = armTimer(syncPullIntervalMs(), () => {
+    for (const { id, download } of syncStorages()) if (download && !livePull(id)) void pullStorage(id);
+  });
 }
 
 export function startSyncScheduler(logger: Log): void {
@@ -123,9 +177,11 @@ export function startSyncScheduler(logger: Log): void {
   stopped = false;
   stopController = new AbortController();
   const stop = stopController.signal;
-  void withMirrorLock(sweep)
-    .then((moved) => (moved ? kickPass(stop) : undefined))
-    .catch((err) => log.warn({ err }, 'sync: boot sweep failed'));
+  for (const id of sweptStorages()) {
+    void withMirrorLock(id, () => sweep(id))
+      .then((moved) => (moved ? kickPass(stop) : undefined))
+      .catch((err) => log.warn({ err }, 'sync: boot sweep failed'));
+  }
   rearmSyncTimers();
 }
 
@@ -135,22 +191,23 @@ export function stopSyncScheduler(): void {
   stopController.abort();
 }
 
-export function getSyncStatus(): SyncStatus {
-  const target = syncTarget();
+export function getSyncStatus(id: string = DEFAULT_STORAGE): SyncStatus {
+  const target = syncTarget(id);
+  const own = runs.get(id);
   return {
     ...readStatus(target ? targetHash(target) : null),
-    running: { push: runningPush !== null, pull: runningPull !== null, purge: runningPurge !== null },
+    running: { push: !!own?.push, pull: !!own?.pull, purge: !!own?.purge },
   };
 }
 
-function snapshot(now: Date): Snapshot {
-  const configured = syncTarget();
+function snapshot(id: string, now: Date): Snapshot {
+  const configured = syncTarget(id);
   if (!configured) return { kind: 'off' };
-  const opened = syncClient();
+  const opened = syncClient(id);
   if (!opened) return { kind: 'blocked', target: configured, error: notConfiguredError(now) };
   const saved = loadKeys(opened.target);
   if (!saved) return { kind: 'blocked', target: opened.target, error: passphraseNeededError(now) };
-  return { kind: 'ready', client: opened.client, target: opened.target, keys: saved.keys, prefs: loadSyncPrefs() };
+  return { kind: 'ready', client: opened.client, target: opened.target, keys: saved.keys, prefs: loadSyncPrefs(id) };
 }
 
 function pushStatePath(target: SyncTarget): string {
@@ -162,6 +219,7 @@ function pulledMachineIds(status: PersistedSyncStatus): string[] {
 }
 
 async function record(
+  id: string,
   target: SyncTarget,
   stop: AbortSignal,
   change: (s: PersistedSyncStatus) => PersistedSyncStatus,
@@ -169,17 +227,17 @@ async function record(
   const hash = targetHash(target);
   // A run can finish after the user switches buckets.
   const current = (): boolean => {
-    const now = syncTarget();
+    const now = syncTarget(id);
     return !stop.aborted && now !== null && targetHash(now) === hash;
   };
   if (!current()) return;
-  const bytes = await bucketBytes({
+  const facts = await storageFacts({
     pushStatePath: pushStatePath(target),
-    mirrorDir: MIRROR_DIR,
+    mirrorDir: mirrorDirOf(id),
     pulledMachineIds: pulledMachineIds(change(readStatus(hash))),
   });
   if (!current()) return;
-  updateStatus(hash, (s) => ({ ...change(s), bucketBytes: bytes }));
+  updateStatus(hash, (s) => ({ ...change(s), ...facts }));
 }
 
 function without(
@@ -203,7 +261,7 @@ async function kickPass(stop: AbortSignal): Promise<void> {
 }
 
 // S3 error messages may contain credentials.
-function logFailure(what: 'push' | 'pull' | 'purge', error: SyncError, err: unknown): void {
+function logFailure(what: 'push' | 'pull' | 'purge' | 'move', error: SyncError, err: unknown): void {
   const fields: Record<string, unknown> = { code: error.code };
   if (error.s3Code !== undefined) fields.s3Code = error.s3Code;
   if (error.httpStatus !== undefined) fields.httpStatus = error.httpStatus;
@@ -216,27 +274,95 @@ function logFailure(what: 'push' | 'pull' | 'purge', error: SyncError, err: unkn
   log.warn(fields, `sync: ${what} failed`);
 }
 
-export function pushNow(): Promise<void> {
-  if (runningPush) return runningPush;
-  if (stopped) return Promise.resolve();
-  runningPush = runPush()
-    .catch((err) => log.error({ err }, 'sync: push run failed'))
-    .finally(() => {
-      runningPush = null;
-    });
-  return runningPush;
+/** Pushes to every storage. */
+export async function pushNow(): Promise<void> {
+  await Promise.all(syncStorages().map((s) => pushStorage(s.id)));
+  await Promise.all(followUps);
 }
 
-async function runPush(): Promise<void> {
-  const signal = stopController.signal;
-  const snap = snapshot(new Date());
-  if (snap.kind === 'off') return;
+export function pushStorage(id: string): Promise<void> {
+  const own = runsOf(id);
+  if (own.push) return own.push;
+  if (stopped) return Promise.resolve();
+  own.push = runPush(id)
+    .then((pushed) => {
+      if (!pushed) return;
+      const followUp: Promise<void> = finishMoves(id)
+        .catch((err) => log.error({ err }, 'sync: could not finish a move'))
+        .finally(() => followUps.delete(followUp));
+      followUps.add(followUp);
+    })
+    .catch((err) => log.error({ err }, 'sync: push run failed'))
+    .finally(() => {
+      own.push = null;
+    });
+  return own.push;
+}
+
+/** The storages that a project leaves for this one can delete it now, instead of at their next push. */
+async function finishMoves(to: string): Promise<void> {
+  const assigned = projectStorages();
+  for (const { id } of syncStorages()) {
+    if (id === to || !getSyncStatus(id).uploaded.some((cwd) => assigned.get(cwd) === to)) continue;
+    const own = runsOf(id);
+    await own.push;
+    if (stopped || own.push || !syncStorage(id)) continue;
+    // Not through pushStorage, whose own follow-up could answer this one without end.
+    own.push = runPush(id)
+      .then(() => {})
+      .catch((err) => log.error({ err }, 'sync: push run failed'))
+      .finally(() => {
+        own.push = null;
+      });
+    await own.push;
+  }
+}
+
+/** What a push needs from the other storages to take over projects from them and to give up its own. */
+function moveOptions(id: string): Pick<PushOptions, 'receive' | 'release'> {
+  const others = syncStorages().filter((s) => s.id !== id);
+  // A half-read index does not know the project of every file.
+  if (others.length === 0 || !isIndexReady()) return {};
+  const receive: MoveSource[] = [];
+  for (const other of others) {
+    const from = syncClient(other.id);
+    const keys = from && loadKeys(from.target)?.keys;
+    if (from && keys) receive.push({ client: from.client, keys, statePath: pushStatePath(from.target) });
+  }
+  return { receive, release: () => releasedProjects(id) };
+}
+
+function releasedProjects(id: string): ReleasedProjects {
+  runsOf(id).releasing = true;
+  const reached = new Map<string, Manifest | undefined>();
+  for (const { id: other } of syncStorages()) {
+    const target = syncTarget(other);
+    const { verified, releasing } = runsOf(other);
+    // Two storages that empty at the same time could each count on the other's copy.
+    if (!target || releasing || verified !== targetHash(target)) continue;
+    const state = loadUploadState(pushStatePath(target));
+    if (state.pendingSeq === undefined) reached.set(other, state.manifest);
+  }
+  return new Map(
+    [...projectStorages()]
+      .filter(([, storage]) => storage !== id)
+      .map(([cwd, storage]) => [cwd, { storage, reached: reached.has(storage), manifest: reached.get(storage) }]),
+  );
+}
+
+/** Resolves to true when the storage took the push. */
+async function runPush(id: string): Promise<boolean> {
+  const stop = stopController.signal;
+  const own = runsOf(id);
+  const signal = AbortSignal.any([stop, own.removal.signal]);
+  const snap = snapshot(id, new Date());
+  if (snap.kind === 'off') return false;
   if (snap.kind === 'blocked') {
-    await record(snap.target, signal, (s) => ({ ...s, lastPushError: snap.error }));
-    return;
+    await record(id, snap.target, signal, (s) => ({ ...s, lastPushError: snap.error }));
+    return false;
   }
   const { client, target, keys, prefs } = snap;
-  if (prefs.projects.length === 0 && loadUploadState(pushStatePath(target)).manifest === undefined) return;
+  if (prefs.projects.length === 0 && loadUploadState(pushStatePath(target)).manifest === undefined) return false;
   try {
     const result = await pushOnce({
       client,
@@ -245,36 +371,53 @@ async function runPush(): Promise<void> {
       projects: prefs.projects,
       compress: syncCompress(),
       signal,
+      ...moveOptions(id),
     });
-    if (signal.aborted) return;
+    if (signal.aborted) return false;
+    own.verified = targetHash(target);
+    if (result.sourceError !== undefined) {
+      logFailure('move', toSyncError(result.sourceError, new Date()), result.sourceError);
+    }
     const summary = pushSummary(result, new Date());
-    await record(target, signal, (s) => ({ ...without(s, 'lastPushError'), lastPush: summary }));
+    await record(id, target, signal, (s) => ({
+      ...without(s, 'lastPushError'),
+      lastPush: summary,
+      leaving: result.leaving,
+    }));
+    return true;
   } catch (err) {
-    if (signal.aborted || err instanceof PushCancelledError) return;
+    own.verified = null;
+    if (signal.aborted || err instanceof PushCancelledError) return false;
     const error = toSyncError(err, new Date());
     logFailure('push', error, err);
-    await record(target, signal, (s) => ({ ...s, lastPushError: error }));
+    await record(id, target, signal, (s) => ({ ...s, lastPushError: error }));
+    return false;
+  } finally {
+    own.releasing = false;
   }
 }
 
-export function purgeNow(): Promise<PurgeOutcome> {
-  if (runningPurge) return runningPurge;
+export function purgeNow(id: string = DEFAULT_STORAGE): Promise<PurgeOutcome> {
+  const own = runsOf(id);
+  if (own.purge) return own.purge;
   if (stopped) {
     return Promise.resolve({ ok: false, error: 'failed', syncError: toSyncError(stopController.signal.reason, new Date()) });
   }
-  const snap = snapshot(new Date());
+  const snap = snapshot(id, new Date());
   if (snap.kind !== 'ready') return Promise.resolve({ ok: false, error: 'not-configured' });
   const stop = stopController.signal;
+  own.verified = null;
   const run = (async (): Promise<PurgeOutcome> => {
     try {
-      saveProjects([]);
+      saveProjects([], id);
       const result = await purgeUploads({
         client: snap.client,
         keys: snap.keys,
         target: { endpoint: snap.target.endpoint, bucket: snap.target.bucket },
         signal: stop,
       });
-      await record(snap.target, stop, (s) => without(s, 'lastPushError')).catch((err) =>
+      own.verified = null;
+      await record(id, snap.target, stop, (s) => ({ ...without(s, 'lastPushError'), leaving: [] })).catch((err) =>
         log.warn({ err }, 'sync: could not record the purge'),
       );
       return { ok: true, result };
@@ -285,45 +428,52 @@ export function purgeNow(): Promise<PurgeOutcome> {
       return { ok: false, error: 'failed', syncError };
     }
   })();
-  runningPurge = run.finally(() => {
-    runningPurge = null;
+  own.purge = run.finally(() => {
+    own.purge = null;
   });
-  return runningPurge;
+  return own.purge;
 }
 
-export function isPurging(): boolean {
-  return runningPurge !== null;
+export function isPurging(id: string = DEFAULT_STORAGE): boolean {
+  return runs.get(id)?.purge != null;
 }
 
-function livePull(): Promise<void> | null {
-  return runningPull && pullController && !pullController.signal.aborted ? runningPull : null;
+function livePull(id: string): Promise<void> | null {
+  const { pull, pullController } = runsOf(id);
+  return pull && pullController && !pullController.signal.aborted ? pull : null;
 }
 
-export function pullNow(): Promise<void> {
-  const live = livePull();
+/** Pulls from every storage with download on. */
+export async function pullNow(): Promise<void> {
+  await Promise.all(syncStorages().map((s) => pullStorage(s.id)));
+}
+
+export function pullStorage(id: string): Promise<void> {
+  const live = livePull(id);
   if (live) return live;
-  if (stopped || !syncDownload()) return runningPull ?? Promise.resolve();
-  const own = new AbortController();
-  pullController = own;
+  const own = runsOf(id);
+  if (stopped || !downloads(id)) return own.pull ?? Promise.resolve();
+  const controller = new AbortController();
+  own.pullController = controller;
   const stop = stopController.signal;
-  const run: Promise<void> = withMirrorLock(() => runPull(stop, own))
+  const run: Promise<void> = withMirrorLock(id, () => runPull(id, stop, controller))
     .catch((err) => log.error({ err }, 'sync: pull run failed'))
     .finally(() => {
-      if (runningPull === run) runningPull = null;
-      if (pullController === own) pullController = null;
+      if (own.pull === run) own.pull = null;
+      if (own.pullController === controller) own.pullController = null;
     });
-  runningPull = run;
+  own.pull = run;
   return run;
 }
 
-async function runPull(stop: AbortSignal, own: AbortController): Promise<void> {
+async function runPull(id: string, stop: AbortSignal, own: AbortController): Promise<void> {
   const signal = AbortSignal.any([stop, own.signal]);
-  if (signal.aborted || !syncDownload()) return;
-  const swept = await sweep();
-  const snap = snapshot(new Date());
+  if (signal.aborted || !downloads(id)) return;
+  const swept = await sweep(id);
+  const snap = snapshot(id, new Date());
   if (snap.kind !== 'ready') {
     if (swept) void kickPass(stop);
-    if (snap.kind === 'blocked') await record(snap.target, stop, (s) => ({ ...s, lastPullError: snap.error }));
+    if (snap.kind === 'blocked') await record(id, snap.target, stop, (s) => ({ ...s, lastPullError: snap.error }));
     return;
   }
   const { client, target, keys, prefs } = snap;
@@ -332,6 +482,7 @@ async function runPull(stop: AbortSignal, own: AbortController): Promise<void> {
     keys,
     localMachineId: localMachine().id,
     exclude: new Set(prefs.forgotten),
+    mirrorDir: mirrorDirOf(id),
     signal,
   });
   if (signal.aborted) {
@@ -342,18 +493,18 @@ async function runPull(stop: AbortSignal, own: AbortController): Promise<void> {
     if (swept) void kickPass(stop);
     const error = toSyncError(result.cause ?? result.error, new Date());
     logFailure('pull', error, result.cause ?? result.error);
-    await record(target, stop, (s) => ({ ...s, lastPullError: error }));
+    await record(id, target, stop, (s) => ({ ...s, lastPullError: error }));
     return;
   }
   const summary = pullSummary(result, new Date());
-  await record(target, stop, (s) => ({ ...without(s, 'lastPullError'), lastPull: summary }));
+  await record(id, target, stop, (s) => ({ ...without(s, 'lastPullError'), lastPull: summary }));
   const changed = result.machines.some((m) => m.status === 'updated' || m.counts.filesPruned > 0);
   if (swept || changed) void kickPass(stop);
 }
 
-function machineMirrorDir(id: string): string | null {
-  const root = resolve(MIRROR_DIR);
-  const dir = resolve(root, id);
+function machineMirrorDir(id: string, machineId: string): string | null {
+  const root = resolve(mirrorDirOf(id));
+  const dir = resolve(root, machineId);
   return dir.startsWith(root + sep) ? dir : null;
 }
 
@@ -386,20 +537,20 @@ async function emptyTrash(): Promise<void> {
   }
 }
 
-async function sweep(): Promise<boolean> {
+async function sweep(id: string): Promise<boolean> {
   let moved = false;
-  for (const id of loadSyncPrefs().forgotten) {
-    const dir = machineMirrorDir(id);
+  for (const machineId of loadSyncPrefs(id).forgotten) {
+    const dir = machineMirrorDir(id, machineId);
     if (dir && (await moveToTrash(dir))) moved = true;
   }
   await emptyTrash();
   return moved;
 }
 
-function sweepNeeded(): boolean {
+function sweepNeeded(id: string): boolean {
   if (
-    loadSyncPrefs().forgotten.some((id) => {
-      const dir = machineMirrorDir(id);
+    loadSyncPrefs(id).forgotten.some((machineId) => {
+      const dir = machineMirrorDir(id, machineId);
       return dir !== null && existsSync(dir);
     })
   ) {
@@ -412,63 +563,102 @@ function sweepNeeded(): boolean {
   }
 }
 
-async function sweepIfNeeded(stop: AbortSignal): Promise<void> {
-  if (stop.aborted || !sweepNeeded()) return;
+async function sweepIfNeeded(id: string, stop: AbortSignal): Promise<void> {
+  if (stop.aborted || !sweepNeeded(id)) return;
   try {
-    if (await withMirrorLock(sweep)) await kickPass(stop);
+    if (await withMirrorLock(id, () => sweep(id))) await kickPass(stop);
   } catch (err) {
     log.warn({ err }, 'sync: sweep failed');
   }
 }
 
-export function forgetMachine(id: string): ForgetResult {
-  if (!isMachineId(id)) return { ok: false, error: 'invalid-id' };
-  if (id === localMachine().id) return { ok: false, error: 'local-machine' };
-  const dir = machineMirrorDir(id);
+export function forgetMachine(machineId: string, id: string = DEFAULT_STORAGE): ForgetResult {
+  if (!isMachineId(machineId)) return { ok: false, error: 'invalid-id' };
+  if (machineId === localMachine().id) return { ok: false, error: 'local-machine' };
+  const dir = machineMirrorDir(id, machineId);
   if (dir === null) return { ok: false, error: 'invalid-id' };
-  addForgotten(id);
-  pullController?.abort();
+  addForgotten(machineId, id);
+  runsOf(id).pullController?.abort();
   const stop = stopController.signal;
-  const done = withMirrorLock(async () => {
+  const done = withMirrorLock(id, async () => {
     await moveToTrash(dir);
     await emptyTrash();
   })
     .then(async () => {
       if (!existsSync(dir)) return kickPass(stop);
       if (isReindexInFlight()) await reindex().catch(() => {});
-      await sweepIfNeeded(stop);
+      await sweepIfNeeded(id, stop);
     })
     .catch((err) => log.warn({ err }, 'sync: forget failed'));
   return { ok: true, done };
 }
 
-export function unforgetMachine(id: string): void {
-  removeForgotten(id);
+export function unforgetMachine(machineId: string, id: string = DEFAULT_STORAGE): void {
+  removeForgotten(machineId, id);
 }
 
-function downloadOnError(): 'download-on' | 'download-forced-by-env' {
-  return resolveSetting('syncDownload').source === 'env' ? 'download-forced-by-env' : 'download-on';
+/** Null when the download is off, as for a storage that is removed. */
+function downloadOnError(id: string): 'download-on' | 'download-forced-by-env' | null {
+  if (!downloads(id)) return null;
+  return envFieldsOf(id).includes('download') ? 'download-forced-by-env' : 'download-on';
 }
 
-export async function deleteDownloadedData(): Promise<DeleteDownloadedResult> {
-  if (syncDownload()) return { ok: false, error: downloadOnError() };
-  pullController?.abort();
+/** Also for a removed storage whose downloads were kept. */
+export async function deleteDownloadedData(id: string = DEFAULT_STORAGE): Promise<DeleteDownloadedResult> {
+  const on = downloadOnError(id);
+  if (on) return { ok: false, error: on };
+  runsOf(id).pullController?.abort();
   const stop = stopController.signal;
-  return withMirrorLock(async (): Promise<DeleteDownloadedResult> => {
-    if (syncDownload()) return { ok: false, error: downloadOnError() };
-    const moved = await moveToTrash(MIRROR_DIR);
-    if (!moved && (await mirrorExists())) return { ok: false, error: 'mirror-busy' };
+  return withMirrorLock(id, async (): Promise<DeleteDownloadedResult> => {
+    const turnedOn = downloadOnError(id);
+    if (turnedOn) return { ok: false, error: turnedOn };
+    const dir = mirrorDirOf(id);
+    const moved = await moveToTrash(dir);
+    if (!moved && (await isDir(dir))) return { ok: false, error: 'mirror-busy' };
     await emptyTrash();
-    const target = syncTarget();
-    if (target) await record(target, stop, (s) => without(s, 'lastPull'));
+    dropKept(id);
+    const target = syncTarget(id);
+    if (target) await record(id, target, stop, (s) => without(s, 'lastPull'));
     void kickPass(stop);
     return { ok: true };
   });
 }
 
-async function mirrorExists(): Promise<boolean> {
+/** What this machine uploaded stays in the storage. */
+export async function removeStorage(id: string, opts: { deleteDownloaded: boolean }): Promise<RemoveStorageResult> {
+  const storage = syncStorage(id);
+  if (!storage) return { ok: false, error: 'unknown-storage' };
+  if (envFieldsOf(id).some((f) => f !== 'download')) return { ok: false, error: 'storage-from-env' };
+  if (isPurging(id)) return { ok: false, error: 'purge-running' };
+  const own = runsOf(id);
+  const target = syncTarget(id);
+  dropStorage(storage);
+  own.pullController?.abort();
+  own.removal.abort();
+  runs.delete(id);
+  runsOf(id).mirrorLock = own.mirrorLock;
+  // Not after the runs end, which takes minutes when the server does not answer.
+  saveSecretAccessKey(null, id);
+  // Another storage can name the same bucket when a variable changed after it was saved.
+  if (target && !syncStorages().some((s) => sameBucket(s, target))) {
+    removeKeys(target);
+    removeStatus(targetHash(target));
+  }
+  // A pull that still runs can create the mirror after the first look.
+  const kept = own.mirrorLock.then(() => keepMirror(storage)).catch((err) => log.warn({ err }, 'sync: remove failed'));
+  if (!opts.deleteDownloaded) return { ok: true };
+  await kept;
+  const deleted = await deleteDownloadedData(id);
+  return deleted.ok || deleted.error !== 'mirror-busy' ? { ok: true } : { ok: false, error: 'mirror-busy' };
+}
+
+export function isKept(id: string): boolean {
+  return keptMirrors().some((k) => k.id === id);
+}
+
+async function isDir(path: string): Promise<boolean> {
   try {
-    await readdir(MIRROR_DIR);
+    await readdir(path);
     return true;
   } catch {
     return false;
@@ -480,10 +670,6 @@ export function resetSyncSchedulerForTests(): void {
   started = false;
   stopped = false;
   stopController = new AbortController();
-  runningPush = null;
-  runningPull = null;
-  runningPurge = null;
-  pullController = null;
-  mirrorLock = Promise.resolve();
+  runs.clear();
   log = console;
 }

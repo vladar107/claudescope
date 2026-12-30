@@ -64,11 +64,13 @@ None of these are misused; they're listed here so you can verify that.
 ### Sync state
 
 With sync configured, `~/.claudescope/sync/` holds the S3 secret access key
-(`credentials.json`, unless `CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY` supplies it),
-the encryption keys derived per bucket (`keys-<hash>.json`), the opted-in
-projects, and the sync status, all owner-only. The passphrase is never stored.
-Other machines' transcripts are decrypted into `~/.claudescope/mirror/` and
-indexed in plaintext, like local ones.
+of each storage (`credentials.json` for the first one, unless
+`CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY` supplies it, and `credentials-<id>.json` for
+the others), the encryption keys derived per bucket (`keys-<hash>.json`), the
+storages, the opted-in projects, and the sync status, all owner-only. The
+passphrase is never stored. Other machines' transcripts are decrypted into
+`~/.claudescope/mirror/` and `~/.claudescope/mirrors/<id>/` and indexed in
+plaintext, like local ones.
 The settings and sync APIs report secrets only as set or unset.
 
 ### Network
@@ -108,10 +110,12 @@ The settings and sync APIs report secrets only as set or unset.
   signature-verified rather than transport-protected. Pre-seed that directory (or
   copy it from another machine) to skip the download and run fully offline.
 - **Sync is opt-in** ([`docs/sync.md`](docs/sync.md),
-  `packages/server/src/sync/`). Once you configure a bucket, the daemon talks to
-  that S3-compatible endpoint only: it uploads the transcripts of the projects
-  you opted in on this machine and, with download on, fetches other machines'
-  uploads. Every object is AES-256-GCM encrypted under a key derived from your
+  `packages/server/src/sync/`). Once you set up a storage, the daemon talks to
+  the S3-compatible endpoints of your storages only: it uploads the transcripts of
+  a project to the one storage you chose for it on this machine and, with download
+  on, fetches other machines' uploads. A storage never gets the names, paths or
+  sessions of projects that upload elsewhere. A private certificate authority can
+  be added per storage; the certificate check cannot be turned off. Every object is AES-256-GCM encrypted under a key derived from your
   passphrase, and object names are random. The provider still sees the number
   of machines and their ids, roughly how many sessions each uploaded, object
   sizes, and when sessions grow.
@@ -136,7 +140,7 @@ The settings and sync APIs report secrets only as set or unset.
   `~/.claudescope/skill-audits.json`.
 - **No telemetry, analytics, or data exfiltration.** Your transcript content
   never leaves your machine unless you set up sync, and then only to your own
-  bucket.
+  buckets.
 - The only other URLs in the repository (`example.com`, `platform.claude.com`)
   live in **maintainer-only dev scripts under `scripts/`**, which are **not
   included in the published package**.

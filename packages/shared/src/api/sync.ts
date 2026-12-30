@@ -7,6 +7,7 @@ export type SyncErrorCode =
   | 'clock-skew'
   | 's3'
   | 'network'
+  | 'certificate'
   | 'not-configured'
   | 'passphrase-needed'
   | 'unknown';
@@ -43,6 +44,22 @@ export interface SyncPullStatus {
   filesPruned: number;
 }
 
+/** A project that another storage takes over, as the last push of the storage it leaves saw it. */
+export interface SyncLeavingProject {
+  cwd: string;
+  filesLeft: number;
+  /** Of these, files that also hold a session of a project that does not leave. */
+  sharedFiles: number;
+}
+
+export interface SyncMovedProject {
+  cwd: string;
+  /** Absent until the storage has deleted the last object. */
+  at?: string;
+  /** Uploaded files of unknown project that stayed in the storage. */
+  unknownFiles: number;
+}
+
 export interface SyncStatus {
   running: { push: boolean; pull: boolean; purge: boolean };
   lastPush?: SyncPushStatus;
@@ -50,22 +67,84 @@ export interface SyncStatus {
   lastPushError?: SyncError;
   lastPullError?: SyncError;
   bucketBytes: number;
+  /** Projects of this machine that the storage holds, whether they still upload to it or not. */
+  uploaded: string[];
+  leaving: SyncLeavingProject[];
+  moved: SyncMovedProject[];
 }
 
-export type SyncMissing = 'endpoint' | 'bucket' | 'accessKeyId' | 'secretAccessKey' | 'passphrase';
+export type SyncMissing =
+  | 'endpoint'
+  | 'bucket'
+  | 'accessKeyId'
+  | 'secretAccessKey'
+  | 'passphrase'
+  | 'caFile'
+  | 'ownBucket';
+
+export type SyncStorageField = 'name' | 'endpoint' | 'region' | 'bucket' | 'accessKeyId' | 'caFile' | 'download';
+
+export interface SyncStorage {
+  id: string;
+  name: string;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  /** Path of a PEM file with the certificate authority of the endpoint, or ''. */
+  caFile: string;
+  download: boolean;
+  /** Fields that an environment variable sets, so that saving them has no effect. */
+  envFields: SyncStorageField[];
+  secretSet: boolean;
+  secretFromEnv: boolean;
+  keysSet: boolean;
+  missing: SyncMissing[];
+  forgotten: { id: string; name?: string }[];
+  status: SyncStatus;
+}
+
+export type SyncMoveState = 'uploading' | 'deleting' | 'done';
+
+export interface SyncMove {
+  cwd: string;
+  from: string;
+  to: string;
+  state: SyncMoveState;
+  filesLeft?: number;
+  sharedFiles?: number;
+  unknownFiles?: number;
+  at?: string;
+}
 
 export interface SyncResponse {
   machineId: string;
-  target: { endpoint: string; region: string; bucket: string; accessKeyId: string } | null;
-  secretSet: boolean;
-  keysSet: boolean;
-  missing: SyncMissing[];
-  download: boolean;
   pushIntervalMs: number;
   pullIntervalMs: number;
-  projects: string[];
-  forgotten: { id: string; name?: string }[];
-  status: SyncStatus;
+  storages: SyncStorage[];
+  /** Removed storages whose downloads are still on this machine. */
+  kept: { id: string; name: string }[];
+  /** Projects that upload; every other project uploads nowhere. */
+  projects: { cwd: string; storage: string }[];
+  moves: SyncMove[];
+}
+
+export type SyncStorageRequest = Partial<{
+  name: string;
+  endpoint: string;
+  region: string;
+  bucket: string;
+  accessKeyId: string;
+  caFile: string;
+  download: boolean;
+}>;
+
+export interface SyncStorageCreatedResponse extends SyncResponse {
+  created: string;
+}
+
+export interface SyncStorageRemoveRequest {
+  deleteDownloaded: boolean;
 }
 
 export interface SyncCredentialsRequest {
@@ -77,8 +156,9 @@ export interface SyncPassphraseRequest {
   create?: boolean;
 }
 
-export interface SyncProjectsRequest {
-  projects: string[];
+export interface SyncProjectRequest {
+  cwd: string;
+  storage: string | null;
 }
 
 export interface SyncRunStartedResponse {
@@ -103,7 +183,11 @@ export type SyncApiErrorCode =
   | 'bucket-too-new'
   | 's3'
   | 'local-io'
-  | 'invalid-projects'
+  | 'invalid-project'
+  | 'invalid-storage'
+  | 'duplicate-storage'
+  | 'unknown-storage'
+  | 'storage-from-env'
   | 'invalid-id'
   | 'local-machine'
   | 'download-on'
@@ -117,4 +201,5 @@ export interface SyncApiError {
   error: SyncApiErrorCode;
   missing?: SyncMissing[];
   syncError?: SyncError;
+  fields?: Partial<Record<SyncStorageField, string>>;
 }
