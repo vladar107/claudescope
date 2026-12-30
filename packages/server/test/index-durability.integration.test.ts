@@ -114,7 +114,7 @@ const countEvents = async (file?: string): Promise<number> => {
 const rankedFinds = async (term: string, sessionId: string): Promise<boolean> => {
   const rows = await queryRows(
     conn,
-    `SELECT session_id FROM events JOIN (${searchScoresSql(sqlString(term), false)}) USING (doc_id)
+    `SELECT session_id FROM events JOIN (${searchScoresSql(sqlString(term))}) USING (doc_id)
      WHERE session_id = ${sqlString(sessionId)}`,
   );
   return rows.length > 0;

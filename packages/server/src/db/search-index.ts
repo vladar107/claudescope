@@ -35,7 +35,7 @@ export function searchWordsSql(text: string): string {
   return `string_split_regex(regexp_replace(lower(strip_accents(${text})), '[^a-z0-9]+', ' ', 'g'), '\\s+')`;
 }
 
-// Leaves out the words that the index never holds, or a query that needs them all would find nothing.
+// Leaves out the words that the index never holds, or no message would have every term of the query.
 function queryTermsSql(query: string): string {
   return `
     SELECT DISTINCT stem(word, 'porter') AS term FROM (SELECT unnest(${searchWordsSql(query)}) AS word)
@@ -55,7 +55,7 @@ export function matchedWordsSql(query: string, text: string, from: string): stri
 }
 
 // BM25 with the constants and the statistics of the fts extension's match_bm25, so scores are the same.
-export function searchScoresSql(query: string, everyTerm: boolean): string {
+export function searchScoresSql(query: string): string {
   return `
     WITH query_terms AS (${queryTermsSql(query)}),
     hits AS (SELECT term, doc_id, tf FROM search_terms WHERE term IN (SELECT term FROM query_terms)),
@@ -64,11 +64,11 @@ export function searchScoresSql(query: string, everyTerm: boolean): string {
       SELECT count(*) AS n, (SELECT sum(len) FROM search_docs) / count(*) AS avg_len FROM events
     )
     SELECT h.doc_id AS doc_id,
-      sum(log((n - df + 0.5) / (df + 0.5) + 1) * (tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len / avg_len)))) AS score
+      sum(log((n - df + 0.5) / (df + 0.5) + 1) * (tf * 2.2 / (tf + 1.2 * (0.25 + 0.75 * len / avg_len)))) AS score,
+      count(*) = (SELECT count(*) FROM query_terms) AS every_term
     FROM hits h
     JOIN frequencies USING (term)
     JOIN search_docs d ON d.doc_id = h.doc_id
     CROSS JOIN totals
-    GROUP BY h.doc_id
-    ${everyTerm ? 'HAVING count(*) = (SELECT count(*) FROM query_terms)' : ''}`;
+    GROUP BY h.doc_id`;
 }

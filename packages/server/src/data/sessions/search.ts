@@ -54,8 +54,9 @@ export async function searchSessions(
   const machineCond = machineFilter(machine);
   if (machineCond) filters.push(machineCond);
 
-  const order = 'exact_match DESC, round(score, 9) DESC, ts DESC NULLS LAST, session_id, message_uuid, file_path';
+  const order = 'exact_match DESC, every_term DESC, round(score, 9) DESC, ts DESC NULLS LAST, session_id, message_uuid, file_path';
 
+  // v0.17 contains the text v0.1 but not its words, so a text needs every term to be an exact match.
   const rows = await queryRows(
     conn,
     `WITH found AS MATERIALIZED (
@@ -72,11 +73,12 @@ export async function searchSessions(
            ${SESSION_COLUMNS},
            ${
              identifierQuery
-               ? `contains(lower(e.text_content), ${sqlString(q.toLowerCase())})`
+               ? `scores.every_term AND contains(lower(e.text_content), ${sqlString(q.toLowerCase())})`
                : 'FALSE'
            } AS exact_match,
+           ${identifierQuery ? 'scores.every_term' : 'FALSE'} AS every_term,
            scores.score AS score
-         FROM (${searchScoresSql(sqlString(q), identifierQuery)}) scores
+         FROM (${searchScoresSql(sqlString(q))}) scores
          JOIN events e ON e.doc_id = scores.doc_id
          JOIN sessions s ON s.id = e.session_id
          WHERE e.text_content IS NOT NULL

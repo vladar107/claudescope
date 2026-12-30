@@ -114,7 +114,7 @@ describe('rules regroup through requestRelink()', () => {
       Number(
         (
           await rows(
-            `SELECT count(*) AS n FROM (${searchScoresSql(`'${marker}'`, false)})`,
+            `SELECT count(*) AS n FROM (${searchScoresSql(`'${marker}'`)})`,
           )
         )[0]!.n,
       );
