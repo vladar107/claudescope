@@ -49,6 +49,7 @@ export type SettingKey =
   | 'syncRegion'
   | 'syncBucket'
   | 'syncAccessKeyId'
+  | 'syncCompress'
   | 'syncDownload'
   | 'syncPushIntervalMs'
   | 'syncPullIntervalMs'
@@ -262,6 +263,15 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     maxLength: 256,
     live: true,
     defaultValue: () => '',
+  },
+  {
+    key: 'syncCompress',
+    envVar: 'CLAUDESCOPE_SYNC_COMPRESS',
+    kind: 'boolean',
+    label: 'Compress uploads',
+    group: 'sync',
+    live: true,
+    defaultValue: () => true,
   },
   {
     key: 'syncDownload',
@@ -625,6 +635,9 @@ export function securityChecks(): boolean {
   return resolveSetting('securityChecks').value as boolean;
 }
 
+export function syncCompress(): boolean {
+  return resolveSetting('syncCompress').value as boolean;
+}
 export function syncDownload(): boolean {
   return resolveSetting('syncDownload').value as boolean;
 }

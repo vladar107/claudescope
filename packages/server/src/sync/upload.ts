@@ -6,12 +6,11 @@ import { localMachine } from '../machine.js';
 import { isPreEpochMtime } from '../util/mtime.js';
 import { ENVELOPE_OVERHEAD, EnvelopeAuthError, open, seal, type SyncKeys } from './envelope.js';
 import {
-  FORMAT_VERSION,
   MAX_MANIFEST_BYTES,
-  MIN_READER_VERSION,
   machinePrefix,
   manifestAad,
   manifestKey,
+  manifestVersions,
   newSegmentId,
   parseManifest,
   segmentAad,
@@ -21,6 +20,7 @@ import {
   type ManifestSegment,
 } from './format.js';
 import { sha256Hex, type S3Client } from './s3.js';
+import { packSegment } from './segment.js';
 import {
   GC_GRACE_MS,
   dropCollisions,
@@ -45,6 +45,7 @@ export interface PushOptions {
   keys: SyncKeys;
   target: { endpoint: string; bucket: string };
   projects: readonly string[];
+  compress: boolean;
   now?: () => number;
   signal?: AbortSignal;
   maxManifestBytes?: number;
@@ -145,7 +146,8 @@ export function pushOnce(opts: PushOptions): Promise<PushResult> {
   if (!queue) queues.set(key, (queue = {}));
   const { running, waiting } = queue;
   if (waiting) {
-    waiting.opts = { ...waiting.opts, projects: opts.projects, client: opts.client, keys: opts.keys };
+    const { projects, client, keys, compress } = opts;
+    waiting.opts = { ...waiting.opts, projects, client, keys, compress };
     if (opts.signal) waiting.signals.push(opts.signal);
     return waiting.promise;
   }
@@ -315,8 +317,7 @@ async function runPush(opts: PushOptions): Promise<PushResult> {
 
   const { files, jobs } = await planFiles(pass, prev, selection.candidates.values());
   const next: Manifest = {
-    formatVersion: FORMAT_VERSION,
-    minReaderVersion: MIN_READER_VERSION,
+    ...manifestVersions(files),
     seq: Math.max(prev?.seq ?? 0, state.seqFloor ?? 0) + 1,
     writtenAt: new Date(pass.now).toISOString(),
     machine: { id: machine.id, name: machine.name, installNonce: machine.installNonce, home: homedir() },
@@ -369,7 +370,18 @@ async function planFiles(
       size: decision.size,
       mtimeMs: manifestMtime(decision.mtimeMs),
       sha256: PLACEHOLDER_SHA256,
-      segments: [...base, ...ranges.map((r) => ({ id: r.id, size: r.end - r.start, sha256: PLACEHOLDER_SHA256 }))],
+      segments: [
+        ...base,
+        ...ranges.map(
+          (r): ManifestSegment => ({
+            id: r.id,
+            size: r.end - r.start,
+            sha256: PLACEHOLDER_SHA256,
+            // The size check before the upload must not come out below the final manifest.
+            ...(pass.opts.compress ? { compression: 'gzip' } : {}),
+          }),
+        ),
+      ],
     };
     entries.set(c.key, entry);
     jobs.set(c.key, {
@@ -425,6 +437,7 @@ async function uploadAndCommit(
   }
 
   opts.signal?.throwIfAborted();
+  Object.assign(next, manifestVersions(next.files));
   const sealed = seal(opts.keys.encKey, Buffer.from(JSON.stringify(next), 'utf8'), manifestAad(pass.machineId));
   if (sealed.length > manifestLimit(opts)) throw new ManifestTooLargeError(sealed.length, manifestLimit(opts));
   const check = parseManifest(open(opts.keys.encKey, sealed, manifestAad(pass.machineId)).toString('utf8'));
@@ -678,9 +691,10 @@ async function uploadJob(pass: Pass, job: UploadJob): Promise<void> {
           ? source.bytes.subarray(r.start, r.end)
           : await readExact(fh!, r.start, r.end - r.start);
       job.hash.update(bytes);
-      const id = await putSegment(pass, bytes, r.id, r.index);
+      const { body, compression } = await packSegment(bytes, pass.opts.compress);
+      const id = await putSegment(pass, body, r.id, r.index);
       job.uploadedIds.push(id);
-      uploaded.push({ id, size: bytes.length, sha256: sha256Hex(bytes) });
+      uploaded.push({ id, size: bytes.length, sha256: sha256Hex(bytes), ...(compression ? { compression } : {}) });
     }
   } finally {
     await fh?.close().catch(() => undefined);
@@ -690,7 +704,7 @@ async function uploadJob(pass: Pass, job: UploadJob): Promise<void> {
   job.entry.sha256 = job.hash.digest('hex');
 }
 
-async function putSegment(pass: Pass, bytes: Buffer, firstId: string, index: number): Promise<string> {
+async function putSegment(pass: Pass, body: Buffer, firstId: string, index: number): Promise<string> {
   const { client, keys, signal } = pass.opts;
   let id = firstId;
   const landed = (sealed: Buffer): string => {
@@ -700,7 +714,7 @@ async function putSegment(pass: Pass, bytes: Buffer, firstId: string, index: num
   };
   for (let attempt = 0; attempt < SEGMENT_ID_ATTEMPTS; attempt++) {
     const key = segmentKey(pass.machineId, id);
-    const sealed = seal(keys.encKey, bytes, segmentAad(pass.machineId, id, index));
+    const sealed = seal(keys.encKey, body, segmentAad(pass.machineId, id, index));
     let threw = false;
     for (let tries = 1; ; tries++) {
       signal?.throwIfAborted();

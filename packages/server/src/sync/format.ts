@@ -13,8 +13,10 @@ import {
 } from './envelope.js';
 import type { S3Client } from './s3.js';
 
+// Also the version of bucket.json: raising it locks older versions out of new buckets.
 export const FORMAT_VERSION = 1;
 export const MIN_READER_VERSION = 1;
+export const COMPRESSED_READER_VERSION = 2;
 
 export const BUCKET_PREFIX = 'v1/';
 export const BUCKET_JSON_KEY = `${BUCKET_PREFIX}bucket.json`;
@@ -70,10 +72,14 @@ export function segmentAad(machineId: string, segmentId: string, index: number):
 
 const KEYCHECK_AAD: EnvelopeAad = { objectKey: BUCKET_JSON_KEY, machineId: '', segmentIndex: -1 };
 
+export type SegmentCompression = 'gzip';
+
+/** `size` and `sha256` are those of the plain bytes. */
 export interface ManifestSegment {
   id: string;
   size: number;
   sha256: string;
+  compression?: SegmentCompression;
 }
 
 export interface ManifestFile {
@@ -94,6 +100,14 @@ export interface Manifest {
   machine: { id: string; name: string; installNonce: string; home: string };
   projects: { cwd: string }[];
   files: ManifestFile[];
+}
+
+export function manifestVersions(
+  files: readonly ManifestFile[],
+): Pick<Manifest, 'formatVersion' | 'minReaderVersion'> {
+  return files.some((f) => f.segments.some((s) => s.compression !== undefined))
+    ? { formatVersion: COMPRESSED_READER_VERSION, minReaderVersion: COMPRESSED_READER_VERSION }
+    : { formatVersion: FORMAT_VERSION, minReaderVersion: MIN_READER_VERSION };
 }
 
 export type ParseManifestResult =
@@ -151,7 +165,7 @@ export function parseManifest(json: string): ParseManifestResult {
   try {
     const m = obj(raw, 'manifest');
     const minReaderVersion = int(m.minReaderVersion, 'minReaderVersion', 1);
-    if (minReaderVersion > FORMAT_VERSION) return { status: 'too-new', minReaderVersion };
+    if (minReaderVersion > COMPRESSED_READER_VERSION) return { status: 'too-new', minReaderVersion };
     const formatVersion = int(m.formatVersion, 'formatVersion', 1);
     if (minReaderVersion > formatVersion) fail('minReaderVersion exceeds formatVersion');
 
@@ -202,7 +216,15 @@ export function parseManifest(json: string): ParseManifestResult {
         seenSegments.add(id);
         const segSize = int(s.size, `${sat}.size`);
         if (segSize > MAX_SEGMENT_BYTES) fail(`${sat}.size exceeds ${MAX_SEGMENT_BYTES} bytes`);
-        return { id, size: segSize, sha256: matching(s.sha256, SHA256_RE, `${sat}.sha256`) };
+        const segment: ManifestSegment = { id, size: segSize, sha256: matching(s.sha256, SHA256_RE, `${sat}.sha256`) };
+        if (s.compression !== undefined) {
+          if (s.compression !== 'gzip') fail(`${sat}.compression is unknown`);
+          if (minReaderVersion < COMPRESSED_READER_VERSION) {
+            fail(`${sat}.compression needs minReaderVersion ${COMPRESSED_READER_VERSION}`);
+          }
+          segment.compression = s.compression;
+        }
+        return segment;
       });
       if (segments.reduce((sum, s) => sum + s.size, 0) !== size) fail(`${at} segment sizes don't add up to its size`);
       return {

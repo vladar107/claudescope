@@ -42,6 +42,7 @@ import {
   type SyncState,
 } from './mirror-fs.js';
 import { sha256Hex, type S3Client } from './s3.js';
+import { SegmentMismatchError, unpackSegment } from './segment.js';
 
 const FILE_CONCURRENCY = 4;
 const MAX_SEALED_SEGMENT_BYTES = MAX_SEGMENT_BYTES + ENVELOPE_OVERHEAD;
@@ -484,13 +485,12 @@ class MachinePull {
         this.counts.bytesDownloaded += res.body.byteLength;
         let plain: Buffer;
         try {
-          plain = open(this.ctx.keys.encKey, res.body, segmentAad(this.machineId, seg.id, index));
+          const body = open(this.ctx.keys.encKey, res.body, segmentAad(this.machineId, seg.id, index));
+          plain = await unpackSegment(body, seg);
         } catch (err) {
           if (err instanceof EnvelopeAuthError) throw new Skip('decrypt', 'a segment failed authentication');
+          if (err instanceof SegmentMismatchError) throw new Skip('hash-mismatch', err.message);
           throw err;
-        }
-        if (plain.byteLength !== seg.size || sha256Hex(plain) !== seg.sha256) {
-          throw new Skip('hash-mismatch', 'a segment does not match its sha256');
         }
         await staged.write(plain);
       }

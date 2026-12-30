@@ -21,6 +21,7 @@ const {
   resetSettingsCache,
   resolveSetting,
   saveSettings,
+  syncCompress,
   validateSettingsPatch,
 } = await import('../src/settings.js');
 
@@ -44,6 +45,17 @@ beforeEach(() => {
 afterAll(() => rmSync(work, { recursive: true, force: true }));
 
 describe('resolveSetting precedence (env > file > default, per call)', () => {
+  it('sync compression is on unless the file or CLAUDESCOPE_SYNC_COMPRESS turns it off', () => {
+    expect(syncCompress()).toBe(true);
+    writeSettings({ syncCompress: false });
+    expect(syncCompress()).toBe(false);
+    process.env.CLAUDESCOPE_SYNC_COMPRESS = '1';
+    expect(syncCompress()).toBe(true);
+    writeSettings({ syncCompress: true });
+    process.env.CLAUDESCOPE_SYNC_COMPRESS = '0';
+    expect(syncCompress()).toBe(false);
+  });
+
   it('path key: env wins over file, file over default, with ~ expanded on both layers', () => {
     writeSettings({ grokSessionsDir: '~/file-grok' });
     process.env.GROK_SESSIONS_DIR = '~/env-grok';

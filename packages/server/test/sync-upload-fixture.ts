@@ -120,7 +120,7 @@ export async function uploadHarness(opts: { prefix: string; passphrase: string }
         client,
         statePath: uploadStatePath(target, machineId),
         push: (projects, extra = {}) =>
-          pushOnce({ client, keys, target, projects, now: () => clock.now, ...extra }),
+          pushOnce({ client, keys, target, projects, compress: true, now: () => clock.now, ...extra }),
         manifest: () => requireManifest(fake, keys, machineId),
         since: () => fake.requests.slice(from),
         mark: () => {
