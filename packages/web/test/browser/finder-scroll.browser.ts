@@ -9,6 +9,7 @@ import { jsonl } from '../../../server/test/helpers.js';
 
 const SESSION = 'finder-scroll';
 const LONG_SESSION = 'finder-long';
+const SYSTEM_SESSION = 'finder-system';
 
 const stamp = (i: number) => new Date(Date.UTC(2026, 0, 1, 10, 0, i)).toISOString();
 const lines = (count: number) => Array.from({ length: count }, (_, i) => `- filler line ${i}`).join('\n');
@@ -26,7 +27,11 @@ const answers = (id: string, content: string) => ({
   message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: id, content }] },
 });
 
-type TurnContent = string | { message: object };
+const summary = (content: string) => ({ message: { role: 'user', content }, isCompactSummary: true });
+const notification = (result: string) =>
+  `<task-notification>\n<status>completed</status>\n<result>\n${result}\n</result>\n</task-notification>`;
+
+type TurnContent = string | { message: object; isCompactSummary?: boolean };
 
 function turn(sessionId: string, prefix: string, i: number, content: TurnContent, extra: object = {}) {
   const role = i % 2 === 0 ? 'user' : 'assistant';
@@ -44,6 +49,7 @@ function turn(sessionId: string, prefix: string, i: number, content: TurnContent
     uuid: `${sessionId}-${prefix}${i}`,
     parentUuid: i === 0 ? null : `${sessionId}-${prefix}${i - 1}`,
     timestamp: stamp(i),
+    ...(typeof content === 'string' ? {} : content),
     message,
     ...extra,
   };
@@ -77,6 +83,36 @@ const fixtures: SessionFixture[] = [
     run: { 3: 'quokka early', 55: 'quokka late' },
   },
   { id: LONG_SESSION, turns: 1200, spawnTurn: 901, main: {}, run: { 3: 'quokka early', 55: 'quokka late' } },
+  {
+    id: SYSTEM_SESSION,
+    turns: 60,
+    spawnTurn: 41,
+    main: {
+      8: summary(linesWith(120, { 90: 'capybara summary' })),
+      21: 'capybara reply',
+      30: notification('capybara notification'),
+      // The last match is past the 50,000 characters that ClampedText shows at first.
+      14: summary(linesWith(4000, { 3: 'manatee top', 3900: 'manatee bottom' })),
+      50: [
+        '<command-name>/platypus</command-name>',
+        '<command-message>platypus is running</command-message>',
+        '<command-args>--all platypus args</command-args>',
+      ].join('\n'),
+    },
+    run: {
+      6: summary(linesWith(120, { 90: 'pangolin summary' })),
+      // The match is in the second block of its turn.
+      32: {
+        message: {
+          role: 'user',
+          content: [
+            { type: 'text', text: notification('no match here') },
+            { type: 'text', text: 'pangolin notification' },
+          ],
+        },
+      },
+    },
+  },
 ];
 
 function writeFixture(projectsDir: string, { id, turns, spawnTurn, main, run }: SessionFixture): void {
@@ -143,8 +179,8 @@ async function open(path: string): Promise<void> {
   await page.goto(origin + path);
 }
 
-async function find(query: string, count: number): Promise<void> {
-  await open(`/sessions/${SESSION}`);
+async function find(query: string, count: number, session = SESSION): Promise<void> {
+  await open(`/sessions/${session}`);
   await page.getByPlaceholder('Find in session').fill(query);
   await atMatch(1, count);
 }
@@ -261,6 +297,46 @@ it('centres a match far along a line that does not wrap', async () => {
   await expectCentred('narwhal end');
   await step('Previous match', 1, 2);
   await expectCentred('narwhal start');
+});
+
+const openTurns = (label: string) => page.getByRole('button', { name: label, expanded: true }).count();
+
+it('opens a collapsed system turn for its match and closes it once the search moves on', async () => {
+  await find('capybara', 3, SYSTEM_SESSION);
+  await expectCentred('capybara summary');
+  expect.soft(await openTurns('Compaction summary')).toBe(1);
+  await step('Next match', 2, 3);
+  await expectCentred('capybara reply');
+  expect.soft(await openTurns('Compaction summary')).toBe(0);
+  await step('Next match', 3, 3);
+  await expectCentred('capybara notification');
+  expect.soft(await openTurns('Task notification')).toBe(1);
+  await step('Next match', 1, 3);
+  await expectCentred('capybara summary');
+  expect.soft(await openTurns('Task notification')).toBe(0);
+});
+
+it('opens a collapsed system turn inside a subagent run', async () => {
+  await find('pangolin', 2, SYSTEM_SESSION);
+  await expectCentred('pangolin summary');
+  await step('Next match', 2, 2);
+  await expectCentred('pangolin notification');
+});
+
+it('centres a match past the cut of a long compaction summary', async () => {
+  await find('manatee', 2, SYSTEM_SESSION);
+  await expectCentred('manatee top');
+  await step('Next match', 2, 2);
+  await expectCentred('manatee bottom');
+});
+
+it('centres each match of a command turn, also in the parts its compact view leaves out', async () => {
+  await find('platypus', 3, SYSTEM_SESSION);
+  await expectCentred('platypus</command-name>');
+  await step('Next match', 2, 3);
+  await expectCentred('platypus is running</command-message>');
+  await step('Next match', 3, 3);
+  await expectCentred('platypus args</command-args>');
 });
 
 it('centres a match in a subagent run while the session still adds its turns', async () => {
