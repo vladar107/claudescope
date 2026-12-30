@@ -30,6 +30,8 @@ const answers = (id: string, content: string) => ({
 const summary = (content: string) => ({ message: { role: 'user', content }, isCompactSummary: true });
 const notification = (result: string) =>
   `<task-notification>\n<status>completed</status>\n<result>\n${result}\n</result>\n</task-notification>`;
+const codexContext = (instructions: string) =>
+  `# AGENTS.md instructions for /tmp/finder\n\n<INSTRUCTIONS>\n${instructions}\n</INSTRUCTIONS>`;
 
 type TurnContent = string | { message: object; isCompactSummary?: boolean };
 
@@ -91,8 +93,9 @@ const fixtures: SessionFixture[] = [
       8: summary(linesWith(120, { 90: 'capybara summary' })),
       21: 'capybara reply',
       30: notification('capybara notification'),
-      // The last match is past the 50,000 characters that ClampedText shows at first.
+      // The last match of 14 and of 36 is past the 50,000 characters that ClampedText shows at first.
       14: summary(linesWith(4000, { 3: 'manatee top', 3900: 'manatee bottom' })),
+      36: codexContext(linesWith(4000, { 3: 'ocelot top', 3900: 'ocelot bottom' })),
       50: [
         '<command-name>/platypus</command-name>',
         '<command-message>platypus is running</command-message>',
@@ -328,6 +331,13 @@ it('centres a match past the cut of a long compaction summary', async () => {
   await expectCentred('manatee top');
   await step('Next match', 2, 2);
   await expectCentred('manatee bottom');
+});
+
+it('centres a match past the cut of a long Codex session context', async () => {
+  await find('ocelot', 2, SYSTEM_SESSION);
+  await expectCentred('ocelot top');
+  await step('Next match', 2, 2);
+  await expectCentred('ocelot bottom');
 });
 
 it('centres each match of a command turn, also in the parts its compact view leaves out', async () => {
