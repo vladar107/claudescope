@@ -219,8 +219,9 @@ function SystemTurn({
   label: string;
   subtitle?: ReactNode;
 }) {
-  const text = turnText(item);
-  const cmd = parseCommandTurn(text);
+  const { blockIds } = useContext(SessionSearchContext);
+  const forceOpen = item.blocks.some((_, i) => blockIds.has(blockRevealId(item.uuid, i)));
+  const cmd = parseCommandTurn(turnText(item));
   return (
     <article id={item.uuid} className="tv-turn tv-turn--system">
       <div className="tv-turn__gutter" aria-hidden="true">
@@ -239,11 +240,19 @@ function SystemTurn({
               </a>
             ) : null
           }
+          open={forceOpen || undefined}
         >
-          {cmd ? (
+          {/* The search counts the raw text, and a command shows only parts of it. */}
+          {cmd && !forceOpen ? (
             <CommandBody cmd={cmd} />
           ) : (
-            <ClampedText className="tv-system-turn__pre" text={text} />
+            item.blocks.map((block, i) =>
+              block.kind === 'text' ? (
+                <div key={i} data-block-id={blockRevealId(item.uuid, i)}>
+                  <ClampedText className="tv-system-turn__pre" text={block.text} forceExpand={forceOpen} />
+                </div>
+              ) : null,
+            )
           )}
         </Collapsible>
       </div>
