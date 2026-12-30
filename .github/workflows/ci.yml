@@ -48,7 +48,7 @@ jobs:
               - 'package.json'
               - 'package-lock.json'
               - 'tsconfig*.json'
-              - 'vitest.config.ts'
+              - 'vitest*.config.ts'
               - 'flake.nix'
               - 'flake.lock'
               - 'scripts/**'
@@ -114,6 +114,20 @@ jobs:
       node: ${{ matrix.node }}
       shard: ${{ matrix.tests.shard }}
 
+  # Layout and scrolling need a real browser, against the built UI.
+  browser-test:
+    needs: [changes, guard]
+    if: needs.guard.outputs.is_release != 'true' && needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-24.04 # Playwright 1.60 has no Chromium for the newer ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./.github/actions/setup
+        with:
+          node-version: '24'
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - run: npm run test:browser
+
   # Build the Nix flake so a broken flake or stale deps hash is caught on PRs, not
   # first at release time. Gated on `infra` (deps/flake/build-tooling) — a pure
   # source change is already covered by build-test's `npm run build`. Matrix covers
@@ -156,13 +170,13 @@ jobs:
   ci-success:
     name: CI success
     if: always()
-    needs: [changes, guard, build-test, nix, docs-lint]
+    needs: [changes, guard, build-test, browser-test, nix, docs-lint]
     runs-on: ubuntu-latest
     steps:
       - name: Verify no required job failed
         shell: bash
         run: |
-          results='${{ needs.changes.result }} ${{ needs.guard.result }} ${{ needs.build-test.result }} ${{ needs.nix.result }} ${{ needs.docs-lint.result }}'
+          results='${{ needs.changes.result }} ${{ needs.guard.result }} ${{ needs.build-test.result }} ${{ needs.browser-test.result }} ${{ needs.nix.result }} ${{ needs.docs-lint.result }}'
           echo "Upstream results: $results"
           for r in $results; do
             case "$r" in

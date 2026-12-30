@@ -39,6 +39,7 @@ tell you. More detail:
 ```bash
 npm run dev         # server on :4317 + Vite on :5317
 npm test            # Vitest, run once
+npm run test:browser # layout and scrolling in Chromium; build first
 npm run typecheck   # tsc -b across all packages
 npm run build       # shared → web → server
 npm run bundle      # the publishable package in dist/

@@ -361,15 +361,29 @@ function SessionView({
       ? spawnTurnBySubagentId.get(activeMatch.subagentId)
       : activeMatch.turnUuid;
     if (anchorUuid) ensureMounted(anchorUuid);
+    let readerScrolled = false;
+    const onReaderScroll = () => {
+      readerScrolled = true;
+    };
+    window.addEventListener('wheel', onReaderScroll, { passive: true });
+    window.addEventListener('touchmove', onReaderScroll, { passive: true });
     const run = () => {
-      if (highlightMatchInBlock(container, activeMatch, debouncedQuery)) {
+      if (highlightMatchInBlock(container, activeMatch, debouncedQuery, !readerScrolled)) {
         highlighted.current = { match: activeMatch, query: debouncedQuery };
-        setActive({ match: activeMatch, query: debouncedQuery, role: roleFilter });
+        // The reader can step on before this effect runs.
+        setActive((now) =>
+          now === active ? { match: activeMatch, query: debouncedQuery, role: roleFilter } : now,
+        );
       }
     };
     run();
+    // Again once a block or run that was just opened shows its text.
     const t = window.setTimeout(run, 200);
-    return () => window.clearTimeout(t);
+    return () => {
+      window.clearTimeout(t);
+      window.removeEventListener('wheel', onReaderScroll);
+      window.removeEventListener('touchmove', onReaderScroll);
+    };
   }, [activeMatch, debouncedQuery, roleFilter, mounted, spawnTurnBySubagentId, ensureMounted]);
 
   useEffect(() => clearHighlights, []);
