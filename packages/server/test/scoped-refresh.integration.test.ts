@@ -510,3 +510,118 @@ describe('reading a session for its file edits', () => {
     await expectFreshBuild();
   });
 });
+
+describe('file edits that could not be written', () => {
+  const failing = (session: string): Promise<void> =>
+    passWithFailedWrite(new RegExp(`INSERT INTO file_edits VALUES \\('${session}'`), async () => void (await app.reindex()));
+  async function expectNoWork(): Promise<void> {
+    loads = [];
+    const version = app.getDataVersion();
+    await reindexed('scoped');
+    expect([loads, app.getDataVersion()]).toEqual([[], version]);
+  }
+
+  it('are tried again without a change, less often after every failure', async () => {
+    put(file('a'), [reply('a', 'a-1', { edit: '/tmp/proj/1.ts' })]);
+    await start();
+    let now = Date.now();
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    grow(file('a'), reply('a', 'a-2', { edit: '/tmp/proj/2.ts' }));
+    await failing('a');
+    for (const seconds of [60, 120, 240, 480, 960, 1920, 3600, 3600]) {
+      now += seconds * 1000 - 1;
+      await expectNoWork();
+      now += 1;
+      await failing('a');
+    }
+    expect(await editsOf('a')).toEqual([]);
+
+    now += 3_600_000;
+    await app.reindex();
+    expect(await editsOf('a')).toEqual(['/tmp/proj/1.ts', '/tmp/proj/2.ts']);
+    await expectFreshBuild();
+    app.expireFailedLoadBackoffForTests();
+    await expectNoWork();
+    grow(file('a'), reply('a', 'a-3', { edit: '/tmp/proj/3.ts' }));
+    await pass('scoped');
+  });
+
+  it('are tried again at once when their session changes, but not when another one does', async () => {
+    for (const id of ['a', 'b']) put(file(id), [reply(id, `${id}-1`, { edit: `/tmp/proj/${id}.ts` })]);
+    await start();
+    grow(file('a'), reply('a', 'a-2', { edit: '/tmp/proj/a2.ts' }));
+    await failing('a');
+
+    loads = [];
+    grow(file('b'), reply('b', 'b-2', { edit: '/tmp/proj/b2.ts' }));
+    await reindexed('scoped');
+    expect(loads).toEqual(['b']);
+    grow(file('a'), reply('a', 'a-3'));
+    await pass('scoped');
+    expect(await editsOf('a')).toEqual(['/tmp/proj/a.ts', '/tmp/proj/a2.ts']);
+    app.expireFailedLoadBackoffForTests();
+    await expectNoWork();
+  });
+
+  it('are not tried again by themselves when a transcript could not be read', async () => {
+    put(file('a'), [reply('a', 'a-1', { edit: '/tmp/proj/a.ts' })]);
+    await start();
+    unreadable.add(file('a'));
+    grow(file('a'), reply('a', 'a-2', { edit: '/tmp/proj/a2.ts' }));
+    await reindexed('scoped');
+    expect(await editsOf('a')).toEqual([]);
+    unreadable.clear();
+    app.expireFailedLoadBackoffForTests();
+    await expectNoWork();
+  });
+
+  it.each([
+    ['its file grew', () => grow(file('a'), reply('a', 'a-2', { edit: '/tmp/proj/a2.ts' })), ['/tmp/proj/a.ts', '/tmp/proj/a2.ts']],
+    ['one of its files was removed', () => rmSync(file('a-more')), ['/tmp/proj/a.ts']],
+    ['one of its files moved to another session', () => put(file('a-more'), [reply('b', 'm-1', { edit: '/tmp/proj/m.ts' })]), ['/tmp/proj/a.ts']],
+  ])('are written after a restart when %s', async (_, change, edits) => {
+    put(file('a'), [reply('a', 'a-1', { edit: '/tmp/proj/a.ts' })]);
+    if (edits.length === 1) put(file('a-more'), [reply('a', 'm-1', { edit: '/tmp/proj/m.ts' })]);
+    await start();
+    change();
+    await failing('a');
+    expect(await editsOf('a')).toEqual([]);
+
+    await restart();
+    await app.reindex();
+    await reload(app);
+    expect(await editsOf('a')).toEqual(edits);
+    await expectFreshBuild();
+    await expectNoWork();
+  });
+
+  it.each([
+    ['before', async () => {
+      app.expireFailedLoadBackoffForTests();
+      await reload(app);
+    }],
+    ['after', async () => {
+      await passWithFailedWrite(/INSERT INTO file_edits VALUES \('a'/, async () => void (await reload(app)));
+      app.expireFailedLoadBackoffForTests();
+      await app.reindex();
+    }],
+  ])('do not keep the old rows of an unchanged file after an upgrade, when they are due %s the reload', async (_, retry) => {
+    put(file('a'), [reply('a', 'a-1', { edit: '/tmp/proj/a.ts' })]);
+    put(file('a-more'), [reply('a', 'm-1', { edit: '/tmp/proj/m.ts' }), reply('a', 'm-2')]);
+    await start();
+    await app.run(`UPDATE events SET text_content = 'old rows'`);
+    await app.run(`UPDATE meta SET value = 'another-version' WHERE key = 'schema_signature'`);
+    await restart();
+    grow(file('a'), reply('a', 'a-2', { edit: '/tmp/proj/a2.ts' }));
+    await failing('a');
+    const old = (): Promise<Row[]> => app.rows(`SELECT DISTINCT file_path FROM events WHERE text_content = 'old rows' ORDER BY file_path`);
+    expect(await old()).toEqual([{ file_path: file('a-more') }, { file_path: file('other') }]);
+
+    await retry();
+    expect(await old()).toEqual([]);
+    expect(await app.outdated()).toEqual([]);
+    expect(await editsOf('a')).toEqual(['/tmp/proj/a.ts', '/tmp/proj/a2.ts', '/tmp/proj/m.ts']);
+    await expectFreshBuild();
+    await expectNoWork();
+  });
+});

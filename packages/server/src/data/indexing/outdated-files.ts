@@ -36,3 +36,15 @@ export async function markFilesCurrent(conn: DuckDBConnection, paths: string[]):
   const outdated = outdatedByConnection.get(conn);
   for (const path of paths) outdated?.delete(path);
 }
+
+/**
+ * A restart loads these files again. Returns the session of each file, without those that were outdated already:
+ * their rows may still be from another version.
+ */
+export async function markSessionFilesOutdated(conn: DuckDBConnection, sessionIds: string[]): Promise<Map<string, string>> {
+  if (sessionIds.length === 0) return new Map();
+  const files = `FROM files WHERE indexed_at IS NOT NULL AND session_id IN (${sessionIds.map(sqlString).join(', ')})`;
+  const rows = await queryRows(conn, `SELECT path, session_id ${files}`);
+  await conn.run(`UPDATE files SET indexed_at = NULL WHERE path IN (SELECT path ${files})`);
+  return new Map(rows.map((r) => [String(r.path), String(r.session_id)]));
+}
