@@ -247,6 +247,77 @@ describe('the stop words of a ranked query', () => {
   });
 });
 
+describe('a ranked query in any script', () => {
+  /** Writes one session per text, with the text's key as its id. */
+  async function index(texts: Record<string, string>): Promise<void> {
+    for (const [session, text] of Object.entries(texts)) put(session, [text]);
+    await app.reindex();
+  }
+
+  it.each([
+    ['новый', 'новая', 'нового', 'новые', 'НОВЫЙ', 'новы\u0438\u0306', 'НОВЫ\u0418\u0306'],
+    ['сессия', 'сессий', 'сессии', 'СЕССИЙ', 'сесси\u0438\u0306'],
+    ['ёлка', 'елка', 'Ёлки', '\u0435\u0308лку', 'ЕЛКОЙ'],
+  ])('finds every form of the Russian word %s by every other', async (...forms) => {
+    await index({ ...Object.fromEntries(forms.map((form, n) => [`f${n}`, `вот ${form}, да`])), other: 'иное слово' });
+    for (const q of forms) expect(await sessionsFor(q), q).toEqual(forms.map((_, n) => `f${n}`));
+  });
+
+  it('keeps "й" apart from "и"', async () => {
+    await index({ composed: 'йод', decomposed: '\u0438\u0306од', upper: '\u0418\u0306ОД', other: 'иод' });
+    for (const q of ['йод', 'ЙОД', '\u0438\u0306од']) {
+      expect(await sessionsFor(q), q).toEqual(['composed', 'decomposed', 'upper']);
+    }
+    expect(await sessionsFor('иод')).toEqual(['other']);
+  });
+
+  it('finds Latin words and numbers that another script touches', async () => {
+    await index({
+      han: '使用deploy部署', hangul: 'deploy를', cyrillic: 'наdeployили', kana: 'デプロイdeployを', decomposed: '\u0438\u0306deploy\u0438\u0306',
+      number: '错误404页面', numberInCyrillic: 'ошибка404я', longer: '使用redeploy2部署 1404页',
+    });
+    expect(await sessionsFor('deploy')).toEqual(['cyrillic', 'decomposed', 'han', 'hangul', 'kana']);
+    expect(await sessionsFor('404')).toEqual(['number', 'numberInCyrillic']);
+    expect(await sessionsFor('redeploy2')).toEqual(['longer']);
+  });
+
+  it('finds each Chinese and Japanese character on its own', async () => {
+    await index({ han: '我们部署了deploy服务', kana: 'これはサーバです', rare: '𠮷野家', other: '使用' });
+    for (const q of ['部署', '署', '服']) expect(await sessionsFor(q), q).toEqual(['han']);
+    for (const q of ['サーバ', 'サ', 'で']) expect(await sessionsFor(q), q).toEqual(['kana']);
+    for (const q of ['𠮷', '野']) expect(await sessionsFor(q), q).toEqual(['rare']);
+    expect(await sessionsFor('海')).toEqual([]);
+  });
+
+  it('keeps every Latin letter inside its word', async () => {
+    await index({ german: 'Die Straße', danish: 'København', polish: 'Łódź', pieces: 'stra e k benhavn' });
+    for (const q of ['Straße', 'STRAßE', 'straße']) expect(await sessionsFor(q), q).toEqual(['german']);
+    expect(await sessionsFor('københavn')).toEqual(['danish']);
+    expect(await sessionsFor('łódź')).toEqual(['polish']);
+    for (const q of ['stra', 'benhavn']) expect(await sessionsFor(q), q).toEqual(['pieces']);
+  });
+
+  it('finds the words of other scripts, whole and in every case', async () => {
+    const words: Record<string, string> = {
+      greek: 'Ελλάδα', hebrew: 'שלום', arabic: 'مرحبا', hangul: '한국어', thai: 'ภาษาไทย', hindi: 'हिन्दी', georgian: 'საქართველო', armenian: 'Հայաստան',
+    };
+    await index(Object.fromEntries(Object.entries(words).map(([script, word]) => [script, `deploy, ${word}! x${word}`])));
+    for (const [script, word] of Object.entries(words)) {
+      for (const q of [word, word.normalize('NFD'), word.toUpperCase()]) expect(await sessionsFor(q), q).toEqual([script]);
+    }
+  });
+
+  it.each([
+    ['ошибки 404', 'ошибка'],
+    ['错误 404', '错误'],
+  ])('with a digit has the message with every word of %j first', async (q, word) => {
+    // Neither the number, which scores better in the other message, nor the literal query gives the first place.
+    await index({ both: `404 ${word} ${'filler '.repeat(60)}`, number: '404 404 404', word: `${word} 500` });
+    const { searchSessions } = await import('../src/data/sessions/search.js');
+    expect((await searchSessions(q, 'all', undefined, undefined, 'plain'))[0]?.sessionId).toBe('both');
+  });
+});
+
 describe('the snippet of a ranked hit', () => {
   const filler = (chars: number): string => 'lorem ipsum '.repeat(Math.ceil(chars / 12)).slice(0, chars - 1) + ' ';
   const unmarked = (html: string): string =>
@@ -288,6 +359,21 @@ describe('the snippet of a ranked hit', () => {
     ['cafe', '<b>Café</b> & cafe\u0301s, cafeteria', '&lt;b&gt;<mark>Café</mark>&lt;/b&gt; &amp; <mark>cafe\u0301s</mark>, cafeteria'],
     ['CAFÉ', 'İİ 👩‍💻cafe🚀 naïve cafe', 'İİ 👩‍💻<mark>cafe</mark>🚀 naïve <mark>cafe</mark>'],
     ['info 7', 'для İNFO7 İnfo мир7мир', 'для İNFO7 <mark>İnfo</mark> мир<mark>7</mark>мир'],
+    [
+      'новый',
+      '🚀НОВЫЙ, но\u0301вы\u0438\u0306; <нового> обновый новость deploy',
+      '🚀<mark>НОВЫЙ</mark>, <mark>но\u0301вы\u0438\u0306</mark>; &lt;<mark>нового</mark>&gt; обновый новость deploy',
+    ],
+    ['сесси\u0438\u0306', 'сессии и сессий', '<mark>сессии</mark> и <mark>сессий</mark>'],
+    ['елка', 'Ёлка \u0435\u0308лка елка палка', '<mark>Ёлка</mark> <mark>\u0435\u0308лка</mark> <mark>елка</mark> палка'],
+    ['deploy', '使用deploy部署 deploy를 redeploy를', '使用<mark>deploy</mark>部署 <mark>deploy</mark>를 redeploy를'],
+    ['部署', '使用deploy部署𠮷部', '使用deploy<mark>部</mark><mark>署</mark>𠮷<mark>部</mark>'],
+    ['ガ', 'ガス \u30ab\u3099ス', '<mark>ガ</mark>ス <mark>\u30ab\u3099</mark>ス'],
+    ['42 deploy', '42º, 42ⁿ and 142ª deployª', '<mark>42</mark>º, <mark>42</mark>ⁿ and 142ª <mark>deploy</mark>ª'],
+    ['метр', '5 метр², ½метра ①', '5 <mark>метр</mark>², ½<mark>метра</mark> ①'],
+    ['ƏHALİSİ', 'əhalisi, Əhalisi, halisi', '<mark>əhalisi</mark>, <mark>Əhalisi</mark>, halisi'],
+    ['straße', 'Die Straße, stra e', 'Die <mark>Straße</mark>, stra e'],
+    ['한국어', `한국어 ${'한국어'.normalize('NFD')} 한국`, `<mark>한국어</mark> <mark>${'한국어'.normalize('NFD')}</mark> 한국`],
   ])('marks for %j the words that the index matched, and nothing else', async (q, text, expected) => {
     put('s', [text]);
     await app.reindex();
@@ -323,6 +409,26 @@ describe('the snippet of a ranked hit', () => {
   });
 });
 
+describe('the snippet of a long text in another script', () => {
+  it.each([
+    ['composed', 'NFC'],
+    ['decomposed', 'NFD'],
+  ] as const)('shows and marks the match at its place in %s text', async (_, form) => {
+    const { searchSessions } = await import('../src/data/sessions/search.js');
+    // The words around the match end in the query's word, so a cut one could be taken for it.
+    const around = '🚀обновый ёж '.repeat(100);
+    put('s', [`${around}(новый)使用 ${around}`.normalize(form)]);
+    await app.reindex();
+    const snippet = async (format: 'html' | 'plain') => (await searchSessions('новая', 'all', undefined, undefined, format))[0]!.snippet;
+
+    const html = await snippet('html');
+    expect(html).toContain(`обновый ёж (<mark>новый</mark>)使用 🚀обновый`.normalize(form));
+    expect(html.match(/<mark>/g)).toHaveLength(1);
+    expect(html).toMatch(/^….*…$/su);
+    expect(await snippet('plain')).toBe(html.replace(/<\/?mark>/g, ''));
+  });
+});
+
 describe('scores', () => {
   const QUERIES = [
     'deploy', 'deploying servers', 'the deploy', 'the', 'café', 'CAFE naïve', 'deploy deploy', 'server, (error)!',
@@ -336,7 +442,8 @@ describe('scores', () => {
     const { sqlString } = await import('../src/db/duckdb.js');
     const copy = `parity_${++copies}`;
     await app.run(`CREATE TABLE ${copy} AS SELECT doc_id, text_content FROM events`);
-    await app.run(`PRAGMA create_fts_index('${copy}', 'doc_id', 'text_content', ignore='[^a-z0-9]+')`);
+    // The Cyrillic words here are the same after either stemmer, so the extension can hold every word of the data.
+    await app.run(`PRAGMA create_fts_index('${copy}', 'doc_id', 'text_content', ignore='[^a-z0-9а-я]+')`);
 
     const matched = new Set<string>();
     for (const q of QUERIES) {
@@ -569,5 +676,94 @@ describe('POST /api/reindex while a pass runs', () => {
     expect(await running).toMatchObject({ reindexed: 1 });
     expect(response.json()).toMatchObject({ reindexed: 1, failed: 0 });
     expect(await sessionsFor('dunnart')).toEqual(['early', 'late']);
+  });
+});
+
+describe('an index with only ASCII words', () => {
+  // The newest text and the two others are written in different slices, as one of them is longer than a slice.
+  const TEXTS = ['bilby старый deploys', `${'-'.repeat(2_100_000)} bilby большой`, 'bilby новый café'];
+
+  /** Gives the index the rows that the version before the words of every script wrote. */
+  async function writeAsciiIndex(): Promise<void> {
+    await app.run('DELETE FROM search_docs');
+    await app.run('DELETE FROM search_terms');
+    await app.run(`
+      INSERT INTO search_terms (term, doc_id, tf)
+      SELECT stem(word, 'porter'), doc_id, count(*) FROM (
+        SELECT doc_id, unnest(regexp_extract_all(lower(strip_accents(text_content)), '[a-z0-9]+')) AS word FROM events
+      )
+      WHERE word NOT IN (SELECT word FROM search_stop_words)
+      GROUP BY ALL`);
+    await app.run(`
+      INSERT INTO search_docs (doc_id, text_hash, len)
+      SELECT doc_id, hash(text_content), (SELECT sum(tf) FROM search_terms t WHERE t.doc_id = e.doc_id) FROM events e`);
+  }
+
+  async function messagesFor(q: string): Promise<string[]> {
+    const { searchSessions } = await import('../src/data/sessions/search.js');
+    return (await searchSessions(q, 'all', undefined, undefined, 'plain')).map((r) => r.messageUuid).sort();
+  }
+
+  it('serves searches, and is written again by the first pass with no transcript read', async () => {
+    put('s', TEXTS);
+    await app.reindex();
+    const whole = await indexRows();
+    await writeAsciiIndex();
+    // A row that is read again loses this mark.
+    await app.run(`UPDATE events SET tool_names = 'Marked'`);
+    const events = await app.rows('SELECT * FROM events ORDER BY uuid');
+    const files = await app.rows('SELECT * FROM files');
+
+    await restart();
+    expect(await messagesFor('bilby')).toEqual(['s-0', 's-1', 's-2']);
+    expect(await messagesFor('cafe')).toEqual(['s-2']);
+    expect(await messagesFor('новая')).toEqual([]);
+
+    expect(await app.reindex()).toMatchObject({ reindexed: 0, failed: 0 });
+    expect(await messagesFor('bilby')).toEqual(['s-0', 's-1', 's-2']);
+    expect(await messagesFor('новая')).toEqual(['s-2']);
+    expect(await messagesFor('старого')).toEqual(['s-0']);
+    expect(await indexRows()).toEqual(whole);
+    expect(await app.rows('SELECT * FROM events ORDER BY uuid')).toEqual(events);
+    expect(await app.rows('SELECT * FROM files')).toEqual(files);
+  });
+
+  it('serves the rows that a stopped rewrite left, and the next update completes it', async () => {
+    const { updateSearchIndex } = await import('../src/data/indexing/search-index.js');
+    const { getConnection } = await import('../src/db/duckdb.js');
+    const conn = await getConnection();
+    put('s', TEXTS);
+    await app.reindex();
+    const whole = await indexRows();
+    await writeAsciiIndex();
+    for (const table of ['search_docs', 'search_terms']) await app.run(`CREATE TABLE ascii_${table} AS FROM ${table}`);
+
+    let halfway = 0;
+    for (let n = 1, stopped = true; stopped; n++) {
+      for (const table of ['search_docs', 'search_terms']) {
+        await app.run(`DELETE FROM ${table}`);
+        await app.run(`INSERT INTO ${table} FROM ascii_${table}`);
+      }
+      let count = 0;
+      const failing = {
+        run: (sql: string) => {
+          count += 1;
+          if (count === n) throw new Error('injected write failure');
+          return conn.run(sql);
+        },
+      } as unknown as DuckDBConnection;
+      await updateSearchIndex(failing).catch((err: unknown) => expect(String(err)).toContain('injected write failure'));
+      stopped = count >= n;
+
+      const old = await app.rows(`
+        SELECT e.uuid FROM events e JOIN search_docs d USING (doc_id) WHERE d.text_hash = hash(e.text_content) ORDER BY e.uuid`);
+      const found = await messagesFor('bilby');
+      for (const { uuid } of old) expect(found, `stopped at write ${n}`).toContain(uuid);
+      if (old.length > 0 && old.length < TEXTS.length) halfway += 1;
+
+      await updateSearchIndex(conn);
+      expect(await indexRows(), `stopped at write ${n}`).toEqual(whole);
+    }
+    expect(halfway).toBeGreaterThan(0);
   });
 });

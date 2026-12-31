@@ -1,4 +1,5 @@
 import type { SnippetFormat } from '@claudescope/shared';
+import { WORD_PATTERN } from '../../db/search-words.js';
 
 const SNIPPET_RADIUS = 120;
 
@@ -69,35 +70,11 @@ interface WordMatch {
   end: number;
 }
 
-// Splits the text into the same words as `searchWordsSql`, but keeps their positions.
 function matchedWords(text: string, termOfWord: ReadonlyMap<string, string>): WordMatch[] {
   const matches: WordMatch[] = [];
-  const add = (word: string, start: number, end: number): void => {
+  for (const { 0: word, index } of text.matchAll(WORD_PATTERN)) {
     const term = termOfWord.get(word);
-    if (term !== undefined) matches.push({ term, start, end });
-  };
-  for (const run of text.matchAll(/[a-z0-9\u0080-\u{10ffff}]+/giu)) {
-    if (/^[a-z0-9]+$/i.test(run[0])) {
-      add(run[0].toLowerCase(), run.index, run.index + run[0].length);
-      continue;
-    }
-    // The loop below is slow, and most text in other scripts holds no such word.
-    if (!/[a-z0-9]/i.test(run[0].normalize('NFD'))) continue;
-    let word = '';
-    let start = run.index;
-    let at = run.index;
-    for (const char of run[0]) {
-      const plain = char.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
-      if (/^[a-z0-9]*$/.test(plain)) {
-        if (word === '') start = at;
-        word += plain;
-      } else {
-        add(word, start, at);
-        word = '';
-      }
-      at += char.length;
-    }
-    add(word, start, at);
+    if (term !== undefined) matches.push({ term, start: index, end: index + word.length });
   }
   return matches;
 }
