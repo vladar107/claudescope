@@ -1,0 +1,5 @@
+[
+  { "id": "prof-disabled", "label": "office-linux", "target": "me@old-office", "enabled": false },
+  { "id": "prof-office", "label": "Office-Linux", "target": "me@office", "enabled": true },
+  { "id": "prof-builder", "label": "builder", "target": "ci@builder", "enabled": true }
+]

@@ -14,6 +14,7 @@ if [ "$1 $2" != "pane run" ]; then
       *)
         case $a in
           --*=*)
+            printf '%s\n' "$a" >>"$STUB_LOG.refused"
             printf 'unknown option: %s\n' "$a" >&2
             exit 2
             ;;
@@ -24,7 +25,40 @@ if [ "$1 $2" != "pane run" ]; then
   done
 fi
 
+error() {
+  printf '{"error":{"code":"%s","message":"stub: %s"},"id":"cli:stub"}\n' "$1" "$1" >&2
+  exit 1
+}
+
+if [ "${1:-}" = --machine ]; then
+  shift 2
+  case "$1 $2" in
+    "plugin list")
+      if [ -n "${STUB_UNREACHABLE:-}" ]; then
+        printf '%b\n' "$STUB_UNREACHABLE" >&2
+        exit 1
+      fi
+      echo '{"result":{"plugins":[]}}'
+      ;;
+    "plugin pane")
+      answer=$(sed -n 1p "$STUB_REMOTE_ANSWERS" 2>/dev/null)
+      sed 1d "$STUB_REMOTE_ANSWERS" >"$STUB_REMOTE_ANSWERS.next" 2>/dev/null &&
+        mv "$STUB_REMOTE_ANSWERS.next" "$STUB_REMOTE_ANSWERS"
+      case $answer in
+        '' | ok) echo '{"result":{"plugin_pane":{"entrypoint":"resume","pane":{"pane_id":"w7:p3","tab_id":"w7:t3","workspace_id":"w7"}},"type":"plugin_pane_opened"}}' ;;
+        dropped* | '{'*)
+          printf '%s\n' "$answer" >&2
+          exit 1
+          ;;
+        *) error "$answer" ;;
+      esac
+      ;;
+  esac
+  exit 0
+fi
+
 case "$1 $2" in
+  "machine list") cat "$STUB_FIXTURES/${STUB_MACHINES:-machines.json}" ;;
   "server reload-config") [ -n "${STUB_RELOAD_FAIL:-}" ] && exit 1 ;;
   "pane get") sed -e "s|@APP_DIR@|$STUB_APP_DIR|g" "$STUB_FIXTURES/pane-${STUB_PANE:-agent}.json" ;;
   "pane split") echo '{"id":"cli:pane:split","result":{"pane":{"pane_id":"w1:p9","tab_id":"w1:t1","workspace_id":"w1"},"type":"pane_info"}}' ;;

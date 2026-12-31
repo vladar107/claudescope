@@ -50,6 +50,14 @@ done
 
 case $1 in
   live)
+    # STUB_LIVE_BEFORE is the answer until `session` has run: an exit code, or none for no sessions.
+    if [ -n "${STUB_LIVE_BEFORE:-}" ] && ! grep -q '^claudescope <session>' "$STUB_LOG"; then
+      if [ "$STUB_LIVE_BEFORE" = none ]; then
+        echo '{"windowMinutes":15,"sessions":[],"truncated":0,"finished":[]}'
+        exit 0
+      fi
+      STUB_LIVE_EXIT=$STUB_LIVE_BEFORE
+    fi
     if [ "${STUB_LIVE_EXIT:-0}" -ne 0 ]; then
       echo "✗ claudescope is not running (start it with: claudescope start)" >&2
       exit "$STUB_LIVE_EXIT"

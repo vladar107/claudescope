@@ -190,3 +190,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0163 | [Secret scan: credentials in transcripts](./0163-secret-scan.md) | done |
 | 0164 | [Corrections report: user turns that correct the agent](./0164-corrections-report.md) | done |
 | 0165 | [Search: machine filter in the CLI and MCP](./0165-search-machine-cli-mcp.md) | done |
+| 0166 | [herdr plugin: resume a session on its own machine](./0166-herdr-resume-on-machine.md) | done |

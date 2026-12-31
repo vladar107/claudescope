@@ -1,0 +1,4 @@
+[
+  { "id": "prof-first", "label": "first\u001b[2J\u0007\n\tlabel\u007f\u009b2J", "target": "me@\u001b[2J\u0007\n\thost\u007f\u009b2J", "enabled": true },
+  { "id": "prof-second", "label": "second", "target": "me@second", "enabled": true }
+]

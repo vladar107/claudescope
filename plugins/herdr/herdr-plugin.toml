@@ -1,6 +1,6 @@
 id = "claudescope"
 name = "Claudescope"
-version = "0.2.0"
+version = "0.3.0"
 min_herdr_version = "0.9.5"
 description = "Open a pane's agent session in Claudescope, search and resume past sessions, and see the project's cost"
 platforms = ["linux", "macos"]
@@ -52,3 +52,9 @@ placement = "popup"
 width = "80%"
 height = "50%"
 command = ["sh", "bin/pick.sh"]
+
+[[panes]]
+id = "resume"
+title = "Claudescope: resume a session"
+placement = "tab"
+command = ["sh", "bin/resume-here.sh"]
