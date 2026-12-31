@@ -1,0 +1,25 @@
+{
+  "meta": {
+    "id": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+    "projectId": "-home-user-src-app",
+    "projectDisplayName": "app",
+    "title": "Tune the queue",
+    "startedAt": "2026-01-02T08:00:00.000Z",
+    "endedAt": "2026-01-02T09:00:00.000Z",
+    "messageCount": 4,
+    "toolCallCount": 3,
+    "totalTokens": 5000,
+    "totalCostUsd": 4.1,
+    "models": [
+      "m"
+    ],
+    "providers": [],
+    "sizeBytes": 1000,
+    "hasSidechain": false,
+    "connectorId": "codex",
+    "machineId": "5eed5eed-2222-4222-8222-5eed5eed5eed",
+    "machineName": "office-linux"
+  },
+  "thread": [],
+  "subagents": []
+}

@@ -9,6 +9,18 @@ A=11111111-1111-4111-8111-111111111111
 B=22222222-2222-4222-8222-222222222222
 C=33333333-3333-4333-8333-333333333333
 D=44444444-4444-4444-8444-444444444444
+LOCAL=99999999-9999-4999-8999-999999999999
+LOCAL_NO_RESUME=aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa
+REMOTE=bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb
+REMOTE_UNNAMED=cccccccc-cccc-4ccc-8ccc-cccccccccccc
+REMOTE_NAME_IS_ID=dddddddd-dddd-4ddd-8ddd-dddddddddddd
+REMOTE_EVIL=eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee
+REMOTE_LONG_NAME=ffffffff-ffff-4fff-8fff-ffffffffffff
+REMOTE_FITTING_NAME=00000000-0000-4000-8000-000000000000
+REMOTE_LONG_ACCENTS=77777777-7777-4777-8777-777777777777
+REMOTE_FITTING_ACCENTS=88888888-8888-4888-8888-888888888888
+THIS_MACHINE=0a0a0a0a-1111-4111-8111-0a0a0a0a0a0a
+UNNAMED_MACHINE=c0dec0de-3333-4333-8333-c0dec0dec0de
 
 date_ago() {
   if [ "$1" -eq 0 ]; then
@@ -59,10 +71,10 @@ new_case() {
   : >"$T/answers"
   rm -f "$T/state"/pick.*
   STUB_MATCH=id STUB_PANE=agent STUB_LIVE_EXIT=0 STUB_UNKNOWN=''
-  STUB_FZF_VERSION='' STUB_SESSIONS='' STUB_K7='' RUN_TZ=''
+  STUB_FZF_VERSION='' STUB_SESSIONS='' STUB_SEARCH='' STUB_K7='' RUN_TZ=''
   WITH_JQ=1 WITH_FZF=1 CSH_SRC_PANE='' HERDR_PANE_ID=w1:p1 CSH_PICK_FILE=''
   STUB_DELAY='' STUB_BARRIER='' STUB_RELOAD_FAIL='' BUILD_PATH=$T/tools
-  rm -f "$T/tools/npm" "$T/state/cli-path"
+  rm -f "$T/tools/npm" "$T/state/cli-path" "$T/cshome/machine.json"
   CFG=$T/hconf/config.toml
   rm -rf "$T/home/.local" "$T/home/.config/herdr"
   chmod -R u+w "$T/hconf" 2>/dev/null
@@ -79,7 +91,7 @@ cfg_lacks() { if grep -qF -- "$1" "$CFG"; then fail "unexpected in config: $1"; 
 
 run_env() {
   env -i ${RUN_TZ:+"TZ=$RUN_TZ"} \
-    STUB_FZF_VERSION="$STUB_FZF_VERSION" STUB_SESSIONS="$STUB_SESSIONS" STUB_K7="$STUB_K7" \
+    STUB_FZF_VERSION="$STUB_FZF_VERSION" STUB_SESSIONS="$STUB_SESSIONS" STUB_SEARCH="$STUB_SEARCH" STUB_K7="$STUB_K7" \
     HOME="$T/home" PATH="$T/tools" TMPDIR="$T/tmp" TERM=dumb \
     CLAUDESCOPE_HOME="$T/cshome" \
     HERDR_BIN_PATH="$T/herdr/herdr" HERDR_PLUGIN_ID=claudescope HERDR_PLUGIN_ROOT="$ROOT" \
@@ -113,6 +125,39 @@ run_build() {
   rb_rc=$?
   rm -f "$T/tools/herdr"
   return $rb_rc
+}
+
+machines_case() {
+  new_case "$1"
+  CSH_SRC_PANE=w1:p1 STUB_SESSIONS=sessions-machines.json STUB_SEARCH=search-machines.json
+  printf '{"id":"%s","installNonce":"x"}\n' "$THIS_MACHINE" >"$T/cshome/machine.json"
+}
+
+helper_rows() {
+  hr_q=$1
+  shift
+  mkdir -p "$T/tmp/m"
+  ln -sf "$JQ" "$T/tools/jq"
+  run_env CSH_CLI="$T/cs/claudescope" CSH_TMP="$T/tmp/m" "$@" \
+    "$T/tools/sh" "$ROOT/bin/fzf-helper.sh" rows "$hr_q" >"$T/out" 2>&1
+}
+
+row_of() { grep "^$1$(printf '\t')" "$T/out"; }
+row_has() { case $(row_of "$1") in *"$2"*) pass ;; *) fail "expected in row $1: $2" ;; esac; }
+row_lacks() { case $(row_of "$1") in *"$2"*) fail "unexpected in row $1: $2" ;; *) pass ;; esac; }
+row_is() {
+  ri_want=$(printf '%s\t \t%s\t2026-01-02\t%s\t%s' "$1" "$2" "$3" "$4")
+  if [ "$(row_of "$1")" = "$ri_want" ]; then pass; else fail "row is exactly: $ri_want"; fi
+}
+no_control_chars() {
+  for ncc in '\033' '\007' '\177' '\302\233'; do
+    # shellcheck disable=SC2059 # the format is the escape itself
+    if grep -qF -- "$(printf "$ncc")" "$1"; then fail "control character $ncc in $2"; else pass; fi
+  done
+}
+expect_count() {
+  ec_n=$(grep -oF -- "$2" "$3" | wc -l | tr -d ' ')
+  if [ "$ec_n" -eq "$1" ]; then pass; else fail "expected $1 times, got $ec_n: $2"; fi
 }
 
 answers() { printf '%s\n' "$@" >"$T/answers"; }
@@ -431,6 +476,172 @@ suite() {
   expect "claudescope <search> <--json> <--> <retry>"
   expect_out 'claudescope · all projects · "retry"'
   expect "herdr <pane> <run> <w1:p9> <cd $T/app && codex resume $B>"
+
+  e15=ééééééééééééééé
+  for q in '' queue; do
+    if [ -n "$q" ]; then snip='  · queue retry' name=search; else snip='' name=sessions; fi
+
+    machines_case "machine-rows-$name"
+    helper_rows "$q"
+    row_has "$REMOTE" office-linux
+    row_has "$REMOTE" "Tune the queue$snip"
+    row_has "$REMOTE_UNNAMED" "${UNNAMED_MACHINE%%-*}"
+    row_lacks "$REMOTE_UNNAMED" "$UNNAMED_MACHINE"
+    row_has "$REMOTE_NAME_IS_ID" "${UNNAMED_MACHINE%%-*}"
+    row_lacks "$REMOTE_NAME_IS_ID" "$UNNAMED_MACHINE"
+    # shellcheck disable=SC2016 # literal $ in the cost column
+    row_is "$LOCAL" 'claude-code ' '   $2.10' "Local with machine id$snip"
+    # shellcheck disable=SC2016
+    row_is "$LOCAL_NO_RESUME" 'junie       ' '   $0.40' "Local without resume$snip"
+
+    machines_case "machine-rows-$name-control-chars"
+    helper_rows "$q"
+    row_has "$REMOTE_EVIL" evil
+    no_control_chars "$T/out" rows
+    if [ "$(wc -l <"$T/out")" -eq 6 ]; then pass; else fail "one line per session"; fi
+    if [ "$(row_of "$REMOTE_EVIL" | tr -cd '\t' | wc -c | tr -d ' ')" -eq 5 ]; then pass; else fail "6 tab-separated fields (name tab stripped)"; fi
+
+    machines_case "machine-rows-$name-long-name"
+    STUB_SESSIONS=sessions-machine-names.json STUB_SEARCH=search-machine-names.json
+    helper_rows "$q"
+    row_has "$REMOTE_LONG_NAME" 'build-server-00…'
+    row_lacks "$REMOTE_LONG_NAME" build-server-001
+    row_has "$REMOTE_LONG_NAME" "Long name$snip"
+    row_has "$REMOTE_FITTING_NAME" build-server-016
+    row_lacks "$REMOTE_FITTING_NAME" '…'
+    row_has "$REMOTE_LONG_ACCENTS" " ${e15}… "
+    row_has "$REMOTE_FITTING_ACCENTS" " ${e15}é "
+    row_lacks "$REMOTE_FITTING_ACCENTS" '…'
+
+    for machine in missing '{' '{"id":5}' '{"id":""}'; do
+      machines_case "machine-rows-$name-local-id-unknown: $machine"
+      if [ "$machine" = missing ]; then rm -f "$T/cshome/machine.json"; else printf '%s\n' "$machine" >"$T/cshome/machine.json"; fi
+      helper_rows "$q"
+      # shellcheck disable=SC2016
+      row_is "$REMOTE" 'codex       ' '   $4.10' "Tune the queue$snip"
+      # shellcheck disable=SC2016
+      row_is "$LOCAL" 'claude-code ' '   $2.10' "Local with machine id$snip"
+    done
+  done
+
+  machines_case machine-rows-default-home
+  mkdir -p "$T/home/.claudescope"
+  mv "$T/cshome/machine.json" "$T/home/.claudescope/machine.json"
+  helper_rows '' CLAUDESCOPE_HOME=
+  row_has "$REMOTE" office-linux
+  row_lacks "$LOCAL" this-mac
+  rm -rf "$T/home/.claudescope"
+
+  for key in '' ctrl-f; do
+    machines_case "machine-remote-${key:-enter}-yes"
+    answers "$key|$REMOTE" "ctrl-o|$LOCAL"
+    printf 'y\n' | run search.sh
+    expect_out "another machine"
+    expect_out office-linux
+    expect_out browser
+    expect "claudescope <open> <--session=$REMOTE>"
+    expect_count 1 "<--disabled>" "$STUB_LOG"
+    reject "No resume command"
+    reject "<split>"
+    reject "<run>"
+
+    machines_case "machine-remote-${key:-enter}-no"
+    answers "$key|$REMOTE" "ctrl-o|$LOCAL"
+    printf 'n\n' | run search.sh
+    expect_out "another machine"
+    reject "<open> <--session=$REMOTE>"
+    expect_count 2 "<--disabled>" "$STUB_LOG"
+    expect "claudescope <open> <--session=$LOCAL>"
+    reject "No resume command"
+    reject "<split>"
+    reject "<run>"
+  done
+
+  machines_case machine-remote-eof-is-no
+  answers "|$REMOTE"
+  run search.sh </dev/null
+  expect_out "another machine"
+  reject "claudescope <open>"
+  reject "No resume command"
+
+  machines_case machine-remote-unnamed
+  answers "|$REMOTE_UNNAMED" "|$REMOTE_NAME_IS_ID"
+  printf 'n\nn\n' | run search.sh
+  expect_count 2 "another machine" "$T/out"
+  expect_count 2 "${UNNAMED_MACHINE%%-*}" "$T/out"
+  reject_out "$UNNAMED_MACHINE"
+
+  machines_case machine-remote-long-name-in-full
+  STUB_SESSIONS=sessions-machine-names.json
+  answers "|$REMOTE_LONG_NAME" "ctrl-f|$REMOTE_LONG_NAME"
+  printf 'n\nn\n' | run search.sh
+  expect_count 2 "another machine" "$T/out"
+  expect_count 2 build-server-0017 "$T/out"
+
+  machines_case machine-remote-control-chars
+  answers "|$REMOTE_EVIL"
+  printf 'y\n' | run search.sh
+  if grep -F 'another machine' "$T/out" | grep -F evil | grep -qF browser; then pass; else fail "question on one line"; fi
+  no_control_chars "$T/out" output
+  expect "claudescope <open> <--session=$REMOTE_EVIL>"
+  if grep -F '<notification>' "$STUB_LOG" | grep -F 'Bad title' | grep -qF "$URL/$REMOTE_EVIL"; then pass; else fail "notification on one line"; fi
+  no_control_chars "$STUB_LOG" notification
+
+  machines_case machine-local-with-id-resumes
+  answers "|$LOCAL"
+  run search.sh </dev/null
+  expect "herdr <pane> <run> <w1:p9> <cd $T/app && claude --resume $LOCAL>"
+  reject_out "another machine"
+
+  machines_case machine-local-with-id-forks
+  answers "ctrl-f|$LOCAL"
+  run search.sh </dev/null
+  expect "herdr <pane> <run> <w1:p9> <cd $T/app && claude --resume $LOCAL --fork-session>"
+  reject_out "another machine"
+
+  machines_case machine-local-without-resume
+  answers "|$LOCAL_NO_RESUME" "ctrl-f|$LOCAL_NO_RESUME"
+  printf 'y\ny\n' | run search.sh
+  expect_count 2 "<--body> <No resume command for this junie session>" "$STUB_LOG"
+  reject_out "another machine"
+  reject "claudescope <open>"
+
+  machines_case machine-local-id-unknown-old-message
+  rm -f "$T/cshome/machine.json"
+  answers "|$REMOTE" "ctrl-f|$REMOTE"
+  printf 'y\ny\n' | run search.sh
+  expect_count 2 "<--body> <No resume command for this codex session>" "$STUB_LOG"
+  reject_out "another machine"
+  reject "claudescope <open>"
+
+  machines_case machine-home-from-plugin-config
+  mkdir -p "$T/home/alt"
+  mv "$T/cshome/machine.json" "$T/home/alt/machine.json"
+  printf 'CLAUDESCOPE_HOME=~/alt\n' >>"$T/config/.env"
+  answers "|$REMOTE" "|$LOCAL_NO_RESUME"
+  printf 'n\n' | run search.sh
+  expect_count 1 "another machine" "$T/out"
+  expect "<--body> <No resume command for this junie session>"
+  rm -rf "$T/home/alt"
+
+  machines_case machine-numbered
+  WITH_FZF=0
+  printf '3\nn\nf3\ny\n' | run search.sh
+  expect_count 2 "n resume · f<n> fork" "$T/out"
+  if [ "$(grep -F 'Tune the queue' "$T/out" | grep -cF office-linux)" -eq 2 ]; then pass; else fail "machine named in both lists"; fi
+  reject_out this-mac
+  expect_count 2 "another machine" "$T/out"
+  expect_count 1 "claudescope <open> <--session=$REMOTE>" "$STUB_LOG"
+  no_control_chars "$T/out" output
+  reject "No resume command"
+  reject "<split>"
+
+  machines_case machine-numbered-search
+  WITH_FZF=0
+  printf '/queue\n3\ny\n' | run search.sh
+  if grep -F 'Tune the queue  · queue retry' "$T/out" | grep -qF office-linux; then pass; else fail "machine named in the search result"; fi
+  expect "claudescope <open> <--session=$REMOTE>"
+  reject "<split>"
 
   new_case search-numbered-quit
   WITH_FZF=0 CSH_SRC_PANE=w1:p1

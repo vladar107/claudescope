@@ -7,7 +7,7 @@ split, and see what the project has cost.
 | Action | What it does |
 | --- | --- |
 | `claudescope.open-session` | Opens the focused pane's session in the browser. Uses the session id herdr's agent integration reports; without one, matches by folder, shows a picker when several sessions there are live, and says so in a notification. |
-| `claudescope.search` | Popup listing this project's sessions; typing searches transcripts. Tab switches to all projects, Enter resumes in a split to the right, Ctrl-F forks, Ctrl-O opens in the browser. |
+| `claudescope.search` | Popup listing this project's sessions; typing searches transcripts. Tab switches to all projects, Enter resumes in a split to the right, Ctrl-F forks, Ctrl-O opens in the browser. A session synced from another machine names that machine; Enter and Ctrl-F offer to open it in the browser instead. |
 | `claudescope.cost` | Popup with the project's cost for today, 7 and 30 days, this pane's session, and the top sessions of the week. Tab switches between this project and all projects; `o` opens Claudescope in the browser. |
 | `claudescope.install-keys` | Binds the three actions above to keys in herdr's `config.toml` (see below). |
 
