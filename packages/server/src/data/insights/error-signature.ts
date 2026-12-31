@@ -1,4 +1,5 @@
-import { redactText } from '@claudescope/shared';
+import { cutRedacted, dropCutCredential, redactCredentials, redactText } from '@claudescope/shared';
+import { MAX_TOOL_ERROR_TEXT } from '../../connectors/tool-errors.js';
 
 const ERROR_LINE_RE =
   /(?:error|exception)\b|\b(?:fail(?:ed|ure)?|fatal|panic|denied|not found|no such|no matches found|does(?: not|n't) exist|cannot|can't|could(?: not|n't)|unable|invalid|(?:econn)?refused|timed? ?out)\b/i;
@@ -7,13 +8,20 @@ const ANSI_RE = /\x1b\[[0-9;]*[A-Za-z]/g;
 const MAX_LINE = 200;
 
 export function errorLine(body: string): string | null {
-  const lines = body
+  // The index can hold one character less, as it keeps no half of a surrogate pair.
+  const whole = body.length < MAX_TOOL_ERROR_TEXT - 1 ? body : dropCutCredential(body);
+  const lines = whole
     .replace(ANSI_RE, '')
+    // A token on the line after its scheme is found only together with it.
+    .replace(/Bearer\s+(?=[A-Za-z0-9._-]{16})/g, 'Bearer ')
     .split(/\r?\n/)
     .map((l) => l.trim())
     .filter((l) => l.length > 0);
   for (let i = lines.length - 1; i >= 0; i--) {
-    if (ERROR_LINE_RE.test(lines[i]!) && !HEADER_RE.test(lines[i]!)) return lines[i]!.slice(0, MAX_LINE);
+    const line = lines[i]!;
+    if (!ERROR_LINE_RE.test(line) || HEADER_RE.test(line)) continue;
+    // Redaction is slow for thousands of lines, and `displayLine` does it for a whole one.
+    return line.length > MAX_LINE ? cutRedacted(redactCredentials(line), MAX_LINE) : line;
   }
   return null;
 }

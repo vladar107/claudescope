@@ -11,6 +11,7 @@ import type {
 import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
 import { compactionRow, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
+import { subagentLabel } from '../subagent-label.js';
 import { mcpToolInput, mcpToolName } from '../tool-names.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { isAbsent, isAccessible, listDir, statSource } from '../source-files.js';
@@ -394,11 +395,6 @@ function extractSystemMessage(content: string): string {
 function extractFilePath(content: string): string {
   const m = content.match(/file:\/\/(\/[^\s`)]+)/);
   return m?.[1] ?? '';
-}
-
-export function subagentLabel(prompt: string): string {
-  const line = prompt.trim().split('\n')[0]?.trim() ?? '';
-  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
 function extractImagePaths(content: string): string[] {

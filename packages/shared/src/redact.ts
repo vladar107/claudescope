@@ -57,6 +57,21 @@ export function cutRedacted(text: string, length: number): string {
   return out.slice(0, length);
 }
 
+/**
+ * How much to read after the place of a cut, to see whether a credential there is whole. A long JSON Web Token has some
+ * 8,000 characters.
+ */
+export const CREDENTIAL_ROOM = 12_288;
+
+/** For a text that was cut before its redaction: drops the end, which can be the first part of a credential. */
+export function dropCutCredential(cut: string): string {
+  // No format holds a quote, so JSON without white space keeps all but its last string.
+  const words = cut.replace(/(?<![^\s"])[^\s"]+$/, '');
+  let key = -1;
+  for (const { index } of words.matchAll(/-----BEGIN [^-]*PRIVATE KEY/g)) key = index;
+  return key < 0 || /-----END [^-]*PRIVATE KEY-----/.test(words.slice(key)) ? words : words.slice(0, key);
+}
+
 export function redactText(text: string): string {
   let out = text;
   for (const [re, marker] of WIDE_RES) out = out.replace(re, marker);

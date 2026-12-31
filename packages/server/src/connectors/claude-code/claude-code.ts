@@ -16,6 +16,7 @@ import type {
 } from '../types.js';
 import { rec, str } from '../json.js';
 import { messageTexts, stringsIn } from '../scan-texts.js';
+import { subagentLabel } from '../subagent-label.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { SERVED_IMAGE_TYPES } from '../safe-image.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
@@ -474,11 +475,6 @@ function firstUserPrompt(events: RawEvent[]): string | undefined {
   return undefined;
 }
 
-function deriveLabel(prompt: string): string {
-  const line = prompt.trim().split('\n')[0]?.trim() ?? '';
-  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
-}
-
 function isSubagentFile(sessionId: string, path: string): boolean {
   return path.includes(join(sessionId, 'subagents'));
 }
@@ -491,7 +487,7 @@ function headOf(path: string, events: RawEvent[]): SubagentHead {
   return {
     agentId: agentIdFromPath(path),
     agentType: meta.agentType,
-    description: meta.description || (prompt ? deriveLabel(prompt) : ''),
+    description: meta.description || (prompt ? subagentLabel(prompt) : ''),
     ...(meta.toolUseId ? { toolUseId: meta.toolUseId } : {}),
     ...(meta.parentAgentId ? { parentAgentId: meta.parentAgentId } : {}),
     ...(slug ? { slug } : {}),

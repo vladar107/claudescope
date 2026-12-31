@@ -16,6 +16,7 @@ import { ndjsonCache } from '../ndjson-cache.js';
 import { isAccessible, listDir, statSource } from '../source-files.js';
 import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
+import { subagentLabel } from '../subagent-label.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 import { isCodexRefusalOutput } from './refusals.js';
 
@@ -382,11 +383,6 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
     );
   }
   return rows;
-}
-
-export function subagentLabel(prompt: string): string {
-  const line = prompt.trim().split('\n')[0]?.trim() ?? '';
-  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
 function stripImagePlaceholders(text: string): string {
