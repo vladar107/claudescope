@@ -56,7 +56,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 
 async function prepare(filePath: string): Promise<void> {
   const session = parsePiSession(filePath);
-  const rows = session ? toCanonicalRows(session, filePath) : [];
+  const rows = session ? toCanonicalRows(session, filePath) : null;
   cache.write(filePath, rows);
 }
 
@@ -108,7 +108,7 @@ async function loadSession(
       agentId: child.ownId,
       agentType: run?.agentType ?? '',
       description: run?.description ?? '',
-      ...(parentFile && !mainSet.has(parentFile) ? { parentAgentId: sessionIdOf(parentFile) } : {}),
+      ...(parentFile && !mainSet.has(parentFile) ? { parentAgentId: sessionIdOf(parentFile) ?? parentFile } : {}),
       events: child.events,
     });
   }

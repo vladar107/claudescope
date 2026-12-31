@@ -63,7 +63,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 
 async function prepare(filePath: string): Promise<void> {
   const session = parseFreehandSession(filePath, { forks: true, fullOutput: true });
-  cache.write(filePath, session ? toCanonicalRows(session, filePath) : []);
+  cache.write(filePath, session ? toCanonicalRows(session, filePath) : null);
 }
 
 function eventsProjectionSql(filePath: string): string {

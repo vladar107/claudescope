@@ -183,7 +183,8 @@ function readLines(path: string): PiLine[] | null {
 
 const sessionIdMemo = new Map<string, { fp: string; id: string }>();
 
-export function sessionIdOf(path: string): string {
+/** Null when the file could not be read. */
+export function sessionIdOf(path: string): string | null {
   let fp = '';
   try {
     const st = statSync(path);
@@ -191,8 +192,9 @@ export function sessionIdOf(path: string): string {
     const hit = sessionIdMemo.get(path);
     if (hit && hit.fp === fp) return hit.id;
   } catch {}
-  const session = readLines(path)?.find((l) => l.type === 'session');
-  const id = str(session?.id) || path;
+  const lines = readLines(path);
+  if (!lines) return null;
+  const id = str(lines.find((l) => l.type === 'session')?.id) || path;
   if (fp) sessionIdMemo.set(path, { fp, id });
   return id;
 }
@@ -222,6 +224,8 @@ export function parsePiSession(path: string): PiSession | null {
   const rootFile = rootSessionFile(path);
   const isSidechain = rootFile !== path;
   const sessionId = isSidechain ? sessionIdOf(rootFile) : ownId;
+  // Without its root's id the run would move to a session of its own.
+  if (sessionId === null) return null;
 
   const events: PiEvent[] = [];
   let seq = 0;
