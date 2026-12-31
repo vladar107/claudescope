@@ -2,11 +2,19 @@ import { existsSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { grokHome, grokSessionsDir } from '../../settings.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  DiscoveredFile,
+  ReportUnreadable,
+  SourceRoot,
+  SyncFiles,
+} from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { readEach } from '../read-each.js';
+import { assertReadable, listDir, statSource } from '../source-files.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import {
   parentSessionDirOf,
@@ -30,17 +38,14 @@ import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 
 const cache = ndjsonCache('grok');
 
-function foldedStat(chatPath: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null {
+function foldedStat(
+  chatPath: string,
+  unreadable?: ReportUnreadable,
+): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null {
   const sessionDir = dirname(chatPath);
-  let mtimeMs = 0;
-  let size = 0;
-  try {
-    const st = statSync(chatPath);
-    mtimeMs = Math.floor(st.mtimeMs);
-    size = st.size;
-  } catch {
-    return null;
-  }
+  const chat = statSource(chatPath, unreadable);
+  if (!chat) return null;
+  let { mtimeMs, size } = chat;
   for (const sibling of ['updates.jsonl', 'summary.json']) {
     try {
       const st = statSync(join(sessionDir, sibling));
@@ -51,27 +56,15 @@ function foldedStat(chatPath: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> 
   return { mtimeMs, size };
 }
 
-function discover(root: SourceRoot): DiscoveredFile[] {
+function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
   const sessionsDir = root.path;
   const out: DiscoveredFile[] = [];
-  let cwdDirs: import('node:fs').Dirent[];
-  try {
-    cwdDirs = readdirSync(sessionsDir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const cwdDir of cwdDirs) {
+  for (const cwdDir of listDir(sessionsDir, unreadable)) {
     if (!cwdDir.isDirectory()) continue;
-    let sessionDirs: import('node:fs').Dirent[];
-    try {
-      sessionDirs = readdirSync(join(sessionsDir, cwdDir.name), { withFileTypes: true });
-    } catch {
-      continue;
-    }
-    for (const sessionDir of sessionDirs) {
+    for (const sessionDir of listDir(join(sessionsDir, cwdDir.name), unreadable)) {
       if (!sessionDir.isDirectory()) continue;
       const chatPath = join(sessionsDir, cwdDir.name, sessionDir.name, 'chat_history.jsonl');
-      const st = foldedStat(chatPath);
+      const st = foldedStat(chatPath, unreadable);
       if (st) out.push({ path: chatPath, ...st });
     }
   }
@@ -79,6 +72,8 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 }
 
 async function prepare(filePath: string): Promise<void> {
+  const sessionDir = dirname(filePath);
+  assertReadable(join(sessionDir, 'updates.jsonl'), join(sessionDir, 'summary.json'));
   const session = parseGrokSession(filePath);
   const rows = session ? toCanonicalRows(session, filePath) : null;
   cache.write(filePath, rows);

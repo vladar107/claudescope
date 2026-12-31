@@ -1,13 +1,21 @@
-import { existsSync, readdirSync, statSync } from 'node:fs';
+import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { copilotHome, copilotSessionsDir } from '../../settings.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  DiscoveredFile,
+  ReportUnreadable,
+  SourceRoot,
+  SyncFiles,
+} from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { sqlString } from '../../db/duckdb.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { readEach } from '../read-each.js';
+import { assertReadable, listDir, statSource } from '../source-files.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import {
   attachmentImagePaths,
@@ -31,27 +39,20 @@ import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('copilot');
 
-function discover(root: SourceRoot): DiscoveredFile[] {
+function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
   const sessionsDir = root.path;
   const out: DiscoveredFile[] = [];
-  let dirs: import('node:fs').Dirent[];
-  try {
-    dirs = readdirSync(sessionsDir, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const dir of dirs) {
+  for (const dir of listDir(sessionsDir, unreadable)) {
     if (!dir.isDirectory()) continue;
     const full = join(sessionsDir, dir.name, 'events.jsonl');
-    try {
-      const st = statSync(full);
-      out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-    } catch {}
+    const st = statSource(full, unreadable);
+    if (st) out.push({ path: full, ...st });
   }
   return out;
 }
 
 async function prepare(filePath: string): Promise<void> {
+  assertReadable(join(dirname(filePath), 'workspace.yaml'));
   const session = parseCopilotSession(filePath);
   const rows = session ? toCanonicalRows(session, filePath) : null;
   cache.write(filePath, rows);

@@ -1,4 +1,5 @@
 import { rmSync } from 'node:fs';
+import { dirname } from 'node:path';
 import type { DuckDBConnection } from '@duckdb/node-api';
 import type { IndexingProgress, ReindexResponse } from '@claudescope/shared';
 import { closeConnection, discardDbFiles, getConnection, queryRows, sqlString } from '../../db/duckdb.js';
@@ -19,7 +20,12 @@ import {
   sessionsWithLostRows,
   type LoadedFile,
 } from './load-file.js';
-import { markFilesCurrent, markSessionFilesOutdated, outdatedFilesOf } from './outdated-files.js';
+import {
+  markFilesCurrent,
+  markSessionFilesOutdated,
+  markUnreadableFilesOutdated,
+  outdatedFilesOf,
+} from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { discoveryKey, mirrorRoots, repeatedCopies, scanMirror, type MachineFile } from './mirror-scan.js';
 import {
@@ -96,6 +102,17 @@ const retryDelayMs = (attempts: number): number =>
 export function expireFailedLoadBackoffForTests(): void {
   for (const meta of [...failedLoads.values(), ...failedEdits.values()]) meta.retryAtMs = 0;
   for (const meta of failedLoads.values()) meta.checkAtMs = 0;
+}
+
+// In every pass the same path would be reported again.
+const warnedUnreadable = new Set<string>();
+function warnUnreadable(paths: ReadonlySet<string>): void {
+  for (const path of warnedUnreadable) if (!paths.has(path)) warnedUnreadable.delete(path);
+  for (const path of paths) {
+    if (warnedUnreadable.has(path)) continue;
+    warnedUnreadable.add(path);
+    console.warn(`claudescope: cannot read ${path}; keeping what was indexed from it`);
+  }
 }
 
 const PARTIAL_REBUILD_MS = Number(process.env.PARTIAL_REBUILD_MS ?? 3000);
@@ -328,6 +345,17 @@ async function doReindex(): Promise<ReindexResponse> {
   const mirror = scanMirror(local.id);
   const discoveredByPath = new Map<string, { file: MachineFile; connector: AgentConnector }>();
   const failedDiscovery = new Set<string>();
+  const unreadable = new Set<string>();
+  const reportUnreadable = (path: string): void => {
+    unreadable.add(path);
+  };
+  const isUnreadable = (path: string): boolean => {
+    if (unreadable.size === 0) return false;
+    for (let at = path; ; at = dirname(at)) {
+      if (unreadable.has(at)) return true;
+      if (dirname(at) === at) return false;
+    }
+  };
   const discoverMachine = (
     connector: AgentConnector,
     machineId: string,
@@ -337,7 +365,7 @@ async function doReindex(): Promise<ReindexResponse> {
     try {
       const files: MachineFile[] = [];
       for (const root of roots()) {
-        for (const file of connector.discover(root)) files.push({ ...file, machineId });
+        for (const file of connector.discover(root, reportUnreadable)) files.push({ ...file, machineId });
       }
       for (const file of files) {
         if (machineId !== local.id && discoveredByPath.has(file.path)) continue;
@@ -356,14 +384,16 @@ async function doReindex(): Promise<ReindexResponse> {
     discoverMachine(connector, local.id, local.id, () => connector.roots());
     if (!connector.sync) continue;
     for (const { machineId, dir } of mirror.copies) {
-      discoverMachine(connector, machineId, dir, () => mirrorRoots(connector, dir));
+      discoverMachine(connector, machineId, dir, () => mirrorRoots(connector, dir, reportUnreadable));
     }
   }
+  warnUnreadable(unreadable);
 
   const scannedDirs = new Set(mirror.copies.map((c) => c.dir));
   let repeated: ReadonlySet<string> = new Set();
   const preserved = (path: string, connectorId: string | null, machineId: string | null): boolean => {
     if (repeated.has(path)) return false;
+    if (isUnreadable(path)) return true;
     let place = local.id;
     if (machineId !== null && machineId !== local.id) {
       if (mirror.inDoubt(path)) return true;
@@ -636,8 +666,8 @@ async function doReindex(): Promise<ReindexResponse> {
     }
     if (queue.length > 0) timer.end('load');
 
-    // A file that waits for its next attempt still has its leftovers.
-    if (failed === 0 && !unrecorded.some((path) => failedLoads.has(path))) intact.add(conn);
+    // A file that waits for its next attempt, or that cannot be read, still has its leftovers.
+    if (failed === 0 && !unrecorded.some((path) => failedLoads.has(path) || isUnreadable(path))) intact.add(conn);
 
     // Again in later passes, because a file that could not be read when its load failed may be readable now.
     for (const [path, meta] of failedLoads) {
@@ -704,6 +734,7 @@ async function doReindex(): Promise<ReindexResponse> {
     }
     // A restart forgets the failed edits, so it has to load their files again.
     for (const [path, s] of await markSessionFilesOutdated(conn, [...edits.failed])) loadedPaths.set(path, s);
+    if (edits.written) await markUnreadableFilesOutdated(conn, finished);
     if (edits.written || only === null) await electCanonicalEdits(conn);
     timer.end('edits');
     await rebuildSessions(conn, local.id, only);

@@ -1,14 +1,23 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { MemorySource } from '@claudescope/shared';
 import { freehandHome, freehandSessionsDir } from '../../settings.js';
 import type { LoadSessionOptions, SessionData } from '../../data/sessions/loader.js';
 import { contractHome } from '../../util/paths.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SkillEntry, SourceRoot, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  DiscoveredFile,
+  ReportUnreadable,
+  SkillEntry,
+  SourceRoot,
+  SyncFiles,
+} from '../types.js';
 import { NO_SHARED_FILES, isFileWithin } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { readEach } from '../read-each.js';
+import { assertReadable, isAbsent, listDir } from '../source-files.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import { readSkillDirs } from '../skill-md.js';
 import { filesIn } from '../extensions/config-files.js';
@@ -19,7 +28,7 @@ import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('freehand');
 
-function foldedStat(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null {
+function foldedStat(path: string, unreadable?: ReportUnreadable): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null {
   let mtimeMs = 0;
   let size = 0;
   try {
@@ -27,7 +36,8 @@ function foldedStat(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | nu
     if (!st.isFile()) return null;
     mtimeMs = Math.floor(st.mtimeMs);
     size = st.size;
-  } catch {
+  } catch (err) {
+    if (!isAbsent(err)) unreadable?.(path);
     return null;
   }
   const sessionDir = sessionDirOf(path);
@@ -44,24 +54,20 @@ function foldedStat(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | nu
   return { mtimeMs, size: size + forkParentsPresent(path) };
 }
 
-function discover(root: SourceRoot): DiscoveredFile[] {
+function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
   const out: DiscoveredFile[] = [];
-  let dirs: import('node:fs').Dirent[];
-  try {
-    dirs = readdirSync(root.path, { withFileTypes: true });
-  } catch {
-    return out;
-  }
-  for (const dir of dirs) {
+  for (const dir of listDir(root.path, unreadable)) {
     if (!dir.isDirectory()) continue;
     const path = journalPath(join(root.path, dir.name));
-    const st = foldedStat(path);
+    const st = foldedStat(path, unreadable);
     if (st) out.push({ path, ...st });
   }
   return out;
 }
 
 async function prepare(filePath: string): Promise<void> {
+  const sessionDir = sessionDirOf(filePath);
+  assertReadable(join(sessionDir, 'session.json'), join(sessionDir, 'task.md'));
   const session = parseFreehandSession(filePath, { forks: true, fullOutput: true });
   cache.write(filePath, session ? toCanonicalRows(session, filePath) : null);
 }

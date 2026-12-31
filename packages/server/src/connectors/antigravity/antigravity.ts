@@ -3,7 +3,14 @@ import { join } from 'node:path';
 import type { MemorySource, RawEvent } from '@claudescope/shared';
 import { antigravityCliDir, antigravityDesktopDir, antigravityHome, antigravitySourceDir } from '../../settings.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  DiscoveredFile,
+  ReportUnreadable,
+  SourceRoot,
+  SyncFiles,
+} from '../types.js';
 import { filterJsonlEntries, isFileWithin, segmentsUnder, sharedFileAt } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
@@ -11,6 +18,7 @@ import { readEach } from '../read-each.js';
 import {
   convDirFromPath,
   getContext,
+  isMissingCwd,
   listTranscripts,
   parseAntigravitySession,
   ancestorConvIds,
@@ -43,10 +51,11 @@ function roots(): SourceRoot[] {
   ];
 }
 
-function discover(root: SourceRoot): DiscoveredFile[] {
-  const transcripts = listTranscripts(root.path);
+function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
+  const transcripts = listTranscripts(root.path, unreadable);
   if (transcripts.length === 0) return [];
-  const { subagents } = getContext(root.path);
+  const ctx = getContext(root.path);
+  const { subagents } = ctx;
   const mtimeByConv = new Map(transcripts.map((t) => [t.convId, t.mtimeMs]));
   const out: DiscoveredFile[] = [];
   for (const t of transcripts) {
@@ -55,7 +64,9 @@ function discover(root: SourceRoot): DiscoveredFile[] {
       ancestors.length === 0
         ? t.mtimeMs
         : Math.max(t.mtimeMs, ...ancestors.map((c) => mtimeByConv.get(c) ?? 0)) + ancestors.length;
-    out.push({ path: t.path, mtimeMs, size: t.size });
+    // The other size makes it load again once the history can be read.
+    const size = isMissingCwd(t.path, ctx) ? t.size + 1 : t.size;
+    out.push({ path: t.path, mtimeMs, size });
   }
   return out;
 }

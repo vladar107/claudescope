@@ -1,12 +1,19 @@
-import { readdirSync, statSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import { piHome, piSessionsDir } from '../../settings.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  DiscoveredFile,
+  ReportUnreadable,
+  SourceRoot,
+  SyncFiles,
+} from '../types.js';
 import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { readEach } from '../read-each.js';
+import { listDir, statSource } from '../source-files.js';
 import {
   parentSessionFile,
   parsePiSession,
@@ -29,24 +36,16 @@ import { projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('pi');
 
-function discover(root: SourceRoot): DiscoveredFile[] {
+function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
   const out: DiscoveredFile[] = [];
   const walk = (dir: string): void => {
-    let entries: import('node:fs').Dirent[];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
+    for (const entry of listDir(dir, unreadable)) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full);
       } else if (entry.isFile() && entry.name.endsWith('.jsonl')) {
-        try {
-          const st = statSync(full);
-          out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-        } catch {}
+        const st = statSource(full, unreadable);
+        if (st) out.push({ path: full, ...st });
       }
     }
   };

@@ -1,6 +1,7 @@
 import { readdirSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import type { DiscoveredFile, SourceRoot } from '../types.js';
+import { isAbsent, statSource } from '../source-files.js';
+import type { DiscoveredFile, ReportUnreadable, SourceRoot } from '../types.js';
 
 interface Listing {
   dev: number;
@@ -18,7 +19,7 @@ const MAX_AGE_MS = 10 * 60_000;
 
 const listingsByRoot = new Map<string, Map<string, Listing>>();
 
-function listingOf(dir: string, known: Listing | undefined): Listing | null {
+function listingOf(dir: string, known: Listing | undefined, unreadable?: ReportUnreadable): Listing | null {
   try {
     const now = Date.now();
     // Taken before the reading, so that a change during it is seen by the next walk.
@@ -41,19 +42,20 @@ function listingOf(dir: string, known: Listing | undefined): Listing | null {
       }
     }
     return { dev, ino, ctimeMs, readAtMs: now, entries };
-  } catch {
+  } catch (err) {
+    if (!isAbsent(err)) unreadable?.(dir);
     return null;
   }
 }
 
 /** Reads a directory again only when it changed: thousands of them would be most of an idle pass. */
-export function discoverTranscripts(root: SourceRoot): DiscoveredFile[] {
+export function discoverTranscripts(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
   const out: DiscoveredFile[] = [];
   const known = listingsByRoot.get(root.path);
   const listings = new Map<string, Listing>();
 
   const walk = (dir: string): void => {
-    const listing = listingOf(dir, known?.get(dir));
+    const listing = listingOf(dir, known?.get(dir), unreadable);
     if (!listing) return;
     listings.set(dir, listing);
     for (const { path, isDirectory } of listing.entries) {
@@ -61,10 +63,8 @@ export function discoverTranscripts(root: SourceRoot): DiscoveredFile[] {
         walk(path);
         continue;
       }
-      try {
-        const st = statSync(path);
-        out.push({ path, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-      } catch {}
+      const st = statSource(path, unreadable);
+      if (st) out.push({ path, ...st });
     }
   };
 

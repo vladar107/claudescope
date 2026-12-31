@@ -4,11 +4,19 @@ import type { MemorySource } from '@claudescope/shared';
 import { junieHome, junieSessionsDir } from '../../settings.js';
 import { contractHome } from '../../util/paths.js';
 import type { LoadSessionOptions, SessionData } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  DiscoveredFile,
+  ReportUnreadable,
+  SourceRoot,
+  SyncFiles,
+} from '../types.js';
 import { filterJsonlEntries, segmentsUnder, sharedFileAt } from '../sync-files.js';
 import { canonicalProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { readEach } from '../read-each.js';
+import { isAbsent, statSource } from '../source-files.js';
 import { parseSession, toCanonicalRows } from './normalize.js';
 import { junieHooks, junieMcpServers, juniePlugins, junieProjectPlugins } from './extensions.js';
 import { junieSkills } from './skills.js';
@@ -18,13 +26,15 @@ import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('junie');
 
-function discover(root: SourceRoot): DiscoveredFile[] {
+function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
   const sessionsDir = root.path;
   const indexPath = join(sessionsDir, 'index.jsonl');
   let raw: string;
   try {
     raw = readFileSync(indexPath, 'utf8');
-  } catch {
+  } catch (err) {
+    // Without the index no session is known to be gone.
+    if (!isAbsent(err)) unreadable?.(sessionsDir);
     return [];
   }
   const out: DiscoveredFile[] = [];
@@ -39,10 +49,8 @@ function discover(root: SourceRoot): DiscoveredFile[] {
     }
     if (!sessionId || /[/\\]/.test(sessionId) || sessionId === '.' || sessionId === '..') continue;
     const full = join(sessionsDir, sessionId, 'events.jsonl');
-    try {
-      const st = statSync(full);
-      out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-    } catch {}
+    const st = statSource(full, unreadable);
+    if (st) out.push({ path: full, ...st });
   }
   return out;
 }

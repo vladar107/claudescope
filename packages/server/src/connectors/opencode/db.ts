@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
+import { statSource } from '../source-files.js';
 
 export interface OpencodeSessionMeta {
   id: string;
@@ -22,7 +23,10 @@ function open(dbPath: string): InstanceType<typeof DatabaseSync> {
 }
 
 export function listSessions(dbPath: string): OpencodeSessionMeta[] {
-  if (!existsSync(dbPath)) return [];
+  const found = statSource(dbPath, () => {
+    throw new Error(`cannot read ${dbPath}`);
+  });
+  if (!found) return [];
   const db = open(dbPath);
   try {
     const rows = db

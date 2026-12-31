@@ -1,7 +1,14 @@
 import { join } from 'node:path';
 import { codexHome, codexSessionsDir } from '../../settings.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, DiscoveredFile, SourceRoot, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  DiscoveredFile,
+  ReportUnreadable,
+  SourceRoot,
+  SyncFiles,
+} from '../types.js';
 import { NO_SHARED_FILES } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
@@ -31,8 +38,8 @@ import { projectMcpKey, projectSkillsIn } from '../project-extensions.js';
 
 const cache = ndjsonCache('codex');
 
-function discover(root: SourceRoot): DiscoveredFile[] {
-  return listRollouts(root.path);
+function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
+  return listRollouts(root.path, unreadable);
 }
 
 async function prepare(filePath: string): Promise<void> {
