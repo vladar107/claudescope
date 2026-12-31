@@ -91,13 +91,16 @@ found by their opening words, such as "I said", "why did you" or "no, …", in E
 only. About one in four is not a correction, and one in other words is missed. It
 takes the same options as `insights`.
 
-`sessions`, `analytics`, `insights`, `corrections`, and `digest` take `--machine <id|name>` to keep what
+`search`, `sessions`, `analytics`, `insights`, `corrections`, and `digest` take `--machine <id|name>` to keep what
 was recorded on one machine. The value is a machine id or a name, matched in
 this order: an id in any case, an exact name, then a name in any case. A name
 that two machines share needs the id. A value that matches no machine is an
 error that lists the known machines as `"name" (id)`, also with `--json`; the
 `machineId` and `machineName` fields of `sessions --json` show them too. The
-MCP `list_sessions` and `get_analytics` tools take the same `machine` input.
+MCP `search_transcripts`, `list_sessions` and `get_analytics` tools take the same
+`machine` input. Agent memory is not synced: `search --scope memory|all` finds it
+only without `--machine` or with this machine, and says so for another one (not
+with `--json`).
 
 `resolve [--session <id>] [--cwd <path>]` answers "which session is this
 terminal running?" for editor and multiplexer integrations. At least one flag

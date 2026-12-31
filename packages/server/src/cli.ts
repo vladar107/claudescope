@@ -410,7 +410,8 @@ Commands:
 
 Query commands (read-only; start the background server on first use):
   search "<query>" Full-text search across transcripts and agent memory
-                   [--project id] [--role user|assistant] [--scope sessions|memory|all] [--limit N]
+                   [--project id] [--machine id|name] [--role user|assistant]
+                   [--scope sessions|memory|all] [--limit N]
                    [--literal] (exact substring, for errors/identifiers)
   sessions         List sessions [--project id] [--cwd path] [--agent id] [--branch name] [--surface name]
                    [--machine id|name] [--sort recent|oldest|tokens|cost|messages] [--q substr]
@@ -531,10 +532,11 @@ export async function main(): Promise<void> {
     case 'search':
       await runQuery(() => {
         const query = positionals[1];
-        if (!query) throw new UsageError('usage: claudescope search "<query>" [--project id] [--role user|assistant] [--scope sessions|memory|all] [--literal] [--limit N] [--json]');
+        if (!query) throw new UsageError('usage: claudescope search "<query>" [--project id] [--machine id|name] [--role user|assistant] [--scope sessions|memory|all] [--literal] [--limit N] [--json]');
         const args = {
           query,
           project: values.project,
+          machine: machineFlag(values.machine),
           role: enumFlag('role', values.role, ['user', 'assistant', 'all'] as const),
           scope: enumFlag('scope', values.scope, ['sessions', 'memory', 'all'] as const),
           literal: values.literal,

@@ -21,7 +21,7 @@ import {
   shapeSessionMarkdown,
   shapeToolUsage,
 } from './shape.js';
-import { MachineResolveError, detectedTimeZone, knownMachines, machineList, resolveMachine } from './query.js';
+import { MachineResolveError, detectedTimeZone, knownMachines, machineList, resolveMachine, skippedMemoryNote } from './query.js';
 
 const MEMORY_BODY_CHARS = 2000;
 
@@ -112,6 +112,13 @@ export function createMcpServer(deps: McpDeps): McpServer {
       inputSchema: z.object({
         query: z.string().describe('Search terms'),
         project: z.string().optional().describe('Project id to scope to (from list_projects)'),
+        machine: z
+          .string()
+          .optional()
+          .describe(
+            'Machine id or name the session was recorded on (a name as shown on list_sessions rows); ' +
+              'agent memory is only searched on this machine, so another machine returns no memory hits',
+          ),
         role: z
           .enum(['user', 'assistant', 'all'])
           .optional()
@@ -130,18 +137,22 @@ export function createMcpServer(deps: McpDeps): McpServer {
         limit: z.number().int().min(1).max(50).optional().describe(`Max sessions, and max memory hits (default ${DEFAULT_LIMIT})`),
       }),
     },
-    guarded(async (client, args: { query: string; project?: string; role?: 'user' | 'assistant' | 'all'; scope?: 'sessions' | 'memory' | 'all'; literal?: boolean; limit?: number }) => {
+    guarded(async (client, args: { query: string; project?: string; machine?: string; role?: 'user' | 'assistant' | 'all'; scope?: 'sessions' | 'memory' | 'all'; literal?: boolean; limit?: number }) => {
       const limit = args.limit ?? DEFAULT_LIMIT;
+      const machines = args.machine?.trim() ? await knownMachines(client) : [];
+      const machine = toolMachineId(machines, args.machine);
       const res = await client.search({
         q: args.query,
         project: args.project,
+        machine,
         type: args.role ?? 'all',
         scope: args.scope ?? 'sessions',
         format: 'plain',
         literal: args.literal,
       });
       const shaped = shapeSearchResults(res, limit);
-      return res.sessions.length + res.memory.length > 0 ? frameRecorded(shaped) : shaped;
+      const note = skippedMemoryNote(machines, machine, args.scope);
+      return (res.sessions.length + res.memory.length > 0 ? frameRecorded(shaped) : shaped) + (note ? `\n\n${note}` : '');
     }),
   );
 
