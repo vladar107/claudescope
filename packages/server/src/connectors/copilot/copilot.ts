@@ -132,6 +132,7 @@ export const copilotConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   loadSession,
   sync,
   globalMemory: copilotGlobalMemory,

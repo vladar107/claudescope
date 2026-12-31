@@ -62,7 +62,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 }
 
 async function prepare(filePath: string): Promise<void> {
-  const session = parseFreehandSession(filePath, { forks: true });
+  const session = parseFreehandSession(filePath, { forks: true, fullOutput: true });
   cache.write(filePath, session ? toCanonicalRows(session, filePath) : []);
 }
 
@@ -139,6 +139,7 @@ export const freehandConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   loadSession,
   skills,
   projectSkills: (dir) => projectSkillsIn(dir, ['.agents/skills', '.freehand/skills']),

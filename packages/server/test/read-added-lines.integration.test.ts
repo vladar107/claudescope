@@ -10,6 +10,7 @@ import type { AgentConnector } from '../src/connectors/types.js';
 import { bootApp, reload, type App, type Row } from './index-upgrade-fixture.js';
 import { mirrorRoot, writeMirrorMachine } from './mirror-fixture.js';
 import { jsonl, ts } from './helpers.js';
+import { anthropicKey, githubToken } from '../../shared/test/fake-secrets.js';
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 120_000 });
 
@@ -425,14 +426,15 @@ describe('a load that stops halfway', () => {
     return seen;
   };
 
+  const leak = prompt('a', 'a-leak', `use ${githubToken()}`);
   const LOADS: [string, object[], (string | string[])[]][] = [
-    ['added lines', [reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['a-4']]],
-    ['the whole file', [title('New title'), pr(8), reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['ai-title', 'pr-link', 'a-4'], 'a']],
+    ['added lines', [leak, reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['a-leak', 'a-4']]],
+    ['the whole file', [title('New title'), pr(8), leak, reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['ai-title', 'pr-link', 'a-leak', 'a-4'], 'a']],
   ];
 
   /** Indexes a transcript and adds lines to it. `again` returns to that state, and `stops` are the statements to stop its load at. */
   async function grownTranscript(added: object[], expected: (string | string[])[]) {
-    put(file('a'), [title('A title'), prompt('a', 'a-1', 'words'), reply('a', 'a-2'), pr(7)]);
+    put(file('a'), [title('A title'), prompt('a', 'a-1', `the key is ${anthropicKey()}`), reply('a', 'a-2'), pr(7)]);
     await start();
     grow(file('a'), reply('a', 'a-3'));
     await pass(['a-3']);
@@ -471,8 +473,10 @@ describe('a load that stops halfway', () => {
   it.each(LOADS)('at any write leaves no event missing or doubled, when it reads %s', async (_, added, expected) => {
     const { again, statements, stops } = await grownTranscript(added, expected);
 
-    // Without the time of the file, which differs between the rounds.
-    const withoutFiles = ({ files: _, ...tables }: Record<string, Row[]>): Record<string, Row[]> => tables;
+    // Without the time of each file, which differs between the rounds.
+    const withoutFiles = ({ files: _, secret_scans: scans, ...tables }: Record<string, Row[]>): Record<string, Row[]> => ({
+      ...tables, secret_scans: scans!.map(({ mtime_ms: _, ...scan }) => scan),
+    });
     const beforeLast = withoutFiles(await freshBuild());
     const last = reply('a', 'a-5');
     grow(file('a'), last);

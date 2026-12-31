@@ -4,6 +4,8 @@ import { STAGE_DB, getLoaderConnection, queryRows, sqlString } from '../../db/du
 import { EVENT_COLUMNS } from '../../db/event-columns.js';
 import { EVENTS_ALIAS, PRICED_MODEL, RATES_ALIAS } from './cost-sql.js';
 import { fileMachinesOf } from '../projects/machines.js';
+import { tryScanFile } from '../secrets/scan.js';
+import { addFindings, awaitScan, forgetSecrets, replaceFindings } from '../secrets/store.js';
 import { forgetReadPositions } from './read-position.js';
 import type { MachineFile } from './mirror-scan.js';
 
@@ -26,6 +28,7 @@ export async function deleteFileRows(conn: DuckDBConnection, path: string): Prom
   await conn.run(`DELETE FROM events WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${p}`);
+  await forgetSecrets(conn, path);
   await conn.run(`DELETE FROM files WHERE path = ${p}`);
   fileMachinesOf(conn)?.delete(path);
 }
@@ -230,6 +233,7 @@ export async function loadAddedLines(
   costExpr: string,
   localId: string,
   shadowCheck: boolean,
+  scanSecrets = false,
 ): Promise<LoadedFile | null> {
   const aux = await stage(connector, file.path, costExpr, addedLines);
 
@@ -247,12 +251,14 @@ export async function loadAddedLines(
     const { lost, beaten } = await resolveShadowing(conn, staged, file.path, file.machineId, localId);
     if (lost.length > 0 || beaten.size > 0) return null;
   }
+  const secrets = scanSecrets ? await tryScanFile(connector, file.path, addedLines) : null;
 
   const previous = await sessionsOfFile(conn, file.path);
   const stored = await firstColumn(conn, `SELECT DISTINCT session_id FROM ${stagedEvents}`);
   await forgetReadPositions(conn, [file.path]);
   await forgetFileSize(conn, file.path);
   const { rowsChanged } = await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
+  await addFindings(conn, file.path, secrets);
   return { lost: [], beaten: [], previous, stored, lostCalls: [], written: rowsChanged };
 }
 
@@ -263,12 +269,14 @@ export async function loadFile(
   costExpr: string,
   localId: string,
   shadowCheck: boolean,
+  scanSecrets = false,
 ): Promise<LoadedFile> {
   const path = sqlString(file.path);
   await connector.prepare?.(file.path);
 
   // Stage before deleting old rows because a transaction would also capture concurrent HTTP queries.
   const aux = await stage(connector, file.path, costExpr);
+  const secrets = scanSecrets ? await tryScanFile(connector, file.path) : null;
 
   const shadowing: Shadowing = shadowCheck
     ? await resolveShadowing(
@@ -301,6 +309,7 @@ export async function loadFile(
 
   await forgetReadPositions(conn, [file.path, ...[...shadowing.beaten.values()].flat()]);
   await forgetFileSize(conn, file.path);
+  await awaitScan(conn, file.path);
   await deleteTitlesAndPrLinks(conn, file.path);
   await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
@@ -324,12 +333,19 @@ export async function loadFile(
     await conn.run(
       `DELETE FROM compactions USING ${beaten} WHERE compactions.file_path = b.file_path AND compactions.session_id = b.session_id`,
     );
+    await conn.run(
+      `DELETE FROM secret_findings USING ${beaten} WHERE secret_findings.file_path = b.file_path AND secret_findings.session_id = b.session_id`,
+    );
     const beatenPaths = [...new Set([...shadowing.beaten.values()].flat())].map(sqlString).join(', ');
     await conn.run(`
       UPDATE files SET
         session_id = (SELECT e.session_id FROM events e WHERE e.file_path = files.path ORDER BY e.session_id LIMIT 1),
         project_cwd = (SELECT e.cwd FROM events e WHERE e.file_path = files.path AND e.cwd IS NOT NULL ORDER BY e.ts NULLS LAST, e.uuid LIMIT 1)
       WHERE path IN (${beatenPaths})
+    `);
+    await conn.run(`
+      UPDATE secret_scans SET event_count = (SELECT count(*) FROM events e WHERE e.file_path = secret_scans.file_path)
+      WHERE file_path IN (${beatenPaths})
     `);
   }
   if (shadowing.lost.length > 0) {
@@ -349,6 +365,7 @@ export async function loadFile(
   if (aux.compactions) {
     await conn.run(`INSERT INTO compactions SELECT * FROM ${stagedCompactions}`);
   }
+  await replaceFindings(conn, file.path, secrets);
   return { lost: shadowing.lost, beaten: [...shadowing.beaten.keys()], previous, stored, lostCalls, written: rowsChanged };
 }
 

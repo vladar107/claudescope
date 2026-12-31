@@ -3,7 +3,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyBaseLogger, FastifyInstance } from 'fastify';
-import { bootApp, idle, type App } from './index-upgrade-fixture.js';
+import { bootApp, idle, scanAll, type App } from './index-upgrade-fixture.js';
 import { jsonl, until } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-lifecycle-'));
@@ -179,11 +179,13 @@ describe('the log line of a pass', () => {
     vi.restoreAllMocks();
   });
 
-  it('comes with the first build, and not from an idle pass', async () => {
+  it('comes with the first build and the scan that follows it, and not from an idle pass', async () => {
     expect(lines).toEqual([
       done({ reindexed: 2, failed: 0, removed: 0, sessions: null }),
       { level: 'info', msg: 'initial index build complete', fields: expect.objectContaining({ reindexed: 2, failed: 0 }) },
+      done({ reindexed: 0, failed: 0, removed: 0, sessions: 0 }),
     ]);
+    expect(Object.keys(lines[2]!.fields.phasesMs as object)).toEqual(['scan', 'secrets']);
     expect(await linesOf(() => indexer.reindex())).toEqual([]);
   });
 
@@ -210,6 +212,7 @@ describe('the log line of a pass', () => {
   });
 
   it('names only the phases that ran when a pass links projects again', async () => {
+    await scanAll(indexer);
     const got = await linesOf(() => indexer.requestRelink());
     expect(got).toEqual([done({ reindexed: 0, removed: 0, sessions: null })]);
     expect(Object.keys(got[0]!.fields.phasesMs as object)).toEqual(['scan', 'sessions']);

@@ -11,7 +11,7 @@ import {
 } from '../config.js';
 import { compactIndex, hasLostSpace } from './compact.js';
 import { migrateIndex } from './migrate.js';
-import { READ_POSITIONS_DDL, SCHEMA_DDL, SCHEMA_VERSION } from './schema.js';
+import { READ_POSITIONS_DDL, SCHEMA_DDL, SCHEMA_VERSION, SECRETS_DDL } from './schema.js';
 import { prepareSearchIndex } from './search-index.js';
 
 // Even whitespace in the DDL changes this signature and makes the indexer read every transcript again.
@@ -108,7 +108,7 @@ async function prepare(inst: DuckDBInstance, conn: DuckDBConnection): Promise<Op
       `INSERT OR REPLACE INTO meta (key, value) VALUES ('schema_signature', '${SCHEMA_SIGNATURE}')`,
     );
   }
-  await conn.run(READ_POSITIONS_DDL);
+  for (const ddl of [READ_POSITIONS_DDL, ...SECRETS_DDL]) await conn.run(ddl);
   await conn.run(`ATTACH ':memory:' AS ${STAGE_DB}`);
   await prepareSearchIndex(conn, STAGE_DB);
   return { conn, loader: await inst.connect(), inst };

@@ -129,6 +129,7 @@ export const codexConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   fallbackTitleCandidateSql,
   interAgentSignals: codexInterAgentSignals,
   loadSession,

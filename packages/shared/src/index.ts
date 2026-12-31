@@ -4,6 +4,7 @@ export * from './api.js';
 export * from './pricing.js';
 export * from './categories.js';
 export * from './diff.js';
+export * from './secrets.js';
 export * from './redact.js';
 export * from './markdown.js';
 export * from './changeset.js';

@@ -28,6 +28,7 @@ export function InsightsView({ from, to }: { from?: string; to?: string }) {
   };
 
   const data = insights.data;
+  const incomplete = data?.detectors.filter((d) => d.note) ?? [];
   const unavailable = data?.detectors.filter((d) => !d.available) ?? [];
 
   return (
@@ -76,6 +77,18 @@ export function InsightsView({ from, to }: { from?: string; to?: string }) {
                 <FindingCard key={`${f.detector}-${i}`} finding={f} />
               ))}
             </div>
+          )}
+          {incomplete.length > 0 && (
+            <section className="tv-card tv-insights__unavailable">
+              <h2 className="tv-chart-card__title">Not complete yet</h2>
+              <ul className="tv-digest__list">
+                {incomplete.map((d) => (
+                  <li key={d.detector}>
+                    <code>{d.detector}</code> — {d.note}
+                  </li>
+                ))}
+              </ul>
+            </section>
           )}
           {unavailable.length > 0 && (
             <section className="tv-card tv-insights__unavailable">
@@ -142,7 +155,7 @@ function FindingCard({ finding: f }: { finding: InsightFinding }) {
       {f.evidence.length > 0 && (
         <ul className="tv-digest__list">
           {f.evidence.map((e) => (
-            <li key={`${e.sessionId}-${e.uuid ?? ''}`}>
+            <li key={`${e.sessionId}-${e.uuid ?? ''}-${e.detail ?? ''}`}>
               <Link
                 to={`/sessions/${encodeURIComponent(e.sessionId)}${e.uuid ? `#${encodeURIComponent(e.uuid)}` : ''}`}
                 className="tv-insight__link"

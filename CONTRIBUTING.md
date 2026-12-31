@@ -104,7 +104,9 @@ forget and silently render nothing in the UI.
    `label`, `sourceDir`, `roots()`, `discover()`, `eventsProjectionSql()`,
    `loadSession()` (it must reject once `opts.signal` is aborted, see
    `connectors/read-each.ts`), and `auxProjections()` (titles, PR links,
-   compactions). If
+   compactions), and `secretScan` (which file holds the texts of a session, and how
+   a line of it becomes texts with a place; a connector on the normalize cache
+   passes `cache.secretScan`). If
    the raw format can't be projected per-row by DuckDB (multiple record types, a
    separate `cwd`/result record, a SQLite DB), add a `prepare()` pass that
    normalizes a session to **canonical NDJSON** first (the Codex / pi / opencode

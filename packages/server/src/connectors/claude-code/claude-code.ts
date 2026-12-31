@@ -5,7 +5,17 @@ import { claudeHome, claudeProjectsDir } from '../../settings.js';
 import { eventsSelectList } from '../canonical.js';
 import { sqlPath, sqlString } from '../../db/duckdb.js';
 import type { LoadSessionOptions, SessionData, SubagentHead, SubagentSource } from '../../data/sessions/loader.js';
-import type { AgentConnector, AuxProjections, SubagentFiles, SyncFiles } from '../types.js';
+import type {
+  AgentConnector,
+  AuxProjections,
+  ScanLine,
+  ScanText,
+  SecretScanSource,
+  SubagentFiles,
+  SyncFiles,
+} from '../types.js';
+import { rec, str } from '../json.js';
+import { messageTexts, stringsIn } from '../scan-texts.js';
 import { NO_SHARED_FILES, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { SERVED_IMAGE_TYPES } from '../safe-image.js';
 import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
@@ -237,6 +247,28 @@ function auxProjections(filePath: string, source = `(${transcriptSql(filePath)})
       WHERE type = 'system' OR NOT EXISTS (SELECT 1 FROM marks WHERE type = 'system')`,
   };
 }
+
+// Also the records that no message shows: an attachment or a stored API request can hold what a message does not.
+function textsOf(record: unknown): ScanLine | null {
+  const { message, toolUseResult, ...rest } = rec(record);
+  const sessionId = str(rest.sessionId);
+  if (!sessionId) return null;
+  const { role, content, ...restOfMessage } = rec(message);
+  const texts: ScanText[] = [
+    ...messageTexts(str(role), content),
+    { place: 'tool_output', strings: stringsIn(toolUseResult) },
+    { place: 'other', strings: stringsIn([rest, restOfMessage]) },
+  ];
+  return {
+    sessionId,
+    uuid: str(rest.uuid) || null,
+    ts: str(rest.timestamp) || null,
+    forkedFrom: str(rec(rest.forkedFrom).sessionId) || null,
+    texts,
+  };
+}
+
+const secretScan: SecretScanSource = { linesPath: (filePath) => filePath, isReady: () => true, textsOf };
 
 const NEWLINE = 0x0a;
 
@@ -523,6 +555,7 @@ export const claudeCodeConnector: AgentConnector = {
   transcriptSql,
   eventsProjectionSql,
   auxProjections,
+  secretScan,
   loadSession,
   subagentFiles,
   fixedEditCalls: true,

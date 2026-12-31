@@ -4,6 +4,7 @@ import {
   getLastPass,
   getLastPassAt,
   hasOutdatedFiles,
+  hasUnscannedFiles,
   isIndexReady,
   isRebuildInFlight,
   isReindexInFlight,
@@ -16,7 +17,7 @@ import { reindexIntervalMs } from './settings.js';
 let timer: NodeJS.Timeout | null = null;
 let paused = false;
 let stopped = false;
-let reloading = false;
+let running = false;
 let log: FastifyBaseLogger | Console = console;
 
 function disarmTimer(): void {
@@ -26,16 +27,16 @@ function disarmTimer(): void {
   }
 }
 
-// Runs one pass after another, so new sessions and a pause never wait for the whole reload.
-function reloadOutdated(): void {
-  if (reloading) return;
-  reloading = true;
+// Files to read again or to scan for secrets. One pass after another, so new sessions and a pause never wait for all of them.
+export function runRemainingPasses(): void {
+  if (running) return;
+  running = true;
   void (async () => {
-    while (!paused && !stopped && hasOutdatedFiles()) await reindex();
+    while (!paused && !stopped && (hasOutdatedFiles() || hasUnscannedFiles())) await reindex();
   })()
-    .catch((err) => log.warn({ err }, 'reading transcripts again after an upgrade failed'))
+    .catch((err) => log.warn({ err }, 'a pass in the background failed'))
     .finally(() => {
-      reloading = false;
+      running = false;
     });
 }
 
@@ -50,7 +51,7 @@ export function rearmTimer(): void {
   if (paused || interval <= 0) return;
   timer = setInterval(() => {
     reindex()
-      .then(reloadOutdated)
+      .then(runRemainingPasses)
       .catch((err) => log.warn({ err }, 'auto-reindex failed'));
   }, interval);
   timer.unref();
@@ -66,7 +67,7 @@ export function startIndexer(logger: FastifyBaseLogger): void {
         { reindexed: res.reindexed, failed: res.failed, durationMs: res.durationMs },
         'initial index build complete',
       );
-      reloadOutdated();
+      runRemainingPasses();
     })
     .catch((err) => log.error({ err }, 'initial index build failed'));
   rearmTimer();
@@ -111,9 +112,9 @@ export async function resumeIndexing(): Promise<IndexerStatus> {
   rearmTimer();
   if (isIndexReady()) {
     await requestPass();
-    reloadOutdated();
+    runRemainingPasses();
   } else {
-    void reindex().then(reloadOutdated).catch(() => {});
+    void reindex().then(runRemainingPasses).catch(() => {});
   }
   return getIndexerStatus();
 }
@@ -124,9 +125,9 @@ export async function restartIndexing(): Promise<IndexerStatus> {
   try {
     if (isIndexReady()) {
       await requestPass();
-      reloadOutdated();
+      runRemainingPasses();
     } else {
-      void reindex().then(reloadOutdated).catch(() => {});
+      void reindex().then(runRemainingPasses).catch(() => {});
     }
   } finally {
     rearmTimer();

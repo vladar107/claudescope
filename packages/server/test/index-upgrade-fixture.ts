@@ -16,7 +16,9 @@ export async function bootApp(sliceMs: number, patch: (connectors: readonly Agen
   const run = async (sql: string): Promise<void> => void (await (await db.getConnection()).run(sql));
   const outdated = async (): Promise<string[]> =>
     (await rows('SELECT path FROM files WHERE indexed_at IS NULL ORDER BY path')).map((r) => String(r.path));
+  /** Every table, once each file is scanned for secrets. */
   const contents = async (): Promise<Record<string, Row[]>> => {
+    await scanAll(index);
     const out: Record<string, Row[]> = {};
     const tables = await rows(
       `SELECT table_name FROM duckdb_tables() WHERE schema_name = 'main' AND database_name = current_database() ORDER BY table_name`,
@@ -30,6 +32,14 @@ export async function bootApp(sliceMs: number, patch: (connectors: readonly Agen
   return { ...index, lifecycle, close: db.closeConnection, discard: db.discardDbFiles, rows, run, outdated, contents };
 }
 export type App = Awaited<ReturnType<typeof bootApp>>;
+
+/** Runs passes until every file is scanned for secrets, which the first pass leaves to the next ones. */
+export async function scanAll(index: { hasUnscannedFiles(): boolean; reindex(): Promise<unknown> }): Promise<void> {
+  for (let n = 0; index.hasUnscannedFiles(); n++) {
+    if (n > 200) throw new Error('the scan for secrets never ends');
+    await index.reindex();
+  }
+}
 
 /** Runs passes until no file is outdated and returns how many it took. */
 export async function reload(app: App, afterEach: () => Promise<void> = async () => {}): Promise<number> {

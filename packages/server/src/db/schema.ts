@@ -133,3 +133,25 @@ export const READ_POSITIONS_DDL = `CREATE TABLE IF NOT EXISTS read_positions (
      -- Hash of the rates the rows are priced with.
      pricing      VARCHAR NOT NULL
    )`;
+
+// Also outside SCHEMA_DDL. Neither table holds a secret, only its kind and a masked form.
+export const SECRETS_DDL: readonly string[] = [
+  `CREATE TABLE IF NOT EXISTS secret_findings (
+     file_path    VARCHAR NOT NULL,
+     session_id   VARCHAR NOT NULL,
+     uuid         VARCHAR,
+     ts           TIMESTAMP,
+     forked_from_session_id VARCHAR,
+     kind         VARCHAR NOT NULL,
+     place        VARCHAR NOT NULL,
+     masked       VARCHAR NOT NULL
+   )`,
+  `CREATE TABLE IF NOT EXISTS secret_scans (
+     file_path    VARCHAR PRIMARY KEY,
+     -- Of the files row that was scanned. The scan counts only while they match, as for read_positions.
+     mtime_ms     BIGINT NOT NULL,
+     size_bytes   BIGINT NOT NULL,
+     event_count  BIGINT NOT NULL,
+     revision     VARCHAR NOT NULL
+   )`,
+];

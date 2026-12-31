@@ -22,6 +22,7 @@ import { sharedAnswer } from '../data/sessions/shared-answer.js';
 import { loadSessionData } from '../data/sessions/loader.js';
 import { loadSessionPage } from '../data/sessions/subagent-summaries.js';
 import { loadSubagentThreads } from '../data/sessions/subagent-threads.js';
+import { secretsOfSession, withSecretScans } from '../data/secrets/session-secrets.js';
 import { settledTurns } from '../data/sessions/thread-digest.js';
 import { rowToSessionMeta } from '../data/sessions/meta.js';
 import { computeSessionFingerprint } from '../data/sessions/fingerprint.js';
@@ -146,7 +147,8 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
         reply.code(404).send({ error: 'Session not found' });
         return;
       }
-      const meta = rowToSessionMeta(row);
+      const [meta] = (await withSecretScans([rowToSessionMeta(row)])) as [SessionMeta];
+      const secrets = await secretsOfSession(id);
 
       const linksOnly = req.query.images === 'url';
       const summaries = req.query.subagents === 'summary';
@@ -186,7 +188,11 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
           thread = linkImages(thread, undefined, urlOf);
           runs = runs.map((r) => ({ ...r, thread: linkImages(r.thread, r.agentId, urlOf) }));
         }
-        const rest = { ...(window ? { window } : {}), ...(resume ? { resume } : {}) };
+        const rest = {
+          ...(secrets.length > 0 ? { secrets } : {}),
+          ...(window ? { window } : {}),
+          ...(resume ? { resume } : {}),
+        };
         const res: SessionDetailResponse | SessionPageResponse =
           page && turns
             ? { meta, thread, subagents: page.subagents, settled: turns.settled, ...rest }
@@ -196,7 +202,7 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
 
       // The fingerprint keeps a page that reloads after a change from getting the answer of an older read.
       const version = await computeSessionFingerprint(id);
-      const key = [meta, resume, version, linksOnly, summaries, known, offset, limit, around, radius, tail, maxToolChars];
+      const key = [meta, secrets, resume, version, linksOnly, summaries, known, offset, limit, around, radius, tail, maxToolChars];
       return sendShared(reply, key, build, clientDone);
     },
   );

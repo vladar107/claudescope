@@ -9,6 +9,7 @@ export const INSIGHT_DETECTORS = [
   'unused-skill',
   'unused-subagent',
   'unused-mcp',
+  'leaked-secrets',
 ] as const;
 
 export type InsightDetectorId = (typeof INSIGHT_DETECTORS)[number];
@@ -56,6 +57,8 @@ export interface InsightDetectorStatus {
   detector: InsightDetectorId;
   available: boolean;
   reason?: string;
+  /** What the findings of an available detector may miss. */
+  note?: string;
 }
 
 export interface InsightsQuery extends AnalyticsScopeQuery {

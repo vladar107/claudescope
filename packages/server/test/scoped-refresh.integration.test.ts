@@ -4,7 +4,7 @@ import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync,
 import { homedir, tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { AgentConnector } from '../src/connectors/types.js';
-import { bootApp, passWithFailedWrite, reload, type App, type Row } from './index-upgrade-fixture.js';
+import { bootApp, passWithFailedWrite, reload, scanAll, type App, type Row } from './index-upgrade-fixture.js';
 import { mirrorRoot, writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
 import { jsonl, ts } from './helpers.js';
 
@@ -73,6 +73,7 @@ async function start(): Promise<void> {
   put(file('other'), [prompt('other', 'o-1', 'unrelated'), reply('other', 'o-2', { cwd: '/tmp/other', edit: '/tmp/other/a.ts' })]);
   app = await bootApp(0, patch);
   await app.reindex();
+  await scanAll(app);
 }
 async function restart(): Promise<void> {
   await app.close();

@@ -118,6 +118,7 @@ export const junieConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   loadSession,
   sync,
   globalMemory,

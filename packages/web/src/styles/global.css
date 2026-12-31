@@ -273,6 +273,11 @@ button {
   color: var(--tv-fg-muted);
   white-space: nowrap;
 }
+.tv-chip.tv-chip--secret {
+  align-items: center;
+  border-color: var(--tv-danger);
+  color: var(--tv-danger);
+}
 .tv-chip__label {
   color: var(--tv-fg-faint);
 }

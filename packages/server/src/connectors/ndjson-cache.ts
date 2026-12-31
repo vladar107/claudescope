@@ -1,14 +1,39 @@
 import { createHash } from 'node:crypto';
-import { readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { closeSync, openSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { CLAUDESCOPE_HOME, STATE_FILE_MODE, ensureStateDir } from '../config.js';
 import type { CanonicalRow } from './canonical.js';
+import { hasScanTexts, textsOfCacheRow, withScanTexts } from './scan-texts.js';
+import type { SecretScanSource } from './types.js';
 
 const CACHE_ROOT = join(CLAUDESCOPE_HOME, 'cache');
 
 export interface NdjsonCache {
   path(sourcePath: string): string;
   write(sourcePath: string, rows: CanonicalRow[]): void;
+  secretScan: SecretScanSource;
+}
+
+const WRITE_CHARS = 4 << 20;
+
+// In parts, as the rows of a large transcript together can exceed Node's longest string. Renamed when complete:
+// the secret scan trusts a file that is there. The sweep deletes one that a crash left.
+function writeRows(path: string, rows: CanonicalRow[]): void {
+  const unfinished = path.replace(/\.ndjson$/, '.part.ndjson');
+  const fd = openSync(unfinished, 'w', STATE_FILE_MODE);
+  try {
+    let part = '';
+    for (const row of rows) {
+      part += `${JSON.stringify(withScanTexts(row))}\n`;
+      if (part.length < WRITE_CHARS) continue;
+      writeFileSync(fd, part);
+      part = '';
+    }
+    writeFileSync(fd, part || '\n');
+  } finally {
+    closeSync(fd);
+  }
+  renameSync(unfinished, path);
 }
 
 function cacheFileName(sourcePath: string): string {
@@ -58,9 +83,12 @@ export function ndjsonCache(agentId: string): NdjsonCache {
     write(sourcePath: string, rows: CanonicalRow[]): void {
       ensureStateDir(CACHE_ROOT);
       ensureStateDir(dir);
-      writeFileSync(path(sourcePath), rows.map((r) => JSON.stringify(r)).join('\n') + '\n', {
-        mode: STATE_FILE_MODE,
-      });
+      writeRows(path(sourcePath), rows);
+    },
+    secretScan: {
+      linesPath: path,
+      isReady: (sourcePath) => hasScanTexts(path(sourcePath)),
+      textsOf: textsOfCacheRow,
     },
   };
 }

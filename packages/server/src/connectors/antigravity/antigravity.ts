@@ -153,6 +153,7 @@ export const antigravityConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   loadSession,
   sync,
   globalMemory,

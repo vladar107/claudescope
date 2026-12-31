@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import type { IndexerStatus, RebuildStartedResponse } from '@claudescope/shared';
 import { isRebuildInFlight, rebuildIndex, reindex } from '../data/indexing/index.js';
-import { pauseIndexing, restartIndexing, resumeIndexing } from '../indexer-lifecycle.js';
+import { pauseIndexing, restartIndexing, resumeIndexing, runRemainingPasses } from '../indexer-lifecycle.js';
 
 export async function registerIndexerRoutes(app: FastifyInstance): Promise<void> {
   app.post('/api/indexer/stop', async (): Promise<IndexerStatus> => pauseIndexing());
@@ -15,7 +15,7 @@ export async function registerIndexerRoutes(app: FastifyInstance): Promise<void>
       void reply.code(409).send({ error: 'a rebuild is already in progress' });
       return;
     }
-    rebuildIndex().catch((err) => {
+    rebuildIndex().then(runRemainingPasses, (err) => {
       app.log.error({ err }, 'index rebuild failed');
       reindex().catch((err2) => app.log.error({ err: err2 }, 'post-rebuild recovery failed'));
     });

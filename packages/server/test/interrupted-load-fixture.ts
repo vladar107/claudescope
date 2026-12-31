@@ -3,8 +3,9 @@ import { randomUUID } from 'node:crypto';
 import { copyFileSync, mkdirSync, rmSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DuckDBConnection } from '@duckdb/node-api';
-import { bootApp, type App, type Row } from './index-upgrade-fixture.js';
+import { bootApp, scanAll, type App, type Row } from './index-upgrade-fixture.js';
 import { jsonl, ts } from './helpers.js';
+import { githubToken } from '../../shared/test/fake-secrets.js';
 import { mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
 
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -25,7 +26,7 @@ const session = (id: string, from: string, pr: number): object[] => {
   return [
     { type: 'ai-title', sessionId: id, aiTitle: `${id} of ${from}` },
     { type: 'pr-link', sessionId: id, prNumber: pr, prRepository: 'o/r', prUrl: `https://github.com/o/r/pull/${pr}` },
-    { ...base(1), type: 'user', message: { role: 'user', content: `prompt ${from}` } },
+    { ...base(1), type: 'user', message: { role: 'user', content: `prompt ${from} ${githubToken(pr)}` } },
     { ...base(2), type: 'system', subtype: 'compact_boundary', compactMetadata: { trigger: 'auto', preTokens: pr } },
     {
       ...base(3), type: 'assistant',
@@ -161,6 +162,7 @@ export function useSessions(): void {
     setLocals('holds x');
     app = await bootApp(600_000);
     await app.reindex();
+    await scanAll(app);
     setLocals('holds s');
     const [writes] = await stopPass(() => Infinity);
     expect(writes!.at(-1)).toMatch(LOADED);

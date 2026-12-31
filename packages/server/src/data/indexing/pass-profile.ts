@@ -3,7 +3,7 @@ import { loadavg } from 'node:os';
 import type { ReindexResponse } from '@claudescope/shared';
 import { DUCKDB_PATH } from '../../config.js';
 
-export type PassPhase = 'scan' | 'load' | 'usage' | 'edits' | 'sessions' | 'search' | 'finish';
+export type PassPhase = 'scan' | 'load' | 'usage' | 'edits' | 'sessions' | 'search' | 'secrets' | 'finish';
 
 export interface PassProfile extends ReindexResponse {
   removed: number;

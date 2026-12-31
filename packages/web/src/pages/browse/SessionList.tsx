@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router';
-import { RotateCcw } from 'lucide-react';
+import { KeyRound, RotateCcw } from 'lucide-react';
 import type { MachineInfo, SessionMeta, SessionSort } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
 import { AgentBadge, agentLabel, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, machineLabel, ModelChips, SearchField, Spinner, SurfaceBadge, surfaceLabel } from '../../components';
@@ -297,6 +297,17 @@ function SessionRow({
             >
               <RotateCcw size={11} aria-hidden="true" /> {session.compactionCount} compaction
               {session.compactionCount === 1 ? '' : 's'}
+            </span>
+          ) : null}
+          {session.secrets?.found ? (
+            <span className="tv-chip tv-chip--secret" title="Known credential formats found in the transcript">
+              <KeyRound size={11} aria-hidden="true" /> {session.secrets.found} secret
+              {session.secrets.found === 1 ? '' : 's'}
+            </span>
+          ) : null}
+          {session.secrets?.notScanned ? (
+            <span className="tv-chip" title="This session was not checked for secrets completely yet">
+              not scanned yet
             </span>
           ) : null}
         </div>

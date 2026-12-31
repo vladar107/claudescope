@@ -190,6 +190,7 @@ export const grokConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   loadSession,
   sync,
   statFile: foldedStat,
