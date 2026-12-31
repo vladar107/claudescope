@@ -11,7 +11,7 @@ import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../c
 import { num, rec, str } from '../json.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { resolveImageWithin } from '../safe-image.js';
-import { isUnreadable } from '../source-files.js';
+import { isAbsent, isUnreadable } from '../source-files.js';
 import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 
@@ -26,6 +26,8 @@ export interface FreehandSession {
   messageIds: Map<string, string>;
   forkedFrom: string | null;
   copiedUuids: Set<string>;
+  /** Tool output files that are there but could not be read, so that their text is missing. */
+  unreadOutputs: string[];
 }
 
 export const MAX_TOOL_OUTPUT_CHARS = 40_000;
@@ -81,7 +83,8 @@ const cache = ndjsonCache('freehand');
 const PLAIN_NAME = /^[\w.-]+$/;
 const isPlainName = (name: string): boolean => PLAIN_NAME.test(name) && name !== '.' && name !== '..';
 
-function readWithin(root: string, path: string, maxBytes: number): string {
+/** Null when the file is there but could not be read. */
+function readWithin(root: string, path: string, maxBytes: number): string | null {
   let fd: number | undefined;
   try {
     const real = realpathSync(path);
@@ -95,20 +98,31 @@ function readWithin(root: string, path: string, maxBytes: number): string {
     if (size <= maxBytes) return read(0, size);
     const half = maxBytes / 2;
     return `${read(0, half)}\n…[${size - 2 * half} bytes omitted]…\n${read(size - half, half)}`;
-  } catch {
-    return '';
+  } catch (err) {
+    return isAbsent(err) ? '' : null;
   } finally {
     if (fd !== undefined) closeSync(fd);
   }
 }
 
-function bashOutput(sessionDir: string, outputRef: string, command: string, maxChars: number): string {
+function bashOutput(
+  sessionDir: string,
+  outputRef: string,
+  command: string,
+  maxChars: number,
+  unread: string[],
+): string {
   const name = basename(outputRef);
   if (!isPlainName(name)) return '';
   const root = dirname(sessionDir);
   const recorded = basename(dirname(dirname(dirname(outputRef))));
   const dir = isPlainName(recorded) ? join(root, recorded) : sessionDir;
-  const text = readWithin(root, join(dir, 'log', 'outputs', name), 4 * maxChars);
+  const path = join(dir, 'log', 'outputs', name);
+  const text = readWithin(root, path, 4 * maxChars);
+  if (text === null) {
+    unread.push(path);
+    return '';
+  }
   const prefix = `$ ${command}\n`;
   return truncateMiddle(text.startsWith(prefix) ? text.slice(prefix.length) : text, maxChars);
 }
@@ -292,6 +306,7 @@ export function parseFreehandSession(
   const copiedLines = fork?.copied ?? 0;
   const messageIds = new Map<string, string>();
   const copiedUuids = new Set<string>();
+  const unreadOutputs: string[] = [];
   let copied = false;
   const cwd = str(info.cwd) || str(info.project);
   const images = storedImages(sessionDir);
@@ -456,7 +471,7 @@ export function parseFreehandSession(
         }
         const killed = r.killed === true;
         const exitCode = num(r.exit_code);
-        const output = bashOutput(sessionDir, str(r.output), pending.command, maxOutputChars);
+        const output = bashOutput(sessionDir, str(r.output), pending.command, maxOutputChars, unreadOutputs);
         const status = killed ? '[killed after timeout]' : `[exit ${exitCode}, ${num(r.duration_s).toFixed(1)}s]`;
         resolvePending(
           {
@@ -521,6 +536,7 @@ export function parseFreehandSession(
     messageIds,
     forkedFrom: fork?.parent ?? null,
     copiedUuids,
+    unreadOutputs,
   };
 }
 

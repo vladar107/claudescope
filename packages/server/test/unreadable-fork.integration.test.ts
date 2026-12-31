@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { FREEHAND_T0, modelCall, writeFreehandSession } from './freehand-fixture.js';
 import { writeFreehand } from './golden-fixtures/freehand.js';
@@ -7,7 +7,7 @@ import { sandboxUser } from './golden-fixtures/index.js';
 import { envDir } from './golden-fixtures/shared.js';
 import { bumpMtime, jsonl } from './helpers.js';
 import { rows } from './mirror-fixture.js';
-import { chmodStopsReads, indexedOf, lock, passOf, startServer, unlock, type Indexed, type Server } from './unreadable-fixture.js';
+import { chmodStopsReads, indexedOf, lock, passOf, settle, startServer, unlock, type Indexed, type Server } from './unreadable-fixture.js';
 
 sandboxUser();
 let server: Server = await startServer();
@@ -118,5 +118,78 @@ describe.skipIf(!chmodStopsReads)('a FreeHand fork whose parent cannot be read',
       unlock();
       for (const path of [parent, fork]) rmSync(dirname(dirname(path)), { recursive: true });
     }
+  });
+});
+
+describe.skipIf(!chmodStopsReads)('the tool output that a FreeHand fork copied from a parent that cannot be read', () => {
+  const complete = ['sh: poetry: command not found\n[exit 127, 0.5s]'];
+  const statusOnly = ['[exit 127, 0.5s]'];
+  const outputs = join(parentDir, 'log', 'outputs');
+  const errorsOfFork = async (): Promise<unknown[]> =>
+    (await rows(`SELECT tool_error_text FROM events WHERE session_id = '${FORK}' AND tool_error_text IS NOT NULL`)).map((r) => r.tool_error_text);
+  /** Unlike `pass`, it leaves the delay of a retry as it is. */
+  const nextPass = async (): Promise<{ reindexed: number; failed: number }> => {
+    const { reindexed, failed } = await server.reindex();
+    return { reindexed, failed };
+  };
+  const expectIdle = async (): Promise<void> => {
+    for (let i = 0; i < 2; i++) expect(await pass()).toEqual({ reindexed: 0, failed: 0 });
+  };
+
+  const cases = [
+    ['session folder', parentDir],
+    ['log folder', join(parentDir, 'log')],
+    ['outputs folder', outputs],
+    ['output file', join(outputs, 't2.txt')],
+  ].flatMap(([part, path]) =>
+    ['no restart', 'a restart before it is readable', 'a restart after it is readable'].map((restart) => ({ part, path: path!, restart })),
+  );
+
+  it.each(cases)('is in the index once the parent can be read, without a change of the fork ($part, $restart)', async ({ path, restart }) => {
+    expect(await errorsOfFork()).toEqual(complete);
+    const marks = await marksOfFork();
+    lock(path);
+    bumpMtime(forkPath);
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await errorsOfFork()).toEqual(statusOnly);
+    expect(await marksOfFork()).toEqual(marks);
+    await expectIdle();
+    if (restart === 'a restart before it is readable') {
+      server = await startServer(server);
+      await settle(server);
+      expect(await errorsOfFork()).toEqual(statusOnly);
+      await expectIdle();
+    }
+
+    unlock();
+    if (restart === 'a restart after it is readable') {
+      server = await startServer(server);
+      await settle(server);
+    } else {
+      expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    }
+    expect(await errorsOfFork()).toEqual(complete);
+    expect(await indexedOf('freehand')).toEqual(right);
+    await expectIdle();
+  });
+
+  it('does not keep a new fork out of the index', async () => {
+    const forkDir = dirname(dirname(forkPath));
+    const aside = join(dirname(envDir('FREEHAND_SESSIONS_DIR')), 'fork-aside');
+    renameSync(forkDir, aside);
+    try {
+      await pass();
+      expect(await errorsOfFork()).toEqual([]);
+      lock(outputs);
+    } finally {
+      renameSync(aside, forkDir);
+    }
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await errorsOfFork()).toEqual(statusOnly);
+    await expectIdle();
+    unlock();
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await errorsOfFork()).toEqual(complete);
+    expect(await indexedOf('freehand')).toEqual(right);
   });
 });

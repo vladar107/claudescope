@@ -38,6 +38,12 @@ export async function markFilesCurrent(conn: DuckDBConnection, paths: string[]):
   for (const path of paths) outdated?.delete(path);
 }
 
+/** For files that were just loaded, which have files.indexed_at NULL already: has a later pass load them again. */
+export function keepFilesOutdated(conn: DuckDBConnection, sessionByPath: Map<string, string>): void {
+  const outdated = outdatedByConnection.get(conn);
+  for (const [path, sessionId] of sessionByPath) outdated?.set(path, sessionId);
+}
+
 /**
  * A restart loads these files again. Returns the session of each file, without those that were outdated already:
  * their rows may still be from another version.

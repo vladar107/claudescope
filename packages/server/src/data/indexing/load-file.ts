@@ -111,6 +111,8 @@ export interface LoadedFile {
   lostCalls: string[];
   /** How many events the load wrote. */
   written: number;
+  /** Files that the rows need and that could not be read. */
+  unread: string[];
 }
 
 async function firstColumn(conn: DuckDBConnection, sql: string): Promise<string[]> {
@@ -259,7 +261,7 @@ export async function loadAddedLines(
   await forgetFileSize(conn, file.path);
   const { rowsChanged } = await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
   await addFindings(conn, file.path, secrets);
-  return { lost: [], beaten: [], previous, stored, lostCalls: [], written: rowsChanged };
+  return { lost: [], beaten: [], previous, stored, lostCalls: [], written: rowsChanged, unread: [] };
 }
 
 export async function loadFile(
@@ -272,7 +274,7 @@ export async function loadFile(
   scanSecrets = false,
 ): Promise<LoadedFile> {
   const path = sqlString(file.path);
-  await connector.prepare?.(file.path);
+  const unread = (await connector.prepare?.(file.path)) ?? [];
 
   // Stage before deleting old rows because a transaction would also capture concurrent HTTP queries.
   const aux = await stage(connector, file.path, costExpr);
@@ -366,7 +368,15 @@ export async function loadFile(
     await conn.run(`INSERT INTO compactions SELECT * FROM ${stagedCompactions}`);
   }
   await replaceFindings(conn, file.path, secrets);
-  return { lost: shadowing.lost, beaten: [...shadowing.beaten.keys()], previous, stored, lostCalls, written: rowsChanged };
+  return {
+    lost: shadowing.lost,
+    beaten: [...shadowing.beaten.keys()],
+    previous,
+    stored,
+    lostCalls,
+    written: rowsChanged,
+    unread,
+  };
 }
 
 /** Without `sessionIds`, checks every shadowed session. */

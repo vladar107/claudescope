@@ -65,11 +65,13 @@ function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFi
   return out;
 }
 
-async function prepare(filePath: string): Promise<void> {
+async function prepare(filePath: string): Promise<string[]> {
   const sessionDir = sessionDirOf(filePath);
   assertReadable(join(sessionDir, 'session.json'), join(sessionDir, 'task.md'));
   const session = parseFreehandSession(filePath, { forks: true, fullOutput: true });
   cache.write(filePath, session ? toCanonicalRows(session, filePath) : null);
+  // Failing the load would also stop a fork, whose copied records use the output of its parent.
+  return session?.unreadOutputs ?? [];
 }
 
 function eventsProjectionSql(filePath: string): string {

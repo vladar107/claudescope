@@ -21,12 +21,14 @@ import {
   type LoadedFile,
 } from './load-file.js';
 import {
+  keepFilesOutdated,
   markFilesCurrent,
   markSessionFilesOutdated,
   markUnreadableFilesOutdated,
   outdatedFilesOf,
 } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
+import { isUnreadable as cannotRead } from '../../connectors/source-files.js';
 import { discoveryKey, mirrorRoots, repeatedCopies, scanMirror, type MachineFile } from './mirror-scan.js';
 import {
   isWholeFile,
@@ -93,14 +95,45 @@ const failedLoads = new Map<
     checkAtMs: number;
   }
 >();
+// Files whose rows lack the text of another file that could not be read. Their row in `files` stays outdated, so that
+// a restart loads them again too.
+const partialLoads = new Map<
+  string,
+  { mtime: number; size: number; denied: string[]; allDenied: boolean; attempts: number; retryAtMs: number }
+>();
 const FAILED_LOAD_BASE_DELAY_MS = 60_000;
 const FAILED_LOAD_MAX_DELAY_MS = 3_600_000;
 
 const retryDelayMs = (attempts: number): number =>
   Math.min(FAILED_LOAD_BASE_DELAY_MS * 2 ** (attempts - 1), FAILED_LOAD_MAX_DELAY_MS);
 
+function notePartialLoad(file: MachineFile, unread: string[]): void {
+  if (unread.length === 0) {
+    partialLoads.delete(file.path);
+    return;
+  }
+  const prior = partialLoads.get(file.path);
+  const attempts = prior && prior.mtime === file.mtimeMs && prior.size === file.size ? prior.attempts + 1 : 1;
+  const denied = unread.filter(cannotRead);
+  partialLoads.set(file.path, {
+    mtime: file.mtimeMs,
+    size: file.size,
+    denied,
+    allDenied: denied.length === unread.length,
+    attempts,
+    retryAtMs: Date.now() + retryDelayMs(attempts),
+  });
+}
+
+/** Whether another load would miss the same text. After a read error that is not about access, only time can tell. */
+function isWaitingForText(path: string): boolean {
+  const partial = partialLoads.get(path);
+  if (!partial || !partial.denied.every(cannotRead)) return false;
+  return partial.allDenied || Date.now() < partial.retryAtMs;
+}
+
 export function expireFailedLoadBackoffForTests(): void {
-  for (const meta of [...failedLoads.values(), ...failedEdits.values()]) meta.retryAtMs = 0;
+  for (const meta of [...failedLoads.values(), ...failedEdits.values(), ...partialLoads.values()]) meta.retryAtMs = 0;
   for (const meta of failedLoads.values()) meta.checkAtMs = 0;
 }
 
@@ -217,6 +250,7 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
       discardDbFiles();
       await getConnection();
       failedLoads.clear();
+      partialLoads.clear();
       failedEdits.clear();
       outdatedLeft = 0;
       reloadedCount = 0;
@@ -501,6 +535,7 @@ async function doReindex(): Promise<ReindexResponse> {
       derivedDirty = true;
       for (const s of gone) pendingEditSessions.add(s);
       await deleteFileRows(conn, path);
+      partialLoads.delete(path);
       for (const p of await releaseShadowedCopies(conn, gone)) {
         const prev = existing.get(p);
         if (prev) prev.mtime = -1;
@@ -532,7 +567,13 @@ async function doReindex(): Promise<ReindexResponse> {
   };
   const changed = loadable.filter((d) => !isUnchanged(d));
   const outdated = newestSessionsFirst(
-    loadable.filter((d) => outdatedFiles.has(d.file.path) && isUnchanged(d) && !loadedPaths.has(d.file.path)),
+    loadable.filter(
+      (d) =>
+        outdatedFiles.has(d.file.path) &&
+        isUnchanged(d) &&
+        !loadedPaths.has(d.file.path) &&
+        !isWaitingForText(d.file.path),
+    ),
     (path) => outdatedFiles.get(path)!,
   );
   // The first pass leaves them, so that the old index serves at once; its sessions may miss new columns.
@@ -631,6 +672,7 @@ async function doReindex(): Promise<ReindexResponse> {
         loadedNow.add(file.path);
         reindexed += 1;
         failedLoads.delete(file.path);
+        notePartialLoad(file, loaded.unread);
 
         if (!ready && Date.now() - lastPartialRebuild >= PARTIAL_REBUILD_MS) {
           await electCanonicalUsage(conn);
@@ -745,11 +787,10 @@ async function doReindex(): Promise<ReindexResponse> {
     searchIndexChecked = true;
     timer.end('search');
 
-    const current = [...loadedPaths].flatMap(([path, s]) =>
-      s !== null && (unfinished.has(s) || failedEdits.has(s)) ? [] : [path],
-    );
-    await markFilesCurrent(conn, current);
-    for (const path of current) loadedPaths.delete(path);
+    const done = [...loadedPaths].filter(([, s]) => s === null || !(unfinished.has(s) || failedEdits.has(s)));
+    await markFilesCurrent(conn, done.flatMap(([path]) => (partialLoads.has(path) ? [] : [path])));
+    keepFilesOutdated(conn, new Map(done.flatMap(([path, s]) => (partialLoads.has(path) ? [[path, s ?? '']] : []))));
+    for (const [path] of done) loadedPaths.delete(path);
     for (const s of finished) pendingEditSessions.delete(s);
     derivedDirty = pendingEditSessions.size > 0;
     if (only === null) fullyDerived.add(conn);

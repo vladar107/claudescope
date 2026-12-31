@@ -192,3 +192,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0165 | [Search: machine filter in the CLI and MCP](./0165-search-machine-cli-mcp.md) | done |
 | 0166 | [herdr plugin: resume a session on its own machine](./0166-herdr-resume-on-machine.md) | done |
 | 0167 | [Keep the sessions of a source that cannot be read](./0167-unreadable-sources.md) | done |
+| 0168 | [Complete FreeHand tool output once it can be read](./0168-unreadable-tool-output.md) | done |
