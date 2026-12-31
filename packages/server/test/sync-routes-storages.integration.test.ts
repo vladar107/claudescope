@@ -7,7 +7,7 @@ import type { SyncResponse, SyncStorage, SyncStorageCreatedResponse } from '@cla
 import { startFakeS3, type FakeS3 } from './fake-s3.js';
 import { hold, until } from './helpers.js';
 import { mirrorRoot, rows, writeAgentSession, writeMirrorMachine } from './mirror-fixture.js';
-import { floorKdf, uploadHarness } from './sync-upload-fixture.js';
+import { floorKdf, uploadHarness, writes } from './sync-upload-fixture.js';
 
 const PASSPHRASE = `storages passphrase ${randomBytes(6).toString('hex')}`;
 const SECRET_ENV = 'CLAUDESCOPE_SYNC_SECRET_ACCESS_KEY';
@@ -295,6 +295,107 @@ describe('what each storage has of its own', () => {
     expect(existsSync(mirrorDirOf(b.id))).toBe(false);
     expect(await sessionsOf(fromB.machineId)).toEqual([]);
     expect(await sessionsOf(fromA.machineId)).toEqual([fromA.sessionId]);
+  });
+});
+
+describe('a push error of a storage without projects', () => {
+  const pushError = async (id: string) => storage(await getSync(), id).status.lastPushError;
+
+  /** Runs exactly one push, as a second one could hide what the first one did. */
+  async function pushBy(route: string, id: string): Promise<void> {
+    expect((await call('POST', route)).statusCode).toBe(202);
+    await until(() => !scheduler.getSyncStatus(id).running.push);
+  }
+
+  /** A storage that was pushed before its secret and keys were set. */
+  async function addPushedTooEarly(): Promise<{ id: string; fake: FakeS3; ready: FakeS3 }> {
+    // The route refuses a push while no storage is ready.
+    const { fake: ready } = await addReady();
+    const fake = await newFake();
+    const id = await add(fake);
+    await pushBy('/push', id);
+    expect(await pushError(id)).toMatchObject({ code: 'not-configured' });
+    expect(fake.requests).toEqual([]);
+    await call('PUT', `/storages/${id}/credentials`, { secretAccessKey: fake.secretAccessKey });
+    await openKeys(fake);
+    return { id, fake, ready };
+  }
+
+  const nextMillisecond = (at: string) => until(() => Date.now() > Date.parse(at));
+
+  it.each(['all storages', 'the storage'])('goes with a push of %s after the setup, which uploads nothing', async (what) => {
+    h.newClaudeProject('assigned-to-none');
+    await reindex();
+    const { id, fake, ready } = await addPushedTooEarly();
+    const route = what === 'all storages' ? '/push' : `/storages/${id}/push`;
+    const objects = [...fake.objects.keys()];
+    const [asked, askedReady] = [fake.requests.length, ready.requests.length];
+
+    await pushBy(route, id);
+
+    const { status } = storage(await getSync(), id);
+    expect(status).not.toHaveProperty('lastPushError');
+    expect(status.uploaded).toEqual([]);
+    expect([...fake.objects.keys()]).toEqual(objects);
+    expect(writes(fake.requests.slice(asked))).toEqual([]);
+
+    const answered = fake.requests.length;
+    await pushBy(route, id);
+    expect(fake.requests, 'requests without an error to clear').toHaveLength(answered);
+    expect(ready.requests, 'requests to the storage that never had an error').toHaveLength(askedReady);
+  });
+
+  it.each(['network', 'passphrase-needed'] as const)('goes when it is an old %s error', async (code) => {
+    const { id, fake } = await addReady();
+    const lastPushError = { code, message: 'old', at: '2026-12-05T10:00:00.000Z' };
+    writeStatus(config.targetHash(fake), { bucketBytes: 0, uploaded: [], leaving: [], moved: [], lastPushError });
+    expect(await pushError(id)).toMatchObject({ code });
+
+    await pushBy(`/storages/${id}/push`, id);
+
+    expect(await pushError(id)).toBeUndefined();
+  });
+
+  it('is replaced by a network error while the storage cannot be reached', async () => {
+    const { id, fake } = await addPushedTooEarly();
+    fakes.splice(fakes.indexOf(fake), 1);
+    await fake.close();
+
+    await pushBy(`/storages/${id}/push`, id);
+    const first = await pushError(id);
+    expect(first).toMatchObject({ code: 'network' });
+
+    await nextMillisecond(first!.at);
+    await pushBy(`/storages/${id}/push`, id);
+    const second = await pushError(id);
+    expect(second).toMatchObject({ code: 'network' });
+    expect(Date.parse(second!.at)).toBeGreaterThan(Date.parse(first!.at));
+  });
+
+  it('stays after its project is assigned to none, until the storage answers again', async () => {
+    const { id, fake } = await addReady();
+    const p = h.newClaudeProject('unassigned-in-an-outage');
+    await reindex();
+    await assign(p.cwd, id);
+    const objects = [...fake.objects.keys()];
+    fake.onRequest = () => {
+      throw new Error('the server is down');
+    };
+    await pushBy(`/storages/${id}/push`, id);
+    const first = await pushError(id);
+    expect(first).toMatchObject({ code: 's3', httpStatus: 500 });
+    await assign(p.cwd, null);
+
+    await nextMillisecond(first!.at);
+    await pushBy(`/storages/${id}/push`, id);
+    const second = await pushError(id);
+    expect(second).toMatchObject({ code: 's3', httpStatus: 500 });
+    expect(Date.parse(second!.at)).toBeGreaterThan(Date.parse(first!.at));
+
+    fake.onRequest = undefined;
+    await pushBy(`/storages/${id}/push`, id);
+    expect(await pushError(id)).toBeUndefined();
+    expect([...fake.objects.keys()]).toEqual(objects);
   });
 });
 

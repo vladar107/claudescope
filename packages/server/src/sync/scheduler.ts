@@ -362,7 +362,9 @@ async function runPush(id: string): Promise<boolean> {
     return false;
   }
   const { client, target, keys, prefs } = snap;
-  if (prefs.projects.length === 0 && loadUploadState(pushStatePath(target)).manifest === undefined) return false;
+  const nothingToPush = prefs.projects.length === 0 && loadUploadState(pushStatePath(target)).manifest === undefined;
+  // Only an answer from the storage shows that an earlier error is over.
+  if (nothingToPush && readStatus(targetHash(target)).lastPushError === undefined) return false;
   try {
     const result = await pushOnce({
       client,
