@@ -70,6 +70,7 @@ const DEFAULT_TIMEOUT_MS = 60_000;
 const DEFAULT_SMALL_MAX_BYTES = 1024 * 1024;
 const DEFAULT_OBJECT_MAX_BYTES = MAX_SEGMENT_BYTES + ENVELOPE_OVERHEAD;
 const MAX_CLOCK_SKEW_MS = 15 * 60 * 1000;
+const DROPPED_CONNECTION_CODES = new Set(['ECONNRESET', 'ECONNABORTED', 'EPIPE', 'UND_ERR_SOCKET']);
 const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 
 export function isValidBucketName(name: string): boolean {
@@ -380,13 +381,21 @@ export class S3Client {
     const url = `${this.#endpoint.protocol}//${host}${path}${qs ? `?${qs}` : ''}`;
     const target = `${method} ${key ?? this.#config.bucket}`;
     const signal = AbortSignal.timeout(opts.timeoutMs ?? this.#timeoutMs);
-    try {
-      const res = await this.#fetch(url, {
+    const send = () =>
+      this.#fetch(url, {
         method,
         headers: signed.headers,
         body: method === 'PUT' ? body : undefined,
         redirect: 'error',
         signal,
+      });
+    // The first attempt may have reached the storage: a repeated conditional PUT would then find its own object.
+    const repeatable = method !== 'PUT' || opts.headers?.['if-none-match'] === undefined;
+    try {
+      const res = await send().catch((err: unknown) => {
+        // A storage may close an idle connection at the moment fetch reuses it.
+        if (repeatable && isDroppedConnection(err)) return send();
+        throw err;
       });
       const success = (res.status >= 200 && res.status < 300) || res.status === 304;
       const maxBytes = success ? (opts.maxBytes ?? DEFAULT_SMALL_MAX_BYTES) : DEFAULT_SMALL_MAX_BYTES;
@@ -418,6 +427,13 @@ export class S3Client {
 
 function capText(text: string | undefined): string | undefined {
   return text !== undefined && text.length > MAX_ERROR_TEXT ? `${text.slice(0, MAX_ERROR_TEXT)}…` : text;
+}
+
+function isDroppedConnection(err: unknown): boolean {
+  // fetch puts the code on the cause, caFetch on the error itself.
+  return [err, (err as Error | undefined)?.cause].some(
+    (e) => e instanceof Error && 'code' in e && DROPPED_CONNECTION_CODES.has(String(e.code)),
+  );
 }
 
 function ok(ex: Exchange): boolean {

@@ -5,7 +5,7 @@ import { createServer } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { startFakeS3, type FakeS3 } from './fake-s3.js';
+import { startFakeS3, type DropPoint, type FakeS3 } from './fake-s3.js';
 import { ELSEWHERE_SERVER, LOCAL_SERVER, OTHER_CA, OTHER_CA_SERVER, PRIVATE_CA } from './tls-fixture.js';
 
 /** Stands in for the public authorities, none of which signs a certificate for a test server. */
@@ -221,6 +221,34 @@ describe('requests through a certificate file', () => {
     );
     expect(toSyncError(err, new Date()).code).toBe('network');
     expect((await client.getObject('stalled')).status).toBe('ok');
+  });
+
+  it.each<[DropPoint, string | undefined]>([
+    ['before', undefined],
+    ['after', 'mine'],
+  ])('are repeated once when dropped %s they took effect, except a conditional put', async (point, stored) => {
+    const fake = await serve();
+    const client = clientOf(fake);
+    const { etag } = (await client.putObject('k', Buffer.from('v1'))) as { etag: string };
+
+    for (const [name, call, expected] of [
+      ['get', () => client.getObject('k'), { status: 'ok', etag, body: Buffer.from('v1') }],
+      ['put', () => client.putObject('k', Buffer.from('v1')), { status: 'ok', etag }],
+    ] as const) {
+      fake.requests.length = 0;
+      fake.dropNext(point);
+      expect(await call(), name).toEqual(expected);
+      expect(fake.requests, name).toHaveLength(2);
+    }
+
+    fake.requests.length = 0;
+    fake.dropNext(point);
+    await expect(client.putObject('new', Buffer.from('mine'), { ifNoneMatch: '*' })).rejects.toMatchObject({
+      status: 0,
+      code: 'NetworkError',
+    });
+    expect(fake.requests).toHaveLength(1);
+    expect(fake.objects.get('new')?.body.toString()).toBe(stored);
   });
 
   it('report a server that is not there as a network error', async () => {
