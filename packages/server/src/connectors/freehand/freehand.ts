@@ -69,9 +69,10 @@ async function prepare(filePath: string): Promise<string[]> {
   const sessionDir = sessionDirOf(filePath);
   assertReadable(join(sessionDir, 'session.json'), join(sessionDir, 'task.md'));
   const session = parseFreehandSession(filePath, { forks: true, fullOutput: true });
-  cache.write(filePath, session ? toCanonicalRows(session, filePath) : null);
+  const unread = session?.unreadOutputs ?? [];
+  cache.write(filePath, session ? toCanonicalRows(session, filePath) : null, unread.length === 0);
   // Failing the load would also stop a fork, whose copied records use the output of its parent.
-  return session?.unreadOutputs ?? [];
+  return unread;
 }
 
 function eventsProjectionSql(filePath: string): string {

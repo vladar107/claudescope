@@ -43,7 +43,7 @@ import { fallbackTitlesStale } from './fallback-titles.js';
 import { electCanonicalUsage, electLoadedUsage, rebuildSessions } from './sessions-table.js';
 import { updateSearchIndex } from './search-index.js';
 import { tryScanFile } from '../secrets/scan.js';
-import { replaceFindings, saveScans, unscannedFiles } from '../secrets/store.js';
+import { addFindings, replaceFindings, saveScans, unscannedFiles } from '../secrets/store.js';
 import { startPassTimer, type PassProfile } from './pass-profile.js';
 import { loadPricing } from '../pricing/rates.js';
 import { projectLinkInputsStale, refreshRemoteHomes } from '../projects/links.js';
@@ -95,27 +95,30 @@ const failedLoads = new Map<
     checkAtMs: number;
   }
 >();
-// Files whose rows lack the text of another file that could not be read. Their row in `files` stays outdated, so that
-// a restart loads them again too.
-const partialLoads = new Map<
+type MissingText = Map<
   string,
   { mtime: number; size: number; denied: string[]; allDenied: boolean; attempts: number; retryAtMs: number }
->();
+>;
+// Files whose rows lack the text of another file that could not be read. Their row in `files` stays outdated, so that
+// a restart loads them again too.
+const partialLoads: MissingText = new Map();
+// Files whose last scan lacked such text. They stay unscanned, also after a restart.
+const partialScans: MissingText = new Map();
 const FAILED_LOAD_BASE_DELAY_MS = 60_000;
 const FAILED_LOAD_MAX_DELAY_MS = 3_600_000;
 
 const retryDelayMs = (attempts: number): number =>
   Math.min(FAILED_LOAD_BASE_DELAY_MS * 2 ** (attempts - 1), FAILED_LOAD_MAX_DELAY_MS);
 
-function notePartialLoad(file: MachineFile, unread: string[]): void {
+function noteMissingText(partials: MissingText, file: MachineFile, unread: string[]): void {
   if (unread.length === 0) {
-    partialLoads.delete(file.path);
+    partials.delete(file.path);
     return;
   }
-  const prior = partialLoads.get(file.path);
+  const prior = partials.get(file.path);
   const attempts = prior && prior.mtime === file.mtimeMs && prior.size === file.size ? prior.attempts + 1 : 1;
   const denied = unread.filter(cannotRead);
-  partialLoads.set(file.path, {
+  partials.set(file.path, {
     mtime: file.mtimeMs,
     size: file.size,
     denied,
@@ -125,15 +128,17 @@ function notePartialLoad(file: MachineFile, unread: string[]): void {
   });
 }
 
-/** Whether another load would miss the same text. After a read error that is not about access, only time can tell. */
-function isWaitingForText(path: string): boolean {
-  const partial = partialLoads.get(path);
+/** Whether another attempt would miss the same text. After a read error that is not about access, only time can tell. */
+function isWaitingForText(partials: MissingText, path: string): boolean {
+  const partial = partials.get(path);
   if (!partial || !partial.denied.every(cannotRead)) return false;
   return partial.allDenied || Date.now() < partial.retryAtMs;
 }
 
 export function expireFailedLoadBackoffForTests(): void {
-  for (const meta of [...failedLoads.values(), ...failedEdits.values(), ...partialLoads.values()]) meta.retryAtMs = 0;
+  for (const metas of [failedLoads, failedEdits, partialLoads, partialScans]) {
+    for (const meta of metas.values()) meta.retryAtMs = 0;
+  }
   for (const meta of failedLoads.values()) meta.checkAtMs = 0;
 }
 
@@ -251,6 +256,7 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
       await getConnection();
       failedLoads.clear();
       partialLoads.clear();
+      partialScans.clear();
       failedEdits.clear();
       outdatedLeft = 0;
       reloadedCount = 0;
@@ -331,16 +337,24 @@ async function scanSlice(
 ): Promise<number> {
   const waiting = await unscannedFiles(conn);
   const due = files
-    .filter(({ file }) => waiting.has(file.path) && Date.now() >= (failedScans.get(file.path)?.retryAtMs ?? 0))
+    .filter(
+      ({ file }) =>
+        waiting.has(file.path) &&
+        Date.now() >= (failedScans.get(file.path)?.retryAtMs ?? 0) &&
+        !isWaitingForText(partialScans, file.path),
+    )
     .sort((a, b) => b.file.mtimeMs - a.file.mtimeMs);
   unscannedLeft = due.length;
   if (until === null) return 0;
   let done = 0;
   for (const { file, connector } of due) {
     if (done > 0 && Date.now() >= until) break;
-    const findings = await tryScanFile(connector, file.path);
-    if (findings) {
-      await replaceFindings(conn, file.path, findings);
+    const scan = await tryScanFile(connector, file.path);
+    if (scan) {
+      // Without all the text, a finding that is missing now can still be true.
+      const store = scan.unread.length > 0 ? addFindings : replaceFindings;
+      await store(conn, file.path, scan.findings);
+      noteMissingText(partialScans, file, scan.unread);
       failedScans.delete(file.path);
     } else {
       const attempts = (failedScans.get(file.path)?.attempts ?? 0) + 1;
@@ -536,6 +550,7 @@ async function doReindex(): Promise<ReindexResponse> {
       for (const s of gone) pendingEditSessions.add(s);
       await deleteFileRows(conn, path);
       partialLoads.delete(path);
+      partialScans.delete(path);
       for (const p of await releaseShadowedCopies(conn, gone)) {
         const prev = existing.get(p);
         if (prev) prev.mtime = -1;
@@ -572,7 +587,7 @@ async function doReindex(): Promise<ReindexResponse> {
         outdatedFiles.has(d.file.path) &&
         isUnchanged(d) &&
         !loadedPaths.has(d.file.path) &&
-        !isWaitingForText(d.file.path),
+        !isWaitingForText(partialLoads, d.file.path),
     ),
     (path) => outdatedFiles.get(path)!,
   );
@@ -672,7 +687,9 @@ async function doReindex(): Promise<ReindexResponse> {
         loadedNow.add(file.path);
         reindexed += 1;
         failedLoads.delete(file.path);
-        notePartialLoad(file, loaded.unread);
+        noteMissingText(partialLoads, file, loaded.unread);
+        // The first pass did not scan it.
+        noteMissingText(partialScans, file, firstPass ? [] : loaded.unread);
 
         if (!ready && Date.now() - lastPartialRebuild >= PARTIAL_REBUILD_MS) {
           await electCanonicalUsage(conn);

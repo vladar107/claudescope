@@ -84,7 +84,7 @@ export interface ScanLine {
 export interface SecretScanSource {
   /** A file with a JSON record on each line. */
   linesPath(filePath: string): string;
-  /** False when `prepare` has to write that file first. */
+  /** False when `prepare` has to write that file first, also because it lacked text that could not be read. */
   isReady(filePath: string): boolean;
   /** Null for a record that belongs to no session. */
   textsOf(record: unknown): ScanLine | null;
@@ -109,7 +109,7 @@ export interface AgentConnector {
 
   /**
    * May return files that could not be read and whose text the rows therefore lack. The rows are stored, and the
-   * transcript is loaded again once one of these files can be read.
+   * transcript is loaded or scanned again once one of these files can be read.
    */
   prepare?(filePath: string): Promise<string[] | void>;
 

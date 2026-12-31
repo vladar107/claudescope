@@ -1,5 +1,8 @@
-import { chmodSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
-import { join } from 'node:path';
+import {
+  chmodSync, closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, readSync, renameSync, rmSync, statSync, utimesSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
 import { envDir } from './golden-fixtures/shared.js';
 import { readTable, type Row } from './golden.js';
@@ -16,6 +19,45 @@ export function lock(path: string, mode = 0o000): void {
 export function unlock(): void {
   // The last one first, as it may be inside an earlier one that is still open to list.
   for (const { path, mode } of locked.splice(0).reverse()) chmodSync(path, mode);
+}
+
+// Windows gives a folder the size 0, and a read of 0 bytes does not fail.
+export const folderStopsReads = ((): boolean => {
+  const dir = mkdtempSync(join(tmpdir(), 'folder-read-'));
+  let fd: number | undefined;
+  try {
+    fd = openSync(dir, 'r');
+    const { size } = fstatSync(fd);
+    readSync(fd, Buffer.alloc(size), 0, size, 0);
+    return false;
+  } catch {
+    return true;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+    rmSync(dir, { recursive: true });
+  }
+})();
+
+/** Puts a folder in the place of a file: it can be opened, but a read of it fails. The folder around it looks unchanged. */
+export async function whileReadFails(path: string, run: (repair: () => void) => Promise<void>): Promise<void> {
+  const around = dirname(path);
+  const { atime, mtime } = statSync(around);
+  let broken = true;
+  const repair = (): void => {
+    if (!broken) return;
+    broken = false;
+    rmSync(path, { recursive: true });
+    renameSync(`${path}.aside`, path);
+    utimesSync(around, atime, mtime);
+  };
+  renameSync(path, `${path}.aside`);
+  mkdirSync(path);
+  utimesSync(around, atime, mtime);
+  try {
+    await run(repair);
+  } finally {
+    repair();
+  }
 }
 
 const importServer = async () => ({

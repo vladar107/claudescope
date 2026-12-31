@@ -253,14 +253,14 @@ export async function loadAddedLines(
     const { lost, beaten } = await resolveShadowing(conn, staged, file.path, file.machineId, localId);
     if (lost.length > 0 || beaten.size > 0) return null;
   }
-  const secrets = scanSecrets ? await tryScanFile(connector, file.path, addedLines) : null;
+  const scan = scanSecrets ? await tryScanFile(connector, file.path, addedLines) : null;
 
   const previous = await sessionsOfFile(conn, file.path);
   const stored = await firstColumn(conn, `SELECT DISTINCT session_id FROM ${stagedEvents}`);
   await forgetReadPositions(conn, [file.path]);
   await forgetFileSize(conn, file.path);
   const { rowsChanged } = await conn.run(`INSERT INTO events BY NAME SELECT * FROM ${stagedEvents}`);
-  await addFindings(conn, file.path, secrets);
+  await addFindings(conn, file.path, scan?.findings ?? null);
   return { lost: [], beaten: [], previous, stored, lostCalls: [], written: rowsChanged, unread: [] };
 }
 
@@ -278,7 +278,8 @@ export async function loadFile(
 
   // Stage before deleting old rows because a transaction would also capture concurrent HTTP queries.
   const aux = await stage(connector, file.path, costExpr);
-  const secrets = scanSecrets ? await tryScanFile(connector, file.path) : null;
+  // Of what was just prepared: a second attempt would miss the same text.
+  const scan = scanSecrets ? await tryScanFile(connector, file.path, connector.secretScan.linesPath(file.path)) : null;
 
   const shadowing: Shadowing = shadowCheck
     ? await resolveShadowing(
@@ -367,7 +368,7 @@ export async function loadFile(
   if (aux.compactions) {
     await conn.run(`INSERT INTO compactions SELECT * FROM ${stagedCompactions}`);
   }
-  await replaceFindings(conn, file.path, secrets);
+  await replaceFindings(conn, file.path, scan?.findings ?? null, unread.length === 0);
   return {
     lost: shadowing.lost,
     beaten: [...shadowing.beaten.keys()],
