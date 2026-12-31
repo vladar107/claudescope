@@ -1,0 +1,4 @@
+[
+  { "id": "prof-twin-1", "label": "office-linux", "target": "me@office-1", "enabled": true },
+  { "id": "prof-twin-2", "label": "OFFICE-LINUX", "target": "me@office-2", "enabled": true }
+]

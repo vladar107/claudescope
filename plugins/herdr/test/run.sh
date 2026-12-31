@@ -20,6 +20,7 @@ REMOTE_FITTING_NAME=00000000-0000-4000-8000-000000000000
 REMOTE_LONG_ACCENTS=77777777-7777-4777-8777-777777777777
 REMOTE_FITTING_ACCENTS=88888888-8888-4888-8888-888888888888
 THIS_MACHINE=0a0a0a0a-1111-4111-8111-0a0a0a0a0a0a
+OFFICE_MACHINE=5eed5eed-2222-4222-8222-5eed5eed5eed
 UNNAMED_MACHINE=c0dec0de-3333-4333-8333-c0dec0dec0de
 
 date_ago() {
@@ -69,10 +70,12 @@ new_case() {
   : >"$STUB_LOG"
   : >"$T/out"
   : >"$T/answers"
+  : >"$T/remote-answers"
   rm -f "$T/state"/pick.*
   STUB_MATCH=id STUB_PANE=agent STUB_LIVE_EXIT=0 STUB_UNKNOWN=''
   STUB_FZF_VERSION='' STUB_SESSIONS='' STUB_SEARCH='' STUB_K7='' RUN_TZ=''
   WITH_JQ=1 WITH_FZF=1 CSH_SRC_PANE='' HERDR_PANE_ID=w1:p1 CSH_PICK_FILE=''
+  STUB_MACHINES='' STUB_UNREACHABLE='' STUB_LIVE_BEFORE='' CSH_SESSION='' CSH_MODE='' CSH_MACHINE=''
   STUB_DELAY='' STUB_BARRIER='' STUB_RELOAD_FAIL='' BUILD_PATH=$T/tools
   rm -f "$T/tools/npm" "$T/state/cli-path" "$T/cshome/machine.json"
   CFG=$T/hconf/config.toml
@@ -100,6 +103,8 @@ run_env() {
     HERDR_PANE_ID="$HERDR_PANE_ID" CSH_SRC_PANE="$CSH_SRC_PANE" CSH_PICK_FILE="$CSH_PICK_FILE" \
     STUB_LOG="$STUB_LOG" STUB_FIXTURES="$FIXTURES" STUB_APP_DIR="$T/app" STUB_FZF_ANSWERS="$T/answers" \
     STUB_MATCH="$STUB_MATCH" STUB_PANE="$STUB_PANE" STUB_LIVE_EXIT="$STUB_LIVE_EXIT" STUB_UNKNOWN="$STUB_UNKNOWN" \
+    STUB_MACHINES="$STUB_MACHINES" STUB_UNREACHABLE="$STUB_UNREACHABLE" STUB_REMOTE_ANSWERS="$T/remote-answers" \
+    STUB_LIVE_BEFORE="$STUB_LIVE_BEFORE" CSH_SESSION="$CSH_SESSION" CSH_MODE="$CSH_MODE" CSH_MACHINE="$CSH_MACHINE" \
     STUB_DELAY="$STUB_DELAY" STUB_BARRIER="$STUB_BARRIER" HERDR_CONFIG_PATH="$CFG" \
     STUB_D0="$STUB_D0" STUB_D3="$STUB_D3" STUB_D6="$STUB_D6" STUB_D20="$STUB_D20" STUB_D29="$STUB_D29" \
     "$@"
@@ -161,6 +166,52 @@ expect_count() {
 }
 
 answers() { printf '%s\n' "$@" >"$T/answers"; }
+remote_answers() { printf '%s\n' "$@" >"$T/remote-answers"; }
+
+remote_open() {
+  printf 'herdr <--machine> <%s> <plugin> <pane> <open> <--plugin> <claudescope> <--entrypoint> <resume> <--placement> <tab> <--focus> <--env> <CSH_SESSION=%s> <--env> <CSH_MODE=%s> <--env> <CSH_MACHINE=%s>' "$@"
+}
+# The commands sent to another machine, in order, are exactly these.
+remote_calls() {
+  rc_want=$(for rc_line; do printf '%s\n' "$rc_line"; done)
+  if [ "$(grep -F '<--machine>' "$STUB_LOG")" = "$rc_want" ]; then pass; else fail "remote commands are exactly: $rc_want"; fi
+}
+back_to_list() {
+  expect_count 2 "<--disabled>" "$STUB_LOG"
+  reject "claudescope <open>"
+  reject "<split>"
+  reject "<run>"
+}
+# The popup also prints each notification, then waits: $1 is what the key does.
+printed_then_waits() {
+  ptw_body=$(sed -n 's/^herdr <notification> .* <--body> <\(.*\)>$/\1/p' "$STUB_LOG" | tail -n 1)
+  ptw_msg=$(grep -nF -- "${ptw_body:-no notification}" "$T/out" | head -n 1 | cut -d: -f1)
+  ptw_key=$(grep -nF "press any key to $1" "$T/out" | head -n 1 | cut -d: -f1)
+  if [ -n "$ptw_msg" ] && [ -n "$ptw_key" ] && [ "$ptw_msg" -lt "$ptw_key" ]; then pass; else fail "prints the notification, then: press any key to $1"; fi
+  expect_count 1 "press any key" "$T/out"
+}
+failed_there() {
+  printed_then_waits "go back"
+  expect_count 1 "<notification>" "$STUB_LOG"
+  back_to_list
+}
+toast() { expect "herdr <notification> <show> <claudescope> <--body> <$1"; }
+
+resume_here_case() {
+  new_case "$1"
+  CSH_SESSION=$2 CSH_MODE=$3 CSH_MACHINE=$THIS_MACHINE HERDR_PANE_ID=w7:p3
+  printf '{"id":"%s","installNonce":"x"}\n' "$THIS_MACHINE" >"$T/cshome/machine.json"
+}
+resumed() {
+  expect "herdr <pane> <split> <w7:p3> <--direction> <right> <--cwd> <$T/app> <--focus>"
+  expect "herdr <pane> <run> <w1:p9> <cd $T/app && $1>"
+}
+not_resumed() {
+  reject "<split>"
+  reject "<run>"
+  reject "<--machine>"
+  reject "claudescope <open>"
+}
 
 stub_npm() {
   {
@@ -533,60 +584,201 @@ suite() {
   row_lacks "$LOCAL" this-mac
   rm -rf "$T/home/.claudescope"
 
+  list_there='herdr <--machine> <prof-office> <plugin> <list> <--json>'
+  focus_there='herdr <--machine> <prof-office> <tab> <focus> <w7:t3>'
   for key in '' ctrl-f; do
-    machines_case "machine-remote-${key:-enter}-yes"
+    if [ -n "$key" ]; then mode=fork; else mode=resume; fi
+    open_there=$(remote_open prof-office "$REMOTE" "$mode" "$OFFICE_MACHINE")
+
+    machines_case "machine-remote-$mode"
     answers "$key|$REMOTE" "ctrl-o|$LOCAL"
-    printf 'y\n' | run search.sh
-    expect_out "another machine"
-    expect_out office-linux
-    expect_out browser
-    expect "claudescope <open> <--session=$REMOTE>"
+    printf 'key\nrest\n' | { run search.sh; cat >"$T/rest"; }
+    if [ "$(cat "$T/rest")" = rest ]; then pass; else fail "waits for one key"; fi
+    printed_then_waits close
+    expect "herdr <machine> <list> <--json>"
+    remote_calls "$list_there" "$open_there" "$focus_there"
+    if tail -n 1 "$STUB_LOG" | grep -F '<notification>' | grep -qF office-linux; then pass; else fail "last, a notification naming the machine"; fi
+    expect_count 1 "<notification>" "$STUB_LOG"
+    reject_out browser
     expect_count 1 "<--disabled>" "$STUB_LOG"
-    reject "No resume command"
+    reject "claudescope <open>"
     reject "<split>"
     reject "<run>"
 
-    machines_case "machine-remote-${key:-enter}-no"
-    answers "$key|$REMOTE" "ctrl-o|$LOCAL"
-    printf 'n\n' | run search.sh
-    expect_out "another machine"
-    reject "<open> <--session=$REMOTE>"
-    expect_count 2 "<--disabled>" "$STUB_LOG"
-    expect "claudescope <open> <--session=$LOCAL>"
-    reject "No resume command"
-    reject "<split>"
-    reject "<run>"
+    machines_case "machine-remote-$mode-unreachable"
+    STUB_UNREACHABLE='Error: Custom { kind: Other, error: "ssh: connect to host office port 22: refused" }'
+    answers "$key|$REMOTE"
+    printf 'key\nrest\n' | { run search.sh; cat >"$T/rest"; }
+    if [ "$(cat "$T/rest")" = rest ]; then pass; else fail "waits for one key"; fi
+    toast "Could not reach office-linux: "
+    expect "ssh: connect to host office port 22: refused"
+    remote_calls "$list_there"
+    failed_there
+
+    machines_case "machine-remote-$mode-no-workspace"
+    remote_answers no_active_workspace ok
+    answers "$key|$REMOTE"
+    run search.sh </dev/null
+    expect "herdr <--machine> <prof-office> <workspace> <create>"
+    remote_calls "$list_there" "$open_there" "$(grep -F '<workspace> <create>' "$STUB_LOG")" "$open_there" "$focus_there"
+    expect_count 1 "<notification>" "$STUB_LOG"
+    expect_count 1 "<--disabled>" "$STUB_LOG"
   done
+  open_there=$(remote_open prof-office "$REMOTE" resume "$OFFICE_MACHINE")
 
-  machines_case machine-remote-eof-is-no
+  machines_case machine-remote-no-workspace-twice
+  remote_answers no_active_workspace no_active_workspace ok
   answers "|$REMOTE"
   run search.sh </dev/null
-  expect_out "another machine"
-  reject "claudescope <open>"
-  reject "No resume command"
+  expect_count 2 "$open_there" "$STUB_LOG"
+  reject "<tab> <focus>"
+  expect "stub: no_active_workspace>"
+  failed_there
 
-  machines_case machine-remote-unnamed
-  answers "|$REMOTE_UNNAMED" "|$REMOTE_NAME_IS_ID"
-  printf 'n\nn\n' | run search.sh
-  expect_count 2 "another machine" "$T/out"
-  expect_count 2 "${UNNAMED_MACHINE%%-*}" "$T/out"
+  machines_case machine-remote-unreachable-json
+  STUB_UNREACHABLE='{"error":{"code":"protocol_mismatch","message":"server is too old"},"id":"cli:plugin"}'
+  answers "|$REMOTE"
+  run search.sh </dev/null
+  toast "Could not reach office-linux: server is too old>"
+  remote_calls "$list_there"
+  failed_there
+
+  machines_case machine-remote-unreachable-json-control-chars
+  STUB_UNREACHABLE='{"error":{"code":"x","message":"server\\u001b[2J\\u0007\\n\\tis\\u007f\\u009b old"}}'
+  answers "|$REMOTE"
+  run search.sh </dev/null
+  if grep -F 'Could not reach office-linux: server' "$STUB_LOG" | grep -F is | grep -qF 'old>'; then pass; else fail "reason on one line"; fi
+  no_control_chars "$T/out" output
+  no_control_chars "$STUB_LOG" notification
+  failed_there
+
+  machines_case machine-remote-unlisted-code
+  remote_answers '{"error":{"code":"pane_limit","message":"too many\u001b[2J\u0007 panes\u009b open"}}'
+  answers "|$REMOTE"
+  run search.sh </dev/null
+  if grep -F '<notification>' "$STUB_LOG" | grep -F office-linux | grep -F 'too many' | grep -F panes | grep -qF 'open>'; then pass; else fail "notification names the machine and herdr's message"; fi
+  reject '"error"'
+  reject "may have been opened"
+  no_control_chars "$T/out" output
+  no_control_chars "$STUB_LOG" notification
+  remote_calls "$list_there" "$open_there"
+  failed_there
+
+  seen_toasts=
+  for code in plugin_not_found plugin_disabled plugin_pane_not_found; do
+    machines_case "machine-remote-$code"
+    remote_answers "$code" ok
+    answers "|$REMOTE"
+    run search.sh </dev/null
+    remote_calls "$list_there" "$open_there"
+    failed_there
+    note=$(grep -F '<notification>' "$STUB_LOG")
+    case $note in *office-linux*) pass ;; *) fail "notification names the machine" ;; esac
+    case $note in *'may have been opened'*) fail "nothing was opened there" ;; *) pass ;; esac
+    if [ -n "$note" ] && ! printf '%s\n' "$seen_toasts" | grep -qxF -- "$note"; then pass; else fail "$code has its own notification"; fi
+    seen_toasts=$(printf '%s\n%s' "$seen_toasts" "$note")
+  done
+
+  machines_case machine-remote-connection-dropped
+  remote_answers 'dropped: broken pipe' ok
+  answers "|$REMOTE"
+  run search.sh </dev/null
+  remote_calls "$list_there" "$open_there"
+  expect "may have been opened"
+  if grep -F '<notification>' "$STUB_LOG" | grep -F office-linux | grep -qF 'broken pipe'; then pass; else fail "notification names the machine and the reason"; fi
+  failed_there
+
+  machines_case machine-remote-second-attempt
+  remote_answers plugin_disabled ok
+  answers "|$REMOTE" "|$REMOTE" "ctrl-o|$LOCAL"
+  run search.sh </dev/null
+  remote_calls "$list_there" "$open_there" "$list_there" "$open_there" "$focus_there"
+  expect_count 2 "<--disabled>" "$STUB_LOG"
+
+  machines_case machine-remote-ctrl-o-opens-browser
+  answers "ctrl-o|$REMOTE"
+  run search.sh </dev/null
+  expect "claudescope <open> <--session=$REMOTE>"
+  reject "<machine> <list>"
+  reject "<--machine>"
+
+  machines_case machine-pick-two-labels
+  STUB_MACHINES=machines-twins.json
+  answers "|$REMOTE"
+  printf '2\n' | run search.sh
+  expect_out office-linux
+  expect_out me@office-1
+  expect_out me@office-2
+  expect "$(remote_open prof-twin-2 "$REMOTE" resume "$OFFICE_MACHINE")"
+  reject "<prof-twin-1>"
+
+  machines_case machine-pick-no-label
+  answers "ctrl-f|$REMOTE_UNNAMED"
+  printf '2\n' | run search.sh
+  expect_out "${UNNAMED_MACHINE%%-*}"
   reject_out "$UNNAMED_MACHINE"
+  expect_out Office-Linux
+  expect_out builder
+  reject_out me@old-office
+  remote_calls 'herdr <--machine> <prof-builder> <plugin> <list> <--json>' \
+    "$(remote_open prof-builder "$REMOTE_UNNAMED" fork "$UNNAMED_MACHINE")" \
+    'herdr <--machine> <prof-builder> <tab> <focus> <w7:t3>'
 
-  machines_case machine-remote-long-name-in-full
+  for ans in '' 0 3 -1 x '1 2' eof; do
+    machines_case "machine-pick-invalid: $ans"
+    answers "|$REMOTE_NAME_IS_ID"
+    if [ "$ans" = eof ]; then run search.sh </dev/null; else printf '%s\n' "$ans" | run search.sh; fi
+    expect_out "${UNNAMED_MACHINE%%-*}"
+    expect_out builder
+    reject_out "press any key"
+    reject "<notification>"
+    reject "<--machine>"
+    back_to_list
+  done
+
+  machines_case machine-pick-long-name-in-full
   STUB_SESSIONS=sessions-machine-names.json
-  answers "|$REMOTE_LONG_NAME" "ctrl-f|$REMOTE_LONG_NAME"
-  printf 'n\nn\n' | run search.sh
-  expect_count 2 "another machine" "$T/out"
-  expect_count 2 build-server-0017 "$T/out"
+  answers "|$REMOTE_LONG_NAME"
+  printf '\n' | run search.sh
+  expect_out build-server-0017
+
+  for machines in machines-disabled.json no-such-file.json; do
+    machines_case "machine-none-enabled: $machines"
+    STUB_MACHINES=$machines
+    answers "|$REMOTE"
+    printf '1\n' | run search.sh
+    if grep -F '<notification>' "$STUB_LOG" | grep -F office-linux | grep -F 'herdr machine add <ssh-target>' | grep -qF 'herdr machine enable <id>'; then pass; else fail "notification says how to add or enable the machine"; fi
+    reject "<--machine>"
+    failed_there
+  done
 
   machines_case machine-remote-control-chars
+  STUB_MACHINES=machines-control-chars.json
   answers "|$REMOTE_EVIL"
-  printf 'y\n' | run search.sh
-  if grep -F 'another machine' "$T/out" | grep -F evil | grep -qF browser; then pass; else fail "question on one line"; fi
+  printf '2\n' | run search.sh
+  expect_out evil
+  if grep -F first "$T/out" | grep -F label | grep -qF host; then pass; else fail "label and target on one line"; fi
   no_control_chars "$T/out" output
-  expect "claudescope <open> <--session=$REMOTE_EVIL>"
-  if grep -F '<notification>' "$STUB_LOG" | grep -F 'Bad title' | grep -qF "$URL/$REMOTE_EVIL"; then pass; else fail "notification on one line"; fi
+  expect "$(remote_open prof-second "$REMOTE_EVIL" resume "$OFFICE_MACHINE")"
+  if grep -F '<notification>' "$STUB_LOG" | grep -F evil | grep -qF box; then pass; else fail "notification on one line"; fi
   no_control_chars "$STUB_LOG" notification
+
+  for failure in unreachable plugin_not_found plugin_disabled plugin_pane_not_found dropped no-machine; do
+    machines_case "machine-remote-control-chars: $failure"
+    STUB_MACHINES=machines-control-chars.json
+    case $failure in
+      unreachable) STUB_UNREACHABLE='bad\033[2J\007 host\0177\0302\0233' ;;
+      no-machine) STUB_MACHINES=machines-disabled.json ;;
+      dropped) remote_answers "$(printf 'dropped\033[2J\007 \177\302\233')" ;;
+      *) remote_answers "$failure" ;;
+    esac
+    answers "|$REMOTE_EVIL"
+    printf '1\n' | run search.sh
+    if grep -F '<notification>' "$STUB_LOG" | grep -F evil | grep -qF box; then pass; else fail "notification on one line"; fi
+    no_control_chars "$T/out" output
+    no_control_chars "$STUB_LOG" notification
+    failed_there
+  done
 
   machines_case machine-local-with-id-resumes
   answers "|$LOCAL"
@@ -604,6 +796,8 @@ suite() {
   answers "|$LOCAL_NO_RESUME" "ctrl-f|$LOCAL_NO_RESUME"
   printf 'y\ny\n' | run search.sh
   expect_count 2 "<--body> <No resume command for this junie session>" "$STUB_LOG"
+  reject_out "No resume command"
+  reject_out "press any key"
   reject_out "another machine"
   reject "claudescope <open>"
 
@@ -619,30 +813,155 @@ suite() {
   mkdir -p "$T/home/alt"
   mv "$T/cshome/machine.json" "$T/home/alt/machine.json"
   printf 'CLAUDESCOPE_HOME=~/alt\n' >>"$T/config/.env"
+  STUB_UNREACHABLE=down
   answers "|$REMOTE" "|$LOCAL_NO_RESUME"
-  printf 'n\n' | run search.sh
-  expect_count 1 "another machine" "$T/out"
+  run search.sh </dev/null
+  expect_count 1 "$list_there" "$STUB_LOG"
   expect "<--body> <No resume command for this junie session>"
+  expect_out "Could not reach office-linux: down"
+  reject_out "No resume command"
+  expect_count 1 "press any key" "$T/out"
   rm -rf "$T/home/alt"
 
   machines_case machine-numbered
   WITH_FZF=0
-  printf '3\nn\nf3\ny\n' | run search.sh
+  remote_answers plugin_disabled ok
+  printf '3\nkey\nf3\nkey\n' | run search.sh
+  reject_out "No row"
+  expect_count 1 "press any key to go back" "$T/out"
+  expect_count 1 "press any key to close" "$T/out"
   expect_count 2 "n resume · f<n> fork" "$T/out"
   if [ "$(grep -F 'Tune the queue' "$T/out" | grep -cF office-linux)" -eq 2 ]; then pass; else fail "machine named in both lists"; fi
   reject_out this-mac
-  expect_count 2 "another machine" "$T/out"
-  expect_count 1 "claudescope <open> <--session=$REMOTE>" "$STUB_LOG"
+  remote_calls "$list_there" "$open_there" \
+    "$list_there" "$(remote_open prof-office "$REMOTE" fork "$OFFICE_MACHINE")" "$focus_there"
   no_control_chars "$T/out" output
+  reject "claudescope <open>"
   reject "No resume command"
   reject "<split>"
 
   machines_case machine-numbered-search
   WITH_FZF=0
-  printf '/queue\n3\ny\n' | run search.sh
+  printf '/queue\n3\n' | run search.sh
   if grep -F 'Tune the queue  · queue retry' "$T/out" | grep -qF office-linux; then pass; else fail "machine named in the search result"; fi
-  expect "claudescope <open> <--session=$REMOTE>"
+  remote_calls "$list_there" "$open_there" "$focus_there"
+  reject "claudescope <open>"
   reject "<split>"
+
+  machines_case machine-numbered-pick-back
+  WITH_FZF=0 STUB_MACHINES=machines-twins.json
+  printf '3\n\n3\n9\no3\n' | run search.sh
+  expect_count 3 "n resume · f<n> fork" "$T/out"
+  reject_out "press any key"
+  reject "<--machine>"
+  expect "claudescope <open> <--session=$REMOTE>"
+
+  CASE=resume-here-in-manifest
+  if grep -A 5 '^id = "resume"$' "$ROOT/herdr-plugin.toml" | grep -qxF 'command = ["sh", "bin/resume-here.sh"]'; then pass; else fail "the manifest has the resume pane"; fi
+
+  resume_here_case resume-here-resumes "$LOCAL" resume
+  run resume-here.sh </dev/null
+  resumed "claude --resume $LOCAL"
+  reject_out "Resume anyway?"
+  reject "<notification>"
+  if [ "$(grep -o '^claudescope <[a-z]*>' "$STUB_LOG" | head -n 3 | tr '\n' ' ')" = "claudescope <live> claudescope <session> claudescope <live> " ]; then pass; else fail "asks live before and after session"; fi
+
+  resume_here_case resume-here-forks "$LOCAL" fork
+  run resume-here.sh </dev/null
+  resumed "claude --resume $LOCAL --fork-session"
+
+  for ids in "$THIS_MACHINE|$OFFICE_MACHINE" "$THIS_MACHINE|" "|$THIS_MACHINE" "|"; do
+    resume_here_case "resume-here-wrong-machine: $ids" "$LOCAL" resume
+    CSH_MACHINE=${ids#*|}
+    if [ -z "${ids%%|*}" ]; then rm -f "$T/cshome/machine.json"; fi
+    printf 'y\ny\n' | run resume-here.sh
+    toast "This session belongs to another machine"
+    expect_out "This session belongs to another machine"
+    not_resumed
+  done
+  resume_here_case resume-here-unreadable-machine-id "$LOCAL" resume
+  printf '{' >"$T/cshome/machine.json"
+  CSH_MACHINE=''
+  printf 'y\ny\n' | run resume-here.sh
+  expect_out "This session belongs to another machine"
+  not_resumed
+
+  for before in '' none 3 4; do
+    resume_here_case "resume-here-live-declined-before:$before" "$A" resume
+    STUB_LIVE_BEFORE=$before
+    printf 'n\n' | run resume-here.sh
+    expect_out "This session is live"
+    reject_out "cannot tell"
+    expect_count 1 "Resume anyway?" "$T/out"
+    not_resumed
+
+    resume_here_case "resume-here-live-confirmed-before:$before" "$A" resume
+    STUB_LIVE_BEFORE=$before
+    printf 'y\n' | run resume-here.sh
+    expect_out "This session is live"
+    reject_out "cannot tell"
+    expect_count 1 "Resume anyway?" "$T/out"
+    resumed "claude --resume $A"
+
+    resume_here_case "resume-here-live-fork-before:$before" "$A" fork
+    STUB_LIVE_BEFORE=$before
+    run resume-here.sh </dev/null
+    reject_out "Resume anyway?"
+    resumed "claude --resume $A --fork-session"
+  done
+
+  # The exit codes of `live` before and after `session`.
+  for codes in 3:3 4:4 3:0 4:0 0:3 0:4; do
+    for ans in '' n eof; do
+      resume_here_case "resume-here-live-unknown-$codes-declined: $ans" "$LOCAL" resume
+      STUB_LIVE_BEFORE=${codes%:*} STUB_LIVE_EXIT=${codes#*:}
+      if [ "$ans" = eof ]; then run resume-here.sh </dev/null; else printf '%s\n' "$ans" | run resume-here.sh; fi
+      expect_out "Claudescope cannot tell whether this session is live"
+      not_resumed
+    done
+
+    resume_here_case "resume-here-live-unknown-$codes-confirmed" "$LOCAL" resume
+    STUB_LIVE_BEFORE=${codes%:*} STUB_LIVE_EXIT=${codes#*:}
+    printf 'y\n' | run resume-here.sh
+    expect_out "Claudescope cannot tell whether this session is live"
+    expect_count 1 "Resume anyway?" "$T/out"
+    resumed "claude --resume $LOCAL"
+
+    resume_here_case "resume-here-live-unknown-$codes-fork" "$LOCAL" fork
+    STUB_LIVE_BEFORE=${codes%:*} STUB_LIVE_EXIT=${codes#*:}
+    run resume-here.sh </dev/null
+    reject_out "Resume anyway?"
+    resumed "claude --resume $LOCAL --fork-session"
+  done
+
+  for mode in resume fork; do
+    resume_here_case "resume-here-never-forwards-$mode" "$REMOTE" "$mode"
+    run resume-here.sh </dev/null
+    toast "No resume command for this codex session>"
+    expect_out "No resume command for this codex session"
+    reject "<machine> <list>"
+    not_resumed
+  done
+
+  while IFS='|' read -r name id mode message; do
+    resume_here_case "resume-here-error-$name" "$id" "$mode"
+    run resume-here.sh </dev/null
+    toast "$message"
+    expect_out "$message"
+    not_resumed
+  done <<END
+not-found|12121212-1212-4212-8212-121212121212|resume|claudescope could not load session 12121212-1212-4212-8212-121212121212
+no-fork|$B|fork|codex has no fork command
+folder-gone|$D|resume|The session's folder no longer exists: /home/user/src/gone
+control-chars|66666666-6666-4666-8666-666666666666|resume|The claude-code resume command or folder contains control characters
+END
+
+  resume_here_case resume-here-missing-jq "$LOCAL" resume
+  WITH_JQ=0
+  run resume-here.sh </dev/null
+  toast "The claudescope herdr plugin needs jq."
+  expect_out "The claudescope herdr plugin needs jq."
+  not_resumed
 
   new_case search-numbered-quit
   WITH_FZF=0 CSH_SRC_PANE=w1:p1
@@ -1095,6 +1414,9 @@ EOF2
   if [ -e "$BSTATE/cli-path" ]; then fail "an old record is removed when no CLI is found"; else pass; fi
   expect_out "claudescope CLI not found; actions will search for it (or set CLAUDESCOPE_BIN in $T/home/.config/herdr/plugins/config/claudescope/.env)"
   cfg_has "$BEGIN"
+
+  CASE=herdr-options-without-equals-sign
+  if [ -e "$STUB_LOG.refused" ]; then fail "herdr refuses --option=value: $(cat "$STUB_LOG.refused")"; else pass; fi
 
   rm -rf "$T"
 }

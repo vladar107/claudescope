@@ -22,6 +22,7 @@ def remote($here): if $here == "" or (.machineId | type) != "string" or .machine
 '
 
 csh_toast() {
+  [ -z "${CSH_PRINT_TOASTS:-}" ] || printf '%s\n' "$1" | tr -d '\000-\011\013-\037\177'
   "$CSH_HERDR" notification show claudescope --body "$(printf '%s' "$1" | tr -d '\000-\037\177')" >/dev/null 2>&1 || :
 }
 
@@ -350,6 +351,88 @@ csh_confirm() {
   case $cc_ans in y | Y | yes | YES) return 0 ;; *) return 1 ;; esac
 }
 
+# Sets CSH_PROFILE to the id of the herdr machine called $1, or of the one the user picks.
+# Returns 2 when the user goes back.
+csh_pick_machine() {
+  "$CSH_HERDR" machine list --json 2>/dev/null |
+    jq -r "$CSH_JQ_DEFS"' .[] | select(.enabled and (.id | type) == "string")
+      | [.id, (.label // "" | clean), "(\(.target // "" | clean))"] | join("\t")' >"$CSH_TMP/machines.tsv" 2>/dev/null
+  if [ ! -s "$CSH_TMP/machines.tsv" ]; then
+    csh_toast "This session belongs to $1, and herdr has no enabled machine to reach it. Add it with herdr machine add <ssh-target>, or enable it with herdr machine enable <id>"
+    return 1
+  fi
+  CSH_PROFILE=$(jq -Rrs --arg name "$1" '[split("\n")[] | split("\t")
+    | select(length > 1 and (.[1] | ascii_downcase) == ($name | ascii_downcase)) | .[0]]
+    | if length == 1 then .[0] else empty end' "$CSH_TMP/machines.tsv")
+  [ -z "$CSH_PROFILE" ] || return 0
+  printf '\nThis session belongs to %s. Which herdr machine is that?\n\n' "$1"
+  csh_print_rows "$CSH_TMP/machines.tsv" 99
+  printf '\nTo skip this question, give one machine in herdr the label %s.\nNumber, or Enter to go back: ' "$1"
+  IFS= read -r cpm_ans || return 2
+  cpm_line=$(csh_row_at "$CSH_TMP/machines.tsv" "$cpm_ans" 2>/dev/null) || return 2
+  CSH_PROFILE=$(csh_row_id "$cpm_line")
+}
+
+csh_open_resume_pane() {
+  "$CSH_HERDR" --machine "$CSH_PROFILE" plugin pane open --plugin "$CSH_PLUGIN_ID" --entrypoint resume \
+    --placement tab --focus --env "CSH_SESSION=$1" --env "CSH_MODE=$2" --env "CSH_MACHINE=$3" \
+    >"$CSH_TMP/remote.out" 2>"$CSH_TMP/remote.err"
+}
+
+csh_remote_code() {
+  jq -r '.error.code // empty | strings' "$CSH_TMP/remote.err" 2>/dev/null
+}
+
+csh_remote_reason() {
+  { jq -r '.error.message | strings' "$CSH_TMP/remote.err" 2>/dev/null ||
+    sed -n 's/^Error: Custom { kind: [A-Za-z]*, error: "\(.*\)" }$/\1/; 1p' "$CSH_TMP/remote.err"; } |
+    jq -Rrs "$CSH_JQ_DEFS"' rtrimstr("\n") | clean | .[0:200]'
+}
+
+csh_open_there() {
+  csh_pick_machine "$4" || return
+  printf '\nConnecting to %s…\n' "$4"
+  # Changes nothing there, so a failure here means that nothing was opened.
+  if ! "$CSH_HERDR" --machine "$CSH_PROFILE" plugin list --json >/dev/null 2>"$CSH_TMP/remote.err"; then
+    csh_toast "Could not reach $4: $(csh_remote_reason)"
+    return 1
+  fi
+  if ! csh_open_resume_pane "$1" "$2" "$3"; then
+    if [ "$(csh_remote_code)" = no_active_workspace ]; then
+      "$CSH_HERDR" --machine "$CSH_PROFILE" workspace create --focus >/dev/null 2>&1
+      csh_open_resume_pane "$1" "$2" "$3"
+    fi
+  fi
+  crt_tab=$(jq -r '.result.plugin_pane.pane.tab_id // empty | strings' "$CSH_TMP/remote.out" 2>/dev/null)
+  if [ -z "$crt_tab" ]; then
+    case $(csh_remote_code) in
+      plugin_not_found) csh_toast "herdr on $4 does not have the Claudescope plugin" ;;
+      plugin_disabled) csh_toast "The Claudescope plugin is disabled in herdr on $4" ;;
+      plugin_pane_not_found) csh_toast "The Claudescope plugin on $4 is too old. Update it there: herdr plugin update" ;;
+      '') csh_toast "The connection to $4 failed, but the session may have been opened there: $(csh_remote_reason)" ;;
+      *) csh_toast "herdr on $4 could not open the session: $(csh_remote_reason)" ;;
+    esac
+    return 1
+  fi
+  # --focus alone leaves a client that has viewed that machine before on its old tab.
+  "$CSH_HERDR" --machine "$CSH_PROFILE" tab focus "$crt_tab" >/dev/null 2>&1 || :
+  csh_toast "Opened on $4. Select that machine in the sidebar to continue."
+}
+
+csh_resume_there() {
+  # herdr shows no notifications by default, so the popup has to say it too.
+  CSH_PRINT_TOASTS=1
+  csh_open_there "$@"
+  crt_rc=$?
+  CSH_PRINT_TOASTS=
+  case $crt_rc in
+    0) csh_wait_close ;;
+    1) csh_wait_close "go back" ;;
+  esac
+  return "$crt_rc"
+}
+
+# Returns 2 when the user declines. With "here" as $4 it never goes to another machine.
 csh_resume() {
   if ! crs_json=$("$CSH_CLI" session --tail 1 --json -- "$1" 2>/dev/null); then
     csh_toast "claudescope could not load session $1"
@@ -365,10 +448,8 @@ csh_resume() {
   fi
   if [ -z "$crs_cwd" ] || ! jq -e '.resume.resumeCommand | strings' "$CSH_TMP/session.json" >/dev/null 2>&1; then
     crs_machine=$(jq -r --arg here "$(csh_local_machine)" "$CSH_JQ_DEFS"' .meta | remote($here)' "$CSH_TMP/session.json")
-    if [ -n "$crs_machine" ]; then
-      csh_confirm "This session belongs to another machine ($crs_machine), so it cannot be resumed or forked here. Open it in the browser?" ||
-        return 1
-      csh_open_session "$1" "$(jq -r "$CSH_JQ_DEFS"' .meta.title // "" | clean | .[0:80]' "$CSH_TMP/session.json")"
+    if [ -n "$crs_machine" ] && [ "${4:-}" != here ]; then
+      csh_resume_there "$1" "$2" "$(jq -r .meta.machineId "$CSH_TMP/session.json")" "$crs_machine"
       return
     fi
     csh_toast "No resume command for this $crs_agent session"
@@ -391,7 +472,7 @@ csh_resume() {
   fi
   if [ "$2" != fork ] && csh_is_live "$1"; then
     csh_confirm "This session is live: an agent may still be writing to it, and resuming adds a second writer. Resume anyway?" ||
-      return 1
+      return 2
   fi
   crs_new=$("$CSH_HERDR" pane split "$3" --direction right --cwd "$crs_cwd" --focus 2>/dev/null |
     jq -r '.result.pane.pane_id // empty | strings' 2>/dev/null)
@@ -426,7 +507,7 @@ csh_read_key() {
 }
 
 csh_wait_close() {
-  printf '\n  press any key to close'
+  printf '\n  press any key to %s' "${1:-close}"
   csh_read_key >/dev/null
 }
 
