@@ -114,8 +114,9 @@ On a machine with download on, other machines' transcripts are decrypted into
 - Once a second machine is known, sessions and search hits carry a machine
   badge, and a project's header gets a **Machine** filter.
 - The CLI and the MCP server take a machine too:
-  `claudescope sessions --machine work-laptop` (also `analytics` and
-  `digest`), and `machine` on the `list_sessions` and `get_analytics` tools.
+  `claudescope sessions --machine work-laptop` (also `search`, `analytics` and
+  `digest`), and `machine` on the `search_transcripts`, `list_sessions` and
+  `get_analytics` tools.
 - Remote sessions are read-only views: they never show in Live and offer no
   resume command, because the process and the files are on another machine.
 - A session found on several machines is indexed once, preferring this

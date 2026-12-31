@@ -90,9 +90,21 @@ export async function machineIdFor(client: ApiClient, value: string | undefined)
   return value === undefined ? undefined : resolveMachine(await knownMachines(client), value);
 }
 
+// Agent memory is read from this machine's home dirs, so the API returns none for another machine.
+export function skippedMemoryNote(
+  machines: MachinesResponse,
+  machineId: string | undefined,
+  scope: SearchScope | undefined,
+): string | undefined {
+  if (scope !== 'memory' && scope !== 'all') return undefined;
+  if (machines.find((m) => m.id === machineId)?.isLocal !== false) return undefined;
+  return 'Agent memory was not searched: only this machine\'s memory is available, and the machine filter names another one.';
+}
+
 export interface SearchArgs {
   query: string;
   project?: string;
+  machine?: string;
   role?: SearchType;
   scope?: SearchScope;
   literal?: boolean;
@@ -101,16 +113,20 @@ export interface SearchArgs {
 }
 
 export async function querySearch(client: ApiClient, args: SearchArgs): Promise<string> {
+  const machines = args.machine === undefined ? [] : await knownMachines(client);
+  const machine = args.machine === undefined ? undefined : resolveMachine(machines, args.machine);
   const res = await client.search({
     q: args.query,
     project: args.project,
+    machine,
     type: args.role ?? 'all',
     scope: args.scope ?? 'sessions',
     format: 'plain',
     literal: args.literal,
   });
   if (args.json) return json(res);
-  return shapeSearchResults(res, args.limit ?? DEFAULT_LIMIT);
+  const note = skippedMemoryNote(machines, machine, args.scope);
+  return shapeSearchResults(res, args.limit ?? DEFAULT_LIMIT) + (note ? `\n${note}` : '');
 }
 
 export interface SessionsArgs {

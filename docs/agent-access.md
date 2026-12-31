@@ -23,8 +23,10 @@ leaked credentials included, masked), `get_corrections` (messages in which the
 user corrected one harness, and what it did just before), and
 `get_memory` (instruction files + distilled agent memory). Output is
 plain text sized for an agent's context window; pass `redact: true` to mask home
-paths and likely secrets. With [sync](sync.md), `list_sessions` and
-`get_analytics` take a `machine` (id or name) to keep one machine's sessions.
+paths and likely secrets. With [sync](sync.md), `search_transcripts`,
+`list_sessions` and `get_analytics` take a `machine` (id or name) to keep one
+machine's sessions. Agent memory is not synced, so a search with `scope` `memory`
+or `all` on another machine returns no memory hits and says so.
 Everything stays read-only and on localhost.
 
 ## Claude Code and Codex plugin
