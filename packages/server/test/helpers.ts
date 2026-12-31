@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto';
-import { utimesSync } from 'node:fs';
+import { statSync, utimesSync } from 'node:fs';
 import type { FakeRequest, FakeS3 } from './fake-s3.js';
 
 export const jsonl = (rows: unknown[]): string => rows.map((r) => JSON.stringify(r)).join('\n') + '\n';
@@ -13,9 +13,10 @@ export const a2ux = (agentEvent: unknown, sec: number) => ({
   timestampMs: Date.UTC(2026, 0, 1, 10, 0, sec),
 });
 
-let mtimeTick = Math.floor(Date.now() / 1000);
+let mtimeTick = 0;
 export const bumpMtime = (path: string): void => {
-  mtimeTick += 2;
+  // Later than the file, which may be newer than the last tick, and than every earlier bump.
+  mtimeTick = Math.max(mtimeTick, Math.floor(statSync(path).mtimeMs / 1000)) + 2;
   utimesSync(path, mtimeTick, mtimeTick);
 };
 
