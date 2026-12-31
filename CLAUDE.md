@@ -91,7 +91,8 @@ npm run bundle      # the publishable package in dist/
   `SCHEMA_VERSION` when the values of every agent change. A DDL change needs no
   bump. Old rows are served until their file is read again, so code must accept
   the DDL default of a new column. When only the words of ranked search change,
-  bump `WORDS_REVISION`: no file is read again.
+  bump `WORDS_REVISION`; when only derived titles change, `TITLE_REVISION`: no file is
+  read again.
 - **Passes derive only what they touched.** New input to a `sessions` row must be
   part of what `loadFile` reports, and new input that depends on a transcript's
   earlier lines must force a full read in `loadAddedLines`. Otherwise the index

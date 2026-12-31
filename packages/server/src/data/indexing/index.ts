@@ -31,6 +31,7 @@ import {
   saveReadPositions,
   type ReadPosition,
 } from './read-position.js';
+import { fallbackTitlesStale } from './fallback-titles.js';
 import { electCanonicalUsage, electLoadedUsage, rebuildSessions } from './sessions-table.js';
 import { updateSearchIndex } from './search-index.js';
 import { tryScanFile } from '../secrets/scan.js';
@@ -437,6 +438,7 @@ async function doReindex(): Promise<ReindexResponse> {
     (id) => mirror.unreadable || mirror.failedMachines.has(id),
   );
   if (homesChanged || (await projectLinkInputsStale(conn, hasRemoteMachine()))) relinkOwed = true;
+  if (await fallbackTitlesStale(conn)) relinkOwed = true;
 
   const discoveredPaths = new Set(discovered.map((d) => d.file.path));
 

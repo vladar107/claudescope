@@ -28,6 +28,35 @@ function redactPrivateKeys(text: string): string {
   return out + text.slice(from);
 }
 
+/**
+ * Hides what `redactText` hides, but leaves home paths and what only looks like a key, such as "task-list-of-the-day".
+ * For a text that is redacted again later: no rest of a credential is left that `redactText` would not find.
+ */
+export function redactCredentials(text: string): string {
+  let out = text;
+  for (const [re, marker] of WIDE_RES) {
+    out = out.replace(re, (match: string, at: number, whole: string) => {
+      // The patterns look at up to two characters before a key.
+      const inPlace = whole.slice(Math.max(0, at - 2), at + match.length);
+      return redactSecrets(inPlace) === inPlace ? match : marker;
+    });
+  }
+  return redactSecrets(redactPrivateKeys(out));
+}
+
+/** Cuts the result of `redactCredentials`, and hides what only looks like a key if the cut goes through it. */
+export function cutRedacted(text: string, length: number): string {
+  let out = text;
+  for (const [re, marker] of WIDE_RES) {
+    for (const { 0: match, index } of out.matchAll(re)) {
+      if (index >= length || index + match.length <= length) continue;
+      out = out.slice(0, index) + marker;
+      break;
+    }
+  }
+  return out.slice(0, length);
+}
+
 export function redactText(text: string): string {
   let out = text;
   for (const [re, marker] of WIDE_RES) out = out.replace(re, marker);
