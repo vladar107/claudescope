@@ -26,25 +26,16 @@ process.env.CLAUDESCOPE_HOME = home;
 process.env.DUCKDB_PATH = join(home, 'index.duckdb');
 
 const { closeConnection, getConnection, queryRows } = await import('../src/db/duckdb.js');
-const { searchLiteral, searchSessions } = await import('../src/data/sessions/search.js');
+const { updateSearchIndex } = await import('../src/data/indexing/search-index.js');
 const { isReformulated, mayHoldSearch, readEpisodes } = await import('./search-eval/calls.js');
-const { buildUnicodeIndex, messageHits, projectSessions, queryTerms } = await import('./search-eval/hits.js');
 const { buildLinks, facetSessions, relatedSessions } = await import('./search-eval/links.js');
-const { RELATED_SEEDS, facetsFirst, matching, shownSessions, withRelated } = await import('./search-eval/rank.js');
+const { hasParity, projectSessions, shippedSessions } = await import('./search-eval/past.js');
+const { RELATED_SEEDS, facetsFirst, withRelated } = await import('./search-eval/rank.js');
 
 const VARIANTS: Variant[] = [
-  { name: 'shipped', base: 'shipped', words: 'ascii', match: 'every', unit: 'message' },
-  { name: 'shipped + sessions', base: 'shipped', words: 'ascii', match: 'every', unit: 'session' },
-  { name: 'shipped + facets', base: 'shipped', words: 'ascii', match: 'every', unit: 'message', facets: true },
-  { name: 'shipped + related', base: 'shipped', words: 'ascii', match: 'every', unit: 'message', related: true },
-  { name: 'any term', base: 'shipped', words: 'ascii', match: 'any', unit: 'message' },
-  { name: 'every term first', base: 'shipped', words: 'ascii', match: 'every-first', unit: 'message' },
-  { name: 'unicode', base: 'shipped', words: 'unicode', match: 'every', unit: 'message' },
-  { name: 'text fixes', base: 'shipped', words: 'unicode', match: 'every-first', unit: 'message' },
-  { name: 'fixes + sessions', base: 'text fixes', words: 'unicode', match: 'every-first', unit: 'session' },
-  { name: 'fixes + coverage', base: 'text fixes', words: 'unicode', match: 'every-first', unit: 'session-coverage' },
-  { name: 'fixes + sessions + facets', base: 'fixes + sessions', words: 'unicode', match: 'every-first', unit: 'session', facets: true },
-  { name: 'fixes + sessions + related', base: 'fixes + sessions', words: 'unicode', match: 'every-first', unit: 'session', related: true },
+  { name: 'shipped' },
+  { name: 'shipped + facets', facets: true },
+  { name: 'shipped + related', related: true },
 ];
 const READERS = 8;
 const LIMITS = ['asked', 5, 10] as const;
@@ -61,7 +52,8 @@ interface Replayed {
 }
 
 const conn = await getConnection();
-await buildUnicodeIndex(conn);
+// The copy can come from a release that splits texts into words in another way.
+await updateSearchIndex(conn);
 await buildLinks(conn);
 const sessionsOf = await projectSessions(conn);
 if ((await queryRows(conn, 'SELECT 1 FROM sessions LIMIT 1')).length === 0) throw new Error('the copied index holds no sessions');
@@ -88,14 +80,6 @@ for (const path of paths) if (candidates.has(path)) episodes.push(...(await read
 const labelsPath = join(out, 'labels.json');
 const labels: Record<string, { skip?: boolean; relevant?: string[] }> = existsSync(labelsPath) ? JSON.parse(readFileSync(labelsPath, 'utf8')) : {};
 
-async function checkParity(call: SearchCall): Promise<boolean> {
-  const now = { ...call, ts: new Date(Date.now() + 864e5).toISOString(), project: undefined };
-  const role = call.role === 'user' || call.role === 'assistant' ? call.role : 'all';
-  const shipped = await (call.literal ? searchLiteral : searchSessions)(call.query, role, undefined, undefined, 'plain');
-  const hits = matching(now, await messageHits(conn, now, null, 'ascii'), await queryTerms(conn, call.query, 'ascii'), 'every');
-  return shipped.map((r) => r.sessionId).join() === hits.slice(0, 50).map((h) => h.sessionId).join();
-}
-
 const replayed: Replayed[] = [];
 const dropped = { skipped: 0, failed: 0, 'of an unknown project': 0 };
 let parity = 0;
@@ -115,35 +99,22 @@ for (const episode of episodes) {
     const named = call.literal ? null : await facetSessions(conn, call);
     const facet = named && new Set(scoped([...named]));
     const shown = new Map<string, string[]>();
-    const lists = new Map<string, { hits: Awaited<ReturnType<typeof messageHits>>; terms: string[] }>();
-    for (const words of ['ascii', 'unicode'] as const) {
-      lists.set(words, { hits: await messageHits(conn, call, inProject, words), terms: await queryTerms(conn, call.query, words) });
-    }
+    const shipped = await shippedSessions(conn, call, inProject);
+    // The search lists 50 sessions, and one of the facet can rank below them.
+    const inFacet = facet?.size ? await shippedSessions(conn, call, [...facet]) : [];
+    const related = scoped(await relatedSessions(conn, shipped.slice(0, RELATED_SEEDS), call.ts));
     for (const v of VARIANTS) {
-      const { hits, terms } = lists.get(v.words)!;
-      let list = matching(call, hits, terms, v.match);
-      if (v.facets) list = facetsFirst(list, facet);
-      const related = v.related
-        ? scoped(await relatedSessions(conn, shownSessions(list, terms, 'session', RELATED_SEEDS), call.ts))
-        : [];
+      const list = v.facets ? facetsFirst([...inFacet, ...shipped], facet) : shipped;
       for (const limit of LIMITS) {
         const n = limit === 'asked' ? call.limit : limit;
-        let sessions = shownSessions(list, terms, v.unit, n);
-        if (v.related && v.unit === 'message') {
-          // Related sessions take the room of messages, or this variant would show more than the others.
-          const places = Math.min(related.length, Math.max(1, Math.floor(n / 3)));
-          const first = shownSessions(list, terms, v.unit, n - places);
-          sessions = [...first, ...related.filter((id) => !first.includes(id)).slice(0, places)];
-        } else if (v.related) sessions = withRelated(sessions, related, n);
-        shown.set(`${v.name}@${limit}`, sessions);
+        shown.set(`${v.name}@${limit}`, v.related ? withRelated(list.slice(0, n), related, n) : list.slice(0, n));
       }
     }
-    const seeds = shown.get('fixes + sessions@10')!.slice(0, RELATED_SEEDS);
-    const linked = scoped(await relatedSessions(conn, seeds, call.ts)).some((id) => relevant.has(id));
+    const linked = related.some((id) => relevant.has(id));
     replayed.push({ episode, call, index, relevant, shown, facet: facet !== null && facet.size > 0, linked });
     if (values.parity) {
       checked++;
-      if (await checkParity(call)) parity++;
+      if (await hasParity(conn, call)) parity++;
     }
   }
 }
@@ -166,10 +137,10 @@ const found = (r: Replayed, key: string): number => (r.shown.get(key)!.some((id)
 
 function report(title: string, rows: Replayed[]): void {
   console.log(`\n${title}: ${rows.length} calls in ${new Set(rows.map((r) => r.episode.id)).size} episodes`);
-  console.log(`  ${'variant'.padEnd(28)} found@5  change from base       @asked  change from base       recall@5  MRR@5  sessions@5`);
-  for (const { name, base } of VARIANTS) {
+  console.log(`  ${'variant'.padEnd(28)} found@5  change from shipped    @asked  change from shipped    recall@5  MRR@5  sessions@5`);
+  for (const { name } of VARIANTS) {
     const cells = ['5', 'asked'].map((limit) => {
-      const change = (r: Replayed): number => found(r, `${name}@${limit}`) - found(r, `${base}@${limit}`);
+      const change = (r: Replayed): number => found(r, `${name}@${limit}`) - found(r, `shipped@${limit}`);
       return `${pct(mean(rows.map((r) => found(r, `${name}@${limit}`))))}    ${`${pct(mean(rows.map(change)))} ${interval(rows, change)}`.padEnd(20)}`;
     });
     const at5 = (r: Replayed): string[] => r.shown.get(`${name}@5`)!;
@@ -180,21 +151,21 @@ function report(title: string, rows: Replayed[]): void {
 }
 
 const ranked = replayed.filter((r) => !r.call.literal);
-const empty = (rows: Replayed[], name: string): string => `${rows.filter((r) => r.shown.get(`${name}@asked`)!.length === 0).length} of ${rows.length}`;
+const empty = (rows: Replayed[]): string => `${rows.filter((r) => r.shown.get('shipped@asked')!.length === 0).length} of ${rows.length}`;
 console.log(`${episodes.length} episodes, ${replayed.length} calls kept${values.parity ? `, same results as the shipped search: ${parity} of ${checked}` : ''}`);
 console.log(`calls left out: ${Object.entries(dropped).map(([why, n]) => `${n} ${why}`).join(', ')}`);
 const hasDigit = ranked.filter((r) => /\d/.test(r.call.query));
 const otherScript = ranked.filter((r) => /[^\x00-\x7F]/.test(r.call.query) && /\p{L}/u.test(r.call.query.replace(/[\x00-\x7F]/g, '')));
 for (const [title, rows] of [['ranked', ranked], ['with a digit', hasDigit], ['in another script', otherScript]] as const) {
-  console.log(`no result, ${title}: shipped ${empty(rows, 'shipped')}, text fixes ${empty(rows, 'text fixes')}`);
+  console.log(`no result, ${title}: ${empty(rows)}`);
 }
 console.log(`ranked calls that name a known file, branch, ticket or PR: ${ranked.filter((r) => r.facet).length} of ${ranked.length}`);
 const labelled = replayed.filter((r) => r.relevant.size > 0);
 report('ranked', labelled.filter((r) => !r.call.literal));
 report('ranked, of episodes with a reformulation', labelled.filter((r) => !r.call.literal && isReformulated(r.episode)));
 report('ranked, naming a known file, branch, ticket or PR', labelled.filter((r) => r.facet));
-const missed = labelled.filter((r) => !r.call.literal && !found(r, 'fixes + sessions@5'));
-console.log(`\nranked calls that fixes + sessions misses: ${missed.length}, of which a link from the first ${RELATED_SEEDS} results leads to a relevant session: ${missed.filter((r) => r.linked).length}`);
+const missed = labelled.filter((r) => !r.call.literal && !found(r, 'shipped@5'));
+console.log(`\nranked calls that the shipped search misses: ${missed.length}, of which a link from the first ${RELATED_SEEDS} results leads to a relevant session: ${missed.filter((r) => r.linked).length}`);
 report('literal', labelled.filter((r) => r.call.literal));
 
 const pool = [];

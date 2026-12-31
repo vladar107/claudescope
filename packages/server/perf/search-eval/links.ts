@@ -1,7 +1,7 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { queryRows, sqlString } from '../../src/db/duckdb.js';
 import type { SearchCall } from './calls.js';
-import { sqlList } from './hits.js';
+import { sqlList } from './past.js';
 
 const DEFAULT_BRANCHES = ['main', 'master', 'HEAD'];
 // A file that this many sessions edited (a changelog, an index of plans) relates nothing.
