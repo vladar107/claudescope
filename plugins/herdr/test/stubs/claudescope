@@ -71,7 +71,7 @@ case $1 in
     esac
     fixture "${STUB_SESSIONS:-sessions.json}"
     ;;
-  search) fixture search.json ;;
+  search) fixture "${STUB_SEARCH:-search.json}" ;;
   session)
     if [ -n "$json" ]; then
       [ -r "$STUB_FIXTURES/session-$last.json" ] || {

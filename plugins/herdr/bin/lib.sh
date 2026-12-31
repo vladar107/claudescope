@@ -16,6 +16,9 @@ def money: if type != "number" then "" else
 def tok: if type != "number" then "" elif . >= 1000000 then ((. / 100000 | round) / 10 | tostring) + "M"
   elif . >= 1000 then ((. / 100 | round) / 10 | tostring) + "k" else tostring end;
 def day: (. // "") | tostring | .[0:10];
+def remote($here): if $here == "" or (.machineId | type) != "string" or .machineId == $here then ""
+  else (.machineName // "" | clean) as $n
+    | if $n == "" or $n == .machineId then .machineId[0:8] | clean else $n end end;
 '
 
 csh_toast() {
@@ -267,6 +270,10 @@ csh_url() {
   fi
 }
 
+csh_local_machine() {
+  jq -r '.id | strings' "$(csh_expand_home "${CLAUDESCOPE_HOME:-$HOME/.claudescope}")/machine.json" 2>/dev/null || :
+}
+
 csh_open_session() {
   if ! "$CSH_CLI" open "--session=$1" >/dev/null 2>&1; then
     csh_toast "claudescope could not open session $1"
@@ -290,17 +297,18 @@ CSH_JQ_ROW='
   ($l[0] // [] | map({(.): true}) | add // {}) as $live
   | def row($id; $title): [($id | clean), (if $live[$id] then "●" else " " end),
       (.connectorId // "" | clean | pad(12)), (.endedAt | day | pad(10)),
-      (.totalCostUsd | money | lpad(8)), $title] | join("\t");'
+      (.totalCostUsd | money | lpad(8)),
+      (remote($here) | if . == "" then "" else "on \(if length > 16 then .[0:15] + "…" else . end) · " end) + $title] | join("\t");'
 
 csh_rows_sessions() {
   [ -r "$CSH_TMP/live.json" ] || printf '[]\n' >"$CSH_TMP/live.json"
-  jq -r --slurpfile l "$CSH_TMP/live.json" "$CSH_JQ_DEFS $CSH_JQ_ROW"'
+  jq -r --arg here "$(csh_local_machine)" --slurpfile l "$CSH_TMP/live.json" "$CSH_JQ_DEFS $CSH_JQ_ROW"'
     .[]? | row(.id; (.title // "" | clean))'
 }
 
 csh_rows_search() {
   [ -r "$CSH_TMP/live.json" ] || printf '[]\n' >"$CSH_TMP/live.json"
-  jq -r --slurpfile l "$CSH_TMP/live.json" "$CSH_JQ_DEFS $CSH_JQ_ROW"'
+  jq -r --arg here "$(csh_local_machine)" --slurpfile l "$CSH_TMP/live.json" "$CSH_JQ_DEFS $CSH_JQ_ROW"'
     reduce (.sessions // [])[] as $h ({seen: {}, out: []};
       if .seen[$h.sessionId] then . else .seen[$h.sessionId] = true | .out += [$h] end)
     | .out[] | row(.sessionId; ((.title // "" | clean) + "  · " + (.snippet // "" | clean | .[0:160])))'
@@ -356,6 +364,13 @@ csh_resume() {
     crs_cmd=$(jq -r '.resume.resumeCommand // empty | strings' "$CSH_TMP/session.json")
   fi
   if [ -z "$crs_cwd" ] || ! jq -e '.resume.resumeCommand | strings' "$CSH_TMP/session.json" >/dev/null 2>&1; then
+    crs_machine=$(jq -r --arg here "$(csh_local_machine)" "$CSH_JQ_DEFS"' .meta | remote($here)' "$CSH_TMP/session.json")
+    if [ -n "$crs_machine" ]; then
+      csh_confirm "This session belongs to another machine ($crs_machine), so it cannot be resumed or forked here. Open it in the browser?" ||
+        return 1
+      csh_open_session "$1" "$(jq -r "$CSH_JQ_DEFS"' .meta.title // "" | clean | .[0:80]' "$CSH_TMP/session.json")"
+      return
+    fi
     csh_toast "No resume command for this $crs_agent session"
     return 1
   fi

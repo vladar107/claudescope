@@ -1,0 +1,88 @@
+{
+  "sessions": [
+    {
+      "sessionId": "99999999-9999-4999-8999-999999999999",
+      "projectId": "-home-user-src-app",
+      "title": "Local with machine id",
+      "snippet": "queue retry",
+      "score": 1.0,
+      "messageUuid": "m9",
+      "role": "user",
+      "connectorId": "claude-code",
+      "endedAt": "2026-01-02T09:00:00.000Z",
+      "totalCostUsd": 2.1,
+      "machineId": "0a0a0a0a-1111-4111-8111-0a0a0a0a0a0a",
+      "machineName": "this-mac"
+    },
+    {
+      "sessionId": "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      "projectId": "-home-user-src-app",
+      "title": "Local without resume",
+      "snippet": "queue retry",
+      "score": 1.0,
+      "messageUuid": "ma",
+      "role": "user",
+      "connectorId": "junie",
+      "endedAt": "2026-01-02T09:00:00.000Z",
+      "totalCostUsd": 0.4,
+      "machineId": "0a0a0a0a-1111-4111-8111-0a0a0a0a0a0a",
+      "machineName": "this-mac"
+    },
+    {
+      "sessionId": "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb",
+      "projectId": "-home-user-src-app",
+      "title": "Tune the queue",
+      "snippet": "queue retry",
+      "score": 1.0,
+      "messageUuid": "mb",
+      "role": "user",
+      "connectorId": "codex",
+      "endedAt": "2026-01-02T09:00:00.000Z",
+      "totalCostUsd": 4.1,
+      "machineId": "5eed5eed-2222-4222-8222-5eed5eed5eed",
+      "machineName": "office-linux"
+    },
+    {
+      "sessionId": "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
+      "projectId": "-home-user-src-app",
+      "title": "Unnamed machine",
+      "snippet": "queue retry",
+      "score": 1.0,
+      "messageUuid": "mc",
+      "role": "user",
+      "connectorId": "codex",
+      "endedAt": "2026-01-02T09:00:00.000Z",
+      "totalCostUsd": 1.0,
+      "machineId": "c0dec0de-3333-4333-8333-c0dec0dec0de"
+    },
+    {
+      "sessionId": "dddddddd-dddd-4ddd-8ddd-dddddddddddd",
+      "projectId": "-home-user-src-app",
+      "title": "Name equals id",
+      "snippet": "queue retry",
+      "score": 1.0,
+      "messageUuid": "md",
+      "role": "user",
+      "connectorId": "codex",
+      "endedAt": "2026-01-02T09:00:00.000Z",
+      "totalCostUsd": 1.0,
+      "machineId": "c0dec0de-3333-4333-8333-c0dec0dec0de",
+      "machineName": "c0dec0de-3333-4333-8333-c0dec0dec0de"
+    },
+    {
+      "sessionId": "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+      "projectId": "-home-user-src-app",
+      "title": "Bad title\u001b[2J\u0007\n\tend\u007f\u009b2J",
+      "snippet": "queue retry",
+      "score": 1.0,
+      "messageUuid": "me",
+      "role": "user",
+      "connectorId": "claude-code",
+      "endedAt": "2026-01-02T09:00:00.000Z",
+      "totalCostUsd": 1.0,
+      "machineId": "5eed5eed-2222-4222-8222-5eed5eed5eed",
+      "machineName": "evil\u001b]0;pwned\u0007\n\tbox\u007f\u009b2J"
+    }
+  ],
+  "memory": []
+}
