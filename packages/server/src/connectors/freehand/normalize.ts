@@ -27,6 +27,8 @@ export interface FreehandSession {
 }
 
 export const MAX_TOOL_OUTPUT_CHARS = 40_000;
+// For the secret scan, which must not miss what the page leaves out.
+const MAX_SCANNED_OUTPUT_CHARS = 16_000_000;
 
 export const journalPath = (sessionDir: string): string => join(sessionDir, 'log', 'journal.jsonl');
 export const sessionDirOf = (path: string): string => dirname(dirname(path));
@@ -65,9 +67,9 @@ export function userText(text: string): string {
   return end < 0 ? '' : text.slice(end + '</context>'.length).trim();
 }
 
-function truncateMiddle(text: string): string {
-  if (text.length <= MAX_TOOL_OUTPUT_CHARS) return text;
-  const half = Math.floor(MAX_TOOL_OUTPUT_CHARS / 2);
+function truncateMiddle(text: string, maxChars: number): string {
+  if (text.length <= maxChars) return text;
+  const half = Math.floor(maxChars / 2);
   const omitted = text.length - 2 * half;
   return `${text.slice(0, half)}\n…[${omitted} characters omitted]…\n${text.slice(-half)}`;
 }
@@ -75,9 +77,7 @@ function truncateMiddle(text: string): string {
 const PLAIN_NAME = /^[\w.-]+$/;
 const isPlainName = (name: string): boolean => PLAIN_NAME.test(name) && name !== '.' && name !== '..';
 
-const MAX_OUTPUT_BYTES = 4 * MAX_TOOL_OUTPUT_CHARS;
-
-function readWithin(root: string, path: string): string {
+function readWithin(root: string, path: string, maxBytes: number): string {
   let fd: number | undefined;
   try {
     const real = realpathSync(path);
@@ -88,8 +88,8 @@ function readWithin(root: string, path: string): string {
       const buf = Buffer.alloc(len);
       return buf.subarray(0, readSync(fd!, buf, 0, len, pos)).toString('utf8');
     };
-    if (size <= MAX_OUTPUT_BYTES) return read(0, size);
-    const half = MAX_OUTPUT_BYTES / 2;
+    if (size <= maxBytes) return read(0, size);
+    const half = maxBytes / 2;
     return `${read(0, half)}\n…[${size - 2 * half} bytes omitted]…\n${read(size - half, half)}`;
   } catch {
     return '';
@@ -98,15 +98,15 @@ function readWithin(root: string, path: string): string {
   }
 }
 
-function bashOutput(sessionDir: string, outputRef: string, command: string): string {
+function bashOutput(sessionDir: string, outputRef: string, command: string, maxChars: number): string {
   const name = basename(outputRef);
   if (!isPlainName(name)) return '';
   const root = dirname(sessionDir);
   const recorded = basename(dirname(dirname(dirname(outputRef))));
   const dir = isPlainName(recorded) ? join(root, recorded) : sessionDir;
-  const text = readWithin(root, join(dir, 'log', 'outputs', name));
+  const text = readWithin(root, join(dir, 'log', 'outputs', name), 4 * maxChars);
   const prefix = `$ ${command}\n`;
-  return truncateMiddle(text.startsWith(prefix) ? text.slice(prefix.length) : text);
+  return truncateMiddle(text.startsWith(prefix) ? text.slice(prefix.length) : text, maxChars);
 }
 
 function storedImages(sessionDir: string): string[] {
@@ -262,7 +262,7 @@ const isoOf = (ts: unknown): string => {
 
 export function parseFreehandSession(
   path: string,
-  opts: { resolveImages?: boolean; forks?: boolean } = {},
+  opts: { resolveImages?: boolean; forks?: boolean; fullOutput?: boolean } = {},
 ): FreehandSession | null {
   const parsed = readJsonl(path);
   if (!parsed) return null;
@@ -283,6 +283,7 @@ export function parseFreehandSession(
   const cwd = str(info.cwd) || str(info.project);
   const images = storedImages(sessionDir);
   let imageCursor = 0;
+  const maxOutputChars = opts.fullOutput ? MAX_SCANNED_OUTPUT_CHARS : MAX_TOOL_OUTPUT_CHARS;
 
   const events: FreehandEvent[] = [];
   const usageOnly: FreehandSession['usageOnly'] = [];
@@ -442,7 +443,7 @@ export function parseFreehandSession(
         }
         const killed = r.killed === true;
         const exitCode = num(r.exit_code);
-        const output = bashOutput(sessionDir, str(r.output), pending.command);
+        const output = bashOutput(sessionDir, str(r.output), pending.command, maxOutputChars);
         const status = killed ? '[killed after timeout]' : `[exit ${exitCode}, ${num(r.duration_s).toFixed(1)}s]`;
         resolvePending(
           {

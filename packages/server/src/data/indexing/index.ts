@@ -33,6 +33,8 @@ import {
 } from './read-position.js';
 import { electCanonicalUsage, electLoadedUsage, rebuildSessions } from './sessions-table.js';
 import { updateSearchIndex } from './search-index.js';
+import { tryScanFile } from '../secrets/scan.js';
+import { replaceFindings, saveScans, unscannedFiles } from '../secrets/store.js';
 import { startPassTimer, type PassProfile } from './pass-profile.js';
 import { loadPricing } from '../pricing/rates.js';
 import { projectLinkInputsStale, refreshRemoteHomes } from '../projects/links.js';
@@ -58,6 +60,8 @@ let relinkRequested = false;
 // lifecycle asks for passes until none is left.
 let outdatedLeft = 0;
 let reloadedCount = 0;
+let unscannedLeft = 0;
+const failedScans = new Map<string, { attempts: number; retryAtMs: number }>();
 // Marked as current only after finalize: a crash in between would leave their derived rows old.
 const loadedPaths = new Map<string, string | null>();
 let failNextFinalize = false;
@@ -107,6 +111,11 @@ export function isReindexInFlight(): boolean {
 
 export function hasOutdatedFiles(): boolean {
   return outdatedLeft > 0;
+}
+
+/** Whether files wait for a secret scan that can be done now. Each pass scans a slice of them. */
+export function hasUnscannedFiles(): boolean {
+  return unscannedLeft > 0;
 }
 
 let rebuilding = false;
@@ -190,6 +199,8 @@ export async function rebuildIndex(): Promise<ReindexResponse> {
       outdatedLeft = 0;
       reloadedCount = 0;
       loadedPaths.clear();
+      unscannedLeft = 0;
+      failedScans.clear();
       return stampLastPass(await doReindex());
     } finally {
       rebuilding = false;
@@ -224,37 +235,73 @@ interface LoadContext {
   costExpr: string;
   localId: string;
   shadowCheck: boolean;
+  scanSecrets: boolean;
 }
 
 /** `from` is where the last load ended, if its rows can still be trusted. Any doubt gives a full load. */
 async function loadTranscript(
-  { conn, costExpr, localId, shadowCheck }: LoadContext,
+  { conn, costExpr, localId, shadowCheck, scanSecrets }: LoadContext,
   connector: AgentConnector,
   file: MachineFile,
   from: ReadPosition | null,
 ): Promise<{ loaded: LoadedFile; end: ReadPosition | null }> {
   if (!connector.transcriptSql) {
-    return { loaded: await loadFile(conn, connector, file, costExpr, localId, shadowCheck), end: null };
+    return { loaded: await loadFile(conn, connector, file, costExpr, localId, shadowCheck, scanSecrets), end: null };
   }
   const read = await readTranscript(file.path, from);
   if (read.added) {
     const lines = writeAddedLines(connector.id, read.added);
     try {
-      const loaded = await loadAddedLines(conn, connector, file, lines, costExpr, localId, shadowCheck);
+      const loaded = await loadAddedLines(conn, connector, file, lines, costExpr, localId, shadowCheck, scanSecrets);
       if (loaded) return { loaded, end: { ...read.end, events: from!.events + loaded.written } };
     } finally {
       rmSync(lines, { force: true });
     }
   }
-  const loaded = await loadFile(conn, connector, file, costExpr, localId, shadowCheck);
+  const loaded = await loadFile(conn, connector, file, costExpr, localId, shadowCheck, scanSecrets);
   // Sessions left to another machine's copy may come back, and only a full load brings their rows.
   const complete = loaded.lost.length === 0 && (await isWholeFile(read, file.path));
   return { loaded, end: complete ? { ...read.end, events: loaded.written } : null };
 }
 
+/**
+ * Scans files for secrets, at least one and then until `until`. Without it, only counts them. The index must hold
+ * the files as they are on disk. Returns how many it scanned.
+ */
+async function scanSlice(
+  conn: DuckDBConnection,
+  files: { file: MachineFile; connector: AgentConnector }[],
+  until: number | null,
+): Promise<number> {
+  const waiting = await unscannedFiles(conn);
+  const due = files
+    .filter(({ file }) => waiting.has(file.path) && Date.now() >= (failedScans.get(file.path)?.retryAtMs ?? 0))
+    .sort((a, b) => b.file.mtimeMs - a.file.mtimeMs);
+  unscannedLeft = due.length;
+  if (until === null) return 0;
+  let done = 0;
+  for (const { file, connector } of due) {
+    if (done > 0 && Date.now() >= until) break;
+    const findings = await tryScanFile(connector, file.path);
+    if (findings) {
+      await replaceFindings(conn, file.path, findings);
+      failedScans.delete(file.path);
+    } else {
+      const attempts = (failedScans.get(file.path)?.attempts ?? 0) + 1;
+      failedScans.set(file.path, { attempts, retryAtMs: Date.now() + retryDelayMs(attempts) });
+    }
+    done += 1;
+    unscannedLeft -= 1;
+  }
+  await saveScans(conn);
+  return done;
+}
+
 async function doReindex(): Promise<ReindexResponse> {
   const start = Date.now();
   const timer = startPassTimer();
+  // It scans nothing for secrets, so that the index serves sooner.
+  const firstPass = !ready;
   if (relinkRequested) {
     relinkRequested = false;
     relinkOwed = true;
@@ -481,6 +528,15 @@ async function doReindex(): Promise<ReindexResponse> {
   }
   let lastPartialRebuild = start;
   timer.end('scan');
+  const loadedNow = new Set<string>();
+  const scanSecrets = async (): Promise<number> => {
+    const files = discovered.filter((d) => loadedNow.has(d.file.path) || isUnchanged(d));
+    // An outdated file is scanned when it is read again.
+    const now = !firstPass && outdatedLeft === 0;
+    const scanned = await scanSlice(conn, files, now ? start + RELOAD_SLICE_MS : null);
+    if (scanned > 0) timer.end('secrets');
+    return scanned;
+  };
   // Extracting the edits of a session reads all its files, so a session waits for its last slice.
   const unfinished = new Set<string>();
   try {
@@ -497,7 +553,7 @@ async function doReindex(): Promise<ReindexResponse> {
           !outdatedFiles.has(file.path) &&
           existing.get(file.path)?.machineId === file.machineId;
         const { loaded, end } = await loadTranscript(
-          { conn, costExpr, localId: local.id, shadowCheck: multiMachine },
+          { conn, costExpr, localId: local.id, shadowCheck: multiMachine, scanSecrets: !firstPass },
           connector,
           file,
           trusted ? await readPositionOf(conn, file.path, ratesKey) : null,
@@ -536,6 +592,7 @@ async function doReindex(): Promise<ReindexResponse> {
         if (end) noteReadPosition(conn, file.path, end);
         machineOfFile.set(file.path, file.machineId);
         loadedPaths.set(file.path, sessionId);
+        loadedNow.add(file.path);
         reindexed += 1;
         failedLoads.delete(file.path);
 
@@ -601,13 +658,16 @@ async function doReindex(): Promise<ReindexResponse> {
         searchIndexChecked = true;
         timer.end('search');
       }
+      const scanned = await scanSecrets();
+      if (scanned > 0) dataVersion += 1;
       const result = { reindexed, failed, durationMs: Date.now() - start };
-      if (relinked || !searchChecked) onPass?.(timer.profile(result, { removed, sessions: relinked ? null : 0 }));
+      if (relinked || !searchChecked || scanned > 0) onPass?.(timer.profile(result, { removed, sessions: relinked ? null : 0 }));
       return result;
     }
 
     for (const s of editSessions) pendingEditSessions.add(s);
     await saveReadPositions(conn, ratesKey);
+    await saveScans(conn);
 
     if (failNextFinalize) {
       failNextFinalize = false;
@@ -652,9 +712,10 @@ async function doReindex(): Promise<ReindexResponse> {
     for (const s of finished) pendingEditSessions.delete(s);
     derivedDirty = pendingEditSessions.size > 0;
     if (only === null) fullyDerived.add(conn);
-
-    dataVersion += 1;
     timer.end('finish');
+    dataVersion += 1;
+    if ((await scanSecrets()) > 0) dataVersion += 1;
+
     const result = { reindexed, failed, durationMs: Date.now() - start };
     onPass?.(timer.profile(result, { removed, sessions: only?.length ?? null }));
     return result;

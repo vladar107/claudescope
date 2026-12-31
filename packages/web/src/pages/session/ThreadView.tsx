@@ -32,6 +32,8 @@ import {
 } from './text.js';
 import { SessionSearchContext } from './SearchContext.js';
 import { blockRevealId } from './search.js';
+import { SecretMark } from './Secrets.js';
+import { useJumpMenu } from './useJumpMenu.js';
 import { SubagentThreadsContext } from './useSubagentThreads.js';
 
 function subagentAnchor(agentId: string): string {
@@ -135,6 +137,7 @@ const Turn = memo(function Turn({ item }: { item: ThreadItem }) {
         <header className="tv-turn__head">
           <span className="tv-turn__role">{item.role}</span>
           {item.isSidechain ? <span className="tv-turn__tag">subagent</span> : null}
+          <SecretMark item={item} />
           {item.model ? <span className="tv-turn__model tv-mono">{shortModel(item.model)}</span> : null}
           <span className="tv-turn__spacer" />
           {item.usage ? <TokenChips usage={item.usage} /> : null}
@@ -234,11 +237,14 @@ function SystemTurn({
           title={label}
           subtitle={cmd ? commandSubtitle(cmd) : (subtitle ?? 'system / harness message')}
           headerExtra={
-            item.timestamp ? (
-              <a className="tv-turn__time tv-muted" href={`#${item.uuid}`}>
-                {formatDateTime(item.timestamp)}
-              </a>
-            ) : null
+            <>
+              <SecretMark item={item} />
+              {item.timestamp ? (
+                <a className="tv-turn__time tv-muted" href={`#${item.uuid}`}>
+                  {formatDateTime(item.timestamp)}
+                </a>
+              ) : null}
+            </>
           }
           open={forceOpen || undefined}
         >
@@ -436,25 +442,8 @@ export function SubagentBlock({ run }: { run: SubagentSummary }) {
 }
 
 export function SubagentJumpMenu({ subagents }: { subagents: SubagentSummary[] }) {
-  const [open, setOpen] = useState(false);
-  const ref = useRef<HTMLDetailsElement>(null);
+  const { open, setOpen, ref } = useJumpMenu();
   const ordered = useMemo(() => nestedRunOrder(subagents), [subagents]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onDocClick = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) setOpen(false);
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onDocClick);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onDocClick);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
 
   if (subagents.length === 0) return null;
   return (

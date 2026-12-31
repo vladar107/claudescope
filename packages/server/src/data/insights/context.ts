@@ -30,6 +30,8 @@ export interface Detector {
   id: InsightDetectorId;
   unavailable(connector: AgentConnector): string | null;
   run(ctx: InsightContext): Promise<InsightFinding[]>;
+  /** What the findings may miss. */
+  note?(ctx: InsightContext): Promise<string | null>;
 }
 
 export const EVIDENCE_CAP = 5;

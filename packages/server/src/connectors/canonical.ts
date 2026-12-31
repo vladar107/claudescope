@@ -2,13 +2,17 @@ import type { AssistantEvent, ContentBlock, MessageUsage, UserEvent } from '@cla
 import { sqlString } from '../db/duckdb.js';
 import { PROJECTED_COLUMNS, type EventColumn, type EventRow } from '../db/event-columns.js';
 import { num } from './json.js';
+import { messageTexts } from './scan-texts.js';
 import { skillNamesCsv } from './skill-names.js';
 import { subagentNamesCsv } from './subagent-names.js';
 import { toolErrorCount, toolErrorText } from './tool-errors.js';
 import { toolNamesCsv } from './tool-names.js';
+import type { ScanText } from './types.js';
 
 export interface CanonicalRow extends Omit<EventRow, 'entrypoint'> {
   title?: string;
+  /** For the secret scan. The index has no such column. */
+  scan_texts?: ScanText[];
   compaction_trigger?: string | null;
   compaction_pre_tokens?: number | null;
   compaction_post_tokens?: number | null;
@@ -61,6 +65,7 @@ export function messageRow(
     skill_names: skillNamesCsv(blocks),
     subagent_names: subagentNamesCsv(blocks),
     text_content: joinText(blocks, proseOf),
+    scan_texts: messageTexts(msg.role, msg.content),
     ...row,
   };
 }
@@ -86,7 +91,7 @@ export function usageOnlyRow(row: UsageRow): CanonicalRow {
 export const COMPACTION_ROW_TYPE = 'compaction';
 
 export function compactionRow(
-  e: { uuid: string; parentUuid: string | null; timestamp: string },
+  e: { uuid: string; parentUuid: string | null; timestamp: string; summary?: string },
   identity: RowIdentity,
   meta: { trigger?: string; preTokens?: number; postTokens?: number } = {},
 ): CanonicalRow {
@@ -99,6 +104,7 @@ export function compactionRow(
     model: null,
     tool_error_count: null,
     tool_error_text: null,
+    scan_texts: e.summary ? [{ place: 'other', strings: [e.summary] }] : [],
     compaction_trigger: meta.trigger ?? null,
     compaction_pre_tokens: meta.preTokens ?? null,
     compaction_post_tokens: meta.postTokens ?? null,

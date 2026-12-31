@@ -3,6 +3,7 @@ import { getConnection, queryRows, sqlLikeEscape, sqlString } from '../../db/duc
 import { readRow } from '../../db/row.js';
 import type { RawQuery } from '../../params.js';
 import { machineFilter, projectFilter } from '../analytics/scope.js';
+import { withSecretScans } from '../secrets/session-secrets.js';
 import { rowToSessionMeta } from './meta.js';
 
 function clampInt(raw: string | undefined, dflt: number, min: number, max: number): number {
@@ -61,7 +62,7 @@ export async function listSessions(query: RawQuery<SessionsQuery>): Promise<{ ro
     conn,
     `SELECT * FROM sessions ${whereSql} ORDER BY ${SORT_SQL[sortKey]} LIMIT ${limit} OFFSET ${offset}`,
   );
-  return { rows: rows.map(rowToSessionMeta), total };
+  return { rows: await withSecretScans(rows.map(rowToSessionMeta)), total };
 }
 
 export async function sessionRow(id: string): Promise<Record<string, unknown> | undefined> {

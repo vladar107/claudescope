@@ -1,5 +1,23 @@
 import type { ModelId } from '../events.js';
+import type { SecretKind } from '../secrets.js';
 import type { SubagentRun, ThreadItem } from '../thread.js';
+
+/** Where in a transcript a secret is. `other` is a record that no message shows, such as an attachment. */
+export type SecretPlace = 'user' | 'assistant' | 'tool_input' | 'tool_output' | 'other';
+
+export interface SessionSecret {
+  kind: SecretKind;
+  masked: string;
+  place: SecretPlace;
+  /** The transcript row that holds it. */
+  uuid?: string;
+}
+
+export interface SessionSecretScan {
+  found: number;
+  /** A file of the session is not scanned with the current patterns, so there can be more. */
+  notScanned?: true;
+}
 
 export interface SessionMeta {
   id: string;
@@ -27,6 +45,8 @@ export interface SessionMeta {
   surface?: string;
   machineId?: string;
   machineName?: string;
+  /** In the session list and on the session page only. There, a session without it is scanned and holds no known secret. */
+  secrets?: SessionSecretScan;
 }
 
 export interface SearchMatch {
@@ -124,6 +144,7 @@ export interface SessionDetailResponse {
   meta: SessionMeta;
   thread: ThreadItem[];
   subagents: SubagentRun[];
+  secrets?: SessionSecret[];
   resume?: ResumeInfo;
   window?: SessionWindow;
 }

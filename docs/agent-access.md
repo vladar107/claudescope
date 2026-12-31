@@ -18,7 +18,8 @@ first use if it isn't already running. Tools: `search_transcripts` (full-text
 search that lists each session once, with its best match), `list_sessions` / `list_projects` (compact listings),
 `get_session` (a windowed Markdown slice of one session — pageable, tool
 payloads truncated), `get_analytics` (token/cost aggregates, or tool/skill call
-counts), `get_insights` (ranked findings on how one harness is used), and
+counts), `get_insights` (ranked findings on how one harness is used,
+leaked credentials included, masked), and
 `get_memory` (instruction files + distilled agent memory). Output is
 plain text sized for an agent's context window; pass `redact: true` to mask home
 paths and likely secrets. With [sync](sync.md), `list_sessions` and

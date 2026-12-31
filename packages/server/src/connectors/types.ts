@@ -5,6 +5,7 @@ import type {
   InstalledPlugin,
   MemorySource,
   SkillOrigin,
+  SecretPlace,
   SkillPlugin,
 } from '@claudescope/shared';
 import type { AgentId } from '../data/agents/capabilities.js';
@@ -62,6 +63,30 @@ export interface SubagentFiles {
   readHead(path: string, signal?: AbortSignal): Promise<SubagentSource>;
 }
 
+export interface ScanText {
+  place: SecretPlace;
+  strings: string[];
+}
+
+export interface ScanLine {
+  sessionId: string;
+  uuid: string | null;
+  ts: string | null;
+  /** Set when the row is a copy that a fork made. */
+  forkedFrom: string | null;
+  texts: ScanText[];
+}
+
+/** The text that the secret scan reads. When a change gives other texts, bump SCAN_REVISION in scan-texts.ts. */
+export interface SecretScanSource {
+  /** A file with a JSON record on each line. */
+  linesPath(filePath: string): string;
+  /** False when `prepare` has to write that file first. */
+  isReady(filePath: string): boolean;
+  /** Null for a record that belongs to no session. */
+  textsOf(record: unknown): ScanLine | null;
+}
+
 export interface AgentConnector {
   id: AgentId;
 
@@ -88,6 +113,8 @@ export interface AgentConnector {
   eventsProjectionSql(filePath: string, source?: string): string;
 
   auxProjections(filePath: string, source?: string): AuxProjections;
+
+  secretScan: SecretScanSource;
 
   fallbackTitleCandidateSql?(sourceExpr: string, textExpr: string): string;
 

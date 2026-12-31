@@ -16,13 +16,14 @@ const DOMAIN_IMPORTS: Record<string, string[]> = {
   agents: [],
   analytics: ['agents', 'extensions', 'pricing', 'projects'],
   extensions: ['agents', 'projects'],
-  indexing: ['agents', 'pricing', 'projects', 'sessions'],
-  insights: ['agents', 'analytics', 'extensions', 'pricing'],
+  indexing: ['agents', 'pricing', 'projects', 'secrets', 'sessions'],
+  insights: ['agents', 'analytics', 'extensions', 'pricing', 'secrets'],
   live: ['agents', 'indexing', 'sessions'],
   memory: ['projects'],
   pricing: [],
   projects: [],
-  sessions: ['agents', 'analytics', 'memory', 'pricing', 'projects'],
+  secrets: [],
+  sessions: ['agents', 'analytics', 'memory', 'pricing', 'projects', 'secrets'],
 };
 
 function filesUnder(dir: string, extensions: RegExp): string[] {

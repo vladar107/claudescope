@@ -77,7 +77,8 @@ from `resolve`.
 `insights --agent <id>` ranks findings for one harness: failures that keep
 repeating, refused calls, interrupts, context pressure, its most expensive
 model on sessions that changed no files, and skills, subagents or MCP servers
-that went unused. Each finding carries its evidence (`session <id> --around
+that went unused, and known formats of keys and tokens that landed in a transcript
+(masked, with a note while some sessions are not scanned yet). Each finding carries its evidence (`session <id> --around
 <uuid>`), a weekly trend, an estimated saving where one is computable, and the
 config file the change belongs in. Checks the harness's transcripts can't
 support are listed as unavailable. Take `--project`, `--from`/`--to` (default:

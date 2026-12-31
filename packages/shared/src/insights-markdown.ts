@@ -61,6 +61,12 @@ export function insightsToMarkdown(r: InsightsResponse): string {
     out.pop();
   }
 
+  const incomplete = r.detectors.filter((d) => d.note);
+  if (incomplete.length > 0) {
+    out.push('', '## Not complete yet', '');
+    for (const d of incomplete) out.push(`- ${d.detector}: ${d.note}`);
+  }
+
   const unavailable = r.detectors.filter((d) => !d.available);
   if (unavailable.length > 0) {
     out.push('', '## Not available for this harness', '');

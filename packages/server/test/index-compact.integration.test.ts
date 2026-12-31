@@ -6,8 +6,10 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DuckDBConnection, DuckDBInstance } from '@duckdb/node-api';
 import { compactIndex, hasLostSpace } from '../src/db/compact.js';
+import { githubToken } from '../../shared/test/fake-secrets.js';
 import { sandboxUser, writeWorld } from './golden-fixtures/index.js';
-import { bootApp, OLD_SEARCH_SCHEMA, writeOldSearchIndex, type App, type Row } from './index-upgrade-fixture.js';
+import { envDir, putLines } from './golden-fixtures/shared.js';
+import { bootApp, OLD_SEARCH_SCHEMA, scanAll, writeOldSearchIndex, type App, type Row } from './index-upgrade-fixture.js';
 
 sandboxUser();
 vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
@@ -84,9 +86,13 @@ const warnings = (): string => vi.mocked(console.warn).mock.calls.map((c) => c.j
 beforeAll(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   writeWorld();
+  putLines(join(envDir('CLAUDE_PROJECTS_DIR'), 'enc-leak', 'leak.jsonl'), [
+    { type: 'user', uuid: 'leak-1', parentUuid: null, sessionId: 'leak', timestamp: '2026-07-01T10:00:00.000Z', cwd: '/tmp/leak', isSidechain: false, message: { role: 'user', content: githubToken() } },
+  ]);
   old = join(root, 'old.duckdb');
   const built = await start(old);
   await built.reindex();
+  await scanAll(built);
   await writeOldSearchIndex(built);
   oldState = await stateOf(built);
   await stop();

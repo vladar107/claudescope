@@ -98,6 +98,7 @@ export const opencodeConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   loadSession,
   skills: opencodeSkills,
   projectSkills: (dir) =>

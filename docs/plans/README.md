@@ -187,3 +187,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0160 | [Do links between sessions improve search?](./0160-search-quality-eval.md) | done |
 | 0161 | [Ranked search: words of every script](./0161-search-every-script.md) | done |
 | 0162 | [Search lists sessions, ranked by the query words they cover](./0162-search-lists-sessions.md) | done |
+| 0163 | [Secret scan: credentials in transcripts](./0163-secret-scan.md) | done |

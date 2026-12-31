@@ -3,6 +3,9 @@ import { statSync } from 'node:fs';
 import type { SessionFingerprintResponse } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectorById } from '../../connectors/registry.js';
+import { unscannedSessions } from '../secrets/session-secrets.js';
+
+const sha1 = (text: string): string => createHash('sha1').update(text).digest('hex');
 
 function defaultStat(path: string): { mtimeMs: number; size: number } {
   const st = statSync(path);
@@ -31,7 +34,7 @@ export function fingerprintFromRows(rows: SessionFileRow[]): SessionFingerprintR
     if (st.mtimeMs > lastModifiedMs) lastModifiedMs = st.mtimeMs;
   }
 
-  const fingerprint = createHash('sha1').update(`${rows.length}|${parts.join('|')}`).digest('hex');
+  const fingerprint = sha1(`${rows.length}|${parts.join('|')}`);
   return { fingerprint, lastModifiedMs };
 }
 
@@ -44,5 +47,15 @@ export async function computeSessionFingerprint(
     `SELECT path, connector_id FROM files WHERE session_id = ${sqlString(sessionId)} ORDER BY path`,
   );
   if (rows.length === 0) return null;
-  return fingerprintFromRows(rows as unknown as SessionFileRow[]);
+  const files = fingerprintFromRows(rows as unknown as SessionFileRow[]);
+  // The findings of new lines arrive only with the pass that indexes them, after the files have changed.
+  const [secrets] = await queryRows(
+    conn,
+    `SELECT count(*) AS n FROM secret_findings WHERE session_id = ${sqlString(sessionId)}`,
+  );
+  const found = Number(secrets?.n ?? 0);
+  const waiting = (await unscannedSessions(conn, sqlString(sessionId))).length > 0;
+  return found === 0 && !waiting
+    ? files
+    : { ...files, fingerprint: sha1(`${files.fingerprint}|${found}|${waiting}`) };
 }

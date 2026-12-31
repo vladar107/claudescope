@@ -40,6 +40,7 @@ import {
   type FinderMatch,
   type RoleFilter,
 } from './search.js';
+import { SecretsContext, SecretsMenu, useSecretsByRow } from './Secrets.js';
 import { SessionFinder } from './SessionFinder.js';
 import { highlightMatchInBlock, clearHighlights } from './finderDom.js';
 import { resolveHash, type HashAnchor } from './hashAnchor.js';
@@ -174,6 +175,7 @@ function SessionView({
   const items = useMemo(() => thread.filter((t) => hasRenderableContent(t.blocks)), [thread]);
 
   const subagentsByToolUseId = useMemo(() => groupByToolUse(subagents), [subagents]);
+  const secretsByRow = useSecretsByRow(data.secrets);
   const orphanSubagents = useMemo(() => subagents.filter((s) => !s.toolUseId), [subagents]);
   const runById = useMemo(() => new Map(subagents.map((s) => [s.agentId, s])), [subagents]);
   const subagentThreads = useSubagentThreads(meta.id, subagents);
@@ -476,6 +478,7 @@ function SessionView({
             ) : null}
           </nav>
           <SubagentJumpMenu subagents={subagents} />
+          <SecretsMenu secrets={data.secrets ?? []} scan={meta.secrets} />
           {data.resume ? (
             <ContinueMenu
               resume={data.resume}
@@ -620,7 +623,9 @@ function SessionView({
       {/* Switching tabs keeps the memoized thread mounted to avoid a full render. */}
       <div style={tab === 'conversation' ? undefined : { display: 'none' }}>
         <SubagentsByToolUseContext.Provider value={subagentsByToolUseId}>
-          <SubagentThreadsContext.Provider value={subagentThreads}>{threadView}</SubagentThreadsContext.Provider>
+          <SubagentThreadsContext.Provider value={subagentThreads}>
+            <SecretsContext.Provider value={secretsByRow}>{threadView}</SecretsContext.Provider>
+          </SubagentThreadsContext.Provider>
         </SubagentsByToolUseContext.Provider>
       </div>
 

@@ -5,7 +5,7 @@ import type {
   InsightSeverity,
   InsightsResponse,
 } from '@claudescope/shared';
-import { INSIGHT_DETECTORS } from '@claudescope/shared';
+import { INSIGHT_DETECTORS, redactSecrets } from '@claudescope/shared';
 import { queryRows, sqlString } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
 import type { AgentConnector } from '../../connectors/types.js';
@@ -16,6 +16,7 @@ import { connectorFilter, type Detector, type InsightContext } from './context.j
 import { contextPressure } from './context-pressure.js';
 import { deniedCalls } from './denied-calls.js';
 import { interruptsDetector } from './interrupts.js';
+import { leakedSecrets } from './leaked-secrets.js';
 import { modelFit } from './model-fit.js';
 import { repeatedToolError } from './repeated-tool-error.js';
 import { unusedMcp } from './unused-mcp.js';
@@ -30,6 +31,7 @@ export const DETECTORS: Detector[] = [
   unusedSkill,
   unusedSubagent,
   unusedMcp,
+  leakedSecrets,
 ];
 
 const SEVERITY_RANK: Record<InsightSeverity, number> = { high: 0, medium: 1, low: 2 };
@@ -76,6 +78,16 @@ function rank(findings: InsightFinding[]): InsightFinding[] {
   );
 }
 
+// A session title can be the first words of the user.
+function withoutSecrets(finding: InsightFinding): InsightFinding {
+  const evidence = finding.evidence.map((e) => ({
+    ...e,
+    ...(e.title ? { title: redactSecrets(e.title) } : {}),
+    ...(e.detail ? { detail: redactSecrets(e.detail) } : {}),
+  }));
+  return { ...finding, evidence };
+}
+
 export async function computeInsights(
   conn: DuckDBConnection,
   connector: AgentConnector,
@@ -109,8 +121,9 @@ export async function computeInsights(
       continue;
     }
     try {
-      findings.push(...(sessionCount > 0 ? await d.run(ctx) : []));
-      detectors.push({ detector: d.id, available: true });
+      findings.push(...(sessionCount > 0 ? await d.run(ctx) : []).map(withoutSecrets));
+      const note = sessionCount > 0 ? await d.note?.(ctx) : null;
+      detectors.push({ detector: d.id, available: true, ...(note ? { note } : {}) });
     } catch (err) {
       console.warn(`[insights] ${connector.id} ${d.id} failed:`, err);
       detectors.push({ detector: d.id, available: false, reason: 'The detector failed; see the server log.' });

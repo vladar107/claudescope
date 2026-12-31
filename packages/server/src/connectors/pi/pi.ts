@@ -129,6 +129,7 @@ export const piConnector: AgentConnector = {
   prepare,
   eventsProjectionSql,
   auxProjections,
+  secretScan: cache.secretScan,
   loadSession,
   sync,
   skills: piSkills,

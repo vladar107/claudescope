@@ -15,6 +15,9 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - `RawEvent.sessionId` holds the index's session id.
 - Declare `transcriptSql` only if each event row depends on its own line alone,
   and `fixedEditCalls` only if an indexed edit call never changes.
+- `secretScan` must see the whole text of a message. If the page cuts tool output,
+  give the scan the full one in `scan_texts`, as FreeHand does. A change to the texts
+  bumps `SCAN_REVISION` in `scan-texts.ts`, not `indexRevision`.
 - Compactions are synthesized as Claude Code's `system`/`compact_boundary` row.
   Count one marker per compaction.
 - Context size needs one usage row per model call. Junie, Grok and Copilot record
