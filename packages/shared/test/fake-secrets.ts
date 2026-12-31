@@ -56,3 +56,13 @@ export const longJsonWebToken = (length: number, salt = 0): string => {
   const [head, claims, signature] = jwt(salt).split('.') as [string, string, string];
   return [head, claims + chars(length - jwt(salt).length, salt), signature].join('.');
 };
+
+/**
+ * The parts of `size` characters of a secret that `shown` still has outside the redaction markers. The bearer scheme,
+ * the host of a URL and the lines around a private key are no secret.
+ */
+export const secretPartsIn = (secret: string, shown: string, size = 4): string[] => {
+  const hidden = secret.replace(/^Bearer\s+/, '').replace(/@.*$/, '').replace(/-----[^-]+-----/g, '');
+  const readable = shown.replace(/«[^»]*(?:»|$)/g, '«»');
+  return Array.from({ length: hidden.length - size + 1 }, (_, n) => hidden.slice(n, n + size)).filter((part) => readable.includes(part));
+};
