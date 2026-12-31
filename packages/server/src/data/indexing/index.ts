@@ -81,6 +81,9 @@ const failedLoads = new Map<
     retryAtMs: number;
     /** Whether the session of its last load was compared with what the file holds now. */
     sessionChecked: boolean;
+    /** A check that could not read the file is repeated in the next pass, then ever later, as it can be slow. */
+    checks: number;
+    checkAtMs: number;
   }
 >();
 const FAILED_LOAD_BASE_DELAY_MS = 60_000;
@@ -91,6 +94,7 @@ const retryDelayMs = (attempts: number): number =>
 
 export function expireFailedLoadBackoffForTests(): void {
   for (const meta of [...failedLoads.values(), ...failedEdits.values()]) meta.retryAtMs = 0;
+  for (const meta of failedLoads.values()) meta.checkAtMs = 0;
 }
 
 const PARTIAL_REBUILD_MS = Number(process.env.PARTIAL_REBUILD_MS ?? 3000);
@@ -615,6 +619,8 @@ async function doReindex(): Promise<ReindexResponse> {
           attempts,
           retryAtMs: Date.now() + retryDelayMs(attempts),
           sessionChecked: false,
+          checks: 0,
+          checkAtMs: 0,
         });
         console.warn(`claudescope: skipping unreadable transcript ${file.path}:`, err);
         for (const s of await sessionsWithLostRows(conn, file.path).catch(() => [])) editSessions.add(s);
@@ -631,11 +637,13 @@ async function doReindex(): Promise<ReindexResponse> {
     // A file that waits for its next attempt still has its leftovers.
     if (failed === 0 && !unrecorded.some((path) => failedLoads.has(path))) intact.add(conn);
 
-    // In every pass, because a file that could not be read when its load failed may be readable now.
+    // Again in later passes, because a file that could not be read when its load failed may be readable now.
     for (const [path, meta] of failedLoads) {
-      if (meta.sessionChecked) continue;
+      if (meta.sessionChecked || Date.now() < meta.checkAtMs) continue;
       const check = await detachRewrittenFile(conn, connectorById(meta.connectorId), path).catch(() => null);
       meta.sessionChecked = check?.known ?? false;
+      meta.checks += 1;
+      if (meta.checks > 1) meta.checkAtMs = Date.now() + retryDelayMs(meta.checks - 1);
       if (check?.detached) {
         derivedDirty = true;
         onlyLoads = false;

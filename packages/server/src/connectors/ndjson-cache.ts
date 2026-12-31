@@ -10,7 +10,8 @@ const CACHE_ROOT = join(CLAUDESCOPE_HOME, 'cache');
 
 export interface NdjsonCache {
   path(sourcePath: string): string;
-  write(sourcePath: string, rows: CanonicalRow[]): void;
+  /** Null rows mean that the source could not be read: it throws, so that the indexed rows stay. */
+  write(sourcePath: string, rows: CanonicalRow[] | null): void;
   secretScan: SecretScanSource;
 }
 
@@ -80,7 +81,8 @@ export function ndjsonCache(agentId: string): NdjsonCache {
   const path = (sourcePath: string): string => join(dir, cacheFileName(sourcePath));
   return {
     path,
-    write(sourcePath: string, rows: CanonicalRow[]): void {
+    write(sourcePath: string, rows: CanonicalRow[] | null): void {
+      if (!rows) throw new Error('the transcript could not be read');
       ensureStateDir(CACHE_ROOT);
       ensureStateDir(dir);
       writeRows(path(sourcePath), rows);

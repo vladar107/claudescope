@@ -61,8 +61,8 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 }
 
 async function prepare(filePath: string): Promise<void> {
-  const rows = toCanonicalRows(parseAntigravitySession(filePath), filePath);
-  cache.write(filePath, rows);
+  const session = parseAntigravitySession(filePath);
+  cache.write(filePath, session ? toCanonicalRows(session, filePath) : null);
 }
 
 function eventsProjectionSql(filePath: string): string {
@@ -85,6 +85,7 @@ async function loadSession(
   const subagents: SubagentSource[] = [];
   const read = (p: string) => ({ p, parsed: parseAntigravitySession(p, { resolveImages }) });
   for (const { p, parsed } of await readEach(present, opts.signal, read)) {
+    if (!parsed) continue;
     if (parsed.convId === sessionId) {
       mainEvents.push(...parsed.events);
     } else {

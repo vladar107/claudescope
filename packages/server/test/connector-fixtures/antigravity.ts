@@ -14,7 +14,7 @@ async function conversation(conv: string, steps: unknown[]): Promise<CanonicalRo
   const file = join(dir, 'transcript_full.jsonl');
   writeFileSync(file, jsonl(steps));
   const { parseAntigravitySession, toCanonicalRows } = await import('../../src/connectors/antigravity/normalize.js');
-  return toCanonicalRows(parseAntigravitySession(file), file);
+  return toCanonicalRows(parseAntigravitySession(file)!, file);
 }
 
 export const antigravitySubagentSession = (conv: string, typeNames: string[], flat = false): Promise<CanonicalRow[]> =>

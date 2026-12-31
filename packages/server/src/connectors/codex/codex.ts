@@ -37,7 +37,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 
 async function prepare(filePath: string): Promise<void> {
   const session = parseRollout(filePath);
-  const rows = session ? toCanonicalRows(session, filePath) : (parseGuardianRollout(filePath) ?? []);
+  const rows = session ? toCanonicalRows(session, filePath) : parseGuardianRollout(filePath);
   cache.write(filePath, rows);
 }
 

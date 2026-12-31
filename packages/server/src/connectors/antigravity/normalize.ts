@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { accessSync, constants, readFileSync, readdirSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type {
   AssistantEvent,
@@ -106,12 +106,12 @@ export function listTranscripts(appDataDir: string): AntigravityTranscript[] {
   return out;
 }
 
-function readRecords(path: string): AntigravityRecord[] {
+function readRecords(path: string): AntigravityRecord[] | null {
   let raw: string;
   try {
     raw = readFileSync(path, 'utf8');
   } catch {
-    return [];
+    return null;
   }
   const out: AntigravityRecord[] = [];
   for (const line of raw.split('\n')) {
@@ -192,7 +192,20 @@ interface ConvScan {
   step0?: { parentConvId: string; prompt: string };
 }
 
-function buildSubagentMap(appDataDir: string): Map<string, SubagentLink> {
+function isAccessible(path: string): boolean {
+  try {
+    accessSync(path, constants.R_OK);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** `previous` keeps the links of a transcript that cannot be read now, so that its runs stay in their session. */
+function buildSubagentMap(
+  appDataDir: string,
+  previous: Map<string, SubagentLink>,
+): { subagents: Map<string, SubagentLink>; denied: string[] } {
   const map = new Map<string, SubagentLink>();
   const link = (childId: string, l: SubagentLink): boolean => {
     if (childId === l.parentConvId || map.has(childId)) return false;
@@ -202,8 +215,15 @@ function buildSubagentMap(appDataDir: string): Map<string, SubagentLink> {
   const claimed = new Set<string>();
 
   const scans: ConvScan[] = [];
+  const unread = new Set<string>();
+  const denied: string[] = [];
   for (const t of listTranscripts(appDataDir)) {
-    const records = readRecords(t.path);
+    const read = readRecords(t.path);
+    if (!read) {
+      unread.add(t.convId);
+      if (!isAccessible(t.path)) denied.push(t.path);
+    }
+    const records = read ?? [];
     const ids = toolCallIds(t.convId, records);
     const ordered = orderRecords(records);
     const { results } = pairGenericResults(ordered, ids);
@@ -262,6 +282,11 @@ function buildSubagentMap(appDataDir: string): Map<string, SubagentLink> {
     }
   }
 
+  for (const [childId, l] of previous) {
+    if (!unread.has(childId) && !unread.has(l.parentConvId)) continue;
+    if (link(childId, l) && l.toolUseId) claimed.add(l.toolUseId);
+  }
+
   const byConv = new Map(scans.map((t) => [t.convId, t]));
   for (const t of scans) {
     if (!t.step0 || map.has(t.convId)) continue;
@@ -277,7 +302,7 @@ function buildSubagentMap(appDataDir: string): Map<string, SubagentLink> {
     );
     if (linked && spawn) claimed.add(spawn.taskId);
   }
-  return map;
+  return { subagents: map, denied };
 }
 
 function rootConvId(convId: string, subagents: Map<string, SubagentLink>): string {
@@ -296,7 +321,8 @@ export function ancestorConvIds(convId: string, subagents: Map<string, SubagentL
   return out;
 }
 
-const ctxCache = new Map<string, { fp: string; ctx: AntigravityContext }>();
+// Access can come back without a change of time or size, which the fingerprint would miss.
+const ctxCache = new Map<string, { fp: string; ctx: AntigravityContext; denied: string[] }>();
 
 function fingerprint(appDataDir: string): string {
   let hist = 0;
@@ -313,12 +339,13 @@ function fingerprint(appDataDir: string): string {
 export function getContext(appDataDir: string): AntigravityContext {
   const fp = fingerprint(appDataDir);
   const cached = ctxCache.get(appDataDir);
-  if (cached && cached.fp === fp) return cached.ctx;
+  if (cached && cached.fp === fp && !cached.denied.some(isAccessible)) return cached.ctx;
+  const { subagents, denied } = buildSubagentMap(appDataDir, cached?.ctx.subagents ?? new Map());
   const ctx: AntigravityContext = {
     history: readHistory(appDataDir),
-    subagents: buildSubagentMap(appDataDir),
+    subagents,
   };
-  ctxCache.set(appDataDir, { fp, ctx });
+  ctxCache.set(appDataDir, { fp, ctx, denied });
   return ctx;
 }
 
@@ -417,7 +444,7 @@ export function uploadedImagePaths(filePath: string): string[] {
   const convId = convIdFromPath(filePath);
   const convDir = convDirFromPath(filePath);
   const out = new Set<string>();
-  for (const r of readRecords(filePath)) {
+  for (const r of readRecords(filePath) ?? []) {
     if (str(r.type) !== 'USER_INPUT') continue;
     for (const listed of listedImagePaths(r)) {
       for (const rel of imageCandidates(convId, listed)) out.add(join(convDir, rel));
@@ -660,7 +687,9 @@ export interface AntigravitySession {
 export function parseAntigravitySession(
   filePath: string,
   opts: { resolveImages?: boolean } = {},
-): AntigravitySession {
+): AntigravitySession | null {
+  const raw = readRecords(filePath);
+  if (!raw) return null;
   const convId = convIdFromPath(filePath);
   const convDir = convDirFromPath(filePath);
   const ctx = getContext(appDataDirFromPath(filePath));
@@ -670,7 +699,6 @@ export function parseAntigravitySession(
   const cwd = ctx.history.get(sessionId) ?? ANTIGRAVITY_UNKNOWN_CWD;
   const resolveImages = opts.resolveImages ?? false;
 
-  const raw = readRecords(filePath);
   const ids = toolCallIds(convId, raw);
   const records = orderRecords(raw);
   const generic = pairGenericResults(records, ids);

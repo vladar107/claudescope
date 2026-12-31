@@ -42,7 +42,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 async function prepare(filePath: string): Promise<void> {
   const { dbPath, sessionId } = parseKey(filePath);
   const session = readSession(dbPath, sessionId);
-  const rows = session ? toCanonicalRows(session, filePath) : [];
+  const rows = session ? toCanonicalRows(session, filePath) : null;
   cache.write(filePath, rows);
 }
 

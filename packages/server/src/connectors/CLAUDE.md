@@ -13,6 +13,8 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
   A failed, denied or unconfirmed one keeps its raw name, so Files changed never
   lists it.
 - `RawEvent.sessionId` holds the index's session id.
+- `prepare` passes `null` to `cache.write` for a transcript that it could not read. That
+  throws, so the session keeps its rows. No usable records give an empty list.
 - Declare `transcriptSql` only if each event row depends on its own line alone,
   and `fixedEditCalls` only if an indexed edit call never changes.
 - `secretScan` must see the whole text of a message. If the page cuts tool output,

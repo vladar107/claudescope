@@ -53,7 +53,7 @@ function discover(root: SourceRoot): DiscoveredFile[] {
 
 async function prepare(filePath: string): Promise<void> {
   const session = parseCopilotSession(filePath);
-  const rows = session ? toCanonicalRows(session, filePath) : [];
+  const rows = session ? toCanonicalRows(session, filePath) : null;
   cache.write(filePath, rows);
 }
 
