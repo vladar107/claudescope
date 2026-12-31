@@ -1,4 +1,4 @@
-import { cutRedacted, redactCredentials } from '@claudescope/shared';
+import { CREDENTIAL_ROOM, cutRedacted, dropCutCredential, redactCredentials } from '@claudescope/shared';
 import { INTERRUPT_PREFIX } from '../agents/capabilities.js';
 
 export const TITLE_MAX_LENGTH = 80;
@@ -6,8 +6,7 @@ export const TITLE_MAX_LENGTH = 80;
 const ELLIPSIS = '…';
 
 const SOURCE_LENGTH = 4096;
-// The text after the source shows whether a credential at its end is whole. A long JSON Web Token has some 8,000 characters.
-export const SOURCE_READ_LENGTH = SOURCE_LENGTH + 12_288;
+export const SOURCE_READ_LENGTH = SOURCE_LENGTH + CREDENTIAL_ROOM;
 
 const COMPLETE_SYNTHETIC_TURN = [
   /^<command-name>[\s\S]*?<\/command-name>(?:\s*<command-message>[\s\S]*?<\/command-message>)?(?:\s*<command-args>[\s\S]*?<\/command-args>)?$/i,
@@ -59,13 +58,6 @@ export function cleanFallbackTitle(raw: string | null | undefined): string {
 
   if (text.length <= TITLE_MAX_LENGTH) return text;
   return cutRedacted(text, TITLE_MAX_LENGTH - ELLIPSIS.length).trimEnd() + ELLIPSIS;
-}
-
-// Hiding what stands before the end of a cut text can move that end into the title.
-function dropCutCredential(cut: string): string {
-  const words = cut.replace(/(?<!\S)\S+$/, '');
-  const key = words.lastIndexOf('-----BEGIN ');
-  return key < 0 || /-----END [^-]*PRIVATE KEY-----/.test(words.slice(key)) ? words : words.slice(0, key);
 }
 
 export function cleanFallbackTitleCandidate(raw: string | null | undefined): string {

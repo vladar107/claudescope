@@ -4,6 +4,7 @@ import type { AssistantEvent, ContentBlock, MessageUsage, SystemEvent, UserEvent
 import { subagentNamesCsv } from '../subagent-names.js';
 import { compactionRow, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
+import { subagentLabel } from '../subagent-label.js';
 
 export type PiEvent = UserEvent | AssistantEvent | SystemEvent;
 
@@ -13,11 +14,6 @@ export interface PiSession {
   isSidechain: boolean;
   cwd: string;
   events: PiEvent[];
-}
-
-export function subagentLabel(task: string): string {
-  const line = task.trim().split('\n')[0]?.trim() ?? '';
-  return line.length > 80 ? `${line.slice(0, 80)}…` : line;
 }
 
 function toUsage(raw: unknown): MessageUsage {

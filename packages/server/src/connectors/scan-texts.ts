@@ -44,7 +44,7 @@ export function messageTexts(role: string, content: unknown): ScanText[] {
 }
 
 /** Bump it when a connector gives other texts or the scan reads them in another way: every file is scanned again. */
-export const SCAN_REVISION = 1;
+export const SCAN_REVISION = 2;
 const FIRST_KEY = `{"scan_revision":${SCAN_REVISION},`;
 
 /** A cache row that starts with the revision, so that the start of the file tells whether its texts are current. */
