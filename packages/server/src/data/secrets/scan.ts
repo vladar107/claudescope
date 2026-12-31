@@ -67,16 +67,25 @@ function parseLine(line: string): unknown {
   }
 }
 
-/** `addedLines` is a file with only the lines that were added. Without it, the whole file is read. */
+export interface FileScan {
+  findings: SecretFinding[];
+  /** Files that could not be read, so that findings can be missing. */
+  unread: string[];
+}
+
+/**
+ * `lines` is a file with the lines to scan, such as only the ones that were added. Without it, the whole transcript
+ * is scanned, and prepared first if it has to be.
+ */
 export async function scanFile(
   connector: AgentConnector,
   filePath: string,
-  addedLines?: string,
-): Promise<SecretFinding[]> {
+  lines?: string,
+): Promise<FileScan> {
   const { linesPath, isReady, textsOf } = connector.secretScan;
-  if (!addedLines && !isReady(filePath)) await connector.prepare?.(filePath);
+  const unread = lines || isReady(filePath) ? [] : ((await connector.prepare?.(filePath)) ?? []);
   const found = new Map<string, SecretFinding>();
-  for (const line of await linesToCheck(addedLines ?? linesPath(filePath))) {
+  for (const line of await linesToCheck(lines ?? linesPath(filePath))) {
     await nextTurn();
     const record = textsOf(parseLine(line));
     if (!record) continue;
@@ -89,11 +98,11 @@ export async function scanFile(
       }
     }
   }
-  return [...found.values()];
+  return { findings: [...found.values()], unread };
 }
 
 /** Null when the file could not be scanned, which must not cost it its place in the index. */
-export async function tryScanFile(...args: Parameters<typeof scanFile>): Promise<SecretFinding[] | null> {
+export async function tryScanFile(...args: Parameters<typeof scanFile>): Promise<FileScan | null> {
   try {
     return await scanFile(...args);
   } catch (err) {

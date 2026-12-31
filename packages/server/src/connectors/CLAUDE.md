@@ -21,6 +21,7 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
   cache names. A side file that the rows depend on goes through `assertReadable` in `prepare`.
 - When a side file only adds text and failing the load would cost more, `prepare` returns its
   path instead. The rows are stored, and the transcript is loaded again once it can be read.
+  Tell `cache.write` that the rows are not complete, or the secret scan trusts them.
 - Declare `transcriptSql` only if each event row depends on its own line alone,
   and `fixedEditCalls` only if an indexed edit call never changes.
 - `secretScan` must see the whole text of a message. If the page cuts tool output,

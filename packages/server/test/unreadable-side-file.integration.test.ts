@@ -1,15 +1,14 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
-  appendFileSync, chmodSync, closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, utimesSync, writeFileSync,
+  appendFileSync, chmodSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FREEHAND_T0, modelCall, writeFreehandSession } from './freehand-fixture.js';
 import { sandboxUser, writeAgents } from './golden-fixtures/index.js';
 import { ACME, BETA, clock, envDir } from './golden-fixtures/shared.js';
 import { bumpMtime, jsonl } from './helpers.js';
 import { rows, writeAgentSession } from './mirror-fixture.js';
-import { chmodStopsReads, indexedOf, lock, passOf, settle, startServer, unlock, type Server } from './unreadable-fixture.js';
+import { chmodStopsReads, folderStopsReads, indexedOf, lock, passOf, settle, startServer, unlock, whileReadFails, type Server } from './unreadable-fixture.js';
 
 sandboxUser();
 let server: Server = await startServer();
@@ -46,23 +45,6 @@ const sideFiles: [string, SideFile][] = [
     line: { type: 'assistant.message', data: { messageId: 'x9', model: 'gpt-5-mini', content: 'One more thing.' }, id: 'x9', timestamp: at(0) },
   }],
 ];
-
-// Windows gives a folder the size 0, and a read of 0 bytes does not fail.
-const folderStopsReads = ((): boolean => {
-  const dir = mkdtempSync(join(tmpdir(), 'folder-read-'));
-  let fd: number | undefined;
-  try {
-    fd = openSync(dir, 'r');
-    const { size } = fstatSync(fd);
-    readSync(fd, Buffer.alloc(size), 0, size, 0);
-    return false;
-  } catch {
-    return true;
-  } finally {
-    if (fd !== undefined) closeSync(fd);
-    rmSync(dir, { recursive: true });
-  }
-})();
 
 const pass = (): Promise<{ reindexed: number; failed: number }> => passOf(server);
 const projectOf = async (session: string): Promise<unknown> =>
@@ -308,29 +290,8 @@ describe('FreeHand tool output that cannot be read', () => {
   });
 
   describe.skipIf(!folderStopsReads)('although access is granted', () => {
-    /** A folder in its place: it can be opened, but a read of it fails. The folder around it looks unchanged. */
-    async function whileReadFails(run: (repair: () => void) => Promise<void>): Promise<void> {
-      const { atime, mtime } = statSync(outputs);
-      let broken = true;
-      const repair = (): void => {
-        if (!broken) return;
-        broken = false;
-        rmSync(failedOutput, { recursive: true });
-        renameSync(`${failedOutput}.aside`, failedOutput);
-        utimesSync(outputs, atime, mtime);
-      };
-      renameSync(failedOutput, `${failedOutput}.aside`);
-      mkdirSync(failedOutput);
-      utimesSync(outputs, atime, mtime);
-      try {
-        await run(repair);
-      } finally {
-        repair();
-      }
-    }
-
     it('is tried again after a delay, not in every pass', async () => {
-      await whileReadFails(async (repair) => {
+      await whileReadFails(failedOutput, async (repair) => {
         bumpMtime(journal);
         expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
         expect(await errorsOf()).toEqual(statusOnly);
@@ -347,7 +308,7 @@ describe('FreeHand tool output that cannot be read', () => {
 
     it.skipIf(!chmodStopsReads)('is tried again after a delay while access to another output is denied', async () => {
       lock(join(outputs, 't1.txt'));
-      await whileReadFails(async (repair) => {
+      await whileReadFails(failedOutput, async (repair) => {
         bumpMtime(journal);
         expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
         expect(await errorsOf()).toEqual(statusOnly);

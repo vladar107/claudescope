@@ -89,11 +89,15 @@ async function forgetFindings(conn: DuckDBConnection, path: string): Promise<voi
   await conn.run(`DELETE FROM secret_findings WHERE file_path = ${sqlString(path)}`);
 }
 
-/** Replaces the findings of a file. With null it was not scanned, and stays so without findings. */
+/**
+ * Replaces the findings of a file. With null it was not scanned, and stays so without findings. A scan that is not
+ * `complete` leaves it unscanned too.
+ */
 export async function replaceFindings(
   conn: DuckDBConnection,
   path: string,
   findings: SecretFinding[] | null,
+  complete = true,
 ): Promise<void> {
   const { unscanned, scanned } = await stateOf(conn);
   unscanned.add(path);
@@ -102,7 +106,7 @@ export async function replaceFindings(
   await forgetFindings(conn, path);
   if (!findings) return;
   await insertFindings(conn, path, findings);
-  scanned.add(path);
+  if (complete) scanned.add(path);
 }
 
 /** Adds the findings of added lines. They complete the scan only of a file whose earlier lines are scanned. */

@@ -11,8 +11,11 @@ const CACHE_ROOT = join(CLAUDESCOPE_HOME, 'cache');
 
 export interface NdjsonCache {
   path(sourcePath: string): string;
-  /** Null rows mean that the source could not be read: it throws, so that the indexed rows stay. */
-  write(sourcePath: string, rows: CanonicalRow[] | null): void;
+  /**
+   * Null rows mean that the source could not be read: it throws, so that the indexed rows stay. Rows that are not
+   * `complete` lack the text of a file that could not be read, so the secret scan does not take them as ready.
+   */
+  write(sourcePath: string, rows: CanonicalRow[] | null, complete?: boolean): void;
   /** What the last `write` for the source recorded. It outlives a restart, unlike what a connector remembers. */
   lastPrepared(sourcePath: string): { sessionId: string; cwd: string } | null;
   /** The session that the last `write` for the source recorded as the origin of copied rows, or ''. */
@@ -23,14 +26,14 @@ export interface NdjsonCache {
 const WRITE_CHARS = 4 << 20;
 
 // In parts, as the rows of a large transcript together can exceed Node's longest string. Renamed when complete:
-// the secret scan trusts a file that is there. The sweep deletes one that a crash left.
-function writeRows(path: string, rows: CanonicalRow[]): void {
+// the secret scan trusts a file that starts with its revision. The sweep deletes one that a crash left.
+function writeRows(path: string, rows: CanonicalRow[], complete: boolean): void {
   const unfinished = path.replace(/\.ndjson$/, '.part.ndjson');
   const fd = openSync(unfinished, 'w', STATE_FILE_MODE);
   try {
     let part = '';
     for (const row of rows) {
-      part += `${JSON.stringify(withScanTexts(row))}\n`;
+      part += `${JSON.stringify(complete ? withScanTexts(row) : row)}\n`;
       if (part.length < WRITE_CHARS) continue;
       writeFileSync(fd, part);
       part = '';
@@ -115,11 +118,11 @@ export function ndjsonCache(agentId: string): NdjsonCache {
   const path = (sourcePath: string): string => join(dir, cacheFileName(sourcePath));
   return {
     path,
-    write(sourcePath: string, rows: CanonicalRow[] | null): void {
+    write(sourcePath: string, rows: CanonicalRow[] | null, complete = true): void {
       if (!rows) throw new Error('the transcript could not be read');
       ensureStateDir(CACHE_ROOT);
       ensureStateDir(dir);
-      writeRows(path(sourcePath), rows);
+      writeRows(path(sourcePath), rows, complete);
     },
     lastPrepared(sourcePath) {
       const row = findRow(path(sourcePath), (r) => str(r.session_id) !== '');
