@@ -1,4 +1,5 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
+import { plainWordSql, termSql, wordsSql } from './search-words.js';
 
 // Kept out of SCHEMA_DDL: a change there makes the indexer read every transcript again.
 const SEARCH_DDL: readonly string[] = [
@@ -31,26 +32,32 @@ export async function prepareSearchIndex(conn: DuckDBConnection, scratchDb: stri
   }
 }
 
-export function searchWordsSql(text: string): string {
-  return `string_split_regex(regexp_replace(lower(strip_accents(${text})), '[^a-z0-9]+', ' ', 'g'), '\\s+')`;
+// Raise it when the words or terms of a text change, and the next update writes every document again.
+const WORDS_REVISION = 2;
+
+export function textHashSql(text: string): string {
+  return `hash(${text}, ${WORDS_REVISION})`;
+}
+
+/** Adds the `term` to the rows of `words`, a query with the column `word`, and leaves out what the index never holds. */
+export function indexedWordsSql(words: string): string {
+  return `
+    SELECT * EXCLUDE (plain), ${termSql('plain')} AS term
+    FROM (SELECT *, ${plainWordSql('word')} AS plain FROM (${words}))
+    WHERE plain <> '' AND plain NOT IN (SELECT word FROM search_stop_words)`;
 }
 
 // Leaves out the words that the index never holds, or no message would have every term of the query.
 function queryTermsSql(query: string): string {
-  return `
-    SELECT DISTINCT stem(word, 'porter') AS term FROM (SELECT unnest(${searchWordsSql(query)}) AS word)
-    WHERE word <> '' AND word NOT IN (SELECT word FROM search_stop_words)`;
+  return `SELECT DISTINCT term FROM (${indexedWordsSql(`SELECT unnest(${wordsSql(query, query)}) AS word`)})`;
 }
 
 // The words of `text` in the rows of `from` that the index holds under a term of the query, as 'word term,word term'.
-// Extracting words is twice as fast as `searchWordsSql` and gives the same ones.
+// Making a word plain is slow, so each one is taken once.
 export function matchedWordsSql(query: string, text: string, from: string): string {
+  const words = `SELECT DISTINCT unnest(${wordsSql(text, query)}) AS word FROM ${from}`;
   return `
-    SELECT string_agg(word || ' ' || term, ',') FROM (
-      SELECT word, stem(word, 'porter') AS term
-      FROM (SELECT DISTINCT unnest(regexp_extract_all(lower(strip_accents(${text})), '[a-z0-9]+')) AS word FROM ${from})
-      WHERE word NOT IN (SELECT word FROM search_stop_words)
-    )
+    SELECT string_agg(word || ' ' || term, ',') FROM (${indexedWordsSql(words)})
     WHERE term IN (${queryTermsSql(query)})`;
 }
 

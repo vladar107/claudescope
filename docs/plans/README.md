@@ -185,3 +185,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0158 | [Compress synced transcripts before they are encrypted](./0158-sync-compression.md) | done |
 | 0159 | [Several sync storages, and one per project](./0159-sync-several-storages.md) | done |
 | 0160 | [Do links between sessions improve search?](./0160-search-quality-eval.md) | done |
+| 0161 | [Ranked search: words of every script](./0161-search-every-script.md) | done |

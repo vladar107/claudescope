@@ -1,6 +1,7 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { STAGE_DB, getLoaderConnection, queryRows } from '../../db/duckdb.js';
-import { searchWordsSql } from '../../db/search-index.js';
+import { indexedWordsSql, textHashSql } from '../../db/search-index.js';
+import { wordsSql } from '../../db/search-words.js';
 
 // Requests wait while a slice is written, and its terms are held in memory.
 const SLICE_CHARS = 2_000_000;
@@ -16,10 +17,10 @@ export async function updateSearchIndex(conn: DuckDBConnection): Promise<void> {
   const loader = await getLoaderConnection();
   await loader.run(`
     CREATE OR REPLACE TABLE ${CHANGED} AS
-    SELECT e.doc_id, hash(e.text_content) AS text_hash,
+    SELECT e.doc_id, ${textHashSql('e.text_content')} AS text_hash,
       sum(length(e.text_content)) OVER (ORDER BY e.ts DESC NULLS LAST, e.doc_id) // ${SLICE_CHARS} AS slice
     FROM events e
-    ANTI JOIN search_docs d ON d.doc_id = e.doc_id AND d.text_hash = hash(e.text_content)
+    ANTI JOIN search_docs d ON d.doc_id = e.doc_id AND d.text_hash = ${textHashSql('e.text_content')}
     WHERE length(e.text_content) > 0
   `);
   await loader.run(`
@@ -42,14 +43,13 @@ export async function updateSearchIndex(conn: DuckDBConnection): Promise<void> {
 }
 
 async function writeSlice(conn: DuckDBConnection, loader: DuckDBConnection, slice: number): Promise<void> {
+  const words = `
+    SELECT doc_id, unnest(${wordsSql('text_content')}) AS word FROM events
+    WHERE doc_id IN (SELECT doc_id FROM ${CHANGED} WHERE slice = ${slice})`;
   await loader.run(`
     CREATE OR REPLACE TABLE ${SLICE_TERMS} AS
-    SELECT stem(word, 'porter') AS term, doc_id, count(*) AS tf
-    FROM (
-      SELECT doc_id, unnest(${searchWordsSql('text_content')}) AS word FROM events
-      WHERE doc_id IN (SELECT doc_id FROM ${CHANGED} WHERE slice = ${slice})
-    )
-    WHERE word <> '' AND word NOT IN (SELECT word FROM search_stop_words)
+    SELECT term, doc_id, count(*) AS tf
+    FROM (${indexedWordsSql(words)})
     GROUP BY ALL
   `);
   await loader.run(`
