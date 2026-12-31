@@ -536,6 +536,26 @@
 .tv-insight__link:hover {
   text-decoration: underline;
 }
+.tv-correction-group {
+  display: grid;
+  gap: var(--tv-space-2);
+  margin-top: var(--tv-space-3);
+}
+.tv-correction-group > button {
+  justify-self: start;
+}
+.tv-correction__said {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  word-break: break-word;
+}
+.tv-correction__text {
+  display: block;
+  white-space: pre-line;
+  word-break: break-word;
+}
 .tv-insights__unavailable {
   margin-top: var(--tv-space-3);
 }

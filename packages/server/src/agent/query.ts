@@ -10,7 +10,7 @@ import type {
   SessionMeta,
   SessionSort,
 } from '@claudescope/shared';
-import { LIVE_DEFAULT_WINDOW_MINUTES, digestToMarkdown, insightsToMarkdown } from '@claudescope/shared';
+import { LIVE_DEFAULT_WINDOW_MINUTES, correctionsToMarkdown, digestToMarkdown, insightsToMarkdown } from '@claudescope/shared';
 import { isMachineId } from '../machine.js';
 import { ApiError, type ApiClient } from './api-client.js';
 import { matchProject, resolveById, resolveByProject, type ResolveResult } from './resolve.js';
@@ -291,6 +291,19 @@ export async function queryInsights(client: ApiClient, args: InsightsArgs): Prom
   });
   if (args.json) return json(res);
   return insightsToMarkdown(res).trimEnd();
+}
+
+export async function queryCorrections(client: ApiClient, args: InsightsArgs): Promise<string> {
+  const res = await client.corrections({
+    agent: args.agent,
+    project: args.project,
+    from: args.from,
+    to: args.to,
+    timeZone: args.timeZone,
+    machine: await machineIdFor(client, args.machine),
+  });
+  if (args.json) return json(res);
+  return correctionsToMarkdown(res).trimEnd();
 }
 
 export interface LiveArgs {

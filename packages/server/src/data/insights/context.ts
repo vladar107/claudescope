@@ -45,7 +45,7 @@ export function inScopeSql(ctx: InsightContext, idCol: string): string {
   return `${idCol} IN (SELECT id FROM sessions WHERE ${where})`;
 }
 
-export function scopedCte(ctx: InsightContext, cols: string[] = []): string {
+export function scopedCte(ctx: Pick<InsightContext, 'connector' | 'sessionFilters'>, cols: string[] = []): string {
   const select = ['id', 'title', ...cols].join(', ');
   const where = [connectorFilter(ctx.connector.id), ...ctx.sessionFilters].join(' AND ');
   return `WITH scoped AS (SELECT ${select} FROM sessions WHERE ${where})`;

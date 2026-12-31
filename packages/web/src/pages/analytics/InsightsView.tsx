@@ -5,6 +5,7 @@ import { insightsToMarkdown } from '@claudescope/shared';
 import { api } from '../../api/client.js';
 import { useApi } from '../../api/useApi.js';
 import { AgentBadge, ErrorBox, Spinner } from '../../components/index.js';
+import { CorrectionsSection } from './CorrectionsSection.js';
 import { formatCost, formatCount, TIME_ZONE } from './format.js';
 
 export function InsightsView({ from, to }: { from?: string; to?: string }) {
@@ -104,6 +105,7 @@ export function InsightsView({ from, to }: { from?: string; to?: string }) {
               </ul>
             </section>
           )}
+          <CorrectionsSection agent={agent} from={from} to={to} />
         </>
       )}
     </div>

@@ -1,6 +1,6 @@
 {
   "name": "claudescope",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Search and analyze local AI coding-agent transcript history, and report how to use a harness better, with ClaudeScope's read-only CLI.",
   "author": {
     "name": "Vladislav Ramazaev",

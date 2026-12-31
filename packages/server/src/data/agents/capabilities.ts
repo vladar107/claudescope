@@ -23,6 +23,8 @@ interface AgentCapabilities {
   // Fork copies keep these call ids verbatim and the ids never repeat across sessions,
   // so a copied edit is recognised by its tool_use_id alone.
   forkStableToolUseIds: boolean;
+  // Tools that ask the user a question, so the next user turn can be the answer.
+  questionTools?: readonly string[];
   notes?: {
     usage?: string;
     errors?: string;
@@ -51,6 +53,7 @@ const CAPABILITIES = {
     mcpInvocation: true,
     surface: true,
     forkStableToolUseIds: false,
+    questionTools: ['AskUserQuestion'],
   },
   codex: {
     usageGranularity: 'per-response',
@@ -68,6 +71,7 @@ const CAPABILITIES = {
     mcpInvocation: true,
     surface: false,
     forkStableToolUseIds: true,
+    questionTools: ['request_user_input', 'request_user_input_async'],
     notes: {
       skillUsage: readNote('Codex', 'read'),
     },
@@ -301,6 +305,10 @@ export const connectorsWithSurfaceSignal = having('surface');
 export const connectorsWithoutSurfaceSignal = lacking('surface');
 
 export const connectorsWithForkStableToolUseIds = having('forkStableToolUseIds');
+
+export function questionTools(connectorId: string): readonly string[] {
+  return capabilitiesOf(connectorId)?.questionTools ?? [];
+}
 
 export function usageAvailabilityNote(connectorId: string): string | undefined {
   return capabilitiesOf(connectorId)?.notes?.usage;

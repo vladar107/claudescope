@@ -1,6 +1,7 @@
 import type {
   AnalyticsQuery,
   AnalyticsResponse,
+  CorrectionsResponse,
   DigestQuery,
   DigestResponse,
   HealthResponse,
@@ -88,6 +89,10 @@ export class ApiClient {
 
   toolUsage(q: ToolUsageQuery): Promise<ToolUsageResponse> {
     return this.get('/api/analytics/tools', q as unknown as Params);
+  }
+
+  corrections(q: InsightsQuery): Promise<CorrectionsResponse> {
+    return this.get('/api/analytics/corrections', q as unknown as Params);
   }
 
   insights(q: InsightsQuery): Promise<InsightsResponse> {

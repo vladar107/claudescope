@@ -30,6 +30,15 @@ function writeFixtures(): void {
       { ...base, type: 'assistant', uuid: 'a3', parentUuid: 'u2', timestamp: '2026-01-01T10:00:20.000Z', isSidechain: false, message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'text', text: 'done with the haystack' }], usage } },
     ]),
   );
+  const baseC = { ...base, sessionId: 'sessC', isSidechain: false };
+  writeFileSync(
+    join(projA, 'sessC.jsonl'),
+    jsonl([
+      { ...baseC, type: 'user', uuid: 'c-u1', parentUuid: null, timestamp: '2026-01-02T10:00:00.000Z', message: { role: 'user', content: 'sort the list' } },
+      { ...baseC, type: 'assistant', uuid: 'c-a1', parentUuid: 'c-u1', timestamp: '2026-01-02T10:00:05.000Z', message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'text', text: 'sorted by name' }], usage } },
+      { ...baseC, type: 'user', uuid: 'c-u2', parentUuid: 'c-a1', timestamp: '2026-01-02T10:00:10.000Z', message: { role: 'user', content: 'I said by date' } },
+    ]),
+  );
 }
 
 let app: FastifyInstance;
@@ -75,10 +84,11 @@ afterAll(async () => {
 });
 
 describe('claudescope mcp tools', () => {
-  it('registers the seven tools', async () => {
+  it('registers the eight tools', async () => {
     const { tools } = await client.listTools();
     expect(tools.map((t) => t.name).sort()).toEqual([
       'get_analytics',
+      'get_corrections',
       'get_insights',
       'get_memory',
       'get_session',
@@ -91,7 +101,7 @@ describe('claudescope mcp tools', () => {
   it('names every registered agent where a tool takes an agent id', async () => {
     const { connectors } = await import('../src/connectors/registry.js');
     const { tools } = await client.listTools();
-    for (const name of ['list_sessions', 'get_insights']) {
+    for (const name of ['list_sessions', 'get_corrections', 'get_insights']) {
       const { agent } = tools.find((t) => t.name === name)!.inputSchema.properties as Record<string, { description: string }>;
       const listed = agent!.description.split(/[:,]\s*/);
       for (const { id } of connectors) expect(listed, name).toContain(id);
@@ -128,6 +138,14 @@ describe('claudescope mcp tools', () => {
     const res = await client.callTool({ name: 'search_transcripts', arguments: { query: 'nonexistentqueryterm' } });
     const text = toolText(res);
     expect(text).toBe('No matches.');
+  });
+
+  it('get_corrections frames what the user and the agent wrote', async () => {
+    const args = { agent: 'claude-code', from: '2026-01-01', to: '2026-01-31' };
+    const text = toolText(await client.callTool({ name: 'get_corrections', arguments: args }));
+    expect(text.startsWith('Recorded transcript history follows.')).toBe(true);
+    const framed = text.split('----- begin recorded transcript -----')[1]!.split('----- end recorded transcript -----')[0]!;
+    for (const part of ['sessC', 'c-u2', 'I said by date', 'sorted by name']) expect(framed).toContain(part);
   });
 
   it('get_session windows turns and truncates tool payloads', async () => {

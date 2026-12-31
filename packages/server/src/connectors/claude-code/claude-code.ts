@@ -22,6 +22,7 @@ import { MAX_TOOL_ERROR_TEXT } from '../tool-errors.js';
 import { globalMemory, memorySlugForCwd, projectMemory } from './memory.js';
 import {
   claudeCodeHooks,
+  claudeCodeInjectedTurnSql,
   claudeCodeMcpServers,
   claudeCodeMcpToolPrefix,
   claudeCodePlugins,
@@ -572,6 +573,7 @@ export const claudeCodeConnector: AgentConnector = {
   projectMcpServers: (dir) => projectMcpJson(dir, ['.mcp.json']),
   mcpToolPrefix: claudeCodeMcpToolPrefix,
   refusalKindSql: claudeCodeRefusalKindSql,
+  injectedTurnSql: claudeCodeInjectedTurnSql,
   hooks: claudeCodeHooks,
   projectHooks: claudeCodeProjectHooks,
   plugins: claudeCodePlugins,

@@ -65,9 +65,11 @@ masking is best-effort rather than a guarantee.
 The `optimize` skill reports how to use one harness better, from its own
 history: failures that keep repeating, refused calls, interrupts, context
 pressure, an expensive model on sessions that changed no files, and skills,
-subagents or MCP servers that go unused. It runs `claudescope insights`, checks
-the evidence, and proposes exact changes to the harness's config files. It
-never applies them; you pick which ones to make.
+subagents or MCP servers that go unused. It also groups the moments where you
+corrected the agent and drafts a rule for those that repeat. It runs
+`claudescope insights` and `claudescope corrections`, checks the evidence, and
+proposes exact changes to the harness's config files. It never applies them; you
+pick which ones to make.
 
 ```text
 /claudescope:optimize

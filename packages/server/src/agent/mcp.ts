@@ -2,7 +2,7 @@ import { McpServer } from '@modelcontextprotocol/server';
 import { serveStdio } from '@modelcontextprotocol/server/stdio';
 import { z } from 'zod';
 import type { MachinesResponse, MemorySource, SessionMeta } from '@claudescope/shared';
-import { insightsToMarkdown, truncateText } from '@claudescope/shared';
+import { correctionsToMarkdown, insightsToMarkdown, truncateText } from '@claudescope/shared';
 import { APP_VERSION } from '../config.js';
 import { AGENT_IDS } from '../data/agents/capabilities.js';
 import { ensureDaemon } from '../daemon.js';
@@ -375,6 +375,48 @@ export function createMcpServer(deps: McpDeps): McpServer {
           machine,
         });
         return insightsToMarkdown(res).trimEnd();
+      },
+    ),
+  );
+
+  server.registerTool(
+    'get_corrections',
+    {
+      description:
+        'User turns that correct ONE coding-agent harness, found by their opening words ("I said", "why did ' +
+        'you", "no, ..."): what the user wrote, what the agent did and said just before, and the session id ' +
+        '+ message uuid. About one in four is not a correction, and only English phrases are known. ' +
+        'Group them by meaning to find a rule for an instruction file or a skill. Default window: ' +
+        'the last 30 calendar days.',
+      inputSchema: z.object({
+        agent: z
+          .string()
+          .describe(`Harness id: ${AGENT_IDS.join(', ')}`),
+        project: z.string().optional().describe('Project id (from list_projects)'),
+        machine: z.string().optional().describe('Machine id or name: only sessions recorded on that machine'),
+        from: z.string().optional().describe('Inclusive start date or ISO timestamp'),
+        to: z.string().optional().describe('Inclusive end date or ISO timestamp'),
+        timeZone: z
+          .string()
+          .optional()
+          .describe('IANA time zone for date-only bounds (default machine time zone)'),
+      }),
+    },
+    guarded(
+      async (
+        client,
+        args: { agent: string; project?: string; machine?: string; from?: string; to?: string; timeZone?: string },
+      ) => {
+        const machine = args.machine?.trim() ? toolMachineId(await knownMachines(client), args.machine) : undefined;
+        const res = await client.corrections({
+          agent: args.agent,
+          project: args.project,
+          from: args.from,
+          to: args.to,
+          timeZone: args.timeZone ?? detectedTimeZone(),
+          machine,
+        });
+        return frameRecorded(correctionsToMarkdown(res).trimEnd());
       },
     ),
   );
