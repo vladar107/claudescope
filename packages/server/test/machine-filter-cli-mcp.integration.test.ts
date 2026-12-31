@@ -1,13 +1,19 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
-import type { AnalyticsResponse, DigestResponse, SessionMeta, ToolUsageResponse } from '@claudescope/shared';
+import type { AnalyticsResponse, DigestResponse, SearchResponse, SessionMeta, ToolUsageResponse } from '@claudescope/shared';
 import { Client } from '@modelcontextprotocol/client';
 import { InMemoryTransport } from '@modelcontextprotocol/server';
 import { jsonl } from './helpers.js';
 import { mirrorRoot, sandboxEnv, writeMirrorMachine } from './mirror-fixture.js';
+
+const daemonPort = vi.hoisted(() => ({ value: 0 }));
+vi.mock('../src/daemon.js', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../src/daemon.js')>()),
+  ensureDaemon: vi.fn(async () => ({ port: daemonPort.value })),
+}));
 
 const box = sandboxEnv('claudescope-machine-cli-');
 delete process.env.CLAUDESCOPE_MACHINE_NAME;
@@ -19,9 +25,12 @@ const { localMachine } = await import('../src/machine.js');
 const { ApiClient } = await import('../src/agent/api-client.js');
 const { createMcpServer } = await import('../src/agent/mcp.js');
 const query = await import('../src/agent/query.js');
+const cli = await import('../src/cli.js');
 
 const REMOTE = randomUUID();
 const CWD = '/tmp/machcli';
+const MEMORY_TITLE = 'machine-cli-fact';
+const MEMORY_SKIPPED = /agent memory was not searched/i;
 
 function writeSession(root: string, id: string, model: string, tool: string): void {
   const dir = join(root, CWD.replace(/[^a-zA-Z0-9]/g, '-'));
@@ -50,10 +59,22 @@ function writeSession(root: string, id: string, model: string, tool: string): vo
   );
 }
 
+function writeMemoryFact(root: string): void {
+  const dir = join(root, CWD.replace(/[^a-zA-Z0-9]/g, '-'), 'memory');
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, 'fact.md'), `---\nname: ${MEMORY_TITLE}\n---\n\nstart here\n`);
+}
+
 let app: FastifyInstance;
 let client: InstanceType<typeof ApiClient>;
 let mcp: Client;
 let baseUrl: string;
+
+class NoMachines extends ApiClient {
+  override async machines(): Promise<never> {
+    throw new Error('machines down');
+  }
+}
 
 async function connectMcp(api: InstanceType<typeof ApiClient>): Promise<Client> {
   const server = createMcpServer({ resolveClient: async () => api });
@@ -66,6 +87,7 @@ async function connectMcp(api: InstanceType<typeof ApiClient>): Promise<Client> 
 beforeAll(async () => {
   saveSettings({ machineName: 'desk' });
   writeSession(box.localRoots['claude-code'], 'loc-a', 'claude-opus-4-8', 'Bash');
+  writeMemoryFact(box.localRoots['claude-code']);
   writeMirrorMachine(box.mirrorDir, REMOTE, { id: REMOTE, name: 'Laptop' });
   writeSession(mirrorRoot(box.mirrorDir, REMOTE, 'claude-code'), 'rem-a', 'claude-sonnet-4-5', 'Grep');
 
@@ -76,7 +98,8 @@ beforeAll(async () => {
   await reindex();
   await app.listen({ port: 0, host: '127.0.0.1' });
   const addr = app.server.address();
-  baseUrl = `http://127.0.0.1:${typeof addr === 'object' && addr ? addr.port : 0}`;
+  daemonPort.value = typeof addr === 'object' && addr ? addr.port : 0;
+  baseUrl = `http://127.0.0.1:${daemonPort.value}`;
   client = new ApiClient(baseUrl);
   mcp = await connectMcp(client);
 });
@@ -163,11 +186,6 @@ describe('MCP machine', () => {
   });
 
   it('a failing machine list costs an unfiltered list_sessions only its suffix', async () => {
-    class NoMachines extends ApiClient {
-      override async machines(): Promise<never> {
-        throw new Error('machines down');
-      }
-    }
     const broken = await connectMcp(new NoMachines(baseUrl));
     try {
       const plain = await callTool('list_sessions', {}, broken);
@@ -178,6 +196,156 @@ describe('MCP machine', () => {
       const analytics = await callTool('get_analytics', { machine: 'desk' }, broken);
       expect(analytics.isError).toBe(true);
       expect(analytics.text).not.toContain('begin recorded transcript');
+    } finally {
+      await broken.close();
+    }
+  });
+});
+
+const MODES: [string, boolean][] = [
+  ['ranked', false],
+  ['literal', true],
+];
+
+describe('CLI search --machine', () => {
+  const searchJson = async (args: Omit<Parameters<typeof query.querySearch>[1], 'query' | 'json'>): Promise<SearchResponse> =>
+    JSON.parse(await query.querySearch(client, { query: 'start', json: true, ...args })) as SearchResponse;
+  const sessionIds = (res: SearchResponse): string[] => res.sessions.map((h) => h.sessionId).sort();
+
+  it.each(MODES)('narrows by a name and an id in any case (%s)', async (_label, literal) => {
+    expect(sessionIds(await searchJson({ literal }))).toEqual(['loc-a', 'rem-a']);
+    expect(sessionIds(await searchJson({ literal, machine: 'laptop' }))).toEqual(['rem-a']);
+    expect(sessionIds(await searchJson({ literal, machine: REMOTE.toUpperCase() }))).toEqual(['rem-a']);
+    expect(sessionIds(await searchJson({ literal, machine: 'desk' }))).toEqual(['loc-a']);
+  });
+
+  it('rejects an unknown name with the known machines, even with --json', async () => {
+    for (const json of [false, true]) {
+      await expect(query.querySearch(client, { query: 'start', machine: 'tower', json })).rejects.toThrow(
+        `known machines: "desk" (${localMachine().id}), "Laptop" (${REMOTE})`,
+      );
+    }
+  });
+
+  it.each(['memory', 'all'] as const)('scope %s finds memory unfiltered and for this machine only', async (scope) => {
+    for (const machine of [undefined, 'desk']) {
+      const text = await query.querySearch(client, { query: 'start', scope, machine });
+      expect(text, String(machine)).toContain(MEMORY_TITLE);
+      expect(text, String(machine)).not.toMatch(MEMORY_SKIPPED);
+    }
+    const other = await query.querySearch(client, { query: 'start', scope, machine: 'laptop' });
+    expect(other).not.toContain(MEMORY_TITLE);
+    expect(other).toMatch(MEMORY_SKIPPED);
+    expect(other.includes('session rem-a')).toBe(scope === 'all');
+  });
+
+  it('says that memory was skipped only when the scope asks for it, also without hits', async () => {
+    const none = { query: 'nosuchwordanywhere', machine: 'laptop' };
+    expect(await query.querySearch(client, { ...none, scope: 'all' })).toMatch(MEMORY_SKIPPED);
+    expect(await query.querySearch(client, { ...none, scope: 'sessions' })).not.toMatch(MEMORY_SKIPPED);
+    expect(await query.querySearch(client, none)).not.toMatch(MEMORY_SKIPPED);
+  });
+
+  it('--json is the raw API response when memory was skipped', async () => {
+    const raw = await client.search({ q: 'start', machine: REMOTE, type: 'all', scope: 'all', format: 'plain' });
+    expect(raw.memory).toEqual([]);
+    expect(await searchJson({ scope: 'all', machine: 'laptop' })).toEqual(raw);
+  });
+
+  it('an unfiltered search works when the machine list fails', async () => {
+    const text = await query.querySearch(new NoMachines(baseUrl), { query: 'start', scope: 'all' });
+    expect(text).toContain('session rem-a');
+    expect(text).toContain(MEMORY_TITLE);
+  });
+});
+
+describe('the search command line', () => {
+  const argv = process.argv;
+  const exitCode = process.exitCode;
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    process.argv = argv;
+    process.exitCode = exitCode;
+  });
+
+  async function run(...args: string[]): Promise<{ out: string; err: string; code: typeof process.exitCode }> {
+    const out = vi.spyOn(console, 'log').mockImplementation(() => {});
+    const err = vi.spyOn(console, 'error').mockImplementation(() => {});
+    process.argv = ['node', 'claudescope', ...args];
+    process.exitCode = undefined;
+    await cli.main();
+    return { out: out.mock.calls.join('\n'), err: err.mock.calls.join('\n'), code: process.exitCode };
+  }
+
+  it('passes --machine on to the search', async () => {
+    const { out, code } = await run('search', 'start', '--machine', 'laptop');
+    expect(code).toBeUndefined();
+    expect(out).toContain('session rem-a');
+    expect(out).not.toContain('session loc-a');
+  });
+
+  it('rejects a blank --machine', async () => {
+    const { out, err, code } = await run('search', 'start', '--machine', ' ');
+    expect(code).toBe(1);
+    expect(err).toContain('--machine');
+    expect(out).toBe('');
+  });
+});
+
+describe('MCP search_transcripts machine', () => {
+  const FRAME_END = '----- end recorded transcript -----';
+
+  it.each(MODES)('narrows by machine; a blank one is no filter (%s)', async (_label, literal) => {
+    const { text } = await callTool('search_transcripts', { query: 'start', literal, machine: 'LAPTOP' });
+    expect(text).toContain('session rem-a');
+    expect(text).not.toContain('session loc-a');
+    const blank = await callTool('search_transcripts', { query: 'start', literal, machine: ' ' });
+    expect(blank.text).toContain('session rem-a');
+    expect(blank.text).toContain('session loc-a');
+  });
+
+  it('an unknown machine is a tool error, with the synced names framed as recorded data', async () => {
+    const res = await callTool('search_transcripts', { query: 'start', machine: 'tower' });
+    expect(res.isError).toBe(true);
+    const [before, framed] = res.text.split('----- begin recorded transcript -----');
+    expect(before).toContain('Unknown machine "tower"');
+    expect(before).not.toContain('Laptop');
+    expect(framed).toContain(`"Laptop" (${REMOTE})`);
+  });
+
+  it('says outside the frame, without a machine name, that memory was skipped', async () => {
+    const hits = await callTool('search_transcripts', { query: 'start', scope: 'all', machine: 'laptop' });
+    expect(hits.text).not.toContain(MEMORY_TITLE);
+    const [framed, after] = hits.text.split(FRAME_END);
+    expect(framed).toContain('session rem-a');
+    expect(framed).not.toMatch(MEMORY_SKIPPED);
+    expect(after).toMatch(MEMORY_SKIPPED);
+    expect(after).not.toMatch(/laptop|desk/i);
+
+    const none = await callTool('search_transcripts', { query: 'start', scope: 'memory', machine: 'laptop' });
+    expect(none.isError).toBe(false);
+    expect(none.text).toMatch(MEMORY_SKIPPED);
+    expect(none.text).not.toMatch(/laptop|desk/i);
+  });
+
+  it('finds memory for this machine, and does not mention it for scope sessions', async () => {
+    const local = await callTool('search_transcripts', { query: 'start', scope: 'all', machine: 'desk' });
+    expect(local.text).toContain(MEMORY_TITLE);
+    expect(local.text).not.toMatch(MEMORY_SKIPPED);
+    const sessions = await callTool('search_transcripts', { query: 'start', scope: 'sessions', machine: 'laptop' });
+    expect(sessions.text).not.toMatch(MEMORY_SKIPPED);
+  });
+
+  it('an unfiltered or blank search works when the machine list fails', async () => {
+    const broken = await connectMcp(new NoMachines(baseUrl));
+    try {
+      for (const args of [{}, { machine: ' ' }]) {
+        const res = await callTool('search_transcripts', { query: 'start', ...args }, broken);
+        expect(res.isError).toBe(false);
+        expect(res.text).toContain('session rem-a');
+      }
+      expect((await callTool('search_transcripts', { query: 'start', machine: 'laptop' }, broken)).isError).toBe(true);
     } finally {
       await broken.close();
     }
