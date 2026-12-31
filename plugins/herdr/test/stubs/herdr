@@ -5,6 +5,25 @@
   printf '\n'
 } >>"$STUB_LOG"
 
+# herdr takes `--option value` only; what follows `pane run` is the command.
+if [ "$1 $2" != "pane run" ]; then
+  prev=
+  for a; do
+    case $prev in
+      --body | --cwd | --direction | --entrypoint | --env | --plugin) prev= ;;
+      *)
+        case $a in
+          --*=*)
+            printf 'unknown option: %s\n' "$a" >&2
+            exit 2
+            ;;
+        esac
+        prev=$a
+        ;;
+    esac
+  done
+fi
+
 case "$1 $2" in
   "server reload-config") [ -n "${STUB_RELOAD_FAIL:-}" ] && exit 1 ;;
   "pane get") sed -e "s|@APP_DIR@|$STUB_APP_DIR|g" "$STUB_FIXTURES/pane-${STUB_PANE:-agent}.json" ;;

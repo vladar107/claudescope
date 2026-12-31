@@ -363,7 +363,7 @@ suite() {
   run search.sh </dev/null
   expect "claudescope <sessions> <--project=-home-user-src-app> <--limit> <100> <--json>"
   expect "claudescope <session> <--tail> <1> <--json> <--> <$B>"
-  expect "herdr <pane> <split> <w1:p1> <--direction> <right> <--cwd=$T/app> <--focus>"
+  expect "herdr <pane> <split> <w1:p1> <--direction> <right> <--cwd> <$T/app> <--focus>"
   expect "herdr <pane> <run> <w1:p9> <cd $T/app && codex resume $B>"
   expect "<--bind=change:reload(sh \"\$CSH_BIN/fzf-helper.sh\" rows {q})>"
   expect "<--bind=tab:execute-silent(sh \"\$CSH_BIN/fzf-helper.sh\" toggle)+reload(sh \"\$CSH_BIN/fzf-helper.sh\" rows {q})+transform-prompt(sh \"\$CSH_BIN/fzf-helper.sh\" prompt)>"
@@ -381,6 +381,7 @@ suite() {
   CSH_SRC_PANE=w1:p1
   answers "ctrl-f|$A"
   run search.sh </dev/null
+  expect "herdr <pane> <split> <w1:p1> <--direction> <right> <--cwd> <$T/app> <--focus>"
   expect "herdr <pane> <run> <w1:p9> <cd $T/app && claude --resume $A --fork-session>"
   reject_out "live"
 

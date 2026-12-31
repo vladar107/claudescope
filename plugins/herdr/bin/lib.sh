@@ -393,7 +393,7 @@ csh_resume() {
     csh_confirm "This session is live: an agent may still be writing to it, and resuming adds a second writer. Resume anyway?" ||
       return 1
   fi
-  crs_new=$("$CSH_HERDR" pane split "$3" --direction right "--cwd=$crs_cwd" --focus 2>/dev/null |
+  crs_new=$("$CSH_HERDR" pane split "$3" --direction right --cwd "$crs_cwd" --focus 2>/dev/null |
     jq -r '.result.pane.pane_id // empty | strings' 2>/dev/null)
   if [ -z "$crs_new" ]; then
     csh_toast "herdr could not split the pane"
