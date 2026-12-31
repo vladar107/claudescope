@@ -3,8 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { type Episode, type SearchCall, isReformulated, mayHoldSearch, readEpisodes, shellWords } from '../perf/search-eval/calls.js';
-import type { Hit } from '../perf/search-eval/hits.js';
-import { matching, shownSessions, withRelated } from '../perf/search-eval/rank.js';
+import { facetsFirst, withRelated } from '../perf/search-eval/rank.js';
 
 const SELF = 'searching-session';
 let dir: string;
@@ -247,30 +246,11 @@ describe('mayHoldSearch', () => {
 });
 
 describe('rank', () => {
-  const hit = (sessionId: string, terms: string[] = []): Hit => ({ sessionId, score: 1, exact: false, terms });
-  const call = (query: string, literal = false): SearchCall => ({ id: 'c', ts: at(0), query, literal, limit: 20 });
-
-  it('filters or reorders only ranked queries with a digit', () => {
-    const terms = ['error', '42'];
-    const hits = [hit('part1', ['42']), hit('full1', terms), hit('part2', ['error']), hit('full2', terms)];
-    const order = (c: SearchCall, match: 'every' | 'every-first'): string[] => matching(c, hits, terms, match).map((h) => h.sessionId);
-    expect(order(call('error 42'), 'every')).toEqual(['full1', 'full2']);
-    expect(order(call('error 42'), 'every-first')).toEqual(['full1', 'full2', 'part1', 'part2']);
-    for (const c of [call('error text'), call('error 42', true)]) {
-      expect(order(c, 'every')).toEqual(['part1', 'full1', 'part2', 'full2']);
-      expect(order(c, 'every-first')).toEqual(['part1', 'full1', 'part2', 'full2']);
-    }
-  });
-
-  it('lets repeated sessions use up room only when messages fill the answer', () => {
-    const hits = ['a', 'a', 'b', 'c'].map((id) => hit(id));
-    expect(shownSessions(hits, [], 'message', 3)).toEqual(['a', 'b']);
-    expect(shownSessions(hits, [], 'session', 3)).toEqual(['a', 'b', 'c']);
-  });
-
-  it('shows at most 50 messages', () => {
-    const hits = Array.from({ length: 60 }, (_, i) => hit(`s${i}`));
-    expect(shownSessions(hits, [], 'message', 100)).toHaveLength(50);
+  it('puts the sessions of the facet first, in their order, then those that the search missed', () => {
+    const sessions = ['a', 'b', 'c', 'd'];
+    expect(facetsFirst(sessions, new Set(['x', 'd', 'y', 'b']))).toEqual(['b', 'd', 'x', 'y', 'a', 'c']);
+    expect(facetsFirst(sessions, new Set())).toEqual(sessions);
+    expect(facetsFirst(sessions, null)).toEqual(sessions);
   });
 
   it('adds related sessions without passing the limit, repeating one or moving the first three', () => {
