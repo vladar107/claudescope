@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, chmodSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { codexId } from './golden-fixtures/codex.js';
 import { AGENT_FIXTURES, sandboxUser } from './golden-fixtures/index.js';
 import { envDir } from './golden-fixtures/shared.js';
 import { bumpMtime, jsonl } from './helpers.js';
@@ -184,6 +185,7 @@ describe.skipIf(!chmodStopsReads)('the sessions of a connector whose transcripts
                   QUALIFY count(*) OVER (PARTITION BY session_id) > 1 ORDER BY path`)
     ).map((r) => String(r.path));
   const isPiRoot = (path: string): boolean => path.endsWith('_pi-main.jsonl');
+  const isParentOfGuardian = (path: string): boolean => path.endsWith(`${codexId(100)}.jsonl`);
   const withRunFiles = ['codex', 'pi', 'antigravity', 'grok'];
 
   it('include sessions of several transcripts where the agent writes one for each subagent', async () => {
@@ -194,9 +196,11 @@ describe.skipIf(!chmodStopsReads)('the sessions of a connector whose transcripts
     const paths = await filesOfRuns(id);
     const before = await readAll(id, paths);
     if (id === 'pi') expect(paths.filter(isPiRoot)).toHaveLength(1);
+    if (id === 'codex') expect(paths.filter(isParentOfGuardian)).toHaveLength(1);
     for (const path of paths) {
       // Only the root file of a pi session records its id, so without it no run can be assigned to a session.
-      const failed = id === 'pi' && isPiRoot(path) ? paths.length : 1;
+      // The cost of a Codex guardian review depends on its parent, so without that it is not read either.
+      const failed = id === 'pi' && isPiRoot(path) ? paths.length : id === 'codex' && isParentOfGuardian(path) ? 2 : 1;
       await changeAndLock(paths, [path], failed);
       expect([path, await indexed(id)]).toEqual([path, before]);
       await unlockAndRetry(failed);

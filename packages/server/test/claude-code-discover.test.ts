@@ -33,8 +33,13 @@ function put(path: string, content = '{}\n'): void {
   mkdirSync(dirname(path), { recursive: true });
   writeFileSync(path, content);
 }
-const walk = (path = root): string[] =>
-  claudeCodeConnector.discover({ name: 'projects', path }).map((f) => f.path).sort();
+const walk = (path = root, unreadable?: (path: string) => void): string[] =>
+  claudeCodeConnector.discover({ name: 'projects', path }, unreadable).map((f) => f.path).sort();
+const reportedBy = (path = root): string[] => {
+  const reported: string[] = [];
+  walk(path, (p) => reported.push(p));
+  return reported;
+};
 const directoriesReadBy = (action: () => void): string[] => {
   vi.mocked(readdirSync).mockClear();
   action();
@@ -149,16 +154,20 @@ describe('Claude Code transcript discovery', () => {
       return actual.readdirSync(path, options);
     }) as unknown as typeof readdirSync);
     expect(walk()).toEqual([inRoot('proj', 'a.jsonl')]);
+    expect(reportedBy()).toEqual([dir]);
     vi.mocked(readdirSync).mockImplementation(actual.readdirSync);
     expect(walk()).toContain(join(dir, 'agent-1.jsonl'));
+    expect(reportedBy()).toEqual([]);
   });
 
-  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('drops a known directory while it is not readable', async () => {
+  it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)('reports a known directory, and leaves it out, while it is not readable', async () => {
     const dir = inRoot('proj', 'a', 'subagents');
     await settle();
     chmodSync(dir, 0o000);
     try {
       expect(walk()).toEqual([inRoot('proj', 'a.jsonl')]);
+      // Also when an earlier walk has reported it.
+      expect([reportedBy(), reportedBy()]).toEqual([[dir], [dir]]);
     } finally {
       chmodSync(dir, 0o700);
     }
@@ -169,6 +178,7 @@ describe('Claude Code transcript discovery', () => {
     await settle();
     renameSync(root, `${root}-away`);
     expect(walk()).toEqual([]);
+    expect(reportedBy()).toEqual([]);
     renameSync(`${root}-away`, root);
     expect(walk()).toHaveLength(2);
   });

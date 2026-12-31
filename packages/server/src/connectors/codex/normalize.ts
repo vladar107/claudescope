@@ -1,4 +1,4 @@
-import { closeSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs';
+import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type {
   AssistantEvent,
@@ -12,6 +12,9 @@ import { codexSessionsDir } from '../../settings.js';
 import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { segmentsUnder } from '../sync-files.js';
+import { ndjsonCache } from '../ndjson-cache.js';
+import { isAccessible, listDir, statSource } from '../source-files.js';
+import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 import { isCodexRefusalOutput } from './refusals.js';
@@ -61,26 +64,33 @@ export interface RolloutFile {
   size: number;
 }
 
-const lastRollouts = new Map<string, RolloutFile[]>();
+interface RolloutList {
+  files: RolloutFile[];
+  /** What could not be listed, so that a rollout may be missing. */
+  unreadable: string[];
+}
 
-export function listRollouts(rootPath: string): RolloutFile[] {
-  const out: RolloutFile[] = [];
+const cache = ndjsonCache('codex');
+const lastRollouts = new Map<string, RolloutList>();
+
+export function listRollouts(rootPath: string, unreadable?: ReportUnreadable): RolloutFile[] {
+  return walkRollouts(rootPath, unreadable).files;
+}
+
+function walkRollouts(rootPath: string, unreadable?: ReportUnreadable): RolloutList {
+  const out: RolloutList = { files: [], unreadable: [] };
+  const report = (path: string): void => {
+    out.unreadable.push(path);
+    unreadable?.(path);
+  };
   const walk = (dir: string): void => {
-    let entries: import('node:fs').Dirent[];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch {
-      return;
-    }
-    for (const entry of entries) {
+    for (const entry of listDir(dir, report)) {
       const full = join(dir, entry.name);
       if (entry.isDirectory()) {
         walk(full);
       } else if (entry.isFile() && /^rollout-.*\.jsonl$/.test(entry.name)) {
-        try {
-          const st = statSync(full);
-          out.push({ path: full, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-        } catch {}
+        const st = statSource(full, report);
+        if (st) out.files.push({ path: full, ...st });
       }
     }
   };
@@ -107,14 +117,15 @@ function rootOf(filePath: string): string {
   return m?.[1] || codexSessionsDir();
 }
 
-function firstLine(path: string): string {
+/** Null when the file could not be read. */
+function firstLine(path: string): string | null {
   const CHUNK = 64 * 1024;
   const CAP = 1024 * 1024;
   let fd: number;
   try {
     fd = openSync(path, 'r');
   } catch {
-    return '';
+    return null;
   }
   try {
     const buf = Buffer.alloc(CHUNK);
@@ -130,7 +141,7 @@ function firstLine(path: string): string {
     }
     return acc;
   } catch {
-    return '';
+    return null;
   } finally {
     closeSync(fd);
   }
@@ -139,29 +150,45 @@ function firstLine(path: string): string {
 interface CodexContext {
   parents: Map<string, string>;
   paths: Map<string, string>;
+  /** Threads that are known to have no parent, whether their rollout can be read or not. */
+  roots: Set<string>;
+  unread: Set<string>;
+  /** Whether a rollout that is not in `paths` may still be there. */
+  incomplete: boolean;
 }
 
-const ctxCache = new Map<string, { fp: string; ctx: CodexContext }>();
+// Access can come back without a change of time or size, which the fingerprint would miss.
+const ctxCache = new Map<string, { fp: string; ctx: CodexContext; denied: string[] }>();
 
-function fingerprint(files: RolloutFile[]): string {
-  return files
-    .map((f) => `${f.path}:${f.mtimeMs}:${f.size}`)
-    .sort()
-    .join('|');
+function fingerprint({ files, unreadable }: RolloutList): string {
+  return [...files.map((f) => `${f.path}:${f.mtimeMs}:${f.size}`), ...unreadable].sort().join('|');
 }
 
 export function getCodexContext(filePath: string): CodexContext {
   const root = rootOf(filePath);
-  const files = lastRollouts.get(root) ?? listRollouts(root);
-  const fp = fingerprint(files);
+  const rollouts = lastRollouts.get(root) ?? walkRollouts(root);
+  const fp = fingerprint(rollouts);
   const cached = ctxCache.get(root);
-  if (cached && cached.fp === fp) return cached.ctx;
+  if (cached && cached.fp === fp && !cached.denied.some(isAccessible)) return cached.ctx;
   const parents = new Map<string, string>();
   const paths = new Map<string, string>();
-  for (const f of files) {
+  const roots = new Set<string>();
+  const unread = new Set<string>();
+  const denied: string[] = [];
+  for (const f of rollouts.files) {
+    const line = firstLine(f.path);
+    if (line === null) {
+      const threadId = sessionIdFromPath(f.path);
+      const sessionId = cache.lastPrepared(f.path)?.sessionId;
+      unread.add(threadId);
+      if (sessionId) roots.add(sessionId);
+      if (sessionId && sessionId !== threadId) parents.set(threadId, sessionId);
+      if (!isAccessible(f.path)) denied.push(f.path);
+      continue;
+    }
     let meta: Record<string, unknown>;
     try {
-      meta = rec(rec(JSON.parse(firstLine(f.path))).payload);
+      meta = rec(rec(JSON.parse(line)).payload);
     } catch {
       continue;
     }
@@ -171,9 +198,10 @@ export function getCodexContext(filePath: string): CodexContext {
     const spawn = rec(rec(rec(meta.source).subagent).thread_spawn);
     const parent = str(spawn.parent_thread_id);
     if (id && parent) parents.set(id, parent);
+    if (parent && spawn.depth === 1) roots.add(parent);
   }
-  const ctx = { parents, paths };
-  ctxCache.set(root, { fp, ctx });
+  const ctx = { parents, paths, roots, unread, incomplete: rollouts.unreadable.length > 0 };
+  ctxCache.set(root, { fp, ctx, denied });
   // The timeline has no fingerprint of its own, so it must expire with the rollout list.
   parentModelCache.clear();
   return ctx;
@@ -187,6 +215,17 @@ export function rootThreadId(id: string, parents: Map<string, string>): string {
     cur = parents.get(cur)!;
   }
   return cur;
+}
+
+const isHidden = (ctx: CodexContext, threadId: string): boolean =>
+  ctx.unread.has(threadId) || (ctx.incomplete && !ctx.paths.has(threadId));
+
+/** Null when a rollout between the subagent and its session cannot be read, and the subagent was never indexed. */
+function subagentSessionId(path: string, parentId: string): string | null {
+  const ctx = getCodexContext(path);
+  const root = rootThreadId(parentId, ctx.parents);
+  if (!isHidden(ctx, root)) return root;
+  return cache.lastPrepared(path)?.sessionId ?? (ctx.roots.has(root) ? root : null);
 }
 
 // Codex repeats the previous call's usage when the running total stays flat.
@@ -297,7 +336,10 @@ export function parseGuardianRollout(path: string): CanonicalRow[] | null {
   const cwd = str(meta.cwd);
   const parentThreadId = str(meta.parent_thread_id) || undefined;
   const ctx = getCodexContext(path);
-  const indexSessionId = parentThreadId ? rootThreadId(parentThreadId, ctx.parents) : sessionId;
+  // Its cost comes from the parent's model, and is stored for good.
+  if (parentThreadId && isHidden(ctx, parentThreadId)) return null;
+  const indexSessionId = parentThreadId ? subagentSessionId(path, parentThreadId) : sessionId;
+  if (indexSessionId === null) return null;
   const parentPath = parentThreadId ? ctx.paths.get(parentThreadId) : undefined;
   const modelProvider = str(meta.model_provider) || undefined;
 
@@ -675,7 +717,9 @@ export function parseRollout(path: string): CodexSession | null {
     parentThreadId = parentId || undefined;
     if (parentId) {
       isSidechain = true;
-      indexSessionId = rootThreadId(parentId, getCodexContext(path).parents);
+      const root = subagentSessionId(path, parentId);
+      if (root === null) return null;
+      indexSessionId = root;
     }
   }
 

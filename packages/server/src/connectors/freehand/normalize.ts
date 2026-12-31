@@ -9,7 +9,9 @@ import type {
 } from '@claudescope/shared';
 import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
+import { ndjsonCache } from '../ndjson-cache.js';
 import { resolveImageWithin } from '../safe-image.js';
+import { isUnreadable } from '../source-files.js';
 import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 
@@ -73,6 +75,8 @@ function truncateMiddle(text: string, maxChars: number): string {
   const omitted = text.length - 2 * half;
   return `${text.slice(0, half)}\n…[${omitted} characters omitted]…\n${text.slice(-half)}`;
 }
+
+const cache = ndjsonCache('freehand');
 
 const PLAIN_NAME = /^[\w.-]+$/;
 const isPlainName = (name: string): boolean => PLAIN_NAME.test(name) && name !== '.' && name !== '..';
@@ -237,6 +241,15 @@ function forkOrigin(
   if (!opensBeforeCreated(createdMs, firstTs)) return null;
   const own = basename(sessionDir);
   const root = dirname(sessionDir);
+  // The copied records are older than the fork, so they are known without the parent once that is.
+  const parent = cache.lastForkedFrom(journalPath(sessionDir));
+  if (parent && isUnreadable(journalPath(join(root, parent)))) {
+    const end = lines.findIndex((line) => {
+      const ts = num(rec(JSON.parse(line)).ts);
+      return ts > 0 && !opensBeforeCreated(createdMs, ts);
+    });
+    return { parent, copied: end < 0 ? lines.length : end };
+  }
   let siblings: string[];
   try {
     siblings = readdirSync(root).filter((n) => n < own && isPlainName(n));

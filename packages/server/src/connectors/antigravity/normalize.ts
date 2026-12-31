@@ -1,4 +1,4 @@
-import { accessSync, constants, readFileSync, readdirSync, statSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type {
   AssistantEvent,
@@ -12,6 +12,9 @@ import { IMAGE_MIME, resolveImageWithin } from '../safe-image.js';
 import { compactionRow, messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 import { mcpToolInput, mcpToolName } from '../tool-names.js';
+import { ndjsonCache } from '../ndjson-cache.js';
+import { isAbsent, isAccessible, listDir, statSource } from '../source-files.js';
+import type { ReportUnreadable } from '../types.js';
 
 const firstStr = (...vals: unknown[]): string => {
   for (const v of vals) {
@@ -86,22 +89,14 @@ export interface AntigravityTranscript {
   size: number;
 }
 
-export function listTranscripts(appDataDir: string): AntigravityTranscript[] {
+export function listTranscripts(appDataDir: string, unreadable?: ReportUnreadable): AntigravityTranscript[] {
   const brain = join(appDataDir, 'brain');
-  let entries: import('node:fs').Dirent[];
-  try {
-    entries = readdirSync(brain, { withFileTypes: true });
-  } catch {
-    return [];
-  }
   const out: AntigravityTranscript[] = [];
-  for (const e of entries) {
+  for (const e of listDir(brain, unreadable)) {
     if (!e.isDirectory()) continue;
     const path = join(brain, e.name, '.system_generated', 'logs', 'transcript_full.jsonl');
-    try {
-      const st = statSync(path);
-      out.push({ convId: e.name, path, mtimeMs: Math.floor(st.mtimeMs), size: st.size });
-    } catch {}
+    const st = statSource(path, unreadable);
+    if (st) out.push({ convId: e.name, path, ...st });
   }
   return out;
 }
@@ -134,6 +129,8 @@ interface SubagentLink {
 
 interface AntigravityContext {
   history: Map<string, string>;
+  /** False when the history could not be read, so that it may miss the folder of a conversation. */
+  historyRead: boolean;
   subagents: Map<string, SubagentLink>;
 }
 
@@ -164,13 +161,16 @@ function spawnedConvId(content: string): string | null {
   return UUID_RE.test(id) ? id : null;
 }
 
-function readHistory(appDataDir: string): Map<string, string> {
+const historyPath = (appDataDir: string): string => join(appDataDir, 'history.jsonl');
+
+/** Null when it is there but could not be read. */
+function readHistory(appDataDir: string): Map<string, string> | null {
   const map = new Map<string, string>();
   let raw: string;
   try {
-    raw = readFileSync(join(appDataDir, 'history.jsonl'), 'utf8');
-  } catch {
-    return map;
+    raw = readFileSync(historyPath(appDataDir), 'utf8');
+  } catch (err) {
+    return isAbsent(err) ? map : null;
   }
   for (const line of raw.split('\n')) {
     const t = line.trim();
@@ -187,23 +187,17 @@ function readHistory(appDataDir: string): Map<string, string> {
 
 interface ConvScan {
   convId: string;
+  path: string;
   spawns: SubagentSpawn[];
   zipRecords?: AntigravityRecord[];
   step0?: { parentConvId: string; prompt: string };
 }
 
-function isAccessible(path: string): boolean {
-  try {
-    accessSync(path, constants.R_OK);
-    return true;
-  } catch {
-    return false;
-  }
-}
+const cache = ndjsonCache('antigravity');
 
 /** `previous` keeps the links of a transcript that cannot be read now, so that its runs stay in their session. */
 function buildSubagentMap(
-  appDataDir: string,
+  transcripts: Pick<AntigravityTranscript, 'convId' | 'path'>[],
   previous: Map<string, SubagentLink>,
 ): { subagents: Map<string, SubagentLink>; denied: string[] } {
   const map = new Map<string, SubagentLink>();
@@ -217,7 +211,7 @@ function buildSubagentMap(
   const scans: ConvScan[] = [];
   const unread = new Set<string>();
   const denied: string[] = [];
-  for (const t of listTranscripts(appDataDir)) {
+  for (const t of transcripts) {
     const read = readRecords(t.path);
     if (!read) {
       unread.add(t.convId);
@@ -228,7 +222,7 @@ function buildSubagentMap(
     const ordered = orderRecords(records);
     const { results } = pairGenericResults(ordered, ids);
     let cliShaped = records.some((r) => str(r.type) === 'GENERIC' && spawnedConvId(str(r.content)));
-    const scan: ConvScan = { convId: t.convId, spawns: [] };
+    const scan: ConvScan = { convId: t.convId, path: t.path, spawns: [] };
     for (const { r, pos } of ordered) {
       toolCalls(r).forEach((call, ci) => {
         const callId = ids[pos]?.[ci];
@@ -302,6 +296,15 @@ function buildSubagentMap(
     );
     if (linked && spawn) claimed.add(spawn.taskId);
   }
+
+  // After a restart there is no `previous`, but a run still has the session that it was last indexed in.
+  if (unread.size > 0) {
+    for (const t of scans) {
+      if (map.has(t.convId)) continue;
+      const root = cache.lastPrepared(t.path)?.sessionId;
+      if (root && byConv.has(root)) link(t.convId, { parentConvId: root, prompt: '', typeName: '' });
+    }
+  }
   return { subagents: map, denied };
 }
 
@@ -324,25 +327,30 @@ export function ancestorConvIds(convId: string, subagents: Map<string, SubagentL
 // Access can come back without a change of time or size, which the fingerprint would miss.
 const ctxCache = new Map<string, { fp: string; ctx: AntigravityContext; denied: string[] }>();
 
-function fingerprint(appDataDir: string): string {
+function fingerprint(appDataDir: string, transcripts: AntigravityTranscript[], unreadable: string[]): string {
   let hist = 0;
   try {
-    hist = Math.floor(statSync(join(appDataDir, 'history.jsonl')).mtimeMs);
+    hist = Math.floor(statSync(historyPath(appDataDir)).mtimeMs);
   } catch {}
-  const ts = listTranscripts(appDataDir)
-    .map((t) => `${t.convId}:${t.mtimeMs}:${t.size}`)
-    .sort()
-    .join('|');
+  const ts = [...transcripts.map((t) => `${t.convId}:${t.mtimeMs}:${t.size}`), ...unreadable].sort().join('|');
   return `${hist}|${ts}`;
 }
 
 export function getContext(appDataDir: string): AntigravityContext {
-  const fp = fingerprint(appDataDir);
+  const unreadable: string[] = [];
+  const transcripts = listTranscripts(appDataDir, (path) => unreadable.push(path));
+  const fp = fingerprint(appDataDir, transcripts, unreadable);
   const cached = ctxCache.get(appDataDir);
   if (cached && cached.fp === fp && !cached.denied.some(isAccessible)) return cached.ctx;
-  const { subagents, denied } = buildSubagentMap(appDataDir, cached?.ctx.subagents ?? new Map());
+  const { subagents, denied } = buildSubagentMap(
+    [...transcripts, ...unreadable.map((path) => ({ convId: convIdFromPath(path), path }))],
+    cached?.ctx.subagents ?? new Map(),
+  );
+  const history = readHistory(appDataDir);
+  if (!history && !isAccessible(historyPath(appDataDir))) denied.push(historyPath(appDataDir));
   const ctx: AntigravityContext = {
-    history: readHistory(appDataDir),
+    history: history ?? cached?.ctx.history ?? new Map(),
+    historyRead: history !== null,
     subagents,
   };
   ctxCache.set(appDataDir, { fp, ctx, denied });
@@ -675,6 +683,16 @@ export function pairGenericResults(ordered: readonly OrderedRecord[], ids: strin
   return { results, answerTo, typedResults, partlyAnswered };
 }
 
+function cwdOf(filePath: string, sessionId: string, ctx: AntigravityContext): string {
+  const indexed = ctx.historyRead ? undefined : cache.lastPrepared(filePath)?.cwd;
+  return ctx.history.get(sessionId) ?? (indexed || ANTIGRAVITY_UNKNOWN_CWD);
+}
+
+export function isMissingCwd(filePath: string, ctx: AntigravityContext): boolean {
+  if (ctx.historyRead) return false;
+  return cwdOf(filePath, rootConvId(convIdFromPath(filePath), ctx.subagents), ctx) === ANTIGRAVITY_UNKNOWN_CWD;
+}
+
 export interface AntigravitySession {
   sessionId: string;
   convId: string;
@@ -696,7 +714,7 @@ export function parseAntigravitySession(
 
   const isSidechain = ctx.subagents.has(convId);
   const sessionId = isSidechain ? rootConvId(convId, ctx.subagents) : convId;
-  const cwd = ctx.history.get(sessionId) ?? ANTIGRAVITY_UNKNOWN_CWD;
+  const cwd = cwdOf(filePath, sessionId, ctx);
   const resolveImages = opts.resolveImages ?? false;
 
   const ids = toolCallIds(convId, raw);

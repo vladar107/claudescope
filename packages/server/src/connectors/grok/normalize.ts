@@ -1,8 +1,10 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync, type Dirent } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { AssistantEvent, ContentBlock, MessageUsage, UserEvent } from '@claudescope/shared';
 import { messageRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
+import { ndjsonCache } from '../ndjson-cache.js';
+import { isAbsent, isAccessible, listDir } from '../source-files.js';
 import { mcpToolInput, mcpToolName } from '../tool-names.js';
 
 export interface GrokSession {
@@ -46,6 +48,7 @@ interface GrokSummary {
   id: string;
   cwd: string;
   title: string;
+  isSubagent: boolean;
   createdAt: string;
   updatedAt: string;
 }
@@ -60,48 +63,67 @@ function readSummary(sessionDir: string): GrokSummary {
     id: str(info.id),
     cwd: str(info.cwd),
     title: str(raw.generated_title) || str(raw.session_summary),
+    isSubagent: raw.session_kind === 'subagent',
     createdAt: str(raw.created_at),
     updatedAt: str(raw.updated_at),
   };
 }
 
-const parentMapMemo = new Map<string, { fp: string; map: Map<string, string> }>();
+const cache = ndjsonCache('grok');
 
-function childParentMap(cwdDir: string): Map<string, string> {
+// Access can come back without a change of the folder's time.
+const parentMapMemo = new Map<string, ParentMap & { fp: string; denied: string[] }>();
+
+interface ParentMap {
+  map: Map<string, string>;
+  /** Whether a session could not be asked for its runs. */
+  incomplete: boolean;
+}
+
+function childParentMap(cwdDir: string): ParentMap {
   let fp = '';
   try {
     const st = statSync(cwdDir);
     fp = `${Math.floor(st.mtimeMs)}`;
     const hit = parentMapMemo.get(cwdDir);
-    if (hit && hit.fp === fp) return hit.map;
+    if (hit && hit.fp === fp && !hit.denied.some(isAccessible)) return hit;
   } catch {
-    return new Map();
+    return { map: new Map(), incomplete: false };
   }
   const map = new Map<string, string>();
-  let entries: import('node:fs').Dirent[] = [];
-  try {
-    entries = readdirSync(cwdDir, { withFileTypes: true });
-  } catch {}
-  for (const entry of entries) {
-    if (!entry.isDirectory()) continue;
-    const parentDir = join(cwdDir, entry.name);
+  const unread: string[] = [];
+  const isDirectory = (entry: Dirent): boolean => entry.isDirectory();
+  const sessions = new Set(listDir(cwdDir, (path) => unread.push(path)).filter(isDirectory).map((e) => e.name));
+  for (const name of sessions) {
+    const parentDir = join(cwdDir, name);
+    const metaDir = join(parentDir, 'subagents');
     let children: string[];
     try {
-      children = readdirSync(join(parentDir, 'subagents'));
-    } catch {
+      children = readdirSync(metaDir);
+    } catch (err) {
+      if (!isAbsent(err)) unread.push(metaDir);
       continue;
     }
     for (const childId of children) {
-      if (childId !== entry.name) map.set(childId, parentDir);
+      if (childId !== name) map.set(childId, parentDir);
     }
   }
-  parentMapMemo.set(cwdDir, { fp, map });
-  return map;
+  // Only the parent names its runs, so while one cannot be read, a run stays where it was.
+  if (unread.length > 0) {
+    for (const name of sessions) {
+      if (map.has(name)) continue;
+      const root = cache.lastPrepared(join(cwdDir, name, 'chat_history.jsonl'))?.sessionId;
+      if (root && root !== name && sessions.has(root)) map.set(name, join(cwdDir, root));
+    }
+  }
+  const parents = { map, incomplete: unread.length > 0 };
+  parentMapMemo.set(cwdDir, { fp, ...parents, denied: unread.filter((path) => !isAccessible(path)) });
+  return parents;
 }
 
 export function parentSessionDirOf(path: string): string | null {
   const sessionDir = dirname(path);
-  const parent = childParentMap(dirname(sessionDir)).get(basename(sessionDir));
+  const parent = childParentMap(dirname(sessionDir)).map.get(basename(sessionDir));
   return parent && existsSync(parent) ? parent : null;
 }
 
@@ -369,6 +391,10 @@ export function parseGrokSession(path: string): GrokSession | null {
   const rootDir = rootSessionDirOf(path);
   const isSidechain = rootDir !== sessionDir;
   const sessionId = isSidechain ? basename(rootDir) : ownId;
+
+  // A new run waits until its parent can be read, or it would stay a session of its own.
+  const parentHidden = !isSidechain && summary.isSubagent && childParentMap(dirname(sessionDir)).incomplete;
+  if (parentHidden && !cache.lastPrepared(path)) return null;
 
   const overlay = parseUpdates(join(sessionDir, 'updates.jsonl'));
   const agentTypeByDescription = new Map<string, string>();

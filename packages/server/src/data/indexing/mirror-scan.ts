@@ -1,7 +1,8 @@
 import { lstatSync, readdirSync, statSync, type Dirent } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MIRROR_DIR, MIRRORS_DIR } from '../../config.js';
-import type { AgentConnector, DiscoveredFile, SourceRoot } from '../../connectors/types.js';
+import { isAbsent } from '../../connectors/source-files.js';
+import type { AgentConnector, DiscoveredFile, ReportUnreadable, SourceRoot } from '../../connectors/types.js';
 import { isMachineId, readMirrorMachine, type MirrorMachine } from '../../machine.js';
 import { mirrorDirs, mirrorPlace } from '../../mirror-dirs.js';
 
@@ -108,7 +109,11 @@ export function scanMirror(localId: string): MirrorScan {
   return scan;
 }
 
-export function mirrorRoots(connector: AgentConnector, machineDir: string): SourceRoot[] {
+export function mirrorRoots(
+  connector: AgentConnector,
+  machineDir: string,
+  unreadable: ReportUnreadable,
+): SourceRoot[] {
   return connector.roots().flatMap((root) => {
     const path = join(machineDir, connector.id, root.name);
     try {
@@ -116,9 +121,8 @@ export function mirrorRoots(connector: AgentConnector, machineDir: string): Sour
       readdirSync(path);
       return [{ name: root.name, path }];
     } catch (err) {
-      const code = (err as NodeJS.ErrnoException).code;
-      if (code === 'ENOENT' || code === 'ENOTDIR') return [];
-      throw err;
+      if (!isAbsent(err)) unreadable(path);
+      return [];
     }
   });
 }

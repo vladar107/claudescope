@@ -50,6 +50,9 @@ export interface DiscoveredFile {
   size: number;
 }
 
+/** Takes a folder or file that is there but cannot be read. What was indexed from it, or below it, then stays. */
+export type ReportUnreadable = (path: string) => void;
+
 export interface AuxProjections {
   titles?: string;
   prLinks?: string;
@@ -100,8 +103,9 @@ export interface AgentConnector {
 
   roots(): SourceRoot[];
 
-  // Cross-file lookups must stay inside this root to keep machines isolated.
-  discover(root: SourceRoot): DiscoveredFile[];
+  // Cross-file lookups must stay inside this root to keep machines isolated. Throws when the whole root is one
+  // source that cannot be read; what else cannot be read is reported, so that the rest is still indexed.
+  discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[];
 
   prepare?(filePath: string): Promise<void>;
 
