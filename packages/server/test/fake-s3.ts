@@ -20,6 +20,9 @@ interface InjectedError {
   message?: string;
 }
 
+/** `before`: the request took no effect. `after`: it did, and only its answer is lost. */
+export type DropPoint = 'before' | 'after';
+
 export interface FakeS3 {
   endpoint: string;
   bucket: string;
@@ -30,6 +33,7 @@ export interface FakeS3 {
   requests: FakeRequest[];
   failNext(error: InjectedError, match?: (req: FakeRequest) => boolean): void;
   stallNext(match?: (req: FakeRequest) => boolean): void;
+  dropNext(point: DropPoint, match?: (req: FakeRequest) => boolean): void;
   ignoreIfNoneMatch: boolean;
   onRequest: ((req: FakeRequest) => void | Promise<void>) | undefined;
   close(): Promise<void>;
@@ -88,6 +92,7 @@ export async function startFakeS3(
   const requests: FakeRequest[] = [];
   const injected: { error: InjectedError; match: (req: FakeRequest) => boolean }[] = [];
   const stalls: ((req: FakeRequest) => boolean)[] = [];
+  const drops: { point: DropPoint; match: (req: FakeRequest) => boolean }[] = [];
 
   function sendError(res: ServerResponse, status: number, code: string, message: string, head = false): void {
     res.writeHead(status, { 'content-type': 'application/xml' });
@@ -232,6 +237,19 @@ export async function startFakeS3(
       return sendError(res, error.status, error.code, error.message ?? error.code, head);
     }
 
+    const dropIdx = drops.findIndex((d) => d.match(record));
+    if (dropIdx >= 0) {
+      const { point } = drops.splice(dropIdx, 1)[0]!;
+      if (point === 'before') {
+        // What a client gets when it reuses a connection that the server has already closed.
+        // Node cannot reset a TLS socket, and its https client reports a plain close as ECONNRESET too.
+        if (opts.tls) req.socket.destroy();
+        else req.socket.resetAndDestroy();
+        return;
+      }
+      res.end = () => res.destroy();
+    }
+
     if (decodeURIComponent(rawBucket) !== bucket) {
       return sendError(res, 404, 'NoSuchBucket', 'The specified bucket does not exist', head);
     }
@@ -293,6 +311,8 @@ export async function startFakeS3(
     });
   };
   const server = opts.tls ? createTlsServer(opts.tls, listener) : createServer(listener);
+  // A test may block the event loop past the default 5 s, and its next request would then meet a closing connection.
+  server.keepAliveTimeout = 0;
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   const { port } = server.address() as AddressInfo;
 
@@ -309,6 +329,9 @@ export async function startFakeS3(
     },
     stallNext(match = () => true) {
       stalls.push(match);
+    },
+    dropNext(point, match = () => true) {
+      drops.push({ point, match });
     },
     ignoreIfNoneMatch: false,
     onRequest: undefined,

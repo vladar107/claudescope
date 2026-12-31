@@ -11,7 +11,7 @@ import {
   sha256Hex,
   signRequest,
 } from '../src/sync/s3.js';
-import { startFakeS3, type FakeS3 } from './fake-s3.js';
+import { startFakeS3, type DropPoint, type FakeS3 } from './fake-s3.js';
 
 const AWS_EXAMPLE = {
   accessKeyId: 'AKIAIOSFODNN7EXAMPLE',
@@ -242,16 +242,20 @@ describe('S3Client against the fake S3', () => {
   const bytes = (s: string) => new TextEncoder().encode(s);
   const text = (b: Uint8Array) => new TextDecoder().decode(b);
 
-  function clientFor(overrides: { secretAccessKey?: string; now?: () => Date } = {}): S3Client {
+  function clientFor({
+    endpoint = s3.endpoint,
+    secretAccessKey = s3.secretAccessKey,
+    ...options
+  }: { endpoint?: string; secretAccessKey?: string; now?: () => Date; fetch?: typeof fetch } = {}): S3Client {
     return new S3Client(
       {
-        endpoint: s3.endpoint,
+        endpoint,
         region: s3.region,
         bucket: s3.bucket,
         accessKeyId: s3.accessKeyId,
-        secretAccessKey: overrides.secretAccessKey ?? s3.secretAccessKey,
+        secretAccessKey,
       },
-      overrides.now ? { now: overrides.now } : {},
+      options,
     );
   }
 
@@ -381,6 +385,85 @@ describe('S3Client against the fake S3', () => {
     expect(err).toBeInstanceOf(S3Error);
     expect(err).toMatchObject({ status: 0, code: 'NetworkError' });
   }, 5_000);
+
+  it.each<DropPoint>(['before', 'after'])(
+    'a connection dropped once, %s the request took effect, is invisible to the caller',
+    async (point) => {
+      const etag = ((await client.putObject('k', bytes('v1'))) as { etag: string }).etag;
+      const list = async () => {
+        const keys: string[] = [];
+        for await (const page of client.listObjects('')) keys.push(...page.objects.map((o) => o.key));
+        return keys;
+      };
+      const calls: [name: string, call: () => Promise<unknown>, expected: unknown][] = [
+        ['get', () => client.getObject('k'), { status: 'ok', etag, body: Buffer.from('v1') }],
+        ['conditional get', () => client.getObject('k', { ifNoneMatch: etag }), { status: 'not-modified' }],
+        ['head', () => client.headObject('k'), { status: 'ok', etag, size: 2 }],
+        ['list', list, ['k']],
+        ['put', () => client.putObject('k', bytes('v1')), { status: 'ok', etag }],
+        ['delete', () => client.deleteObject('k'), undefined],
+      ];
+      for (const [name, call, expected] of calls) {
+        s3.requests.length = 0;
+        s3.dropNext(point);
+        expect(await call(), name).toEqual(expected);
+        expect(s3.requests, name).toHaveLength(2);
+      }
+      expect(s3.objects.has('k')).toBe(false);
+    },
+  );
+
+  it('a second drop in a row is a NetworkError, without a third attempt', async () => {
+    s3.dropNext('before');
+    s3.dropNext('before');
+    const err = await client.putObject('k', bytes('x')).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(S3Error);
+    expect(err).toMatchObject({ status: 0, code: 'NetworkError' });
+    expect(s3.requests).toHaveLength(2);
+  });
+
+  it.each<[DropPoint, string | undefined]>([
+    ['before', undefined],
+    ['after', 'mine'],
+  ])('a conditional put dropped %s it took effect is not repeated, and never reads as exists', async (point, stored) => {
+    s3.dropNext(point);
+    const err = await client.putObject('k', bytes('mine'), { ifNoneMatch: '*' }).catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(S3Error);
+    expect(err).toMatchObject({ status: 0, code: 'NetworkError' });
+    expect(s3.requests).toHaveLength(1);
+    expect(s3.objects.get('k')?.body.toString()).toBe(stored);
+  });
+
+  it('an error status, a timeout and a refused connection are not repeated', async () => {
+    let attempts = 0;
+    const counting: typeof fetch = (input, init) => {
+      attempts++;
+      return fetch(input, init);
+    };
+    const attemptsOf = async (c: S3Client, timeoutMs: number, expected: object) => {
+      attempts = 0;
+      await expect(c.getObject('k', { timeoutMs })).rejects.toMatchObject(expected);
+      return attempts;
+    };
+    const counted = clientFor({ fetch: counting });
+
+    s3.failNext({ status: 503, code: 'SlowDown' });
+    expect(await attemptsOf(counted, 10_000, { status: 503, code: 'SlowDown' })).toBe(1);
+
+    s3.onRequest = () => new Promise(() => undefined);
+    expect(await attemptsOf(counted, 200, { status: 0, code: 'NetworkError' })).toBe(1);
+
+    const refused = clientFor({ endpoint: 'http://127.0.0.1:1', fetch: counting });
+    expect(await attemptsOf(refused, 1_000, { status: 0, code: 'NetworkError' })).toBe(1);
+  });
+
+  it('the timeout covers both attempts together', async () => {
+    await client.putObject('k', bytes('x'));
+    // Each attempt alone fits into the timeout, the two together do not.
+    s3.onRequest = () => new Promise((resolve) => setTimeout(resolve, 300));
+    s3.dropNext('before');
+    await expect(client.getObject('k', { timeoutMs: 450 })).rejects.toMatchObject({ status: 0, code: 'NetworkError' });
+  });
 
   it('a missing bucket is an error, never an absent object', async () => {
     const other = new S3Client({
