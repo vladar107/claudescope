@@ -107,7 +107,11 @@ export interface AgentConnector {
   // source that cannot be read; what else cannot be read is reported, so that the rest is still indexed.
   discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[];
 
-  prepare?(filePath: string): Promise<void>;
+  /**
+   * May return files that could not be read and whose text the rows therefore lack. The rows are stored, and the
+   * transcript is loaded again once one of these files can be read.
+   */
+  prepare?(filePath: string): Promise<string[] | void>;
 
   // One read of the columns that all projections use. Only for a format whose event rows each depend on
   // their own line alone: the indexer then reads just the lines added to a transcript.

@@ -1,12 +1,15 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
-import { appendFileSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  appendFileSync, chmodSync, closeSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, statSync, utimesSync, writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { FREEHAND_T0, modelCall, writeFreehandSession } from './freehand-fixture.js';
 import { sandboxUser, writeAgents } from './golden-fixtures/index.js';
 import { ACME, BETA, clock, envDir } from './golden-fixtures/shared.js';
 import { bumpMtime, jsonl } from './helpers.js';
 import { rows, writeAgentSession } from './mirror-fixture.js';
-import { chmodStopsReads, indexedOf, lock, passOf, startServer, unlock, type Server } from './unreadable-fixture.js';
+import { chmodStopsReads, indexedOf, lock, passOf, settle, startServer, unlock, type Server } from './unreadable-fixture.js';
 
 sandboxUser();
 let server: Server = await startServer();
@@ -43,6 +46,23 @@ const sideFiles: [string, SideFile][] = [
     line: { type: 'assistant.message', data: { messageId: 'x9', model: 'gpt-5-mini', content: 'One more thing.' }, id: 'x9', timestamp: at(0) },
   }],
 ];
+
+// Windows gives a folder the size 0, and a read of 0 bytes does not fail.
+const folderStopsReads = ((): boolean => {
+  const dir = mkdtempSync(join(tmpdir(), 'folder-read-'));
+  let fd: number | undefined;
+  try {
+    fd = openSync(dir, 'r');
+    const { size } = fstatSync(fd);
+    readSync(fd, Buffer.alloc(size), 0, size, 0);
+    return false;
+  } catch {
+    return true;
+  } finally {
+    if (fd !== undefined) closeSync(fd);
+    rmSync(dir, { recursive: true });
+  }
+})();
 
 const pass = (): Promise<{ reindexed: number; failed: number }> => passOf(server);
 const projectOf = async (session: string): Promise<unknown> =>
@@ -179,5 +199,162 @@ describe.skipIf(!chmodStopsReads)('Antigravity history.jsonl that cannot be read
     writeFileSync(join(cli, 'history.jsonl'), history);
     expect(await pass()).toMatchObject({ failed: 0 });
     expect(await indexedOf('antigravity')).toEqual(before);
+  });
+});
+
+describe('FreeHand tool output that cannot be read', () => {
+  const journal = join(freehandDir, 'log', 'journal.jsonl');
+  const outputs = join(freehandDir, 'log', 'outputs');
+  const failedOutput = join(outputs, 't2.txt');
+  const complete = ['sh: poetry: command not found\n[exit 127, 0.5s]'];
+  const statusOnly = ['[exit 127, 0.5s]'];
+  const errorsOf = async (): Promise<unknown[]> =>
+    (await rows(`SELECT tool_error_text FROM events WHERE file_path = '${journal}' AND tool_error_text IS NOT NULL`)).map((r) => r.tool_error_text);
+  /** Unlike `pass`, it leaves the delay of a retry as it is. */
+  const nextPass = async (): Promise<{ reindexed: number; failed: number }> => {
+    const { reindexed, failed } = await server.reindex();
+    return { reindexed, failed };
+  };
+  const expectIdle = async (): Promise<void> => {
+    for (let i = 0; i < 2; i++) expect(await pass()).toEqual({ reindexed: 0, failed: 0 });
+  };
+
+  let original: Buffer;
+  let before: Awaited<ReturnType<typeof indexedOf>>;
+  beforeAll(() => {
+    original = readFileSync(journal);
+  });
+  beforeEach(async () => {
+    writeFileSync(journal, original);
+    bumpMtime(journal);
+    expect(await pass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await errorsOf()).toEqual(complete);
+    before = await indexedOf('freehand');
+  });
+
+  const parts = [['file', failedOutput], ['folder', outputs]] as const;
+  const restarts = ['no restart', 'a restart before it is readable', 'a restart after it is readable'] as const;
+  const cases = parts.flatMap(([part, path]) => restarts.map((restart) => ({ part, path, restart })));
+
+  it.skipIf(!chmodStopsReads).each(cases)('is in the index once it can be read, without a change of the journal ($part, $restart)', async ({ path, restart }) => {
+    lock(path);
+    bumpMtime(journal);
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await errorsOf()).toEqual(statusOnly);
+    await expectIdle();
+    if (restart === 'a restart before it is readable') {
+      server = await startServer(server);
+      await settle(server);
+      expect(server.hasOutdatedFiles()).toBe(false);
+      expect(await errorsOf()).toEqual(statusOnly);
+      await expectIdle();
+    }
+
+    unlock();
+    if (restart === 'a restart after it is readable') {
+      server = await startServer(server);
+      await settle(server);
+    } else {
+      expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    }
+    expect(await errorsOf()).toEqual(complete);
+    expect(await indexedOf('freehand')).toEqual(before);
+    await expectIdle();
+  });
+
+  it.skipIf(!chmodStopsReads)('does not hold back a journal that changes meanwhile', async () => {
+    lock(failedOutput);
+    bumpMtime(journal);
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    appendFileSync(journal, jsonl([{ ts: Date.parse(at(0)) / 1000, turn: 4, kind: 'assistant', text: 'One more thing.' }]));
+    bumpMtime(journal);
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await textsOf(journal)).toContain('One more thing.');
+    expect(await errorsOf()).toEqual(statusOnly);
+    await expectIdle();
+
+    unlock();
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await errorsOf()).toEqual(complete);
+    expect(await textsOf(journal)).toContain('One more thing.');
+  });
+
+  it.skipIf(!chmodStopsReads)('is in the index although another output still cannot be read', async () => {
+    const mode = statSync(failedOutput).mode & 0o777;
+    lock(join(outputs, 't1.txt'));
+    lock(failedOutput);
+    bumpMtime(journal);
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    chmodSync(failedOutput, mode);
+    expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+    expect(await errorsOf()).toEqual(complete);
+    await expectIdle();
+  });
+
+  it('may be missing', async () => {
+    const { atime, mtime } = statSync(outputs);
+    renameSync(failedOutput, `${failedOutput}.aside`);
+    try {
+      bumpMtime(journal);
+      expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+      expect(await errorsOf()).toEqual(statusOnly);
+      await expectIdle();
+      server = await startServer(server);
+      await expectIdle();
+    } finally {
+      renameSync(`${failedOutput}.aside`, failedOutput);
+      utimesSync(outputs, atime, mtime);
+    }
+  });
+
+  describe.skipIf(!folderStopsReads)('although access is granted', () => {
+    /** A folder in its place: it can be opened, but a read of it fails. The folder around it looks unchanged. */
+    async function whileReadFails(run: (repair: () => void) => Promise<void>): Promise<void> {
+      const { atime, mtime } = statSync(outputs);
+      let broken = true;
+      const repair = (): void => {
+        if (!broken) return;
+        broken = false;
+        rmSync(failedOutput, { recursive: true });
+        renameSync(`${failedOutput}.aside`, failedOutput);
+        utimesSync(outputs, atime, mtime);
+      };
+      renameSync(failedOutput, `${failedOutput}.aside`);
+      mkdirSync(failedOutput);
+      utimesSync(outputs, atime, mtime);
+      try {
+        await run(repair);
+      } finally {
+        repair();
+      }
+    }
+
+    it('is tried again after a delay, not in every pass', async () => {
+      await whileReadFails(async (repair) => {
+        bumpMtime(journal);
+        expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+        expect(await errorsOf()).toEqual(statusOnly);
+        for (let i = 0; i < 2; i++) expect(await nextPass()).toEqual({ reindexed: 0, failed: 0 });
+        expect(await pass()).toEqual({ reindexed: 1, failed: 0 });
+        expect(await nextPass()).toEqual({ reindexed: 0, failed: 0 });
+        repair();
+        expect(await pass()).toEqual({ reindexed: 1, failed: 0 });
+        expect(await errorsOf()).toEqual(complete);
+        expect(await indexedOf('freehand')).toEqual(before);
+        await expectIdle();
+      });
+    });
+
+    it.skipIf(!chmodStopsReads)('is tried again after a delay while access to another output is denied', async () => {
+      lock(join(outputs, 't1.txt'));
+      await whileReadFails(async (repair) => {
+        bumpMtime(journal);
+        expect(await nextPass()).toEqual({ reindexed: 1, failed: 0 });
+        expect(await errorsOf()).toEqual(statusOnly);
+        repair();
+        expect(await pass()).toEqual({ reindexed: 1, failed: 0 });
+        expect(await errorsOf()).toEqual(complete);
+      });
+    });
   });
 });
