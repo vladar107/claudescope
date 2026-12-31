@@ -9,7 +9,7 @@ import type {
 } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { queryTerms, searchScoresSql, termsOfWords } from '../../db/search-query.js';
-import { type Word, wordsLikeTerms } from '../../db/search-words.js';
+import { type Word, wordEdges, wordsLikeTerms } from '../../db/search-words.js';
 import { readRow, type RowReader, toIso } from '../../db/row.js';
 import { projectIdFromCwd } from '../projects/id.js';
 import { machineFilter, projectFilter } from '../analytics/scope.js';
@@ -124,6 +124,14 @@ function toResults(rows: RowReader[], snippetOf: (rd: RowReader) => string): Sea
   return results;
 }
 
+// v0.17 contains the text v0.1, but cuts a word. Matching the pattern is slow, so only texts with the phrase get to it.
+function holdsPhraseSql(text: string, phrase: string): string {
+  const literal = sqlString(phrase);
+  const { before, after } = wordEdges(phrase);
+  return `CASE WHEN contains(${text}, ${literal})
+    THEN regexp_matches(${text}, '${before}' || regexp_escape(${literal}) || '${after}') ELSE FALSE END`;
+}
+
 export async function searchSessions(
   q: string,
   type: SearchType,
@@ -134,16 +142,19 @@ export async function searchSessions(
   const conn = await getConnection();
   const { terms, termOfWord } = await queryTerms(conn, q);
   if (terms.length === 0) return [];
-  const everyTerm = /\d/.test(q) ? `bit_count(terms) = ${terms.length}` : 'FALSE';
+  const hasDigit = /\d/.test(q);
+  const everyTerm = hasDigit ? `bit_count(terms) = ${terms.length}` : 'FALSE';
+  // The CASE keeps DuckDB from reading the texts of the other messages.
+  const exactMatch = hasDigit
+    ? `CASE WHEN ${everyTerm} THEN ${holdsPhraseSql('lower(e.text_content)', q.toLowerCase())} ELSE FALSE END`
+    : 'FALSE';
   const filters = await searchFilters(conn, type, project, machine);
 
-  // v0.17 contains the text v0.1 but not its words, so a text needs every term to be an exact match. The CASE keeps
-  // DuckDB from reading the other texts.
   const rows = await queryRows(
     conn,
     bestSessionsSql(
       `SELECT e.rowid AS row_id, e.session_id, e.ts, e.doc_id, scores.score, scores.terms, ${everyTerm} AS every_term,
-         CASE WHEN ${everyTerm} THEN contains(lower(e.text_content), ${sqlString(q.toLowerCase())}) ELSE FALSE END AS exact_match
+         ${exactMatch} AS exact_match
        FROM (${searchScoresSql(terms)}) scores
        JOIN events e ON e.doc_id = scores.doc_id
        JOIN sessions s ON s.id = e.session_id
