@@ -488,6 +488,24 @@ describe('main — live never starts the daemon', () => {
   });
 });
 
+describe('main — corrections', () => {
+  it('asks for an agent before it starts the daemon', async () => {
+    const originalArgv = process.argv;
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    vi.mocked(spawn).mockClear();
+    process.argv = [process.execPath, 'cli.js', 'corrections'];
+    try {
+      await cli.main();
+      expect(process.exitCode).toBe(1);
+      expect(error.mock.calls.flat().join()).toContain('usage: claudescope corrections --agent <id>');
+      expect(spawn).not.toHaveBeenCalled();
+    } finally {
+      process.argv = originalArgv;
+      process.exitCode = undefined;
+    }
+  });
+});
+
 describe('main — unknown flag', () => {
   it('surfaces as a UsageError rather than a raw parseArgs exception', async () => {
     const originalArgv = process.argv;

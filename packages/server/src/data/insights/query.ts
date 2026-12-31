@@ -1,10 +1,12 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
-import type { InsightsResponse, InsightsQuery } from '@claudescope/shared';
+import type { CorrectionsResponse, InsightsResponse, InsightsQuery } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { readRow } from '../../db/row.js';
 import { analyticsTimeZone } from '../analytics/scope.js';
-import { computeInsights } from './index.js';
+import { computeCorrections } from './corrections.js';
+import { computeInsights, type InsightsScope } from './index.js';
 import { connectors } from '../../connectors/registry.js';
+import type { AgentConnector } from '../../connectors/types.js';
 import { BadRequestError, timestampParam, type RawQuery } from '../../params.js';
 
 const DEFAULT_DAYS = 30;
@@ -20,7 +22,9 @@ async function defaultFrom(conn: DuckDBConnection, timeZone: string, now: Date):
   return readRow(rows[0] ?? {}, 'insights-default-range').str('day');
 }
 
-export async function analyticsInsights(query: RawQuery<InsightsQuery>): Promise<InsightsResponse> {
+async function resolveQuery(
+  query: RawQuery<InsightsQuery>,
+): Promise<[conn: DuckDBConnection, connector: AgentConnector, scope: InsightsScope]> {
   const { agent, project, machine } = query;
   const connector = connectors.find((c) => c.id === agent);
   if (!connector) {
@@ -31,5 +35,13 @@ export async function analyticsInsights(query: RawQuery<InsightsQuery>): Promise
   const now = new Date();
   const from = timestampParam(query.from, 'from') ?? (await defaultFrom(conn, timeZone, now));
   const to = timestampParam(query.to, 'to') ?? now.toISOString();
-  return computeInsights(conn, connector, { from, to, timeZone, project, machine });
+  return [conn, connector, { from, to, timeZone, project, machine }];
+}
+
+export async function analyticsInsights(query: RawQuery<InsightsQuery>): Promise<InsightsResponse> {
+  return computeInsights(...(await resolveQuery(query)));
+}
+
+export async function analyticsCorrections(query: RawQuery<InsightsQuery>): Promise<CorrectionsResponse> {
+  return computeCorrections(...(await resolveQuery(query)));
 }

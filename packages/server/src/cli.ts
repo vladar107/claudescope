@@ -33,6 +33,7 @@ import { ApiClient } from './agent/api-client.js';
 import {
   detectedTimeZone,
   queryAnalytics,
+  queryCorrections,
   queryDigest,
   queryInsights,
   queryLive,
@@ -426,6 +427,8 @@ Query commands (read-only; start the background server on first use):
   insights         Ranked findings for one harness: repeated errors, unused skills, context pressure, …
                    --agent claude-code|codex|pi|… [--project id] [--machine id|name] [--from date] [--to date]
                    [--timezone IANA] (default: last 30 calendar days)
+  corrections      User turns that correct one harness, grouped by the tool that came before
+                   (same options as insights)
   resolve          Which session a terminal belongs to [--session id] [--cwd path]
                    (exact id, else the live/newest session of the project at or
                    nearest above --cwd; exits 0 for every match, including none)
@@ -611,9 +614,10 @@ export async function main(): Promise<void> {
       });
       break;
     case 'insights':
+    case 'corrections':
       await runQuery(() => {
         if (!values.agent) {
-          throw new UsageError('usage: claudescope insights --agent <id> [--project id] [--machine id|name] [--from date] [--to date] [--timezone IANA] [--json]');
+          throw new UsageError(`usage: claudescope ${command} --agent <id> [--project id] [--machine id|name] [--from date] [--to date] [--timezone IANA] [--json]`);
         }
         const args = {
           agent: values.agent,
@@ -624,7 +628,7 @@ export async function main(): Promise<void> {
           timeZone: values.timezone ?? detectedTimeZone(),
           json: values.json,
         };
-        return (client) => queryInsights(client, args);
+        return (client) => (command === 'insights' ? queryInsights : queryCorrections)(client, args);
       });
       break;
     case 'analytics':

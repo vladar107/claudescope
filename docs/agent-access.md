@@ -19,7 +19,8 @@ search that lists each session once, with its best match), `list_sessions` / `li
 `get_session` (a windowed Markdown slice of one session — pageable, tool
 payloads truncated), `get_analytics` (token/cost aggregates, or tool/skill call
 counts), `get_insights` (ranked findings on how one harness is used,
-leaked credentials included, masked), and
+leaked credentials included, masked), `get_corrections` (messages in which the
+user corrected one harness, and what it did just before), and
 `get_memory` (instruction files + distilled agent memory). Output is
 plain text sized for an agent's context window; pass `redact: true` to mask home
 paths and likely secrets. With [sync](sync.md), `list_sessions` and
@@ -47,10 +48,10 @@ codex plugin add claudescope@claudescope
 The shared `/claudescope:history` (Claude Code) or `$claudescope:history`
 (Codex) skill teaches the model when to use the read-only query CLI for prior
 solutions, decisions, session inspection, usage analytics, and dated work
-digests. A second skill, `optimize`, runs `claudescope insights` for the
-harness and reports evidence-backed changes to its config and usage, which it
-never applies itself. The history skill keeps searches and session windows narrow; transcript results enter
-the current conversation context. The plugin is the minimal setup, while
+digests. A second skill, `optimize`, runs `claudescope insights` and
+`claudescope corrections` for the harness and reports evidence-backed changes to
+its config and usage, which it never applies itself. The history skill keeps
+searches and session windows narrow; transcript results enter the current conversation context. The plugin is the minimal setup, while
 `claudescope mcp` remains the structured, typed option for MCP-capable clients.
 The plugin also ships a small `SessionStart` hook that fires only after a
 context compaction and injects the command to read the pre-compaction

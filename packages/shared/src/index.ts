@@ -10,3 +10,4 @@ export * from './markdown.js';
 export * from './changeset.js';
 export * from './digest-markdown.js';
 export * from './insights-markdown.js';
+export * from './corrections-markdown.js';

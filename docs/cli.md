@@ -41,6 +41,7 @@ claudescope sessions --machine laptop           # sessions recorded on a synced 
 claudescope resolve --session <id> --cwd "$PWD" --json  # which session is this terminal?
 claudescope digest --from 2026-06-23 --to 2026-06-29 --timezone Europe/Amsterdam
 claudescope insights --agent codex              # what to change in how you use Codex (last 30 days)
+claudescope corrections --agent codex           # where you had to correct it
 claudescope live --window 5                     # what each agent is doing right now
 ```
 
@@ -84,7 +85,13 @@ config file the change belongs in. Checks the harness's transcripts can't
 support are listed as unavailable. Take `--project`, `--from`/`--to` (default:
 the last 30 calendar days) and `--machine`.
 
-`sessions`, `analytics`, `insights`, and `digest` take `--machine <id|name>` to keep what
+`corrections --agent <id>` lists your messages that correct one harness, with the
+tool, the changed file and the agent's words just before, grouped by tool. They are
+found by their opening words, such as "I said", "why did you" or "no, …", in English
+only. About one in four is not a correction, and one in other words is missed. It
+takes the same options as `insights`.
+
+`sessions`, `analytics`, `insights`, `corrections`, and `digest` take `--machine <id|name>` to keep what
 was recorded on one machine. The value is a machine id or a name, matched in
 this order: an id in any case, an exact name, then a name in any case. A name
 that two machines share needs the id. A value that matches no machine is an

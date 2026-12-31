@@ -6,6 +6,7 @@ import type {
   AnalyticsQuery,
   AnalyticsResponse,
   AnalyticsScopeQuery,
+  CorrectionsResponse,
   DigestQuery,
   DigestResponse,
   ExtensionsResponse,
@@ -240,6 +241,16 @@ export const api = {
   ): Promise<DigestResponse> {
     return request<DigestResponse>(
       `/analytics/digest${qs(params)}`,
+      { signal },
+    );
+  },
+
+  analyticsCorrections(
+    params: InsightsQuery,
+    signal?: AbortSignal,
+  ): Promise<CorrectionsResponse> {
+    return request<CorrectionsResponse>(
+      `/analytics/corrections${qs(params)}`,
       { signal },
     );
   },

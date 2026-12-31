@@ -7,6 +7,7 @@ import type {
   ActivityResponse,
   AgentComparisonResponse,
   AnalyticsResponse,
+  CorrectionsResponse,
   DigestResponse,
   ErrorAnalyticsResponse,
   ImpactResponse,
@@ -307,6 +308,11 @@ const ANALYTICS: Record<string, RouteCase> = {
     '/api/analytics/errors',
     (b) => b.rows.map((r) => `${r.connectorId} sessions=${r.sessions} calls=${r.toolCalls}`),
     ['claude-code sessions=2 calls=4'],
+  ),
+  '/api/analytics/corrections': routeCase<CorrectionsResponse>(
+    `/api/analytics/corrections?agent=claude-code&${RANGE}`,
+    (b) => [`sessions=${b.sessions}`],
+    ['sessions=2'],
   ),
   '/api/analytics/insights': routeCase<InsightsResponse>(
     `/api/analytics/insights?agent=claude-code&${RANGE}`,

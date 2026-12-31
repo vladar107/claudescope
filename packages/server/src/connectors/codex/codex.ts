@@ -144,6 +144,7 @@ export const codexConnector: AgentConnector = {
   projectMcpServers: (dir) => projectMcpKey(dir, ['.codex/config.toml'], 'mcp_servers'),
   mcpToolPrefix,
   refusalKindSql: codexRefusalKindSql,
+  injectedTurnSql: (textExpr) => `starts_with(ltrim(${textExpr}), '# AGENTS.md instructions')`,
   hooks: codexHooks,
   projectHooks: codexProjectHooks,
   plugins: codexPlugins,

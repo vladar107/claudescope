@@ -1,6 +1,7 @@
 import { existsSync, realpathSync } from 'node:fs';
 import { dirname, isAbsolute, join } from 'node:path';
 import type { SkillPlugin } from '@claudescope/shared';
+import { sqlString } from '../../db/duckdb.js';
 import { claudeHome } from '../../settings.js';
 import { rec } from '../json.js';
 import { readJsonFile } from '../extensions/config-files.js';
@@ -128,4 +129,24 @@ export function claudeCodeRefusalKindSql(textExpr: string): string {
     WHEN starts_with(${t}, 'Permission for this action was denied by the Claude Code auto mode classifier')
       THEN 'auto mode classifier' || COALESCE(': ' || NULLIF(regexp_extract(${t}, 'Reason: \\[([^\\]]+)\\]', 1), ''), '')
   END`;
+}
+
+const INJECTED_PREFIXES = [
+  'Base directory for this skill:',
+  'Another Claude session sent a message:',
+  'Stop hook feedback:',
+  'This session is being continued from a previous conversation',
+  'Caveat: The messages below',
+  '[Image: source:',
+  '[Image: original ',
+  '[Usage limit reached;',
+  '[Earlier usage-limit notes',
+  'Your response above was stopped by',
+  '# Claude in Chrome browser automation',
+];
+
+export function claudeCodeInjectedTurnSql(textExpr: string, parentTextExpr: string): string {
+  const prefixes = INJECTED_PREFIXES.map((p) => `starts_with(ltrim(${textExpr}), ${sqlString(p)})`);
+  // The body of a slash command can open with any words, but its parent row names the command.
+  return `(${[`starts_with(ltrim(${parentTextExpr}), '<command-message>')`, ...prefixes].join(' OR ')})`;
 }

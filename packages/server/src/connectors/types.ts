@@ -157,6 +157,9 @@ export interface AgentConnector {
 
   refusalKindSql?(textExpr: string): string;
 
+  // True for a user row whose text the harness wrote. Rows that open with a tag need no rule here.
+  injectedTurnSql?(textExpr: string, parentTextExpr: string): string;
+
   mcpToolPrefix?(server: McpServerEntry): string;
 
   // Absent when the source can't be split per session; that alone keeps the agent out of sync.
