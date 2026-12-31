@@ -1,6 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { DuckDBInstance, type DuckDBConnection } from '@duckdb/node-api';
-import { plainWordSql, termSql, WORD_PATTERN, wordsLikeTerms, wordsSql } from '../src/db/search-words.js';
+import { plainWordSql, termSql, WORD_PATTERN, wordEdges, wordsLikeTerms, wordsSql } from '../src/db/search-words.js';
 
 let conn: DuckDBConnection;
 
@@ -107,5 +107,36 @@ describe('the words that can have a term', () => {
     const [{ term }] = (await result.getRowObjectsJson()) as [{ term: string }];
     const words = new Set(wordsLikeTerms(text, ['unrelated', term]).map((w) => w.word));
     expect(forms.filter((form) => !words.has(form))).toEqual([]);
+  });
+});
+
+describe('the edges of a phrase', () => {
+  /** Whether `phrase` is somewhere in `text` with neither of its ends inside a word. */
+  function standsWhole(text: string, phrase: string): boolean {
+    const words = [...text.matchAll(WORD_PATTERN)].map((m) => [m.index, m.index + m[0].length] as const);
+    const cuts = (at: number): boolean => words.some(([start, end]) => start < at && at < end);
+    for (let at = text.indexOf(phrase); at >= 0; at = text.indexOf(phrase, at + 1)) {
+      if (!cuts(at) && !cuts(at + phrase.length)) return true;
+    }
+    return false;
+  }
+
+  it('match only where it cuts no word, for every sequence of three kinds of character', async () => {
+    const quoted = (text: string): string => `'${text.replace(/'/g, "''")}'`;
+    const texts = [...new Set(mixedTexts().map((text) => text.toLowerCase()))];
+    await conn.run(`CREATE TEMP TABLE texts AS SELECT unnest([${texts.map(quoted).join(', ')}]) AS text`);
+    // A mark alone is no character that a query starts with.
+    const single = [...new Set(texts.flatMap((text) => [...text]))].filter((ch) => !/^\p{M}/u.test(ch));
+    const wrong: string[] = [];
+    for (const phrase of [...single, 'a\u0301', 'я\u0306', 'か\u3099', '7я', 'я7', '7部', '部7', '-7', '7-']) {
+      const { before, after } = wordEdges(phrase);
+      const result = await conn.run(`
+        SELECT text, regexp_matches(text, '${before}' || regexp_escape(${quoted(phrase)}) || '${after}') AS whole
+        FROM texts WHERE contains(text, ${quoted(phrase)})`);
+      const rows = await result.getRowObjectsJson();
+      const row = rows.find((r) => r.whole !== standsWhole(String(r.text), phrase));
+      if (row) wrong.push(`${JSON.stringify(phrase)} in ${JSON.stringify(row.text)}: ${String(row.whole)}`);
+    }
+    expect(wrong).toEqual([]);
   });
 });

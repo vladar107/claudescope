@@ -178,6 +178,35 @@ describe('the order of a ranked query', () => {
     expect(uuids(await ranked(q))).toEqual(['s-2', 's-1', 's-0']);
   });
 
+  it.each([
+    ['CLA-10', 'CLA-100 is done, 10 files changed', 'cla-10'],
+    ['v0.1', 'v0.17 replaces v0 since day 1', 'V0.1'],
+    ['v0.1', 'v0.17 and v0x1 replace v0 since day 1', 'v0.1'],
+    ['10 files', '110 files, 10 new files', '10 files'],
+    ['мир 7', 'кумир 7, мир', 'Мир 7'],
+    ['use deploy2', 'deploy2 in use', 'use deploy2部'],
+    ['#222', '222 222', 'PR#222'],
+    ['CLA-10', 'CLA-100 is done, 10 files changed', 'CLA-100, then CLA-10'],
+  ])('puts the whole phrase %j before a better score of %j (%j)', async (q, apart, whole) => {
+    put('apart', [apart]);
+    put('whole', [`${whole} ${pad(60)}`]);
+    others(30);
+    await app.reindex();
+    const score = await bm25(q);
+    expect(score('apart-0')).toBeGreaterThan(score('whole-0'));
+    expect(ids(await ranked(q))).toEqual(['whole', 'apart']);
+  });
+
+  it('with a digit puts a text that cuts a word after the whole phrase and before only some of the words', async () => {
+    put('s', ['cla cla cla', `CLA-100 is done, 10 files changed ${pad(20)}`, `cla-10 ${pad(60)}`]);
+    others(30);
+    await app.reindex();
+    const score = await bm25('CLA-10');
+    expect(score('s-0')).toBeGreaterThan(score('s-1'));
+    expect(score('s-1')).toBeGreaterThan(score('s-2'));
+    expect(uuids(await ranked('CLA-10'))).toEqual(['s-2', 's-1', 's-0']);
+  });
+
   it('with a digit ranks partial matches by score, also when longer words contain the query', async () => {
     put('s', [`CLA-100 ${pad(60)}`, 'cla cla cla']);
     await app.reindex();
