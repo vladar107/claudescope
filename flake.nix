@@ -38,7 +38,7 @@
 
           npmDeps = pkgs.fetchNpmDeps {
             src = depsLock;
-            hash = "sha256-2o5dQy0rmmMFzc6gfQHIAlt1B/6u07DCzg0gew93NXY=";
+            hash = "sha256-Y8qlz2BaoxTfp47jDgUr4Y/cnsDFkEEjofWed47wRdg=";
           };
 
           nodejs = node;
