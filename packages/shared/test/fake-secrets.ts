@@ -51,3 +51,8 @@ export const FAKE_SECRETS: Record<SecretKind, readonly string[]> = {
 export const githubToken = (salt = 0): string => join('gh', 'p_', chars(36, salt));
 export const anthropicKey = (salt = 0): string => join('sk-', 'ant-', 'api03-', chars(40, salt));
 export const jsonWebToken = jwt;
+/** One of exactly `length` characters, in its second part as real ones that hold many claims. */
+export const longJsonWebToken = (length: number, salt = 0): string => {
+  const [head, claims, signature] = jwt(salt).split('.') as [string, string, string];
+  return [head, claims + chars(length - jwt(salt).length, salt), signature].join('.');
+};

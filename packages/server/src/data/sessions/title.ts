@@ -1,8 +1,13 @@
+import { cutRedacted, redactCredentials } from '@claudescope/shared';
 import { INTERRUPT_PREFIX } from '../agents/capabilities.js';
 
 export const TITLE_MAX_LENGTH = 80;
 
 const ELLIPSIS = '…';
+
+const SOURCE_LENGTH = 4096;
+// The text after the source shows whether a credential at its end is whole. A long JSON Web Token has some 8,000 characters.
+export const SOURCE_READ_LENGTH = SOURCE_LENGTH + 12_288;
 
 const COMPLETE_SYNTHETIC_TURN = [
   /^<command-name>[\s\S]*?<\/command-name>(?:\s*<command-message>[\s\S]*?<\/command-message>)?(?:\s*<command-args>[\s\S]*?<\/command-args>)?$/i,
@@ -49,14 +54,24 @@ export function cleanFallbackTitle(raw: string | null | undefined): string {
   const chosen =
     lines.find((l) => isProse(l)) ?? lines.find((l) => l.length > 0) ?? '';
 
-  const text = stripMarkdown(stripTags(chosen)).replace(/\s+/g, ' ').trim();
+  const text = redactCredentials(stripMarkdown(stripTags(chosen)).replace(/\s+/g, ' ').trim());
   if (text.length === 0) return '';
 
   if (text.length <= TITLE_MAX_LENGTH) return text;
-  return text.slice(0, TITLE_MAX_LENGTH - ELLIPSIS.length).trimEnd() + ELLIPSIS;
+  return cutRedacted(text, TITLE_MAX_LENGTH - ELLIPSIS.length).trimEnd() + ELLIPSIS;
+}
+
+// Hiding what stands before the end of a cut text can move that end into the title.
+function dropCutCredential(cut: string): string {
+  const words = cut.replace(/(?<!\S)\S+$/, '');
+  const key = words.lastIndexOf('-----BEGIN ');
+  return key < 0 || /-----END [^-]*PRIVATE KEY-----/.test(words.slice(key)) ? words : words.slice(0, key);
 }
 
 export function cleanFallbackTitleCandidate(raw: string | null | undefined): string {
-  if (!raw || isSyntheticTurn(raw) || raw.trimStart().startsWith(INTERRUPT_PREFIX)) return '';
-  return cleanFallbackTitle(raw);
+  if (!raw) return '';
+  const read = raw.length < SOURCE_READ_LENGTH ? raw : dropCutCredential(raw);
+  const source = cutRedacted(redactCredentials(read), SOURCE_LENGTH);
+  if (isSyntheticTurn(source) || source.trimStart().startsWith(INTERRUPT_PREFIX)) return '';
+  return cleanFallbackTitle(source);
 }

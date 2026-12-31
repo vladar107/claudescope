@@ -1,7 +1,26 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
 import { connectors } from '../../connectors/registry.js';
 import { queryRows, sqlString } from '../../db/duckdb.js';
-import { cleanFallbackTitleCandidate } from '../sessions/title.js';
+import { SOURCE_READ_LENGTH, cleanFallbackTitleCandidate } from '../sessions/title.js';
+
+// Raise it when the same message gives another title, and the next pass derives every title again.
+const TITLE_REVISION = '2';
+const REVISION_KEY = 'title_revision';
+
+// Checked once per open index, so that an idle pass costs no query.
+const checked = new WeakSet<DuckDBConnection>();
+
+export async function fallbackTitlesStale(conn: DuckDBConnection): Promise<boolean> {
+  if (checked.has(conn)) return false;
+  const rows = await queryRows(conn, `SELECT value FROM meta WHERE key = ${sqlString(REVISION_KEY)}`);
+  checked.add(conn);
+  return rows[0]?.value !== TITLE_REVISION;
+}
+
+/** Only once the title of every session is derived. */
+export async function markFallbackTitlesCurrent(conn: DuckDBConnection): Promise<void> {
+  await conn.run(`INSERT OR REPLACE INTO meta (key, value) VALUES (${sqlString(REVISION_KEY)}, ${sqlString(TITLE_REVISION)})`);
+}
 
 function candidateExpression(): string {
   const branches = connectors
@@ -53,7 +72,7 @@ export async function applyFallbackTitles(conn: DuckDBConnection, only: string[]
       ), ranked AS (
         SELECT
           session_id,
-          left(raw, 4096) AS raw,
+          left(raw, ${SOURCE_READ_LENGTH}) AS raw,
           row_number() OVER (
             PARTITION BY session_id ORDER BY ts ASC NULLS LAST, uuid
           ) AS candidate_rank

@@ -3,7 +3,7 @@ import { costSumSql } from '../../db/counting-rules.js';
 import { STAGE_DB, queryRows, sqlString } from '../../db/duckdb.js';
 import { projectCwdSql } from '../projects/id.js';
 import { applyProjectLinks, recordRemoteCwds } from '../projects/links.js';
-import { applyFallbackTitles } from './fallback-titles.js';
+import { applyFallbackTitles, markFallbackTitlesCurrent } from './fallback-titles.js';
 import { hasRemoteMachine } from '../projects/machines.js';
 
 const TOUCHED_CALLS = `SELECT message_id FROM ${STAGE_DB}.touched_calls`;
@@ -230,4 +230,6 @@ export async function rebuildSessions(
   await applyFallbackTitles(conn, only);
   await recordRemoteCwds(conn, localMachineId, only);
   await applyProjectLinks(conn, localMachineId, hasRemoteMachine());
+  // Last: stale titles can be the only reason for this rebuild, and a restart must repeat one that stopped halfway.
+  if (only === null) await markFallbackTitlesCurrent(conn);
 }
