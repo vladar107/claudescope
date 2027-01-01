@@ -62,7 +62,7 @@ nothing (use `resolve --cwd` for the nearest ancestor project), except a Claude
 Code worktree (`<repo>/.claude/worktrees/<name>`), which belongs to `<repo>`;
 `--branch <name>` filters to that git branch; `--surface <value>` keeps
 Claude Code and Codex sessions started from that client (`cli`, `claude-desktop`,
-`claude-vscode`, `sdk-ts`, `Codex Desktop`, `codex_exec`, …); `--q <text>` matches the title,
+`claude-vscode`, `zed`, `sdk-ts`, `Codex Desktop`, `codex_exec`, …); `--q <text>` matches the title,
 branch, id, or model; `--limit/--offset` page the list (20 rows by default).
 `session` prints a pageable window of turns as Markdown (`--offset/--limit`, `--redact` to mask
 paths/secrets); `--tail N` prints only the last N turns and is exclusive with

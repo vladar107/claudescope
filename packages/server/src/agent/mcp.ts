@@ -178,7 +178,7 @@ export function createMcpServer(deps: McpDeps): McpServer {
         surface: z
           .string()
           .optional()
-          .describe('Claude Code or Codex client the session was started from, e.g. cli, claude-desktop, claude-vscode, Codex Desktop'),
+          .describe('Claude Code or Codex client the session was started from, e.g. cli, claude-desktop, claude-vscode, zed, Codex Desktop'),
         machine: z
           .string()
           .optional()

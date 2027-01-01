@@ -36,6 +36,7 @@ import { discoverTranscripts } from './discover.js';
 import { claudeInterAgentSignals } from './inter-agent.js';
 import { claudeCodeSkills } from './skills.js';
 import { claudeCodeProjectSubagents, claudeCodeSubagents } from './subagents.js';
+import { claudeCodeSessionClients } from './zed.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
 import { projectMcpJson, projectSkillsIn } from '../project-extensions.js';
 
@@ -553,6 +554,7 @@ export const claudeCodeConnector: AgentConnector = {
   eventsProjectionSql,
   auxProjections,
   secretScan,
+  sessionClients: claudeCodeSessionClients,
   loadSession,
   subagentFiles,
   fixedEditCalls: true,

@@ -71,6 +71,8 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
   names the call (`toolUseId`) and the parent (`parentAgentId`).
 - Compactions: some files hold both a `compact_boundary` and an
   `isCompactSummary` row for one compaction. Boundaries win.
+- Zed's sessions record `sdk-cli`. Only its database names them, and it may do so after the
+  transcript is indexed: `zed.ts` lists them in every pass, and reads nothing but ids.
 - Discovery reads a directory again when its `ctime` changed; `mtime` can be set
   back.
 - A background subagent's report is a user record with `isMeta`, and only that flag

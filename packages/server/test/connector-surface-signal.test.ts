@@ -51,6 +51,12 @@ describe('surface signal declaration', () => {
     expect(hasSurfaceSignal('codex')).toBe(true);
   });
 
+  it('declares a surface for every connector that takes it from the list of another app', () => {
+    const listing = registry.filter((c) => c.sessionClients);
+    expect(listing.map((c) => c.id)).toContain('claude-code');
+    for (const connector of listing) expect(hasSurfaceSignal(connector.id), connector.id).toBe(true);
+  });
+
   it('projects a NULL entrypoint for every undeclared connector', async () => {
     const { ndjsonCache } = await import('../src/connectors/ndjson-cache.js');
     const path = join(work, 'probe.jsonl');

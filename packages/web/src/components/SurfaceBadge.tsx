@@ -2,6 +2,7 @@ const CLIENT_LABELS = new Map([
   ['cli', 'CLI'],
   ['claude-desktop', 'Desktop'],
   ['claude-vscode', 'VS Code'],
+  ['zed', 'Zed'],
   ['codex_exec', 'codex exec'],
 ]);
 

@@ -78,6 +78,15 @@ export interface AuxProjections {
   compactions?: string;
 }
 
+/** Sessions that another app lists as its own, while their transcripts do not name the app. */
+export interface SessionClients {
+  /** The `surface` of these sessions. */
+  client: string;
+  /** A LIKE pattern for the recorded surfaces that it replaces. Any other one is more exact than the list. */
+  insteadOf: string;
+  sessionIds: string[];
+}
+
 export interface SubagentFiles {
   /** The run that the file holds, or nothing for a file of the main thread. */
   agentIdOf(sessionId: string, path: string): string | undefined;
@@ -142,6 +151,9 @@ export interface AgentConnector {
   auxProjections(filePath: string, source?: string): AuxProjections;
 
   secretScan: SecretScanSource;
+
+  // Asked in every pass. Null when the list cannot be read: the sessions then keep their client.
+  sessionClients?(): SessionClients | null;
 
   fallbackTitleCandidateSql?(sourceExpr: string, textExpr: string): string;
 

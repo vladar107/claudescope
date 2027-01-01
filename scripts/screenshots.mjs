@@ -298,6 +298,7 @@ async function main() {
       FREEHAND_SESSIONS_DIR: join(work, 'freehand-empty'),
       OPENCODE_CONFIG_DIR: join(work, '.config', 'opencode'),
       HOME: work,
+      ZED_DATA_DIR: join(work, 'zed-empty'),
       USERPROFILE: work,
       XDG_CONFIG_HOME: join(work, '.config'),
       XDG_DATA_HOME: join(work, '.local', 'share'),

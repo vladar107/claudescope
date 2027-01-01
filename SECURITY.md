@@ -44,6 +44,8 @@ None of these are misused; they're listed here so you can verify that.
     `$ANTIGRAVITY_DIR`)
   - `~/.grok/sessions/**` — xAI Grok CLI (override: `$GROK_SESSIONS_DIR`)
   - `~/.freehand/sessions/**` — FreeHand (override: `$FREEHAND_SESSIONS_DIR`)
+  - Zed's `db/0-*/db.sqlite` in its data folder — only the ids of its Claude Code
+    sessions, from a short-lived copy (override: `$ZED_DATA_DIR`)
 - **Reads** agent **memory** live (never indexed) from those same read-only home
   dirs — long-lived instruction files and any agent-distilled memory — strictly
   within each agent's own directory, never from your project folders.
