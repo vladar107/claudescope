@@ -2,6 +2,7 @@ import type { SessionMeta } from '@claudescope/shared';
 import { isZeroRated } from '@claudescope/shared';
 import { readRow, toIso } from '../../db/row.js';
 import { DEFAULT_CONNECTOR_ID, hasCompactionSignal, hasPromptSizedUsage, hasSurfaceSignal } from '../agents/capabilities.js';
+import { isKeptSession } from '../kept/sessions.js';
 import { getKnownMachines } from '../projects/machines.js';
 import { contextWindowFor, loadPricing } from '../pricing/rates.js';
 import { displayNameFromCwd, projectIdFromCwd } from '../projects/id.js';
@@ -57,5 +58,6 @@ export function rowToSessionMeta(r: Record<string, unknown>): SessionMeta {
     const machineName = getKnownMachines().get(machineId)?.name;
     if (machineName) meta.machineName = machineName;
   }
+  if (isKeptSession(meta.id)) meta.kept = true;
   return meta;
 }

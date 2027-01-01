@@ -4,7 +4,7 @@ import { Link } from 'react-router';
 import { KeyRound, RotateCcw } from 'lucide-react';
 import type { MachineInfo, SessionMeta, SessionSort } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
-import { AgentBadge, agentLabel, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, machineLabel, ModelChips, SearchField, Spinner, SurfaceBadge, surfaceLabel } from '../../components';
+import { AgentBadge, agentLabel, ErrorBox, formatCost, formatCount, KeptBadge, LocalBadge, MachineBadge, machineLabel, ModelChips, SearchField, Spinner, SurfaceBadge, surfaceLabel } from '../../components';
 import { contextLevel, contextLabel, formatBytes, formatDateTime, timeAgo } from './format.js';
 import { useProjectContext } from './ProjectLayout.js';
 import { FilterGroup } from './FilterGroup.js';
@@ -341,6 +341,7 @@ function SessionRow({
           {showMachine && session.machineId ? (
             <MachineBadge machineId={session.machineId} machineName={session.machineName} machines={machines} />
           ) : null}
+          {session.kept ? <KeptBadge /> : null}
           <SurfaceBadge surface={session.surface} />
           <ModelChips models={session.models} />
           {session.hasLocalProvider ? <LocalBadge /> : null}

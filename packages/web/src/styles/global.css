@@ -294,6 +294,14 @@ button {
 :root[data-theme='light'] .tv-chip--local {
   color: #1a7f37;
 }
+.tv-chip--kept {
+  border-color: #d2992266;
+  background: #d299221a;
+  color: #d29922;
+}
+:root[data-theme='light'] .tv-chip--kept {
+  color: #9a6700;
+}
 .tv-chip--more {
   cursor: pointer;
   color: var(--tv-fg-muted);

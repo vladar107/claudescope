@@ -155,7 +155,7 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
       const known = req.query.settled;
       const cwd = readRow(row, 'sessions').str('cwd');
       const isLocal = readRow(row, 'sessions').str('machine_id') === localMachine().id;
-      const resume = isLocal ? buildResumeInfo(connectorById(meta.connectorId), id, cwd || null) : undefined;
+      const resume = isLocal && !meta.kept ? buildResumeInfo(connectorById(meta.connectorId), id, cwd || null) : undefined;
 
       const build = async (signal: AbortSignal): Promise<Buffer[]> => {
         const opts = { ...(linksOnly ? { imageChars: 0 } : {}), signal };

@@ -30,6 +30,9 @@ All optional — set via environment variables.
 | `CLAUDESCOPE_SYNC_PUSH_INTERVAL_MS` | `300000` | How often to push this machine's opted-in projects. `0` disables; otherwise at least `60000`. |
 | `CLAUDESCOPE_SYNC_PULL_INTERVAL_MS` | `300000` | How often to pull other machines' sessions. `0` disables; otherwise at least `60000`. |
 | `CLAUDESCOPE_SECURITY_CHECKS` | off       | Set to `1` to look up MCP server packages on OSV.dev and CLI-installed skills on skills.sh. Sends package names and versions, and skill repository and skill names, only. |
+| `CLAUDESCOPE_KEEP_DELETED_SESSIONS` | off | Set to `1` to keep sessions after their agent deletes them. See [Sessions that an agent deletes](usage.md#sessions-that-an-agent-deletes). |
+| `CLAUDESCOPE_KEEP_MAX_AGE_DAYS` | `0`   | Delete a kept session this many days after the agent deleted it. `0` keeps it without a limit. |
+| `CLAUDESCOPE_KEEP_MAX_SIZE_MB` | `0`    | Delete the kept sessions that were deleted first once all of them together are larger. `0` sets no limit. |
 | `DUCKDB_EXTENSION_DIR`| `~/.claudescope/duckdb-extensions` | Where DuckDB keeps its `json`/`fts` extensions. Point it at `~/.duckdb/extensions` to reuse a machine-wide cache. |
 | `REINDEX_INTERVAL_MS` | `15000`                | How often to auto-pick-up new/updated sessions. Set `0` to disable.    |
 

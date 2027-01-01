@@ -6,7 +6,7 @@ import { findTurnIndex } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
 import { useMachines } from '../../api/useMachines.js';
 import { getHighlighter } from '../../components/highlighter.js';
-import { AgentBadge, ErrorBox, formatCost, formatCount, LocalBadge, MachineBadge, ModelChips, Spinner } from '../../components';
+import { AgentBadge, ErrorBox, formatCost, formatCount, KeptBadge, LocalBadge, MachineBadge, ModelChips, Spinner } from '../../components';
 import {
   contextLabel,
   contextLevel,
@@ -30,6 +30,7 @@ import { holdAnchor, useScrollRestore } from './useScrollRestore.js';
 import { holdBottom, isNearBottom, useLiveSession } from './useLiveSession.js';
 import { ChangesetPanel } from './ChangesetPanel.js';
 import { buildChangeset } from './changeset.js';
+import { DeleteKept } from './DeleteKept.js';
 import { ExportMenu } from './ExportMenu.js';
 import { ContinueMenu } from './ContinueMenu.js';
 import { SessionSearchContext } from './SearchContext.js';
@@ -488,6 +489,7 @@ function SessionView({
               branch={meta.gitBranch}
             />
           ) : null}
+          {meta.kept ? <DeleteKept meta={meta} /> : null}
           <ExportMenu meta={meta} load={() => api.getSession(meta.id)} />
           <button
             type="button"
@@ -553,6 +555,7 @@ function SessionView({
           {machines.length > 1 && meta.machineId ? (
             <MachineBadge machineId={meta.machineId} machineName={meta.machineName} machines={machines} />
           ) : null}
+          {meta.kept ? <KeptBadge /> : null}
           <ModelChips models={meta.models} />
           {meta.hasLocalProvider ? <LocalBadge /> : null}
           <span className="tv-session__sep" aria-hidden="true">

@@ -12,6 +12,7 @@ export { ErrorBoundary, type ErrorBoundaryProps } from './ErrorBoundary.js';
 export { AgentBadge, type AgentBadgeProps } from './AgentBadge.js';
 export { agentLabel } from '../agents.js';
 export { MachineBadge, machineLabel, type MachineBadgeProps } from './MachineBadge.js';
+export { KeptBadge } from './KeptBadge.js';
 export { LocalBadge } from './LocalBadge.js';
 export { SurfaceBadge, surfaceLabel } from './SurfaceBadge.js';
 export { ModelChips, type ModelChipsProps } from './ModelChips.js';

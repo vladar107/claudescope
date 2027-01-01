@@ -45,6 +45,8 @@ export interface SessionMeta {
   surface?: string;
   machineId?: string;
   machineName?: string;
+  /** The agent has deleted the transcript, and this machine still has it. */
+  kept?: true;
   /** In the session list and on the session page only. There, a session without it is scanned and holds no known secret. */
   secrets?: SessionSecretScan;
 }

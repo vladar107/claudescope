@@ -25,7 +25,7 @@ import {
   type SettingDef,
   type SettingKey,
 } from '../settings.js';
-import { rearmTimer, requestPass } from '../indexer-lifecycle.js';
+import { rearmTimer, requestPass, runRemainingPasses } from '../indexer-lifecycle.js';
 import { rearmSyncTimers } from '../sync/scheduler.js';
 import { refreshSecurityChecks } from '../data/extensions/security/checks.js';
 import { contractHome } from '../util/paths.js';
@@ -124,7 +124,7 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
       if (!def) continue;
       applied.push({ key, live: def.live });
       if (before.get(def.key) !== resolveSetting(def.key).value) {
-        if (def.group === 'sources' || def.group === 'sync') sourcesChanged = true;
+        if (def.group === 'sources' || def.group === 'sync' || def.group === 'keep') sourcesChanged = true;
         if (def.key === 'reindexIntervalMs') intervalChanged = true;
         if (def.key === 'syncPushIntervalMs' || def.key === 'syncPullIntervalMs' || def.key === 'syncDownload') {
           syncTimersChanged = true;
@@ -140,7 +140,7 @@ export async function registerSettingsRoute(app: FastifyInstance): Promise<void>
     if (intervalChanged) rearmTimer();
     if (syncTimersChanged) rearmSyncTimers();
     if (sourcesChanged) {
-      requestPass().catch((err) => app.log.warn({ err }, 'post-settings reindex failed'));
+      requestPass().then(runRemainingPasses).catch((err) => app.log.warn({ err }, 'post-settings reindex failed'));
     }
 
     return { settings: buildSettingsResponse(), applied, warnings };

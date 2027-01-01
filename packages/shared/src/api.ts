@@ -1,6 +1,7 @@
 export * from './api/analytics.js';
 export * from './api/extensions.js';
 export * from './api/insights.js';
+export * from './api/kept.js';
 export * from './api/live.js';
 export * from './api/memory.js';
 export * from './api/projects.js';

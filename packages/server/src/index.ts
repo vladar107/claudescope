@@ -18,6 +18,7 @@ import { writeDaemonRecord } from './daemon.js';
 import { registerRoutes } from './routes/index.js';
 import { registerHostGuard, registerMutationGuard, registerSecurityHeaders } from './security.js';
 import { startIndexer, stopIndexerTimer } from './indexer-lifecycle.js';
+import { seedKeptSessions } from './data/kept/sessions.js';
 import { seedKnownMachines } from './data/projects/machines.js';
 import { seedProjectLinks } from './data/projects/links.js';
 import { refreshPricing } from './data/pricing/refresh.js';
@@ -64,6 +65,7 @@ async function main(): Promise<void> {
 
   if (existsSync(DUCKDB_PATH)) {
     seedKnownMachines().catch((err) => app.log.warn({ err }, 'could not read machine names'));
+    seedKeptSessions().catch((err) => app.log.warn({ err }, 'could not read which sessions are kept'));
     seedProjectLinks().catch((err) => app.log.warn({ err }, 'could not read project links'));
   }
 

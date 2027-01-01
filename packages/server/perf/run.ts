@@ -23,6 +23,8 @@ const { values } = parseArgs({
     parallel: { type: 'string', default: '4' },
     'heap-mb': { type: 'string' },
     'load-query': { type: 'string' },
+    // Runs with the setting that keeps deleted sessions, to compare with a run without it.
+    keep: { type: 'boolean', default: false },
   },
 });
 
@@ -75,6 +77,7 @@ delete process.env.OPENCODE_DB_PATH;
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 process.env.DUCKDB_PATH = corpus ? join(work, 'home', 'index.duckdb') : join(work, 'index.duckdb');
 process.env.REINDEX_INTERVAL_MS = '0';
+process.env.CLAUDESCOPE_KEEP_DELETED_SESSIONS = values.keep ? '1' : '0';
 mkdirSync(projectsDir, { recursive: true });
 mkdirSync(process.env.CLAUDESCOPE_HOME, { recursive: true });
 

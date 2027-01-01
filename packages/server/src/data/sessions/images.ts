@@ -2,6 +2,7 @@ import type { ContentBlock, ImageBlock, ThreadBlock, ThreadItem } from '@claudes
 import { connectorById } from '../../connectors/registry.js';
 import { SERVED_IMAGE_TYPES } from '../../connectors/safe-image.js';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
+import { readablePaths } from '../kept/select.js';
 import { assembleThread } from './parser.js';
 
 const RECENT_MS = 30_000;
@@ -125,7 +126,7 @@ export async function loadSessionImage(sessionId: string, ref: ImageRef): Promis
   );
   if (files.length === 0) return null;
   const connectorId = files[0]?.connector_id != null ? String(files[0].connector_id) : null;
-  const paths = files.map((f) => String(f.path));
+  const paths = readablePaths(connectorById(connectorId), files.map((f) => String(f.path)));
   // One file at a time, because a session can span gigabytes. All of them together only when a
   // tool call and its result are in different files.
   for (const attempt of paths.length > 1 ? [...paths.map((p) => [p]), paths] : [paths]) {

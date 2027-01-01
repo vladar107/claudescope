@@ -24,6 +24,7 @@ import { ConfirmDialog, ErrorBox, Spinner } from '../../components';
 import { useRenderingPreferences } from '../../rendering/RenderingProvider.js';
 import { useServerStatus } from '../../status/StatusProvider.js';
 import { useTheme, type ThemeChoice } from '../../theme/ThemeProvider.js';
+import { KeptSection } from './KeptSection.js';
 import { SettingRow } from './SettingRow.js';
 import { SyncTab } from './SyncTab.js';
 import './settings.css';
@@ -292,6 +293,7 @@ export function SettingsPage() {
 
   const sources = editable.filter((s) => s.group === 'sources');
   const security = editable.filter((s) => s.group === 'security');
+  const keep = editable.filter((s) => s.group === 'keep');
   const openBrowser = editable.find((s) => s.key === 'openBrowser');
   const interval = editable.find((s) => s.key === 'reindexIntervalMs');
   const port = settings.readOnly.find((r) => r.key === 'port');
@@ -543,7 +545,8 @@ export function SettingsPage() {
             </div>
             <p className="tv-settings__desc">
               Agent transcript sources are read-only — Claudescope never writes to them. Path changes
-              apply live; sessions from a previous directory leave the index.
+              apply live; sessions from a previous directory leave the index, or stay as kept sessions when
+              those are on.
             </p>
             <div className="tv-settings__row">
               <div className="tv-settings__row-head">
@@ -570,6 +573,19 @@ export function SettingsPage() {
               ))}
             </div>
           </section>
+
+          <KeptSection settingsRevision={settingsRevision}>
+            {keep.map((s) => (
+              <SettingRow
+                key={s.key}
+                setting={s}
+                value={draft[s.key] ?? baselineOf(s)}
+                error={fieldErrors[s.key]}
+                dirty={dirtyKeySet.has(s.key)}
+                onChange={(v) => setDraftValue(s.key, v)}
+              />
+            ))}
+          </KeptSection>
 
           <section id="security" className="tv-card tv-settings__card">
             <h2 className="tv-settings__card-title">Security checks</h2>

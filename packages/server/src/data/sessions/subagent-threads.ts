@@ -1,7 +1,8 @@
 import type { SubagentThread } from '@claudescope/shared';
 import { findTurnIndex } from '@claudescope/shared';
-import type { SubagentFiles } from '../../connectors/types.js';
+import type { AgentConnector } from '../../connectors/types.js';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
+import { counterpartOf, syncedRoots } from '../kept/select.js';
 import { sessionFiles } from './loader.js';
 import { assembleThread, type AssembleOptions } from './parser.js';
 import { fileVersion } from './subagent-summaries.js';
@@ -24,13 +25,16 @@ async function filesWithTurn(sessionId: string, uuid: string): Promise<Set<strin
 async function pathsToRead(
   sessionId: string,
   paths: string[],
-  { agentIdOf }: SubagentFiles,
+  connector: AgentConnector,
   { ids, turn }: WantedRuns,
 ): Promise<string[]> {
+  const { agentIdOf } = connector.subagentFiles!;
   const runPaths = paths.filter((p) => agentIdOf(sessionId, p) !== undefined);
   if (ids) return runPaths.filter((p) => ids.includes(agentIdOf(sessionId, p)!));
   if (turn === undefined) return runPaths;
-  const holding = await filesWithTurn(sessionId, turn);
+  const indexed = [...(await filesWithTurn(sessionId, turn))];
+  // The links can be read already while the index still names the originals.
+  const holding = new Set([...indexed, ...indexed.map((path) => counterpartOf(connector, syncedRoots(), path))]);
   // The index does not have a turn that was just written.
   return holding.size > 0 ? runPaths.filter((p) => holding.has(p)) : runPaths;
 }
@@ -53,7 +57,7 @@ export async function loadSubagentThreads(
   };
 
   if (connector.subagentFiles) {
-    for (const path of await pathsToRead(sessionId, paths, connector.subagentFiles, wanted)) {
+    for (const path of await pathsToRead(sessionId, paths, connector, wanted)) {
       // Taken before the read: a line added meanwhile then makes the thread look old, never new.
       const version = fileVersion(path);
       const { subagents } = await connector.loadSession(sessionId, [path], opts);

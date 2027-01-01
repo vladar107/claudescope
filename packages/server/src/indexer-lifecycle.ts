@@ -3,6 +3,7 @@ import type { IndexerStatus, ReindexResponse } from '@claudescope/shared';
 import {
   getLastPass,
   getLastPassAt,
+  hasKeptWork,
   hasOutdatedFiles,
   hasUnscannedFiles,
   isIndexReady,
@@ -27,12 +28,12 @@ function disarmTimer(): void {
   }
 }
 
-// Files to read again or to scan for secrets. One pass after another, so new sessions and a pause never wait for all of them.
+// Files to read again, to scan for secrets or to link. One pass after another, so new sessions and a pause never wait for all of them.
 export function runRemainingPasses(): void {
   if (running) return;
   running = true;
   void (async () => {
-    while (!paused && !stopped && (hasOutdatedFiles() || hasUnscannedFiles())) await reindex();
+    while (!paused && !stopped && (hasOutdatedFiles() || hasUnscannedFiles() || hasKeptWork())) await reindex();
   })()
     .catch((err) => log.warn({ err }, 'a pass in the background failed'))
     .finally(() => {

@@ -9,6 +9,7 @@ import { registerProjectsRoute } from './projects.js';
 import { registerProjectLinksRoutes } from './project-links.js';
 import { registerSessionsRoutes } from './sessions.js';
 import { registerMachinesRoute } from './machines.js';
+import { registerKeptRoutes } from './kept.js';
 import { registerLiveRoutes } from './live.js';
 import { registerSearchRoute } from './search.js';
 import { registerAnalyticsRoutes } from './analytics.js';
@@ -61,6 +62,7 @@ export async function registerRoutes(app: FastifyInstance): Promise<void> {
   await registerProjectLinksRoutes(app);
   await registerSessionsRoutes(app);
   await registerMachinesRoute(app);
+  await registerKeptRoutes(app);
   await registerLiveRoutes(app);
   await registerSearchRoute(app);
   await registerAnalyticsRoutes(app);

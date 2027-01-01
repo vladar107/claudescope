@@ -36,7 +36,7 @@ export type SettingValue = string | number | boolean;
 export interface EditableSetting {
   key: string;
   label: string;
-  group: 'sources' | 'indexing' | 'startup' | 'sync' | 'security';
+  group: 'sources' | 'indexing' | 'startup' | 'sync' | 'security' | 'keep';
   type: 'path' | 'number' | 'boolean' | 'string';
   envVar?: string;
   effective: SettingValue;

@@ -29,6 +29,13 @@ import {
 } from './outdated-files.js';
 import { fileMachinesOf, hasRemoteMachine, refreshMachines, setFileMachines } from '../projects/machines.js';
 import { isUnreadable as cannotRead } from '../../connectors/source-files.js';
+import { KEPT_DIR } from '../../config.js';
+import { isKeptPath } from '../../kept-paths.js';
+import { keepDeletedSessions } from '../../settings.js';
+import { retryDelayMs } from '../../util/retry-delay.js';
+import { forgetMissingFailures, isSynced, linkTranscript, needsLink } from '../kept/links.js';
+import { counterpartOf, isKeptSweepOwed, noteLoadedSessions, selectKept, syncedRoots } from '../kept/select.js';
+import { refreshKeptSessions } from '../kept/sessions.js';
 import { discoveryKey, mirrorRoots, repeatedCopies, scanMirror, type MachineFile } from './mirror-scan.js';
 import {
   isWholeFile,
@@ -71,6 +78,9 @@ let relinkRequested = false;
 let outdatedLeft = 0;
 let reloadedCount = 0;
 let unscannedLeft = 0;
+let unlinkedLeft = 0;
+// Until the sessions that count as kept are derived again. A pass can stop before that.
+let keptChanged = false;
 const failedScans = new Map<string, { attempts: number; retryAtMs: number }>();
 // Marked as current only after finalize: a crash in between would leave their derived rows old.
 const loadedPaths = new Map<string, string | null>();
@@ -105,11 +115,6 @@ type MissingText = Map<
 const partialLoads: MissingText = new Map();
 // Files whose last scan lacked such text. They stay unscanned, also after a restart.
 const partialScans: MissingText = new Map();
-const FAILED_LOAD_BASE_DELAY_MS = 60_000;
-const FAILED_LOAD_MAX_DELAY_MS = 3_600_000;
-
-const retryDelayMs = (attempts: number): number =>
-  Math.min(FAILED_LOAD_BASE_DELAY_MS * 2 ** (attempts - 1), FAILED_LOAD_MAX_DELAY_MS);
 
 function noteMissingText(partials: MissingText, file: MachineFile, unread: string[]): void {
   if (unread.length === 0) {
@@ -156,6 +161,8 @@ function warnUnreadable(paths: ReadonlySet<string>): void {
 
 const PARTIAL_REBUILD_MS = Number(process.env.PARTIAL_REBUILD_MS ?? 3000);
 
+const LINK_SLICE_MS = 500;
+
 const RELOAD_SLICE_MS = Number(process.env.RELOAD_SLICE_MS ?? 10_000);
 
 // A pass that found no change updates the search index only once per process, in case the last process
@@ -178,6 +185,13 @@ export function hasOutdatedFiles(): boolean {
 export function hasUnscannedFiles(): boolean {
   return unscannedLeft > 0;
 }
+
+/** Whether kept files need another pass: transcripts that wait for a link, or a selection that is not final. */
+export function hasKeptWork(): boolean {
+  return unlinkedLeft > 0 || isKeptSweepOwed();
+}
+
+export const unlinkedCount = (): number => unlinkedLeft;
 
 let rebuilding = false;
 export function isRebuildInFlight(): boolean {
@@ -436,14 +450,13 @@ async function doReindex(): Promise<ReindexResponse> {
       discoverMachine(connector, machineId, dir, () => mirrorRoots(connector, dir, reportUnreadable));
     }
   }
-  warnUnreadable(unreadable);
 
   const scannedDirs = new Set(mirror.copies.map((c) => c.dir));
   let repeated: ReadonlySet<string> = new Set();
   const preserved = (path: string, connectorId: string | null, machineId: string | null): boolean => {
     if (repeated.has(path)) return false;
     if (isUnreadable(path)) return true;
-    let place = local.id;
+    let place = isKeptPath(path) ? KEPT_DIR : local.id;
     if (machineId !== null && machineId !== local.id) {
       if (mirror.inDoubt(path)) return true;
       const dir = mirrorPlace(path)?.machineDir;
@@ -481,6 +494,27 @@ async function doReindex(): Promise<ReindexResponse> {
       machineId: machineOfFile.get(String(r.path)) ?? null,
     });
   }
+  const keptRoots = syncedRoots();
+  const originals = new Map([...discoveredByPath].filter(([, { file }]) => file.machineId === local.id));
+  const kept = await selectKept(
+    {
+      conn,
+      originals,
+      indexed: existing,
+      inDoubt: (connector, path) => isUnreadable(path) || failedDiscovery.has(discoveryKey(connector.id, local.id)),
+      unreadable: reportUnreadable,
+      failed: (connectorId) => failedDiscovery.add(discoveryKey(connectorId, KEPT_DIR)),
+    },
+    keptRoots,
+  );
+  for (const path of kept.replaced) discoveredByPath.delete(path);
+  for (const [path, { file, connector }] of kept.files) {
+    discoveredByPath.set(path, { file: { ...file, machineId: local.id }, connector });
+  }
+  warnUnreadable(unreadable);
+  const keeping = keepDeletedSessions();
+  if (keeping) forgetMissingFailures((path) => originals.has(path));
+
   if (mirror.overlap) {
     const candidates: DiscoveredFile[] = [];
     for (const { file } of discoveredByPath.values()) if (file.machineId !== local.id) candidates.push(file);
@@ -544,21 +578,31 @@ async function doReindex(): Promise<ReindexResponse> {
   intact.delete(conn);
 
   let removed = 0;
-  for (const [path, meta] of existing) {
-    if (!discoveredPaths.has(path) && !preserved(path, meta.connectorId, meta.machineId)) {
-      const gone = await sessionsOfFile(conn, path);
-      // Noted before the first delete, because a write that fails here ends the pass.
-      derivedDirty = true;
-      for (const s of gone) pendingEditSessions.add(s);
-      await deleteFileRows(conn, path);
-      partialLoads.delete(path);
-      partialScans.delete(path);
-      for (const p of await releaseShadowedCopies(conn, gone)) {
-        const prev = existing.get(p);
-        if (prev) prev.mtime = -1;
-      }
-      removed += 1;
+  const removeFile = async (path: string): Promise<void> => {
+    const gone = await sessionsOfFile(conn, path);
+    // Noted before the first delete, because a write that fails here ends the pass.
+    derivedDirty = true;
+    if (isKeptPath(path)) keptChanged = true;
+    for (const s of gone) pendingEditSessions.add(s);
+    await deleteFileRows(conn, path);
+    partialLoads.delete(path);
+    partialScans.delete(path);
+    for (const p of await releaseShadowedCopies(conn, gone)) {
+      const prev = existing.get(p);
+      if (prev) prev.mtime = -1;
     }
+    removed += 1;
+  };
+  // A file whose session is now read from another path keeps its rows until that one is loaded.
+  const replacedBy = new Map<string, string>();
+  for (const [path, meta] of existing) {
+    if (discoveredPaths.has(path) || preserved(path, meta.connectorId, meta.machineId)) continue;
+    const other =
+      meta.connectorId !== null && keptRoots.has(meta.connectorId)
+        ? counterpartOf(connectorById(meta.connectorId), keptRoots, path)
+        : null;
+    if (other !== null && discoveredPaths.has(other) && !existing.has(other)) replacedBy.set(other, path);
+    else await removeFile(path);
   }
 
   for (const [path, meta] of failedLoads) {
@@ -631,6 +675,25 @@ async function doReindex(): Promise<ReindexResponse> {
     if (scanned > 0) timer.end('secrets');
     return scanned;
   };
+  const linkSlice = (): void => {
+    unlinkedLeft = 0;
+    if (!keeping) return;
+    const waiting = discovered.filter(
+      (d) =>
+        originals.has(d.file.path) &&
+        keptRoots.has(d.connector.id) &&
+        needsLink(d.connector, keptRoots.get(d.connector.id)!, d.file.path) &&
+        (loadedNow.has(d.file.path) || isUnchanged(d)),
+    );
+    const until = Date.now() + LINK_SLICE_MS;
+    for (const [i, { file, connector }] of waiting.entries()) {
+      if (firstPass || (i > 0 && Date.now() >= until)) {
+        unlinkedLeft = waiting.length - i;
+        return;
+      }
+      if (isSynced(connector)) linkTranscript(connector, keptRoots.get(connector.id)!, file.path, loadedNow.has(file.path));
+    }
+  };
   // Extracting the edits of a session reads all its files, so a session waits for its last slice.
   const unfinished = new Set<string>();
   try {
@@ -676,6 +739,13 @@ async function doReindex(): Promise<ReindexResponse> {
         );
         const cwd = cwdRows.length > 0 ? String(cwdRows[0]?.cwd ?? '') : null;
 
+        if (isKeptPath(file.path)) {
+          keptChanged = true;
+        } else if (file.machineId === local.id) {
+          noteLoadedSessions(after);
+          if (keeping && isSynced(connector)) linkTranscript(connector, keptRoots.get(connector.id)!, file.path, true);
+        }
+
         await conn.run(`
           INSERT OR REPLACE INTO files (path, mtime_ms, size_bytes, session_id, project_cwd, connector_id, indexed_at, machine_id)
           VALUES (${sqlString(file.path)}, ${file.mtimeMs}, ${file.size},
@@ -689,6 +759,11 @@ async function doReindex(): Promise<ReindexResponse> {
         loadedNow.add(file.path);
         reindexed += 1;
         failedLoads.delete(file.path);
+        const replaced = replacedBy.get(file.path);
+        if (replaced !== undefined) {
+          onlyLoads = false;
+          await removeFile(replaced);
+        }
         noteMissingText(partialLoads, file, loaded.unread);
         // The first pass did not scan it.
         noteMissingText(partialScans, file, firstPass ? [] : loaded.unread);
@@ -759,6 +834,8 @@ async function doReindex(): Promise<ReindexResponse> {
         searchIndexChecked = true;
         timer.end('search');
       }
+      await refreshKeptSessions(conn, false);
+      linkSlice();
       const scanned = await scanSecrets();
       if (scanned > 0) dataVersion += 1;
       const result = { reindexed, failed, durationMs: Date.now() - start };
@@ -799,6 +876,8 @@ async function doReindex(): Promise<ReindexResponse> {
     if (edits.written || only === null) await electCanonicalEdits(conn);
     timer.end('edits');
     await rebuildSessions(conn, local.id, only);
+    await refreshKeptSessions(conn, keptChanged);
+    keptChanged = false;
     timer.end('sessions');
     relinkOwed = false;
     ready = true;
@@ -815,6 +894,7 @@ async function doReindex(): Promise<ReindexResponse> {
     if (only === null) fullyDerived.add(conn);
     timer.end('finish');
     dataVersion += 1;
+    linkSlice();
     if ((await scanSecrets()) > 0) dataVersion += 1;
 
     const result = { reindexed, failed, durationMs: Date.now() - start };

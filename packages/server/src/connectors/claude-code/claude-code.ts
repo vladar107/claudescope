@@ -516,8 +516,8 @@ async function loadSession(
   const present = paths.filter((p) => existsSync(p));
   if (present.length === 0) return { mainEvents: [], subagents: [] };
 
-  const mainFiles = present.filter((p) => !isSubagentFile(sessionId, p)).sort();
-  const subFiles = present.filter((p) => isSubagentFile(sessionId, p)).sort();
+  const mainFiles = present.filter((p) => !isSubagentFile(sessionId, p));
+  const subFiles = present.filter((p) => isSubagentFile(sessionId, p));
 
   const mainEvents: RawEvent[] = [];
   for (const p of mainFiles) for (const e of await parseJsonl(p, budget, opts.signal)) mainEvents.push(e);

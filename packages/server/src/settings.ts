@@ -54,16 +54,21 @@ export type SettingKey =
   | 'syncDownload'
   | 'syncPushIntervalMs'
   | 'syncPullIntervalMs'
-  | 'securityChecks';
+  | 'securityChecks'
+  | 'keepDeletedSessions'
+  | 'keepMaxAgeDays'
+  | 'keepMaxSizeMb';
 
 export interface SettingDef {
   key: SettingKey;
   envVar: string | null;
   kind: 'path' | 'number' | 'boolean' | 'string';
   label: string;
-  group: 'sources' | 'indexing' | 'startup' | 'sync' | 'security';
+  group: 'sources' | 'indexing' | 'startup' | 'sync' | 'security' | 'keep';
   maxLength?: number;
   minValue?: number;
+  /** Of a number. Milliseconds without it. */
+  unit?: 'days' | 'MB';
   format?: { test: (v: string) => boolean; message: string };
   connectorId?: string;
   live: boolean;
@@ -326,13 +331,44 @@ export const SETTING_DEFS: readonly SettingDef[] = [
     live: true,
     defaultValue: () => false,
   },
+  {
+    key: 'keepDeletedSessions',
+    envVar: 'CLAUDESCOPE_KEEP_DELETED_SESSIONS',
+    kind: 'boolean',
+    label: 'Keep sessions that an agent deletes',
+    group: 'keep',
+    live: true,
+    defaultValue: () => false,
+  },
+  {
+    key: 'keepMaxAgeDays',
+    envVar: 'CLAUDESCOPE_KEEP_MAX_AGE_DAYS',
+    kind: 'number',
+    label: 'Delete kept sessions after (days, 0 = never)',
+    group: 'keep',
+    minValue: 1,
+    unit: 'days',
+    live: true,
+    defaultValue: () => 0,
+  },
+  {
+    key: 'keepMaxSizeMb',
+    envVar: 'CLAUDESCOPE_KEEP_MAX_SIZE_MB',
+    kind: 'number',
+    label: 'Size limit for kept sessions (MB, 0 = none)',
+    group: 'keep',
+    minValue: 1,
+    unit: 'MB',
+    live: true,
+    defaultValue: () => 0,
+  },
 ] as const;
 
 const DEFS_BY_KEY = new Map(SETTING_DEFS.map((d) => [d.key, d]));
 
 const ABSENT = -1;
 
-let cached: { mtime: number; data: Record<string, unknown> } | null = null;
+let cached: { mtime: number; data: Record<string, unknown>; broken: boolean } | null = null;
 let warnedMtime: number | null = null;
 
 function mtimeOf(path: string): number {
@@ -347,6 +383,7 @@ function readSettingsFile(): Record<string, unknown> {
   const mtime = mtimeOf(SETTINGS_PATH);
   if (cached && cached.mtime === mtime) return cached.data;
   let data: Record<string, unknown> = {};
+  let broken = false;
   if (mtime !== ABSENT) {
     try {
       const parsed: unknown = JSON.parse(readFileSync(SETTINGS_PATH, 'utf8'));
@@ -354,13 +391,14 @@ function readSettingsFile(): Record<string, unknown> {
         data = parsed as Record<string, unknown>;
       }
     } catch {
+      broken = true;
       if (warnedMtime !== mtime) {
         warnedMtime = mtime;
         console.warn(`[settings] ${SETTINGS_PATH} is not valid JSON — using defaults`);
       }
     }
   }
-  cached = { mtime, data };
+  cached = { mtime, data, broken };
   return data;
 }
 
@@ -525,11 +563,11 @@ export function validateSettingsPatch(patch: Record<string, unknown>): SettingsV
       }
       const min = def.minValue ?? 1000;
       if (value !== 0 && value < min) {
-        errors[key] = `must be 0 (disabled) or at least ${min} ms`;
+        errors[key] = `must be 0 (disabled) or at least ${min} ${def.unit ?? 'ms'}`;
         continue;
       }
       if (value > MAX_TIMER_MS) {
-        errors[key] = 'must be at most 2147483647 ms (~24.8 days)';
+        errors[key] = def.unit ? `must be at most ${MAX_TIMER_MS} ${def.unit}` : 'must be at most 2147483647 ms (~24.8 days)';
         continue;
       }
     } else if (typeof value !== 'boolean') {
@@ -651,6 +689,27 @@ export function syncCaFile(): string {
 }
 export function securityChecks(): boolean {
   return resolveSetting('securityChecks').value as boolean;
+}
+
+export function keepDeletedSessions(): boolean {
+  return resolveSetting('keepDeletedSessions').value as boolean;
+}
+/** False when the setting only reads as off because settings.json cannot be read: that must not remove anything. */
+export function keepingTurnedOff(): boolean {
+  const { value, source } = resolveSetting('keepDeletedSessions');
+  return value === false && (source === 'env' || !cached?.broken);
+}
+export function keepMaxAgeDays(): number {
+  return resolveSetting('keepMaxAgeDays').value as number;
+}
+export function keepMaxSizeMb(): number {
+  return resolveSetting('keepMaxSizeMb').value as number;
+}
+
+/** Changes whenever one of these settings can have changed. Reads the file's time once, as every refresh asks for it. */
+export function keepSettingsState(): string {
+  const env = SETTING_DEFS.filter((d) => d.group === 'keep').map((d) => process.env[d.envVar!] ?? null);
+  return JSON.stringify([mtimeOf(SETTINGS_PATH), env]);
 }
 
 export function syncCompress(): boolean {
