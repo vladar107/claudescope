@@ -82,6 +82,17 @@ describe('assembleThread', () => {
     expect(item?.blocks).toEqual([{ kind: 'text', type: 'text', text: 'just a string' }]);
   });
 
+  it('marks only the user turns that the harness added', () => {
+    const meta = (event: RawEvent, isMeta: unknown) => ({ ...(event as object), isMeta }) as RawEvent;
+    const thread = assembleThread([
+      meta(user('u1', 'from the harness'), true),
+      meta(user('u2', 'typed'), false),
+      user('u3', 'typed'),
+      meta(assistant('a1', [{ type: 'text', text: 'hi' }]), true),
+    ]);
+    expect(thread.map((t) => t.isMeta)).toEqual([true, undefined, undefined, undefined]);
+  });
+
   it('pairs tool_use with a tool_result from a later turn and drops the result-only turn', () => {
     const thread = assembleThread([
       assistant('a1', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: 'ls' } }]),

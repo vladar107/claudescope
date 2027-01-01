@@ -80,6 +80,7 @@ export interface UserEvent extends EventEnvelope {
   message: RawMessage;
   permissionMode?: string;
   promptId?: string;
+  isMeta?: boolean;
   isCompactSummary?: boolean;
 }
 

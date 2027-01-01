@@ -73,6 +73,11 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
   `isCompactSummary` row for one compaction. Boundaries win.
 - Discovery reads a directory again when its `ctime` changed; `mtime` can be set
   back.
+- A background subagent's report is a user record with `isMeta`, and only that flag
+  tells it from the same words typed by a user. One that arrives during a turn is a
+  `queued_command` attachment, which is not in the thread.
+- A subagent ends with a `SubagentHandback` call, not with a text. Its result says
+  `"success":false` without `is_error` when the report was not delivered.
 
 ## Codex
 

@@ -149,12 +149,13 @@ function loadDetail(
   windowMs: number,
 ): RunningRead<LiveDetail> {
   return loadThread(meta, candidate, ({ thread, runs, endedAt, fingerprint }) => {
-    const state = deriveLiveState({ connectorId: meta.connectorId, thread, runs, nowMs, windowMs, endedAt });
+    const signals = connectorById(meta.connectorId).interAgentSignals;
+    const state = deriveLiveState({ connectorId: meta.connectorId, thread, runs, signals, nowMs, windowMs, endedAt });
     const messages = buildAgentMessages({
       connectorId: meta.connectorId,
       thread,
       runs,
-      signals: connectorById(meta.connectorId).interAgentSignals,
+      signals,
       activeAgentIds: new Set(state.runs.filter((r) => r.active).map((r) => r.agentId)),
     });
     return { value: { state, messages }, fingerprint, ages: state.runs.some((r) => r.active) };
@@ -211,7 +212,8 @@ function loadState(
 ): RunningRead<LiveStateResult> {
   return loadThread(meta, candidate, ({ thread, runs, endedAt, fingerprint }) => {
     const { connectorId } = meta;
-    const value = deriveLiveState({ connectorId, thread, runs, nowMs, windowMs, endedAt, full });
+    const signals = connectorById(connectorId).interAgentSignals;
+    const value = deriveLiveState({ connectorId, thread, runs, signals, nowMs, windowMs, endedAt, full });
     return { value, fingerprint, ages: runs.length > 0 };
   });
 }

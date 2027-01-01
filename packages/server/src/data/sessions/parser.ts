@@ -151,6 +151,7 @@ export function assembleThread(events: RawEvent[], opts: AssembleOptions = {}): 
       if (event.message.model !== undefined) item.model = event.message.model;
       if (event.message.usage !== undefined) item.usage = event.message.usage;
     }
+    if (event.type === 'user' && event.isMeta === true) item.isMeta = true;
     if (event.type === 'user' && event.isCompactSummary === true) {
       item.compaction = { ...pending, isSummaryTurn: true };
       pending = undefined;

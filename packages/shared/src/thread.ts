@@ -57,6 +57,8 @@ export interface ThreadItem {
   /** Messages holding this turn's tool results; search and insights link to them. */
   resultUuids?: string[];
   compaction?: CompactionInfo;
+  /** A user turn that the agent's harness added, where the format marks it. */
+  isMeta?: boolean;
 }
 
 export function findTurnIndex(thread: readonly ThreadItem[], uuid: string): number {
