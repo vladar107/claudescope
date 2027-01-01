@@ -31,6 +31,7 @@ import {
 } from './extensions.js';
 import { codexInterAgentSignals } from './inter-agent.js';
 import { codexRefusalKindSql } from './refusals.js';
+import { compressedRollout, statRollout } from './rollout-file.js';
 import { codexSkills } from './skills.js';
 import { codexProjectSubagents, codexSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
@@ -133,6 +134,8 @@ export const codexConnector: AgentConnector = {
   },
   roots: () => [{ name: 'sessions', path: codexSessionsDir() }],
   discover,
+  statFile: (path) => statRollout(path),
+  compressedFile: compressedRollout,
   prepare,
   eventsProjectionSql,
   auxProjections,

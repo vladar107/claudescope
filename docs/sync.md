@@ -72,6 +72,9 @@ Transcripts only grow, so a push usually uploads just the new tail of each
 file. The receiving machine indexes the raw transcripts itself and prices them
 with its own `pricing.json`.
 
+A Codex session that Codex itself compressed uploads as the plain transcript, so
+nothing is uploaded again when Codex compresses or restores it.
+
 Uploads are compressed with gzip before they are encrypted. **Compress
 uploads** under **This machine** turns that off for new uploads. A change of the
 setting uploads nothing again: versions after 0.35.0 read both kinds, whatever

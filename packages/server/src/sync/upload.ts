@@ -1,6 +1,7 @@
 import { createHash, type Hash } from 'node:crypto';
 import { open as openFile, stat, type FileHandle } from 'node:fs/promises';
 import { isDeepStrictEqual } from 'node:util';
+import type { CompressedFile } from '../connectors/types.js';
 import { localMachine } from '../machine.js';
 import { isPreEpochMtime } from '../util/mtime.js';
 import { EnvelopeAuthError, open, type SyncKeys } from './envelope.js';
@@ -275,7 +276,7 @@ async function planFiles(
     const p = entries.get(c.key);
     let decision: Decision;
     try {
-      decision = c.source.kind === 'disk' ? await diffDisk(c.source.path, p) : diffMemory(c.source, p);
+      decision = await diffSource(c.source, p);
     } catch (err) {
       if (!(err instanceof SkipFile)) throw err;
       pass.result.skipped.push({ relPath: c.relPath, agent: c.agent, reason: err.reason });
@@ -469,6 +470,22 @@ type Decision =
   | { kind: 'carry'; mtimeMs: number }
   | { kind: 'upload'; plan: FilePlan; size: number; mtimeMs: number; hash: Hash };
 
+async function diffSource(source: Candidate['source'], prev: ManifestFile | undefined): Promise<Decision> {
+  if (source.kind === 'disk') return diffDisk(source.path, prev);
+  if (source.kind === 'compressed') return diffCompressed(source.file, prev);
+  return diffMemory(source, prev);
+}
+
+// Other machines get the content, as the file there is the same one before and after the agent compressed it.
+async function diffCompressed(file: CompressedFile, prev: ManifestFile | undefined): Promise<Decision> {
+  const { mtimeMs } = await fsStep(() => stat(file.path));
+  if (prev && file.size !== null && !isPreEpochMtime(mtimeMs) && isUnchanged(prev, { size: file.size, mtimeMs })) {
+    return { kind: 'keep' };
+  }
+  const decision = diffMemory({ bytes: await fsStep(() => file.read()), mtimeMs }, prev);
+  return decision.kind === 'keep' ? { kind: 'carry', mtimeMs } : decision;
+}
+
 async function diffDisk(path: string, prev: ManifestFile | undefined): Promise<Decision> {
   const fh = await fsStep(() => openFile(path, 'r'));
   try {
@@ -583,13 +600,16 @@ async function uploadAll(
 async function uploadJob(pass: Pass, job: UploadJob): Promise<void> {
   const { source } = job.candidate;
   const diskPath = source.kind === 'disk' && job.ranges.length > 0 ? source.path : undefined;
+  const content = source.kind === 'compressed' && job.ranges.length > 0 ? await fsStep(() => source.file.read()) : undefined;
+  if (content && content.length !== job.size) throw new SkipFile('changed-while-reading');
+  const bytesInMemory = source.kind === 'memory' ? source.bytes : content;
   const fh = diskPath !== undefined ? await fsStep(() => openFile(diskPath, 'r')) : undefined;
   const uploaded: ManifestSegment[] = [];
   try {
     for (const r of job.ranges) {
       const bytes =
-        source.kind === 'memory'
-          ? source.bytes.subarray(r.start, r.end)
+        bytesInMemory !== undefined
+          ? bytesInMemory.subarray(r.start, r.end)
           : await readExact(fh!, r.start, r.end - r.start);
       job.hash.update(bytes);
       const { body, compression } = await packSegment(bytes, pass.opts.compress);

@@ -8,7 +8,7 @@ Every source is optional: a directory that doesn't exist is skipped. To point a 
 | Agent | Transcripts read from |
 | ------------------------------------------------- | --------------------------------------------- |
 | [Claude Code](https://claude.com/claude-code)     | `~/.claude/projects/**/*.jsonl`               |
-| [OpenAI Codex](https://openai.com/codex)          | `~/.codex/sessions/**/rollout-*.jsonl`        |
+| [OpenAI Codex](https://openai.com/codex)          | `~/.codex/sessions/**/rollout-*.jsonl`, `.jsonl.zst` |
 | [JetBrains Junie](https://www.jetbrains.com/junie/) | `~/.junie/sessions/session-*/events.jsonl`  |
 | [pi](https://pi.dev)                              | `~/.pi/agent/sessions/**/*.jsonl`             |
 | [opencode](https://opencode.ai)                   | `~/.local/share/opencode/opencode.db` (SQLite) |
@@ -27,6 +27,9 @@ Formats differ, so the same view can look different per agent. What an agent doe
   explicitly. (Not a bug.)
 - **Codex sessions have no stored title**, so the title falls back to the first
   user message. The same is true for **pi** sessions.
+- **Codex compresses older sessions.** The ChatGPT desktop app turns a rollout that
+  is a week old into `rollout-*.jsonl.zst`. Claudescope reads both forms and shows
+  them as the same session.
 - **Junie sessions render differently.** Junie records an event-sourced UI stream
   rather than a chat log, so a session reads as tool / terminal / file blocks plus
   a final result — there's no assistant prose or thinking to show. Pasted

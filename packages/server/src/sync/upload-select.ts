@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { CLAUDESCOPE_HOME } from '../config.js';
 import { connectors } from '../connectors/registry.js';
 import { isFileWithin, segmentsUnder } from '../connectors/sync-files.js';
-import type { SourceRoot, SyncFiles } from '../connectors/types.js';
+import type { AgentConnector, CompressedFile, SourceRoot, SyncFiles } from '../connectors/types.js';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { open, type SyncKeys } from './envelope.js';
 import { entryKey, isSafeRelPath, segmentAad, segmentKey, type Manifest, type ManifestFile } from './format.js';
@@ -23,7 +23,10 @@ export class PreviousSharedFileError extends Error {
   }
 }
 
-type Source = { kind: 'disk'; path: string } | { kind: 'memory'; bytes: Buffer; mtimeMs: number };
+type Source =
+  | { kind: 'disk'; path: string }
+  | { kind: 'compressed'; file: CompressedFile }
+  | { kind: 'memory'; bytes: Buffer; mtimeMs: number };
 
 export interface Candidate {
   key: string;
@@ -58,9 +61,9 @@ export async function select(ctx: SelectContext): Promise<Selection> {
   const projectsWithEntries = new Set<string>();
   const sharedContent = new Map<string, string>();
   const owners = new Map<string, Set<string>>();
-  const synced = new Map<string, { sync: SyncFiles; roots: SourceRoot[] }>();
+  const synced = new Map<string, { connector: AgentConnector; sync: SyncFiles; roots: SourceRoot[] }>();
   for (const c of connectors) {
-    if (c.sync) synced.set(c.id, { sync: c.sync, roots: c.roots() });
+    if (c.sync) synced.set(c.id, { connector: c, sync: c.sync, roots: c.roots() });
   }
   const stateDir = realOrSelf(CLAUDESCOPE_HOME);
   const selectedByRoot = new Map<string, string[]>();
@@ -83,8 +86,9 @@ export async function select(ctx: SelectContext): Promise<Selection> {
   for (const row of await selectTranscripts(ctx.machineId, projects)) {
     const s = synced.get(row.agent);
     if (!s) continue;
+    const compressed = s.connector.compressedFile?.(row.path);
     if (!row.allOpted) {
-      const located = locate(s.roots, row.path, stateDir);
+      const located = locate(s.roots, row.path, stateDir, compressed?.path);
       if (located) skipped.push({ relPath: located.relPath, agent: row.agent, reason: 'mixed-projects' });
       continue;
     }
@@ -93,7 +97,13 @@ export async function select(ctx: SelectContext): Promise<Selection> {
       for (const cwd of row.projects) cwds.add(cwd);
       owners.set(candidate.key, cwds);
     };
-    const c = add(row.agent, s.roots, row.path, { kind: 'disk', path: row.path });
+    const c = add(
+      row.agent,
+      s.roots,
+      row.path,
+      compressed ? { kind: 'compressed', file: compressed } : { kind: 'disk', path: row.path },
+      compressed?.path,
+    );
     if (!c) continue;
     own(c);
     for (const cwd of row.projects) projectsWithEntries.add(cwd);

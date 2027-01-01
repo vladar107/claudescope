@@ -7,7 +7,7 @@ your browser. Run it once and forget it; new sessions appear automatically.
 
 ## npm (recommended)
 
-**Prerequisite:** [Node.js](https://nodejs.org) **22.13 or newer** (`node -v`).
+**Prerequisite:** [Node.js](https://nodejs.org) **22.15 or newer** (`node -v`).
 
 ```bash
 npm install -g @vladar107/claudescope

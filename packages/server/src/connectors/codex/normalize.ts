@@ -1,4 +1,3 @@
-import { closeSync, openSync, readFileSync, readSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type {
   AssistantEvent,
@@ -13,12 +12,13 @@ import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { segmentsUnder } from '../sync-files.js';
 import { ndjsonCache } from '../ndjson-cache.js';
-import { isAccessible, listDir, statSource } from '../source-files.js';
+import { listDir } from '../source-files.js';
 import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 import { isCodexRefusalOutput } from './refusals.js';
+import { compressedRollout, firstLine, readRollout, rolloutName, statRollout } from './rollout-file.js';
 
 interface CodexLine {
   type?: string;
@@ -85,14 +85,16 @@ function walkRollouts(rootPath: string, unreadable?: ReportUnreadable): RolloutL
     unreadable?.(path);
   };
   const walk = (dir: string): void => {
+    const names = new Set<string>();
     for (const entry of listDir(dir, report)) {
-      const full = join(dir, entry.name);
-      if (entry.isDirectory()) {
-        walk(full);
-      } else if (entry.isFile() && /^rollout-.*\.jsonl$/.test(entry.name)) {
-        const st = statSource(full, report);
-        if (st) out.files.push({ path: full, ...st });
-      }
+      if (entry.isDirectory()) walk(join(dir, entry.name));
+      const name = entry.isFile() ? rolloutName(entry.name) : null;
+      if (name) names.add(name);
+    }
+    for (const name of names) {
+      const path = join(dir, name);
+      const st = statRollout(path, report);
+      if (st) out.files.push({ path, ...st });
     }
   };
   walk(rootPath);
@@ -118,36 +120,6 @@ function rootOf(filePath: string): string {
   return m?.[1] || codexSessionsDir();
 }
 
-/** Null when the file could not be read. */
-function firstLine(path: string): string | null {
-  const CHUNK = 64 * 1024;
-  const CAP = 1024 * 1024;
-  let fd: number;
-  try {
-    fd = openSync(path, 'r');
-  } catch {
-    return null;
-  }
-  try {
-    const buf = Buffer.alloc(CHUNK);
-    let acc = '';
-    let pos = 0;
-    while (pos < CAP) {
-      const n = readSync(fd, buf, 0, CHUNK, pos);
-      if (n <= 0) break;
-      acc += buf.toString('utf8', 0, n);
-      const nl = acc.indexOf('\n');
-      if (nl >= 0) return acc.slice(0, nl);
-      pos += n;
-    }
-    return acc;
-  } catch {
-    return null;
-  } finally {
-    closeSync(fd);
-  }
-}
-
 interface CodexContext {
   parents: Map<string, string>;
   paths: Map<string, string>;
@@ -158,8 +130,8 @@ interface CodexContext {
   incomplete: boolean;
 }
 
-// Access can come back without a change of time or size, which the fingerprint would miss.
-const ctxCache = new Map<string, { fp: string; ctx: CodexContext; denied: string[] }>();
+// A rollout can become readable without a change of time or size, which the fingerprint would miss.
+const ctxCache = new Map<string, { fp: string; ctx: CodexContext; unreadPaths: string[] }>();
 
 function fingerprint({ files, unreadable }: RolloutList): string {
   return [...files.map((f) => `${f.path}:${f.mtimeMs}:${f.size}`), ...unreadable].sort().join('|');
@@ -170,12 +142,12 @@ export function getCodexContext(filePath: string): CodexContext {
   const rollouts = lastRollouts.get(root) ?? walkRollouts(root);
   const fp = fingerprint(rollouts);
   const cached = ctxCache.get(root);
-  if (cached && cached.fp === fp && !cached.denied.some(isAccessible)) return cached.ctx;
+  if (cached && cached.fp === fp && cached.unreadPaths.every((p) => firstLine(p) === null)) return cached.ctx;
   const parents = new Map<string, string>();
   const paths = new Map<string, string>();
   const roots = new Set<string>();
   const unread = new Set<string>();
-  const denied: string[] = [];
+  const unreadPaths: string[] = [];
   for (const f of rollouts.files) {
     const line = firstLine(f.path);
     if (line === null) {
@@ -184,7 +156,7 @@ export function getCodexContext(filePath: string): CodexContext {
       unread.add(threadId);
       if (sessionId) roots.add(sessionId);
       if (sessionId && sessionId !== threadId) parents.set(threadId, sessionId);
-      if (!isAccessible(f.path)) denied.push(f.path);
+      unreadPaths.push(f.path);
       continue;
     }
     let meta: Record<string, unknown>;
@@ -202,7 +174,7 @@ export function getCodexContext(filePath: string): CodexContext {
     if (parent && spawn.depth === 1) roots.add(parent);
   }
   const ctx = { parents, paths, roots, unread, incomplete: rollouts.unreadable.length > 0 };
-  ctxCache.set(root, { fp, ctx, denied });
+  ctxCache.set(root, { fp, ctx, unreadPaths });
   // The timeline has no fingerprint of its own, so it must expire with the rollout list.
   parentModelCache.clear();
   return ctx;
@@ -280,8 +252,10 @@ function parentModelTimeline(parentPath: string): ParentModelPoint[] {
   const points: ParentModelPoint[] = [];
   let raw: string;
   try {
-    raw = readFileSync(parentPath, 'utf8');
-  } catch {
+    raw = readRollout(parentPath);
+  } catch (err) {
+    // A damaged parent may be repaired, and a cost without its model would stay wrong for good.
+    if (compressedRollout(parentPath)) throw err;
     parentModelCache.set(parentPath, points);
     return points;
   }
@@ -316,7 +290,7 @@ function parentModelAt(parentPath: string, ts: string): string | null {
 export function parseGuardianRollout(path: string): CanonicalRow[] | null {
   let raw: string;
   try {
-    raw = readFileSync(path, 'utf8');
+    raw = readRollout(path);
   } catch {
     return null;
   }
@@ -676,7 +650,7 @@ function sessionIdFromPath(path: string): string {
 export function parseRollout(path: string): CodexSession | null {
   let raw: string;
   try {
-    raw = readFileSync(path, 'utf8');
+    raw = readRollout(path);
   } catch {
     return null;
   }
