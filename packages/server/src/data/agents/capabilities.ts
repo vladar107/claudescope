@@ -138,6 +138,10 @@ const CAPABILITIES = {
     mcpInvocation: true,
     surface: false,
     forkStableToolUseIds: false,
+    notes: {
+      errors:
+        'opencode counts a failed tool call and a command that exits with a code other than 0 as errors. A command that timed out, or that you ran with `!`, is not counted.',
+    },
   },
   copilot: {
     usageGranularity: 'session-level',

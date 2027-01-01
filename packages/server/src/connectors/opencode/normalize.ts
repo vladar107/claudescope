@@ -8,7 +8,8 @@ import type {
 } from '@claudescope/shared';
 import type { OpencodeRawSession } from './db.js';
 import { messageRow, type CanonicalRow } from '../canonical.js';
-import { num, str } from '../json.js';
+import { num, rec, str } from '../json.js';
+import { commandResultText } from '../tool-errors.js';
 import { parseHunks } from '../unified-diff.js';
 
 function parseJson(s: string): Record<string, unknown> {
@@ -74,7 +75,10 @@ function toolPartBlocks(data: Record<string, unknown>): ToolBlocks {
   const input = (state.input ?? {}) as Record<string, unknown>;
   const output = str(state.output);
   const status = str(state.status);
-  const isError = status === 'error' || state.error != null;
+  // opencode gives a command that failed the status `completed`.
+  const exit = tool === 'bash' ? rec(state.metadata).exit : null;
+  const exitCode = typeof exit === 'number' ? exit : null;
+  const isError = status === 'error' || state.error != null || (exitCode !== null && exitCode !== 0);
   const terminal = status === 'completed' || status === 'error';
   const result = (id: string, content: string): ToolResultBlock => ({
     type: 'tool_result',
@@ -141,7 +145,7 @@ function toolPartBlocks(data: Record<string, unknown>): ToolBlocks {
   const body = tool === 'read' ? unwrapReadOutput(output) : output;
   return {
     uses: [use],
-    results: terminal ? [result(callID, body || str(state.error))] : [],
+    results: terminal ? [result(callID, commandResultText(body || str(state.error), exitCode))] : [],
   };
 }
 

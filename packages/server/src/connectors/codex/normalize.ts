@@ -18,11 +18,11 @@ import { changeMark, listDir } from '../source-files.js';
 import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
+import { commandResultText } from '../tool-errors.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse, type PatchFile } from '../v4a-patch.js';
 import { codexClient } from './client.js';
 import {
   bashToolUse,
-  commandResultText,
   printedResult,
   recordedCommand,
   recordedResult,

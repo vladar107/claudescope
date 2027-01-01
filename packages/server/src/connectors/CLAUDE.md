@@ -131,6 +131,8 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - `discover()` throws on an unreadable database, so its sessions are kept.
 - Edits come from `apply_patch` metadata. Child sessions carry `parent_id`, and
   the parent's `task` part names the child.
+- A command that failed has the status `completed`; its code is in `state.metadata.exit`. That
+  is null after a timeout or an abort, and absent for a command that the user ran with `!`.
 
 ## GitHub Copilot CLI
 

@@ -1,5 +1,6 @@
 import type { ToolUseBlock } from '@claudescope/shared';
 import { rec, str } from '../json.js';
+import { commandResultText } from '../tool-errors.js';
 
 export interface RecordedCommand {
   command: string;
@@ -40,10 +41,6 @@ export const bashToolUse = (command: string, id: string): ToolUseBlock => ({
   name: 'Bash',
   input: { command },
 });
-
-/** The text of a command's result. A failed one starts with its exit code, which its output does not tell. */
-export const commandResultText = (output: string, exitCode: number | null): string =>
-  exitCode === null || exitCode === 0 ? output : `Exit code: ${exitCode}\n${output}`;
 
 /** What the record of a command says about its result. The text of a declined one is the refusal. */
 export const recordedResult = (run: RecordedCommand): { content: string; is_error?: true } => ({
