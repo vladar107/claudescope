@@ -34,6 +34,9 @@ Formats differ, so the same view can look different per agent. What an agent doe
 - **Codex sessions name their client**, such as "Codex Desktop" or "GoLand". A chat that
   was started in the desktop app outside of a project is in the **"(no project)"** group;
   resume still uses its own folder.
+- **Codex runs commands from scripts.** A script with one fixed command shows as that
+  command. Any other script stays, with the commands that Codex recorded next to it. Older
+  versions of Codex recorded no commands, so some failed ones are not counted as errors.
 - **Junie sessions render differently.** Junie records an event-sourced UI stream
   rather than a chat log, so a session reads as tool / terminal / file blocks plus
   a final result — there's no assistant prose or thinking to show. Pasted

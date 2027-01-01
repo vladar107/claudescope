@@ -100,6 +100,9 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - Such a record has an id of its own, so it belongs to the script that runs then
   (`scriptOf`). A fork may copy a call without its records, so never prefer them
   for a static patch: the copy's edit would count twice.
+- A script that only runs one static command becomes its `Bash` call, without a record too.
+  For any other script the commands come from its `CommandExecution` records, next to the
+  raw call. A command can end after its script: match it by process id, then by its text.
 - Tool output is a string or an array of text items.
 - A changed rollout is normalized again in full on purpose, because rows depend on
   records elsewhere in the file.

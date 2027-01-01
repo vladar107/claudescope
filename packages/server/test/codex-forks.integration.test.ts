@@ -267,6 +267,38 @@ const staticCut = fork(staticRunning, v7(895), 100);
 add(staticCut, ...turnStart(v7(896), SCRIPT_CWD), user('go on'), reply('done'), billed(staticCut, 2));
 add(staticRunning, scriptOut('call_cut'), billed(staticRunning, 1));
 
+const COMMAND_CWD = '/tmp/cxfork-commands';
+const printed = (command: string): string => `const r = await tools.exec_command({cmd:${JSON.stringify(command)}}); text(r.output);`;
+const LOOP = 'for (const c of commands) text(await tools.exec_command({cmd:c}));';
+const ran = (id: string, command: string, exit_code: number): Rec => ({
+  type: 'event_msg',
+  payload: {
+    type: 'item_completed',
+    item: {
+      type: 'CommandExecution', id, process_id: id.replace(/\D/g, ''), command: ['/bin/zsh', '-lc', command], source: 'unified_exec_startup',
+      status: exit_code === 0 ? 'completed' : 'failed', aggregated_output: 'x', exit_code,
+    },
+  },
+});
+const commanding = thread(v7(1700), 0, COMMAND_CWD);
+add(
+  commanding,
+  ...turnStart(v7(1701), COMMAND_CWD),
+  user('run commands'),
+  script('call_one', printed('make')), ran('exec-11', 'make', 2), scriptOut('call_one'), billed(commanding, 1),
+  script('call_loop', LOOP), ran('exec-12', 'ls', 0), ran('exec-13', 'false', 1), scriptOut('call_loop'), billed(commanding, 2),
+);
+const commandsWithRecords = fork(commanding, v7(1710), 100);
+const commandsWithoutRecords = fork(commanding, v7(1720), 200);
+commandsWithoutRecords.history = commandsWithoutRecords.history.filter((r) => r.payload.type !== 'item_completed');
+for (const [i, t] of [commandsWithRecords, commandsWithoutRecords].entries()) {
+  add(
+    t, ...turnStart(v7(1730 + i), COMMAND_CWD), user('again in the fork'),
+    script('call_own_loop', LOOP), ran(`exec-2${i}`, 'make', 2), scriptOut('call_own_loop'), billed(t, 3),
+    script('call_own', printed('make')), ran(`exec-3${i}`, 'make', 2), scriptOut('call_own'), billed(t, 4),
+  );
+}
+
 const long = thread(v7(900), 0, '/tmp/cxfork-compact');
 add(long, ...turnStart(v7(910), long.cwd), user('long question'), reply('long answer'), billed(long, 1));
 const compacting = fork(long, v7(1000), 100);
@@ -306,7 +338,8 @@ beforeAll(async () => {
   for (const t of [forkedRun, nestedRun, plainRun]) save(t, '1');
   for (const t of [...orphans, boundary, midTurn, compacting, legacyFork]) save(t, '1');
   for (const t of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords, staticCut]) save(t, '1');
-  for (const t of [pending, running, scripted, staticRunning, long, legacy, ...unrelated]) save(t, '9');
+  for (const t of [commandsWithRecords, commandsWithoutRecords]) save(t, '1');
+  for (const t of [pending, running, scripted, commanding, staticRunning, long, legacy, ...unrelated]) save(t, '9');
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
@@ -420,6 +453,28 @@ describe('forks of a thread that edits files with scripts', () => {
     for (const [i, t] of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords].entries()) {
       expect(await editsOf(`own-${i}.ts`)).toEqual([[t.id, true]]);
     }
+  });
+});
+
+describe('forks of a thread that runs commands with scripts', () => {
+  interface Tool { kind: string; id: string; result?: { isError: boolean } }
+  const failedCalls = async (t: Thread): Promise<string[]> => {
+    const { thread: turns } = (await get(`/api/sessions/${t.id}`)) as { thread: { blocks: Tool[] }[] };
+    return turns.flatMap((turn) => turn.blocks.filter((b) => b.kind === 'tool' && b.result?.isError).map((b) => b.id));
+  };
+
+  it('counts copied commands and their errors once, whether or not the copies have the records', async () => {
+    const all = [await counts(commanding), await counts(commandsWithRecords), await counts(commandsWithoutRecords)];
+    expect(all.map((s) => s.toolCallCount)).toEqual([4, 3, 3]);
+    const { rows } = await get(`/api/analytics/agents?project=${projectIdFromCwd(COMMAND_CWD)}`);
+    expect(rows).toEqual([expect.objectContaining({ connectorId: 'codex', toolCalls: 10, toolErrors: 6 })]);
+  });
+
+  it('gives the record of an own command to the own call, not to a copied call with the same command', async () => {
+    const ownErrors = ['call_own_loop#0', 'call_own'];
+    expect(await failedCalls(commanding)).toEqual(['call_one', 'call_loop#1']);
+    expect(await failedCalls(commandsWithRecords)).toEqual(['call_one', 'call_loop#1', ...ownErrors]);
+    expect(await failedCalls(commandsWithoutRecords)).toEqual(ownErrors);
   });
 });
 
