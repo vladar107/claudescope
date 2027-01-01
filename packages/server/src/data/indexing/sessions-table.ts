@@ -6,6 +6,7 @@ import { STAGE_DB, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectorsWhoseCopiesNameOwnClient } from '../agents/capabilities.js';
 import { projectCwdSql } from '../projects/id.js';
 import { applyProjectLinks, recordRemoteCwds } from '../projects/links.js';
+import { applySessionClients, recordedSurfacesSql } from './session-clients.js';
 import { applyFallbackTitles, markFallbackTitlesCurrent } from './fallback-titles.js';
 import { hasRemoteMachine } from '../projects/machines.js';
 
@@ -153,19 +154,7 @@ export async function rebuildSessions(
       SELECT session_id, count(*) AS compaction_count
       FROM compactions WHERE NOT is_sidechain ${scoped('AND')} GROUP BY session_id
     ),
-    session_surface AS (
-      -- The surface the session STARTED from, so a session resumed in another
-      -- client stays in one filter bucket; ties break on the value. Main-thread
-      -- rows only, and never a fork copy: it repeats the origin's entrypoint at
-      -- the origin's timestamps, so a CLI session forked in the desktop app
-      -- would otherwise read as started from cli. Same aggregate shape as
-      -- start_cwd.
-      SELECT session_id, arg_min(entrypoint, (ts IS NULL, ts, entrypoint)) AS surface
-      FROM events
-      WHERE entrypoint IS NOT NULL AND NOT is_sidechain AND forked_from_session_id IS NULL
-        ${scoped('AND')}
-      GROUP BY session_id
-    ),
+    session_surface AS (${recordedSurfacesSql(only)}),
     agg AS (
       SELECT
         session_id,
@@ -245,6 +234,7 @@ export async function rebuildSessions(
     ${scoped('WHERE', 's.id')}
   `);
 
+  await applySessionClients(conn, only);
   await applyFallbackTitles(conn, only);
   await recordRemoteCwds(conn, localMachineId, only);
   await applyProjectLinks(conn, localMachineId, hasRemoteMachine());

@@ -40,6 +40,7 @@ import {
   type ReadPosition,
 } from './read-position.js';
 import { fallbackTitlesStale } from './fallback-titles.js';
+import { refreshSessionClients } from './session-clients.js';
 import { electCanonicalUsage, electLoadedUsage, rebuildSessions } from './sessions-table.js';
 import { updateSearchIndex } from './search-index.js';
 import { tryScanFile } from '../secrets/scan.js';
@@ -510,6 +511,7 @@ async function doReindex(): Promise<ReindexResponse> {
 
   const machinesChanged = await refreshMachines(conn, local, mirror);
   if (machinesChanged) dataVersion += 1;
+  if (await refreshSessionClients(conn)) dataVersion += 1;
   const homesChanged = await refreshRemoteHomes(
     conn,
     mirror.machines,

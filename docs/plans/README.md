@@ -198,6 +198,7 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0171 | [Codex file edits from the recorded changes](./0171-codex-recorded-file-changes.md) | done |
 | 0172 | [Subagent reports are not user messages](./0172-subagent-reports.md) | done |
 | 0173 | [Project and title of Antigravity desktop sessions](./0173-antigravity-app-projects.md) | done |
+| 0175 | [Mark Claude Code sessions that were started in Zed](./0175-zed-client.md) | done |
 | 0176 | [Codex shell commands and their exit codes](./0176-codex-shell-commands.md) | done |
 | 0177 | [Use the session names that Codex stores](./0177-codex-session-names.md) | done |
 | 0178 | [Codex desktop sessions: project, client and subagent counts](./0178-codex-desktop-sessions.md) | done |

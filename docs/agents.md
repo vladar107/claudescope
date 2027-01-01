@@ -25,6 +25,9 @@ Formats differ, so the same view can look different per agent. What an agent doe
 - **Thinking blocks** appear empty because Claude Code stores only a signature
   (and Codex only encrypted reasoning), not the plaintext — the app notes this
   explicitly. (Not a bug.)
+- **Claude Code sessions started in Zed** are marked "Zed" on the machine where Zed
+  runs. Their transcripts do not name it, so the session ids come from Zed's own database.
+  On other machines they show as "SDK".
 - **Codex titles are the names that Codex gives its sessions**
   (`~/.codex/session_index.jsonl`). Older sessions have none, so their title falls
   back to the first user message. **pi** stores no titles at all.

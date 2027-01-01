@@ -42,6 +42,7 @@ const AGENT_DIR_VARS = [
   'FREEHAND_SESSIONS_DIR',
   'ANTIGRAVITY_CLI_DIR',
   'ANTIGRAVITY_DIR',
+  'ZED_DATA_DIR',
 ];
 
 const realPath = (path: string): string => (existsSync(path) ? realpathSync(path) : path);

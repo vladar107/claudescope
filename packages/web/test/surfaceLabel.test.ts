@@ -5,6 +5,7 @@ it.each([
   ['cli', 'CLI'],
   ['claude-desktop', 'Desktop'],
   ['claude-vscode', 'VS Code'],
+  ['zed', 'Zed'],
   ['sdk-cli', 'SDK (cli)'],
   ['sdk-ts', 'SDK (ts)'],
   ['codex_exec', 'codex exec'],
