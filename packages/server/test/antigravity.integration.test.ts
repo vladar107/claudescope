@@ -23,6 +23,7 @@ const PROMPTED = '99999999-9999-9999-9999-999999999999';
 const SENDER = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
 const CLI_ONLY = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
 const EDITS = 'ffffffff-ffff-ffff-ffff-ffffffffffff';
+const EXITS = '14141414-1414-1414-1414-141414141414';
 const USAGE = '12121212-1212-1212-1212-121212121212';
 const USAGE_CHILD = '12121212-0000-0000-0000-00000000000a';
 const TIE = '13131313-1313-1313-1313-131313131313';
@@ -74,6 +75,90 @@ const step = (
   created_at: at(stepIndex),
   ...extra,
 });
+
+const HEADER = `Created At: ${at(2)}\nCompleted At: ${at(2)}\n`;
+const TRUNCATED =
+  "The tool's output was truncated due to being too long. You can find the full output in a file at " +
+  'file:///tmp/exits/output.txt\n\nHere is a preview with the middle of the output truncated:\n';
+const exited = (code: number, output: string): string => `Command exited with code ${code}.\n\nCommand output:\n${output}`;
+const shell = (command: string) => ({ name: 'run_command', args: { CommandLine: command } });
+
+// One response makes all these calls, so each result must also reach its own call.
+const EXIT_CASES: {
+  title: string;
+  call: { name: string; args: Record<string, unknown> };
+  result: Record<string, unknown>;
+  failed: boolean;
+}[] = [
+  { title: 'a CLI command that exits with 127', call: shell('c-fail'), result: { content: HEADER + exited(127, 'o-fail') }, failed: true },
+  { title: 'a CLI command that exits with 0', call: shell('c-ok'), result: { content: HEADER + exited(0, 'o-ok') }, failed: false },
+  { title: 'a failed CLI command with a truncated output', call: shell('c-long-fail'), result: { content: HEADER + TRUNCATED + exited(2, 'o-long-fail') }, failed: true },
+  {
+    title: 'a truncated output of exit 0 that holds the exit line',
+    call: shell('c-long-ok'),
+    result: { content: HEADER + TRUNCATED + exited(0, `o-long-ok\n${exited(1, 'x')}`) },
+    failed: false,
+  },
+  {
+    title: 'an output of exit 0 that repeats the whole header',
+    call: shell('c-quoted'),
+    result: { content: HEADER + exited(0, `o-quoted\n${HEADER}${exited(1, 'x')}\n${HEADER}${TRUNCATED}${exited(1, 'x')}`) },
+    failed: false,
+  },
+  {
+    title: 'a command whose header has no exit line',
+    call: shell('c-no-line'),
+    result: { content: `${HEADER}o-no-line\n${exited(1, 'x')}` },
+    failed: false,
+  },
+  {
+    title: 'a background command',
+    call: shell('c-background'),
+    result: {
+      status: 'RUNNING',
+      content: `Created At: ${at(2)}\nTool is running as a background task with task id: o-background`,
+    },
+    failed: false,
+  },
+  { title: 'a desktop command with exit_code 1', call: shell('c-field-fail'), result: { exit_code: 1, content: 'o-field-fail' }, failed: true },
+  { title: 'a desktop command with exit_code 0', call: shell('c-field-ok'), result: { exit_code: 0, content: 'o-field-ok' }, failed: false },
+  {
+    title: 'exit_code 0 over an exit line of 1',
+    call: shell('c-field-wins-ok'),
+    result: { exit_code: 0, content: HEADER + exited(1, 'o-field-wins-ok') },
+    failed: false,
+  },
+  {
+    title: 'exit_code 3 over an exit line of 0',
+    call: shell('c-field-wins-fail'),
+    result: { exit_code: 3, content: HEADER + exited(0, 'o-field-wins-fail') },
+    failed: true,
+  },
+  {
+    title: 'status ERROR with exit_code 0',
+    call: shell('c-status'),
+    result: { status: 'ERROR', exit_code: 0, content: 'o-status' },
+    failed: true,
+  },
+  {
+    title: 'an error field with an exit line of 0',
+    call: shell('c-error'),
+    result: { error: 'lost the shell', content: HEADER + exited(0, 'o-error') },
+    failed: true,
+  },
+  {
+    title: 'a file that starts with the exit line',
+    call: { name: 'read_file', args: { Path: 'c-file' } },
+    result: { content: HEADER + exited(1, 'o-file') },
+    failed: false,
+  },
+  {
+    title: 'an MCP result that starts with the exit line',
+    call: { name: 'call_mcp_tool', args: { Arguments: { text: 'c-mcp' }, ServerName: 'probe-docs', ToolName: 'echo_text' } },
+    result: { content: HEADER + exited(1, 'o-mcp') },
+    failed: false,
+  },
+];
 
 function writeTranscript(conv: string, records: unknown[]): void {
   const dir = join(cliDir, 'brain', conv, '.system_generated', 'logs');
@@ -278,6 +363,12 @@ function writeFixtures(): void {
     generic(11, 'echo: two', { status: 'ERROR', error: 'echo: two' }),
     generic(12, 'bad arguments: three', { status: 'ERROR', error: 'bad arguments' }),
     generic(13, 'bad arguments: four', { status: 'ERROR', error: 'bad arguments' }),
+  ]);
+
+  writeTranscript(EXITS, [
+    step(0, 'USER_EXPLICIT', 'USER_INPUT', { content: '<USER_REQUEST>\nRun the checks\n</USER_REQUEST>' }),
+    step(1, 'MODEL', 'PLANNER_RESPONSE', { tool_calls: EXIT_CASES.map((c) => c.call) }),
+    ...EXIT_CASES.map((c, i) => step(i + 2, 'MODEL', 'GENERIC', c.result)),
   ]);
 
   writeTranscript(EDITS, [
@@ -589,7 +680,7 @@ describe('antigravity session indexing', () => {
   it('re-parents the subagent (no orphan session) and tags sessions antigravity', async () => {
     const list = await sessions();
     expect(list.map((s) => s.id).sort()).toEqual(
-      [PARENT, ORPHAN, UPLOADS, LINKED, COMPACT, CLI, CLI_ONLY, EDITS, USAGE, TIE, PROMPTED, FLAT_PARENT, STEP_PARENT].sort(),
+      [PARENT, ORPHAN, UPLOADS, LINKED, COMPACT, CLI, CLI_ONLY, EDITS, EXITS, USAGE, TIE, PROMPTED, FLAT_PARENT, STEP_PARENT].sort(),
     );
     for (const s of list) expect(s.connectorId).toBe('antigravity');
   });
@@ -876,6 +967,26 @@ describe('antigravity CLI tool results and system notices', () => {
     const only = await thread(CLI_ONLY);
     expect(tool(only, 'Bash', { command: 'false' }).result?.isError).toBe(true);
     expect(tool(only, 'Read', { file_path: '/tmp/only/x.txt' }).result?.isError).toBe(false);
+  });
+
+  it.each(EXIT_CASES.map((c, i) => [c.title, c.failed, c.result.content, i] as const))(
+    'reports %s as failed: %s',
+    async (_title, failed, content, i) => {
+      const call = tools(await thread(EXITS)).find((b) => b.id === `${EXITS}-s1-c${i}`)!;
+      expect(call.result).toMatchObject({ content: [{ type: 'text', text: content }], isError: failed });
+    },
+  );
+
+  it('indexes the failed commands, and only those, as tool errors with their output', async () => {
+    const { getConnection, queryRows } = await import('../src/db/duckdb.js');
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT tool_error_count, tool_error_text FROM events
+       WHERE session_id = '${EXITS}' AND (tool_error_count > 0 OR tool_error_text IS NOT NULL) ORDER BY ts`,
+    );
+    const failed = EXIT_CASES.filter((c) => c.failed);
+    expect(rows.map((r) => Number(r.tool_error_count))).toEqual(failed.map(() => 1));
+    expect(rows.map((r) => r.tool_error_text)).toEqual(failed.map((c) => c.result.content));
   });
 
   it("shows an MCP call under its server with the tool's own arguments and its own result", async () => {

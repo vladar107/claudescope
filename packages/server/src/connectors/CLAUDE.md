@@ -27,6 +27,8 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - `secretScan` must see the whole text of a message. If the page cuts tool output,
   give the scan the full one in `scan_texts`, as FreeHand does. A change to the texts
   bumps `SCAN_REVISION` in `scan-texts.ts`, not `indexRevision`.
+- A command that ends with an exit code other than 0 is a tool error, whatever the command.
+  Take the code from a field, else from the tool's own header, never from the output.
 - Compactions are synthesized as Claude Code's `system`/`compact_boundary` row.
   Count one marker per compaction.
 - Context size needs one usage row per model call. Junie, Grok and Copilot record
