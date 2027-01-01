@@ -174,6 +174,55 @@ const midTurn = fork(running, v7(860), 100);
 add(midTurn, ...turnStart(v7(861), running.cwd), user('own mid question'), reply('own mid answer'), billed(midTurn, 2));
 add(running, billed(running, 1), patchOut('call_mid'));
 
+const SCRIPT_CWD = '/tmp/cxfork-scripts';
+const script = (call_id: string, input: string): Rec => item({ type: 'custom_tool_call', name: 'exec', call_id, input });
+const scriptOut = (call_id: string): Rec =>
+  item({ type: 'custom_tool_call_output', call_id, output: 'Script completed\nWall time 0.1 seconds\nOutput:\n{}' });
+const applied = (file: string): string =>
+  `text(await tools.apply_patch(${JSON.stringify(`*** Begin Patch\n*** Update File: ${SCRIPT_CWD}/${file}\n@@\n-a\n+b\n*** End Patch`)}))`;
+const recorded = (id: string, file: string): Rec => ({
+  type: 'event_msg',
+  payload: {
+    type: 'item_completed',
+    item: {
+      type: 'FileChange', id, status: 'completed',
+      changes: { [`${SCRIPT_CWD}/${file}`]: { type: 'update', unified_diff: '@@ -1 +1 @@\n-a\n+b\n', move_path: null } },
+    },
+  },
+});
+const scripted = thread(v7(870), 0, SCRIPT_CWD);
+add(
+  scripted,
+  ...turnStart(v7(871), SCRIPT_CWD),
+  user('edit with scripts'),
+  script('call_static', applied('static.ts')), recorded('exec-1', 'static.ts'), scriptOut('call_static'), billed(scripted, 1),
+  script('call_both', `${applied('first.ts')}; ${applied('second.ts')};`),
+  recorded('exec-2', 'first.ts'), recorded('exec-3', 'second.ts'),
+);
+// Forked before the second script ended, so this copy has its call and records but no output.
+const scriptsCut = fork(scripted, v7(876), 100);
+add(scripted, scriptOut('call_both'), billed(scripted, 2));
+const scriptsWithRecords = fork(scripted, v7(880), 200);
+const scriptsWithoutRecords = fork(scripted, v7(885), 300);
+scriptsWithoutRecords.history = scriptsWithoutRecords.history.filter((r) => r.payload.type !== 'item_completed');
+for (const [i, t] of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords].entries()) {
+  const own = `own-${i}.ts`;
+  add(
+    t, ...turnStart(v7(890 + i), SCRIPT_CWD), user('now the fork'),
+    script('call_own', `${applied(own)}; text("done");`), recorded(`exec-own-${i}`, own), scriptOut('call_own'), billed(t, 3),
+  );
+}
+
+const staticRunning = thread(v7(893), 0, SCRIPT_CWD);
+add(
+  staticRunning,
+  ...turnStart(v7(894), SCRIPT_CWD), user('edit one file'),
+  script('call_cut', applied('cut-static.ts')), recorded('exec-4', 'cut-static.ts'),
+);
+const staticCut = fork(staticRunning, v7(895), 100);
+add(staticCut, ...turnStart(v7(896), SCRIPT_CWD), user('go on'), reply('done'), billed(staticCut, 2));
+add(staticRunning, scriptOut('call_cut'), billed(staticRunning, 1));
+
 const long = thread(v7(900), 0, '/tmp/cxfork-compact');
 add(long, ...turnStart(v7(910), long.cwd), user('long question'), reply('long answer'), billed(long, 1));
 const compacting = fork(long, v7(1000), 100);
@@ -210,7 +259,8 @@ beforeAll(async () => {
   save(spawner, '9');
   save(subagent, '1');
   for (const t of [...orphans, boundary, midTurn, compacting, legacyFork]) save(t, '1');
-  for (const t of [pending, running, long, legacy, ...unrelated]) save(t, '9');
+  for (const t of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords, staticCut]) save(t, '1');
+  for (const t of [pending, running, scripted, staticRunning, long, legacy, ...unrelated]) save(t, '9');
 
   const Fastify = (await import('fastify')).default;
   const { registerRoutes } = await import('../src/routes/index.js');
@@ -284,6 +334,46 @@ describe('codex fork and fork of a fork', () => {
     const rows = await queryRows(conn, `SELECT session_id, edit_canonical FROM file_edits WHERE file_path = '${EDITED}'`);
     expect(rows).toHaveLength(3);
     expect(rows.filter((r) => r.edit_canonical).map((r) => r.session_id)).toEqual([root.id]);
+  });
+});
+
+describe('forks of a thread that edits files with scripts', () => {
+  const editsOf = async (file: string) => {
+    const rows = await queryRows(
+      conn,
+      `SELECT session_id, edit_canonical FROM file_edits WHERE file_path = '${SCRIPT_CWD}/${file}' ORDER BY session_id`,
+    );
+    return rows.map((r) => [r.session_id, Boolean(r.edit_canonical)]);
+  };
+
+  it('counts a static patch once, whether or not its copies have the record', async () => {
+    expect(await editsOf('static.ts')).toEqual([
+      [scripted.id, true],
+      [scriptsCut.id, false],
+      [scriptsWithRecords.id, false],
+      [scriptsWithoutRecords.id, false],
+    ]);
+  });
+
+  it.each(['first.ts', 'second.ts'])('counts a recorded edit of a script with two calls once (%s)', async (file) => {
+    expect(await editsOf(file)).toEqual([
+      [scripted.id, true],
+      [scriptsCut.id, false],
+      [scriptsWithRecords.id, false],
+    ]);
+  });
+
+  it('counts a static patch once when a fork was cut before its output', async () => {
+    expect(await editsOf('cut-static.ts')).toEqual([
+      [staticRunning.id, true],
+      [staticCut.id, false],
+    ]);
+  });
+
+  it('counts the own edit of each fork', async () => {
+    for (const [i, t] of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords].entries()) {
+      expect(await editsOf(`own-${i}.ts`)).toEqual([[t.id, true]]);
+    }
   });
 });
 

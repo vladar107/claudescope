@@ -1,9 +1,5 @@
 import type { ToolUseBlock } from '@claudescope/shared';
-
-interface Hunk {
-  oldText: string;
-  newText: string;
-}
+import type { Hunk } from './unified-diff.js';
 
 export interface PatchFile {
   op: 'add' | 'update' | 'delete';
@@ -92,7 +88,9 @@ export function patchFileToolUse(f: PatchFile, id: string): ToolUseBlock {
     return { type: 'tool_use', id, name: 'Write', input: { file_path: f.path, content } };
   }
   if (f.op === 'delete') {
-    return { type: 'tool_use', id, name: 'Edit', input: { file_path: f.path, old_string: '', new_string: '' } };
+    // A V4A patch does not say what it deletes, so it has no hunks here.
+    const old_string = f.hunks.map((h) => h.oldText).join('\n');
+    return { type: 'tool_use', id, name: 'Edit', input: { file_path: f.path, old_string, new_string: '' } };
   }
   const edits = f.hunks.map((h) => ({ old_string: h.oldText, new_string: h.newText }));
   return { type: 'tool_use', id, name: 'MultiEdit', input: { file_path: f.path, edits } };

@@ -919,3 +919,350 @@ describe('Codex compaction markers', () => {
     ]);
   });
 });
+
+describe('Codex file changes recorded while a script runs', () => {
+  type Rec = { type: string; payload: Record<string, unknown> };
+  interface Tool {
+    kind: string;
+    id: string;
+    name: string;
+    input: Record<string, unknown>;
+    result?: { isError: boolean; content: { text: string }[] };
+  }
+
+  const at = (file: string): string => `/tmp/codexrec/${file}`;
+  const patchOf = (...files: string[]): string =>
+    `*** Begin Patch\n${files.map((f) => `*** Update File: ${at(f)}\n@@\n-old\n+new\n`).join('')}*** End Patch`;
+  const applied = (...files: string[]): string => `await tools.apply_patch(${JSON.stringify(patchOf(...files))})`;
+
+  const exec = (call_id: string, input: string): Rec => ({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id, input } });
+  const out = (call_id: string, text: string): Rec => ({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id, output: [{ type: 'input_text', text }] } });
+  const done = (call_id: string, text = '{}'): Rec => out(call_id, `Script completed\nWall time 0.1 seconds\nOutput:\n${text}`);
+  const failed = (call_id: string): Rec => out(call_id, 'Script failed\nWall time 0.1 seconds\nOutput:\nScript error:\napply_patch verification failed');
+  const yielded = (call_id: string, cell: string): Rec => out(call_id, `Script running with cell ID ${cell}\nWall time 10.0 seconds\nOutput:\n`);
+  const wait = (call_id: string, cell_id: string): Rec => ({ type: 'response_item', payload: { type: 'function_call', name: 'wait', call_id, arguments: JSON.stringify({ cell_id }) } });
+  const waited = (call_id: string): Rec => ({ type: 'response_item', payload: { type: 'function_call_output', call_id, output: 'Script completed\nWall time 12.0 seconds\nOutput:\n{}' } });
+  const completed = (item: Record<string, unknown>): Rec => ({ type: 'event_msg', payload: { type: 'item_completed', thread_id: 't', turn_id: 'u', item } });
+  const shell = (call_id: string, cmd: string): Rec => ({ type: 'response_item', payload: { type: 'function_call', name: 'exec_command', call_id, arguments: JSON.stringify({ cmd }) } });
+  const callOut = (call_id: string, output: string): Rec => ({ type: 'response_item', payload: { type: 'function_call_output', call_id, output } });
+  const started = (turn_id: string): Rec => ({ type: 'event_msg', payload: { type: 'task_started', turn_id } });
+  const context = (turn_id: string): Rec => ({ type: 'turn_context', payload: { turn_id, model: 'gpt-5.4' } });
+  let items = 0;
+  const record = (changes: unknown, extra: Record<string, unknown> = {}): Rec =>
+    completed({ type: 'FileChange', id: `exec-${items++}`, status: 'completed', stdout: '', stderr: '', changes, ...extra });
+  const update = (...files: string[]): Record<string, unknown> =>
+    Object.fromEntries(files.map((f) => [at(f), { type: 'update', unified_diff: '@@ -1 +1 @@\n-old\n+new\n', move_path: null }]));
+
+  const sessions: Record<string, Rec[]> = {
+    'rec-static': [
+      exec('c_direct', `text(${applied('direct.ts')})`), record(update('direct.ts')), done('c_direct'),
+      exec('c_direct_semi', `text(${applied('direct-semi.ts')});`), record(update('direct-semi.ts')), done('c_direct_semi'),
+      exec('c_const', `const patch = ${JSON.stringify(patchOf('const.ts'))}; text(await tools.apply_patch(patch))`), record(update('const.ts')), done('c_const'),
+      exec('c_const_semi', execApplyPatch(patchOf('const-semi.ts'))), record(update('const-semi.ts')), done('c_const_semi'),
+      exec('c_two', `text(${applied('two-a.ts', 'two-b.ts')})`), record(update('two-a.ts', 'two-b.ts')), done('c_two'),
+    ],
+    'rec-second-call': [
+      exec('c1', `text(${applied('mixed.ts')}); text(await tools.mcp__codex_app__update_running_summary({ text: "s" }))`),
+      record(update('mixed.ts')),
+      completed({ type: 'McpToolCall', id: 'exec-mcp', server: 'codex_app', tool: 'update_running_summary', status: 'completed' }),
+      done('c1', '{}\nsummary updated'),
+    ],
+    'rec-two-patches': [
+      exec('c1', `text(${applied('one.ts')}); text(${applied('two.ts', 'three.ts')});`),
+      record(update('one.ts')), record(update('two.ts', 'three.ts')), done('c1'),
+    ],
+    'rec-loop': [
+      exec('c1', 'for (const patch of patches) text(await tools.apply_patch(patch));'),
+      record({ [at('made.md')]: { type: 'add', content: 'a\nb\n' } }),
+      record({ [at('gone.md')]: { type: 'delete', content: 'x\n' } }),
+      record(update('same.ts')), record(update('same.ts')), done('c1'),
+    ],
+    'rec-variable': [
+      exec('c1', `const result = ${applied('kept.ts')}; text(result.output);`), record(update('kept.ts')), done('c1'),
+    ],
+    'rec-failed': [
+      exec('c_static', `text(${applied('no-static.ts')})`), failed('c_static'),
+      exec('c_declined', `text(${applied('no-declined.ts')})`), record(update('no-declined.ts'), { status: 'declined' }), failed('c_declined'),
+      exec('c_caught', `try { ${applied('no-caught.ts')} } catch { text("skipped") }`), record(update('no-caught.ts'), { status: 'declined' }), done('c_caught', 'skipped'),
+      exec('c_status', `const r = ${applied('no-status.ts')}; text(r);`), record(update('no-status.ts'), { status: 'failed' }), done('c_status'),
+      exec('c_first', `text(${applied('first.ts')}); text(${applied('no-second.ts')});`), record(update('first.ts')), failed('c_first'),
+    ],
+    'rec-static-declined': [
+      exec('c_declined', `text(${applied('no-declined.ts')})`), record(update('no-declined.ts'), { status: 'declined' }), done('c_declined'),
+      exec('c_failed', `text(${applied('no-failed.ts')})`), record(update('no-failed.ts'), { status: 'failed' }), done('c_failed'),
+    ],
+    'rec-background': [
+      exec('c_bg', `const r = ${applied('bg-1.ts')}; text(r); text(${applied('bg-2.ts')}); text(${applied('bg-3.ts')});`),
+      yielded('c_bg', '7'),
+      record(update('bg-1.ts')),
+      exec('c_ls', 'text(await tools.exec_command({ cmd: "ls" }));'), record(update('bg-2.ts')), done('c_ls'),
+      wait('w1', '7'), record(update('bg-3.ts')), waited('w1'),
+    ],
+    'rec-background-static': [
+      exec('c_bg', `text(${applied('slow.ts')})`), yielded('c_bg', '7'),
+      wait('w1', '7'), record(update('slow.ts')), waited('w1'),
+    ],
+    'rec-background-and-static': [
+      exec('c_bg', `const r = ${applied('bg.ts')}; text(r);`), yielded('c_bg', '7'),
+      exec('c_static', `text(${applied('static.ts')})`),
+      record(update('bg.ts')), record(update('static.ts')), done('c_static'),
+      wait('w1', '7'), waited('w1'),
+    ],
+    'rec-static-in-background': [
+      exec('c_static', `text(${applied('static.ts')})`), yielded('c_static', '7'),
+      exec('c_other', `const r = ${applied('other.ts')}; text(r);`),
+      record(update('static.ts')), record(update('other.ts')), done('c_other'),
+      wait('w1', '7'), waited('w1'),
+    ],
+    'rec-static-beside-other': [
+      exec('c_static', `text(${applied('static.ts')})`),
+      exec('c_other', `const r = ${applied('other.ts')}; text(r);`),
+      record(update('static.ts')), record(update('other.ts')), done('c_static'), done('c_other'),
+    ],
+    ...Object.fromEntries(
+      [['src', 'src/a.ts'], ['dot', './a.ts']].map(([name, path]) => [
+        `rec-relative-${name}`,
+        [
+          exec('c_bg', `const r = ${applied('lib/b.ts')}; text(r);`), yielded('c_bg', '7'),
+          exec('c_static', `text(await tools.apply_patch(${JSON.stringify(patchOf('a.ts').replace(at('a.ts'), path!))}))`),
+          record(update('lib/b.ts')), record(update(path!.replace('./', ''))), done('c_static'),
+          wait('w1', '7'), waited('w1'),
+        ],
+      ]),
+    ),
+    'rec-same-name': [
+      exec('c_bg', `const r = ${applied('lib/a.ts')}; text(r);`), yielded('c_bg', '7'),
+      exec('c_static', `text(await tools.apply_patch(${JSON.stringify(patchOf('a.ts').replace(at('a.ts'), './a.ts'))}))`),
+      record(update('lib/a.ts')), record(update('a.ts')), done('c_static'),
+      wait('w1', '7'), waited('w1'),
+    ],
+    'rec-intercepted': [
+      exec('c_bg', `const r = ${applied('bg.ts')}; text(r);`), yielded('c_bg', '7'),
+      shell('c_shell', "apply_patch <<'EOF'\n...\nEOF"),
+      record(update('in-a.ts', 'in-b.ts'), { id: 'c_shell' }), callOut('c_shell', 'Success. Updated the following files:'),
+      shell('c_refused', "apply_patch <<'EOF'\n...\nEOF"),
+      record(update('no-refused.ts'), { id: 'c_refused', status: 'declined' }), callOut('c_refused', 'exec command rejected by user'),
+      { type: 'response_item', payload: { type: 'function_call', namespace: 'mcp__docs', name: 'search', call_id: 'c_mcp', arguments: '{}' } },
+      completed({ type: 'McpToolCall', id: 'c_mcp', server: 'docs', tool: 'search', status: 'completed' }), callOut('c_mcp', 'found'),
+      wait('w1', '7'), waited('w1'),
+    ],
+    'rec-interrupted': [
+      started('turn-1'), context('turn-1'),
+      exec('c_cut', `text(${applied('cut.ts')}); text(${applied('never.ts')});`), record(update('cut.ts')),
+      started('turn-2'),
+      record(update('no-stray.ts')),
+      exec('c_cut_static', `text(${applied('cut-static.ts')})`), record(update('cut-static.ts')),
+      context('turn-3'),
+      exec('c_new', `const r = ${applied('new.ts')}; text(r);`), record(update('new.ts')), done('c_new'),
+    ],
+    'rec-reused-id': ['one.ts', 'two.ts'].flatMap((f) => [
+      exec('call_0', `const r = ${applied(f)}; text(r);`), record(update(f)), done('call_0'),
+    ]),
+    'rec-direct': [
+      { type: 'response_item', payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'c_alone', input: patchOf('alone.ts') } },
+      record(update('alone.ts'), { id: 'c_alone' }), out('c_alone', 'Done!'),
+      exec('c_bg', `const r = ${applied('bg.ts')}; text(r);`), yielded('c_bg', '7'),
+      { type: 'response_item', payload: { type: 'custom_tool_call', name: 'apply_patch', call_id: 'c_during', input: patchOf('during.ts') } },
+      record(update('during.ts'), { id: 'c_during' }), out('c_during', 'Done!'),
+      wait('w1', '7'), record(update('bg.ts')), waited('w1'),
+    ],
+    'rec-pending': [
+      started('turn-1'), context('turn-1'),
+      exec('c1', `text(${applied('a.ts')}); text(${applied('b.ts')});`), record(update('a.ts')), context('turn-1'),
+    ],
+    'rec-pending-static': [exec('c1', `text(${applied('a.ts')})`), record(update('a.ts'))],
+    'rec-after-unanswered': [
+      exec('c_cut', `const r = ${applied('cut.ts')}; text(r);`),
+      exec('c_bg', `const r = ${applied('later.ts')}; text(r);`), yielded('c_bg', '7'),
+      wait('w1', '7'), record(update('later.ts')), waited('w1'),
+    ],
+    'rec-malformed': [
+      exec('c1', 'for (const patch of patches) text(await tools.apply_patch(patch));'),
+      record(undefined), record(null), record('text'), record([]),
+      record({ [at('no-type.ts')]: { type: 'rename', content: 'x' } }),
+      record({ [at('no-null.ts')]: null }),
+      completed({ type: 'FileChange' }),
+      { type: 'event_msg', payload: { type: 'item_completed' } },
+      record(update('good.ts')), done('c1'),
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'still here' }] } },
+    ],
+  };
+
+  beforeAll(async () => {
+    const dir = join(codexDir, '2026', '01', '10');
+    mkdirSync(dir, { recursive: true });
+    for (const [id, records] of Object.entries(sessions)) {
+      const all: Rec[] = [
+        { type: 'session_meta', payload: { id, cwd: '/tmp/codexrec' } },
+        { type: 'turn_context', payload: { model: 'gpt-5.4' } },
+        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'change the files' }] } },
+        ...records,
+      ];
+      writeFileSync(join(dir, `rollout-2026-01-10T09-00-00-${id}.jsonl`), jsonl(all.map((r, i) => ({ timestamp: ts(i), ...r }))));
+    }
+    const { reindex } = await import('../src/data/indexing/index.js');
+    await reindex();
+  });
+
+  const toolsOf = async (id: string): Promise<Tool[]> =>
+    (await get(`/api/sessions/${id}`)).json().thread.flatMap((t: { blocks: Tool[] }) => t.blocks.filter((b) => b.kind === 'tool'));
+  const brief = (tools: Tool[]): unknown[] =>
+    tools.map((b) => (b.input.file_path ? [b.id, b.name, b.input.file_path, b.result?.content[0]?.text] : [b.id, b.name]));
+  const updated = (id: string, file: string): unknown[] => [id, 'MultiEdit', at(file), `Updated ${at(file)}`];
+
+  it('replaces a script that only applies one static patch, with or without the last semicolon, and ignores its record', async () => {
+    const tools = await toolsOf('rec-static');
+    expect(brief(tools)).toEqual([
+      updated('c_direct', 'direct.ts'),
+      updated('c_direct_semi', 'direct-semi.ts'),
+      updated('c_const', 'const.ts'),
+      updated('c_const_semi', 'const-semi.ts'),
+      updated('c_two#0', 'two-a.ts'),
+      updated('c_two#1', 'two-b.ts'),
+    ]);
+    expect(tools[0]!.input.edits).toEqual([{ old_string: 'old', new_string: 'new' }]);
+  });
+
+  it('keeps a script with a second tool call, its full output and its MCP call beside the recorded edit', async () => {
+    const tools = await toolsOf('rec-second-call');
+    expect(brief(tools)).toEqual([['c1', 'exec'], updated('c1#0', 'mixed.ts')]);
+    expect(tools[0]!.input.input).toContain('update_running_summary');
+    expect(tools[0]!.result!.content[0]!.text).toBe('Script completed\nWall time 0.1 seconds\nOutput:\n{}\nsummary updated');
+    expect(tools[1]!.input.edits).toEqual([{ old_string: 'old', new_string: 'new' }]);
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT nested_tool_names FROM events WHERE session_id = 'rec-second-call' AND nested_tool_names <> ''`,
+    );
+    expect(rows).toEqual([{ nested_tool_names: 'mcp__codex_app__update_running_summary' }]);
+  });
+
+  it('lists every recorded file of a script with two patches, a loop or a kept result', async () => {
+    expect(brief(await toolsOf('rec-two-patches'))).toEqual([
+      ['c1', 'exec'], updated('c1#0', 'one.ts'), updated('c1#1', 'two.ts'), updated('c1#2', 'three.ts'),
+    ]);
+    expect(brief(await toolsOf('rec-loop'))).toEqual([
+      ['c1', 'exec'],
+      ['c1#0', 'Write', at('made.md'), `Created ${at('made.md')}`],
+      ['c1#1', 'Edit', at('gone.md'), `Deleted ${at('gone.md')}`],
+      updated('c1#2', 'same.ts'),
+      updated('c1#3', 'same.ts'),
+    ]);
+    expect(brief(await toolsOf('rec-variable'))).toEqual([['c1', 'exec'], updated('c1#0', 'kept.ts')]);
+  });
+
+  it('lists no failed or declined patch, but one that was applied before its script failed', async () => {
+    const tools = await toolsOf('rec-failed');
+    expect(brief(tools)).toEqual([
+      ['c_static', 'exec'],
+      ['c_declined', 'exec'],
+      ['c_caught', 'exec'],
+      ['c_status', 'exec'],
+      ['c_first', 'exec'],
+      updated('c_first#0', 'first.ts'),
+    ]);
+    const errors = tools.filter((b) => b.result!.isError).map((b) => b.id);
+    expect(errors).toEqual(['c_static', 'c_declined', 'c_first']);
+    expect(tools.find((b) => b.id === 'c_first')!.result!.content[0]!.text).toContain('verification failed');
+  });
+
+  it('lists no static patch whose record says declined or failed, even when its script completed', async () => {
+    expect(brief(await toolsOf('rec-static-declined'))).toEqual([['c_declined', 'exec'], ['c_failed', 'exec']]);
+  });
+
+  it('gives a record to the script that runs in the background, also while another script is open', async () => {
+    const edits = brief((await toolsOf('rec-background')).filter((b) => b.name !== 'wait'));
+    expect(edits).toEqual([
+      ['c_bg', 'exec'], updated('c_bg#0', 'bg-1.ts'), updated('c_bg#1', 'bg-2.ts'), updated('c_bg#2', 'bg-3.ts'),
+      ['c_ls', 'exec'],
+    ]);
+  });
+
+  it('replaces a static script that ends in the background by its patch, once', async () => {
+    const tools = (await toolsOf('rec-background-static')).filter((b) => b.name !== 'wait');
+    expect(brief(tools)).toEqual([updated('c_bg', 'slow.ts')]);
+  });
+
+  it('keeps the patch of a background script that lands while a static patch script is open', async () => {
+    const edits = (await toolsOf('rec-background-and-static')).filter((b) => b.input.file_path);
+    expect(edits.map((b) => b.input.file_path).sort()).toEqual([at('bg.ts'), at('static.ts')]);
+  });
+
+  it.each([
+    ['rec-static-in-background', ['other.ts', 'static.ts']],
+    ['rec-static-beside-other', ['other.ts', 'static.ts']],
+  ])('lists the patches of a static script and of a later one once each (%s)', async (id, files) => {
+    const edits = (await toolsOf(id)).filter((b) => b.input.file_path);
+    expect(edits.map((b) => b.input.file_path).sort()).toEqual(files.map(at));
+    expect(edits.find((b) => b.input.file_path === at('other.ts'))!.id).toBe('c_other#0');
+  });
+
+  it.each([
+    ['rec-relative-src', 'src/a.ts', 'lib/b.ts'],
+    ['rec-relative-dot', './a.ts', 'lib/b.ts'],
+    ['rec-same-name', './a.ts', 'lib/a.ts'],
+  ])('tells the record of a static patch with a relative path from one of a background script (%s)', async (id, own, other) => {
+    const edits = (await toolsOf(id)).filter((b) => b.input.file_path);
+    expect(edits.map((b) => [b.id, b.input.file_path])).toEqual([['c_bg#0', at(other)], ['c_static', own]]);
+  });
+
+  it('lists a patch that Codex took from a shell command after that call, and adds no nested MCP name for a direct call', async () => {
+    const tools = await toolsOf('rec-intercepted');
+    expect(brief(tools.filter((b) => b.name !== 'wait'))).toEqual([
+      ['c_bg', 'exec'],
+      ['c_shell', 'Bash'], updated('c_shell#0', 'in-a.ts'), updated('c_shell#1', 'in-b.ts'),
+      ['c_refused', 'Bash'],
+      ['c_mcp', 'mcp__docs__search'],
+    ]);
+    expect(tools.find((b) => b.id === 'c_shell')!.result!.content[0]!.text).toContain('Success. Updated');
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT nested_tool_names FROM events WHERE session_id = 'rec-intercepted' AND nested_tool_names <> ''`,
+    );
+    expect(rows).toEqual([]);
+  });
+
+  it('lists what an interrupted script applied once a later turn started, and nothing of that turn under it', async () => {
+    const tools = await toolsOf('rec-interrupted');
+    expect(brief(tools)).toEqual([
+      ['c_cut', 'exec'], ['c_cut#0', 'MultiEdit', at('cut.ts'), undefined],
+      ['c_cut_static', 'MultiEdit', at('cut-static.ts'), undefined],
+      ['c_new', 'exec'], updated('c_new#0', 'new.ts'),
+    ]);
+    expect(tools.filter((b) => b.result).map((b) => b.id)).toEqual(['c_new', 'c_new#0']);
+  });
+
+  it('keeps the recorded edits of two scripts that share a call id', async () => {
+    const edits = (await toolsOf('rec-reused-id')).filter((b) => b.input.file_path);
+    expect(edits.map((b) => b.input.file_path)).toEqual([at('one.ts'), at('two.ts')]);
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT file_path FROM file_edits WHERE session_id = 'rec-reused-id' AND edit_canonical ORDER BY file_path`,
+    );
+    expect(rows.map((r) => r.file_path)).toEqual([at('one.ts'), at('two.ts')]);
+  });
+
+  it('lists a direct apply_patch with its record once, also while a script runs in the background', async () => {
+    const edits = (await toolsOf('rec-direct')).filter((b) => b.input.file_path);
+    expect(edits.map((b) => [b.id, b.input.file_path])).toEqual([
+      ['c_alone', at('alone.ts')],
+      ['c_bg#0', at('bg.ts')],
+      ['c_during', at('during.ts')],
+    ]);
+  });
+
+  it.each(['rec-pending', 'rec-pending-static'])('shows only the raw call while its turn runs and it has no output (%s)', async (id) => {
+    const tools = await toolsOf(id);
+    expect(brief(tools)).toEqual([['c1', 'exec']]);
+    expect(tools[0]!.result).toBeUndefined();
+  });
+
+  it('does not lose a record to an older script that never got an output', async () => {
+    const edits = (await toolsOf('rec-after-unanswered')).filter((b) => b.input.file_path);
+    expect(edits.map((b) => [b.id, b.input.file_path])).toEqual([['c_bg#0', at('later.ts')]]);
+  });
+
+  it('ignores malformed records and keeps the rest of the session', async () => {
+    expect(brief(await toolsOf('rec-malformed'))).toEqual([['c1', 'exec'], updated('c1#0', 'good.ts')]);
+    expect((await get('/api/sessions/rec-malformed')).body).toContain('still here');
+  });
+});

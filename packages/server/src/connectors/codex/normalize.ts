@@ -16,7 +16,8 @@ import { listDir } from '../source-files.js';
 import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
-import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
+import { parseApplyPatch, patchFileStatus, patchFileToolUse, type PatchFile } from '../v4a-patch.js';
+import { isRecordOf, recordedFileChanges } from './file-changes.js';
 import { isCodexRefusalOutput } from './refusals.js';
 import { compressedRollout, firstLine, readRollout, rolloutName, statRollout } from './rollout-file.js';
 
@@ -614,19 +615,20 @@ function staticJsTokens(source: string): JsToken[] | null {
 function nestedApplyPatch(source: string): string | null {
   const tokens = staticJsTokens(source);
   if (!tokens) return null;
+  if (tokens.at(-1)?.value === ';') tokens.pop();
   const values = tokens.map((token) => token.value);
 
   if (
-    tokens.length === 11 &&
+    tokens.length === 10 &&
     values.join('\0') ===
-      ['text', '(', 'await', 'tools', '.', 'apply_patch', '(', tokens[7]!.value, ')', ')', ';'].join('\0') &&
+      ['text', '(', 'await', 'tools', '.', 'apply_patch', '(', tokens[7]!.value, ')', ')'].join('\0') &&
     tokens[7]!.kind === 'string'
   ) {
     return tokens[7]!.value;
   }
 
   if (
-    tokens.length === 16 &&
+    tokens.length === 15 &&
     tokens[1]!.kind === 'identifier' &&
     tokens[3]!.kind === 'string' &&
     tokens[12]!.kind === 'identifier' &&
@@ -634,13 +636,33 @@ function nestedApplyPatch(source: string): string | null {
     values.join('\0') ===
       [
         'const', tokens[1]!.value, '=', tokens[3]!.value, ';',
-        'text', '(', 'await', 'tools', '.', 'apply_patch', '(', tokens[12]!.value, ')', ')', ';',
+        'text', '(', 'await', 'tools', '.', 'apply_patch', '(', tokens[12]!.value, ')', ')',
       ].join('\0')
   ) {
     return tokens[3]!.value;
   }
   return null;
 }
+
+interface Call {
+  block: ToolUseBlock;
+  turnId: string;
+  /** The turn with the call, and the one with its output once there is one. */
+  callTurn: ContentBlock[];
+  outputTurn?: ContentBlock[];
+  script: string;
+  /** The patch, when applying it is the only thing that the script does. */
+  patch: PatchFile[];
+  /** Whether the output says that the script did its work. */
+  succeeded: boolean;
+  recorded: PatchFile[];
+}
+
+const patchToolUses = (files: PatchFile[], callId: string): ToolUseBlock[] =>
+  files.map((f, i) => patchFileToolUse(f, files.length === 1 ? callId : `${callId}#${i}`));
+
+const patchResults = (files: PatchFile[], uses: ToolUseBlock[]): ContentBlock[] =>
+  files.map((f, i) => ({ type: 'tool_result', tool_use_id: uses[i]!.id, content: patchFileStatus(f) }));
 
 function sessionIdFromPath(path: string): string {
   const m = basename(path).match(/rollout-.*-([0-9a-f-]{36})\.jsonl$/i);
@@ -699,6 +721,7 @@ export function parseRollout(path: string): CodexSession | null {
   let prevUuid: string | null = null;
   let model = '';
   let serviceTier: string | undefined;
+  let turnCwd = cwd;
 
   const pendingSpawns = new Map<string, {
     block: ToolUseBlock;
@@ -715,11 +738,13 @@ export function parseRollout(path: string): CodexSession | null {
     statuses: string[];
     passthroughName: string;
     passthroughInput: Record<string, unknown>;
-    requiresExecSuccess: boolean;
   }>();
-  const openExecCalls: string[] = [];
-  const runningExecs: string[] = [];
-  const execByCell = new Map<string, string>();
+  const calls: Call[] = [];
+  const callById = new Map<string, Call>();
+  const directPatches = new Set<string>();
+  /** The `exec` calls whose script has not ended, in the order of their start. */
+  const scripts: Call[] = [];
+  const scriptByCell = new Map<string, Call>();
   const cellByWait = new Map<string, string>();
   const nestedMcpCalls = new Map<string, string[]>();
   const copiedLength = copiedPrefixLength(lines, meta);
@@ -775,6 +800,29 @@ export function parseRollout(path: string): CodexSession | null {
     }
   };
 
+  const addCall = (block: ToolUseBlock, more: Partial<Call> = {}): Call => {
+    const call = { block, turnId, callTurn: blocks, script: '', patch: [], succeeded: false, recorded: [], ...more };
+    calls.push(call);
+    callById.set(block.id, call);
+    return call;
+  };
+  // A new turn starts only after the calls of the last one ended, with or without an output.
+  const isCut = (call: Call): boolean => !call.outputTurn && call.turnId !== turnId;
+  const endScript = (call: Call | undefined): void => {
+    const at = call ? scripts.indexOf(call) : -1;
+    if (at >= 0) scripts.splice(at, 1);
+  };
+  // The script that caused a completed item. The item has an id of its own, so only what runs at
+  // that moment tells. The item of a direct call has the id of the call instead.
+  const scriptOf = (...caused: ((call: Call) => boolean)[]): Call | undefined => {
+    const running = scripts.filter((call) => !isCut(call));
+    for (const test of caused) {
+      const call = running.findLast(test);
+      if (call) return call;
+    }
+    return running.at(-1);
+  };
+
   for (const [i, line] of lines.entries()) {
     if (copying && i === copiedLength) {
       flush();
@@ -789,6 +837,7 @@ export function parseRollout(path: string): CodexSession | null {
 
     if (line.type === 'turn_context') {
       model = str(pl.model) || model;
+      turnCwd = str(pl.cwd) || turnCwd;
       serviceTier = str(pl.service_tier) || serviceTier;
       continue;
     }
@@ -836,11 +885,22 @@ export function parseRollout(path: string): CodexSession | null {
 
     if (line.type === 'event_msg' && pl.type === 'item_completed') {
       const item = rec(pl.item);
-      const execId = openExecCalls.at(-1) ?? runningExecs.at(-1);
-      if (item.type === 'McpToolCall' && execId && str(item.server) && str(item.tool)) {
-        const names = nestedMcpCalls.get(execId) ?? [];
-        names.push(mcpToolName(str(item.server), str(item.tool)));
-        nestedMcpCalls.set(execId, names);
+      if (directPatches.has(str(item.id))) continue;
+      const direct = callById.get(str(item.id));
+      if (item.type === 'McpToolCall' && !direct && str(item.server) && str(item.tool)) {
+        const name = mcpToolName(str(item.server), str(item.tool));
+        const execId = scriptOf((call) => call.script.includes(name))?.block.id;
+        if (execId) nestedMcpCalls.set(execId, [...(nestedMcpCalls.get(execId) ?? []), name]);
+      } else if (item.type === 'FileChange') {
+        const files = recordedFileChanges(item);
+        const call =
+          direct ??
+          scriptOf(
+            (c) => c.patch.length > 0 && c.recorded.length === 0 && isRecordOf(files, c.patch, turnCwd),
+            (c) => c.patch.length === 0 && c.script.includes('apply_patch'),
+          );
+        if (item.status === 'completed') call?.recorded.push(...files);
+        else if (call) call.patch = [];
       }
       continue;
     }
@@ -881,15 +941,15 @@ export function parseRollout(path: string): CodexSession | null {
         });
       }
       blocks.push(block);
+      addCall(block);
     } else if (kind === 'function_call_output') {
       open('user', ts);
       const callId = str(pl.call_id);
       const output = toolOutputText(pl.output);
       const waitedCell = cellByWait.get(callId);
-      if (waitedCell !== undefined && !YIELD_RE.test(output)) {
-        const execAt = runningExecs.lastIndexOf(execByCell.get(waitedCell) ?? '');
-        if (execAt >= 0) runningExecs.splice(execAt, 1);
-      }
+      if (waitedCell !== undefined && !YIELD_RE.test(output)) endScript(scriptByCell.get(waitedCell));
+      const call = callById.get(callId);
+      if (call) call.outputTurn = blocks;
       const spawn = pendingSpawns.get(callId);
       if (spawn) {
         try {
@@ -919,38 +979,34 @@ export function parseRollout(path: string): CodexSession | null {
       const name = str(pl.name);
       const callId = str(pl.call_id);
       const raw = str(pl.input);
-      if (name === 'exec') openExecCalls.push(callId);
-      const nestedPatch = name === 'exec' ? nestedApplyPatch(raw) : null;
-      const patch = name === 'apply_patch' ? raw : nestedPatch;
-      const patchFiles = patch ? parseApplyPatch(patch) : [];
+      const patchFiles = name === 'apply_patch' ? parseApplyPatch(raw) : [];
       if (patchFiles.length > 0) {
-        const fanned = patchFiles.map((f, i) =>
-          patchFileToolUse(f, patchFiles.length === 1 ? callId : `${callId}#${i}`),
-        );
+        const fanned = patchToolUses(patchFiles, callId);
         for (const b of fanned) blocks.push(b);
         patchFanout.set(callId, {
           blocks: fanned,
           statuses: patchFiles.map(patchFileStatus),
           passthroughName: name,
           passthroughInput: { input: raw },
-          requiresExecSuccess: nestedPatch !== null,
         });
+        // Its edits are in the turn already, so a record of it adds none.
+        directPatches.add(callId);
       } else {
-        blocks.push({ type: 'tool_use', id: callId, name, input: { input: raw } });
+        const block: ToolUseBlock = { type: 'tool_use', id: callId, name, input: { input: raw } };
+        blocks.push(block);
+        const patch = name === 'exec' ? parseApplyPatch(nestedApplyPatch(raw) ?? '') : [];
+        const call = addCall(block, { script: raw, patch });
+        if (name === 'exec') scripts.push(call);
       }
     } else if (kind === 'custom_tool_call_output') {
       open('user', ts);
       const callId = str(pl.call_id);
       const output = toolOutputText(pl.output);
-      const execAt = openExecCalls.lastIndexOf(callId);
-      if (execAt >= 0) {
-        openExecCalls.splice(execAt, 1);
-        const cell = output.match(YIELD_RE)?.[1];
-        if (cell) {
-          runningExecs.push(callId);
-          execByCell.set(cell, callId);
-        }
-      }
+      const call = callById.get(callId);
+      if (call) call.outputTurn = blocks;
+      const cell = output.match(YIELD_RE)?.[1];
+      if (call && cell) scriptByCell.set(cell, call);
+      else endScript(call);
       const fan = patchFanout.get(callId);
       const exit = output.match(CUSTOM_ENVELOPE_RE);
       const script = output.match(SCRIPT_ENVELOPE_RE);
@@ -959,22 +1015,15 @@ export function parseRollout(path: string): CodexSession | null {
         (exit !== null && Number(exit[1]) !== 0) ||
         script?.[1] === 'failed' ||
         isCodexRefusalOutput(output);
-      const execSucceeded = pl.is_error === false || script?.[1] === 'completed';
-      const execFailed = pl.is_error === true || script?.[1] === 'failed';
-      const shouldDemote = fan?.requiresExecSuccess
-        ? execFailed || !execSucceeded
-        : isError;
-      if (fan && shouldDemote) {
+      if (call && isError) call.patch = [];
+      else if (call) call.succeeded = pl.is_error === false || script?.[1] === 'completed';
+      if (fan && isError) {
         // Rejected patches must stay out of Files changed.
         for (const b of fan.blocks) {
           b.name = fan.passthroughName;
           b.input = fan.passthroughInput;
           blocks.push({ type: 'tool_result', tool_use_id: b.id, content: output, is_error: true });
         }
-      } else if (fan?.requiresExecSuccess) {
-        fan.blocks.forEach((b, i) =>
-          blocks.push({ type: 'tool_result', tool_use_id: b.id, content: fan.statuses[i]! }),
-        );
       } else if (fan && fan.blocks.length > 1) {
         fan.blocks.forEach((b, i) =>
           blocks.push({ type: 'tool_result', tool_use_id: b.id, content: fan.statuses[i]! }),
@@ -1003,12 +1052,25 @@ export function parseRollout(path: string): CodexSession | null {
       blocks.push({ type: 'tool_use', id: `${sessionId}-ws-${wsSeq++}`, name: 'web_search', input: rec(pl.action) });
     }
   }
-  for (const fan of patchFanout.values()) {
-    if (!fan.requiresExecSuccess) continue;
-    for (const b of fan.blocks) {
-      b.name = fan.passthroughName;
-      b.input = fan.passthroughInput;
-    }
+  for (const call of calls) {
+    const { block, callTurn, outputTurn, patch, recorded } = call;
+    if (!outputTurn && !isCut(call)) continue;
+    if (!call.succeeded && recorded.length === 0) continue;
+    // The edits of a script that only applies one patch come from the patch and replace the call. A
+    // fork may copy the call without its record, and the copy must give the same ids and paths.
+    const alone = patch.length > 0;
+    const files = alone ? patch : recorded;
+    if (files.length === 0) continue;
+    const uses = alone
+      ? patchToolUses(files, block.id)
+      : files.map((f, i) => patchFileToolUse(f, `${block.id}#${i}`));
+    const place = (turn: ContentBlock[], at: number, added: ContentBlock[]): void => {
+      turn.splice(alone ? at : at + 1, alone ? 1 : 0, ...added);
+    };
+    place(callTurn, callTurn.indexOf(block), uses);
+    if (!outputTurn) continue;
+    const resultAt = outputTurn.findIndex((b) => b.type === 'tool_result' && b.tool_use_id === block.id);
+    place(outputTurn, resultAt, patchResults(files, uses));
   }
   flush();
 

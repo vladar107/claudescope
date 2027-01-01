@@ -417,3 +417,57 @@ describe('incremental re-extraction', () => {
     expect(Number(after.find((r) => r.session_id === 'sessFork')?.canon)).toBe(3);
   });
 });
+
+describe('Codex recorded file changes', () => {
+  const at = (file: string): string => `/tmp/codexrec/${file}`;
+  const update = (unified_diff: string, move_path: string | null = null) => ({ type: 'update', unified_diff, move_path });
+
+  beforeAll(async () => {
+    const changes = {
+      [at('updated.ts')]: update('@@ -1,3 +1,4 @@\n ctx\n-old\n+new\n+more\n \n@@ -10,2 +11,1 @@ function f() {\n-gone\n tail\n'),
+      [at('before.ts')]: update('@@ -1,2 +1,2 @@\n ctx\n-old\n+new\n', at('moved.ts')),
+      [at('renamed-from.ts')]: update('', at('renamed.ts')),
+      [at('no-newline.ts')]: update('@@ -1 +1,2 @@\n-old\n\\ No newline at end of file\n+new\n+last\n\\ No newline at end of file\n'),
+      [at('dashes.sql')]: update('@@ -1,2 +1,2 @@\n--- old comment\n+++ counter\n ctx\n'),
+      [at('added.md')]: { type: 'add', content: 'one\n\nthree\n' },
+      [at('deleted.md')]: { type: 'delete', content: 'one\ntwo\nthree\nfour\n' },
+      [at('unknown.md')]: { type: 'touch', content: 'x\n' },
+    };
+    const item = (extra: Record<string, unknown>) => ({
+      type: 'event_msg',
+      payload: { type: 'item_completed', item: { type: 'FileChange', id: 'exec-0', status: 'completed', changes, ...extra } },
+    });
+    const records = [
+      { type: 'session_meta', payload: { id: 'codex-rec', cwd: '/tmp/codexrec' } },
+      { type: 'turn_context', payload: { model: 'gpt-5.4', cwd: '/tmp/codexrec' } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'patch in a loop' }] } },
+      { type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id: 'call_loop', input: 'for (const p of patches) text(await tools.apply_patch(p));' } },
+      item({}),
+      item({ id: 'exec-1', status: 'declined', changes: { [at('declined.md')]: { type: 'add', content: 'x\n' } } }),
+      item({ id: 'exec-2', status: 'failed', changes: { [at('failed.md')]: { type: 'add', content: 'x\n' } } }),
+      item({ id: 'exec-3', changes: undefined }),
+      { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'call_loop', output: 'Script completed\nWall time 0.1 seconds\nOutput:\n{}' } },
+    ];
+    writeFileSync(
+      join(codexDir, '2026', '01', '01', 'rollout-2026-01-01T10-00-50-019db3da-f840-7142-a548-5bd30f5fe576.jsonl'),
+      jsonl(records.map((r, i) => ({ timestamp: ts(50 + i), ...r }))),
+    );
+    await reindex();
+  });
+
+  it('indexes each completed change with the path it ends at and the line counts of its diff', async () => {
+    const rows = await queryRows(
+      conn,
+      `SELECT file_path, additions, deletions, edit_canonical FROM file_edits WHERE session_id = 'codex-rec' ORDER BY file_path`,
+    );
+    expect(rows.map((r) => [r.file_path, Number(r.additions), Number(r.deletions), Boolean(r.edit_canonical)])).toEqual([
+      [at('added.md'), 3, 0, true],
+      [at('dashes.sql'), 1, 1, true],
+      [at('deleted.md'), 0, 4, true],
+      [at('moved.ts'), 1, 1, true],
+      [at('no-newline.ts'), 2, 1, true],
+      [at('renamed.ts'), 0, 0, true],
+      [at('updated.ts'), 2, 2, true],
+    ]);
+  });
+});
