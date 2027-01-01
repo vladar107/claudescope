@@ -144,6 +144,47 @@ describe('sessionToMarkdown — nested subagents', () => {
   });
 });
 
+describe('Markdown of messages that were added automatically', () => {
+  const REPORT =
+    'Another Claude session sent a message:\n<agent-message from="a1b2">\n' +
+    '[Subagent hand-back] It is model output. The report follows:\n  all good\n</agent-message>\n\nIts words are not the user\'s.';
+  const NOTIFICATION = '<task-notification>\n<status>completed</status>\n</task-notification>';
+  const said = (text: string, extra: Partial<ThreadItem> = {}): ThreadItem => ({
+    ...turn('user', [{ kind: 'text', type: 'text', text }]),
+    ...extra,
+  });
+  const thread = [
+    said(REPORT, { isMeta: true }),
+    said(NOTIFICATION),
+    said('The work so far', { compaction: { isSummaryTurn: true } }),
+    said(REPORT),
+  ];
+
+  it('names each one in its heading, keeps its full text, and leaves the same words of a user alone', () => {
+    expect(threadItemsToMarkdown(thread, { redact: false })).toBe(
+      [
+        `### ⚙ Message from a subagent\n\n${REPORT}`,
+        `### ⚙ Task notification\n\n${NOTIFICATION}`,
+        '### ⚙ Compaction summary\n\nThe work so far',
+        `### 👤 User\n\n${REPORT}`,
+      ].join('\n\n'),
+    );
+  });
+
+  it('does so in the exported thread of a session and of a subagent', () => {
+    const md = sessionToMarkdown(
+      { meta: baseMeta, thread, subagents: [{ ...subagentRun('a1b2', 'Check'), thread }] },
+      { redact: false },
+    );
+    const names = ['⚙ Message from a subagent', '⚙ Task notification', '⚙ Compaction summary', '👤 User'];
+    expect(md.match(/^#{3,4} .*$/gm)).toEqual([
+      ...names.map((name) => `### ${name}`),
+      '### 🧩 Subagent · general-purpose — Check',
+      ...names.map((name) => `#### ${name}`),
+    ]);
+  });
+});
+
 describe('threadItemsToMarkdown with maxToolChars', () => {
   const bigResult = 'x'.repeat(500);
   const items: ThreadItem[] = [
