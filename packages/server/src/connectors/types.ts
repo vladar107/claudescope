@@ -191,6 +191,9 @@ export interface AgentConnector {
   // True for a user row whose text the harness wrote. Rows that open with a tag need no rule here.
   injectedTurnSql?(textExpr: string, parentTextExpr: string): string;
 
+  // True for a session in a folder that the agent made itself, because the user chose no project for the chat.
+  outsideProjectSql?(cwdExpr: string, surfaceExpr: string): string;
+
   mcpToolPrefix?(server: McpServerEntry): string;
 
   // Absent when the source can't be split per session; that alone keeps the agent out of sync.

@@ -9,7 +9,7 @@ import { toolErrorCount, toolErrorText } from './tool-errors.js';
 import { toolNamesCsv } from './tool-names.js';
 import type { ScanText } from './types.js';
 
-export interface CanonicalRow extends Omit<EventRow, 'entrypoint'> {
+export interface CanonicalRow extends EventRow {
   title?: string;
   /** For the secret scan. The index has no such column. */
   scan_texts?: ScanText[];
@@ -125,22 +125,26 @@ export function eventsSelectList(exprs: EventExpressions): string {
   return PROJECTED_COLUMNS.map((c) => `${byName[c.name] ?? defaultSql(c)} AS ${c.name}`).join(',\n      ');
 }
 
-// Rows come from our own normalizers, which record no client surface.
-const CACHE_COLUMNS = PROJECTED_COLUMNS.filter((c) => c.name !== 'entrypoint');
+function cacheProjection(columns: readonly EventColumn[]): { selectList: string; columnsMap: string } {
+  const expressions = Object.fromEntries(
+    columns.map((c) => [c.name, c.defaultSql === null ? c.name : `COALESCE(${c.name}, ${c.defaultSql})`]),
+  ) as unknown as EventExpressions;
+  return {
+    selectList: eventsSelectList(expressions),
+    columnsMap: `columns={${columns.map((c) => `${c.name}:'${c.type}'`).join(', ')}}`,
+  };
+}
 
-const CACHE_EXPRESSIONS = Object.fromEntries(
-  CACHE_COLUMNS.map((c) => [c.name, c.defaultSql === null ? c.name : `COALESCE(${c.name}, ${c.defaultSql})`]),
-) as unknown as EventExpressions;
+const WITH_SURFACE = cacheProjection(PROJECTED_COLUMNS);
+const WITHOUT_SURFACE = cacheProjection(PROJECTED_COLUMNS.filter((c) => c.name !== 'entrypoint'));
 
-const CACHE_SELECT_LIST = eventsSelectList(CACHE_EXPRESSIONS);
-
-const CACHE_COLUMNS_MAP = `columns={${CACHE_COLUMNS.map((c) => `${c.name}:'${c.type}'`).join(', ')}}`;
-
-export function canonicalProjectionSql(cachePath: string): string {
+/** `surface` is for an agent that declares it in its capabilities: its rows name their client in `entrypoint`. */
+export function canonicalProjectionSql(cachePath: string, { surface = false } = {}): string {
+  const { selectList, columnsMap } = surface ? WITH_SURFACE : WITHOUT_SURFACE;
   return `
     SELECT
-      ${CACHE_SELECT_LIST}
-    FROM read_ndjson(${sqlString(cachePath)}, ${READ_OPTS}, ${CACHE_COLUMNS_MAP})
+      ${selectList}
+    FROM read_ndjson(${sqlString(cachePath)}, ${READ_OPTS}, ${columnsMap})
     WHERE type IN ('user', 'assistant')`;
 }
 

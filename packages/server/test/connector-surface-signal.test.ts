@@ -47,6 +47,10 @@ describe('surface signal declaration', () => {
     expect(hasSurfaceSignal('claude-code')).toBe(true);
   });
 
+  it('declares a surface for Codex (the `originator` of its session)', () => {
+    expect(hasSurfaceSignal('codex')).toBe(true);
+  });
+
   it('projects a NULL entrypoint for every undeclared connector', async () => {
     const { ndjsonCache } = await import('../src/connectors/ndjson-cache.js');
     const path = join(work, 'probe.jsonl');

@@ -31,6 +31,9 @@ Formats differ, so the same view can look different per agent. What an agent doe
 - **Codex compresses older sessions.** The ChatGPT desktop app turns a rollout that
   is a week old into `rollout-*.jsonl.zst`. Claudescope reads both forms and shows
   them as the same session.
+- **Codex sessions name their client**, such as "Codex Desktop" or "GoLand". A chat that
+  was started in the desktop app outside of a project is in the **"(no project)"** group;
+  resume still uses its own folder.
 - **Junie sessions render differently.** Junie records an event-sourced UI stream
   rather than a chat log, so a session reads as tool / terminal / file blocks plus
   a final result — there's no assistant prose or thinking to show. Pasted

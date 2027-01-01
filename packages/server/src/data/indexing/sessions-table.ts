@@ -1,6 +1,9 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
+import { NO_PROJECT_CWD } from '../../connectors/canonical.js';
+import { connectors } from '../../connectors/registry.js';
 import { costSumSql } from '../../db/counting-rules.js';
 import { STAGE_DB, queryRows, sqlString } from '../../db/duckdb.js';
+import { connectorsWhoseCopiesNameOwnClient } from '../agents/capabilities.js';
 import { projectCwdSql } from '../projects/id.js';
 import { applyProjectLinks, recordRemoteCwds } from '../projects/links.js';
 import { applyFallbackTitles, markFallbackTitlesCurrent } from './fallback-titles.js';
@@ -50,6 +53,20 @@ export async function electCanonicalUsage(
       AND events.message_id = w.message_id
       AND w.rn = 1
   `);
+}
+
+// A fork without a turn of its own, or a session of which only a subagent is left, has no other row to ask.
+const CLIENT_SQL = `COALESCE(ss.surface, CASE WHEN src.connector_id IN (${
+  connectorsWhoseCopiesNameOwnClient().map(sqlString).join(', ') || 'NULL'
+}) THEN a.any_client END)`;
+
+function projectSql({ cwd, surface, agent }: { cwd: string; surface: string; agent: string }): string {
+  const branches = connectors.flatMap((c) =>
+    c.outsideProjectSql
+      ? [`WHEN ${agent} = ${sqlString(c.id)} AND ${c.outsideProjectSql(cwd, surface)} THEN ${sqlString(NO_PROJECT_CWD)}`]
+      : [],
+  );
+  return branches.length > 0 ? `CASE ${branches.join(' ')} ELSE ${cwd} END` : cwd;
 }
 
 export async function rebuildSessions(
@@ -172,13 +189,14 @@ export async function rebuildSessions(
         -- A usage_only sidechain row must not flip the "N subagents" chip on
         -- with nothing for it to point at.
         bool_or(is_sidechain AND NOT usage_only) AS has_sidechain,
+        arg_min(entrypoint, (is_sidechain, ts IS NULL, ts, entrypoint)) AS any_client,
         list_sort(list_distinct(list(model) FILTER (WHERE model IS NOT NULL))) AS model_list,
         list_sort(list_distinct(list(provider) FILTER (WHERE provider IS NOT NULL))) AS provider_list
       FROM events ${scoped('WHERE')} GROUP BY session_id
     )
     SELECT
       a.session_id AS id,
-      mc.cwd AS project_cwd,
+      ${projectSql({ cwd: 'mc.cwd', surface: CLIENT_SQL, agent: 'src.connector_id' })} AS project_cwd,
       -- Real stored ai-title only; the cleaned first-message fallback (and the
       -- title_derived flag) is applied by applyFallbackTitles below.
       COALESCE(NULLIF(t.title, ''), '') AS title,
@@ -204,7 +222,7 @@ export async function rebuildSessions(
       lt.context_model,
       COALESCE(cc.compaction_count, 0) AS compaction_count,
       stc.cwd,
-      ss.surface,
+      ${CLIENT_SQL} AS surface,
       src.machine_id
     FROM agg a
     LEFT JOIN modal_cwd mc ON mc.session_id = a.session_id

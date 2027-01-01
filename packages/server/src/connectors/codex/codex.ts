@@ -32,6 +32,7 @@ import {
   codexProjectPlugins,
 } from './extensions.js';
 import { codexInterAgentSignals } from './inter-agent.js';
+import { codexOutsideProjectSql } from './client.js';
 import { codexRefusalKindSql } from './refusals.js';
 import { compressedRollout, sessionIdFromPath, statRollout } from './rollout-file.js';
 import { readSessionNames, sessionIndexPath, syncedIndexPath } from './session-names.js';
@@ -57,7 +58,7 @@ async function prepare(filePath: string): Promise<void> {
 }
 
 function eventsProjectionSql(filePath: string): string {
-  return canonicalProjectionSql(cache.path(filePath));
+  return canonicalProjectionSql(cache.path(filePath), { surface: true });
 }
 
 function auxProjections(filePath: string): AuxProjections {
@@ -153,7 +154,7 @@ const sync: SyncFiles = {
 export const codexConnector: AgentConnector = {
   id: 'codex',
   label: 'Codex',
-  indexRevision: 2,
+  indexRevision: 3,
   get sourceDir() {
     return codexSessionsDir();
   },
@@ -180,6 +181,7 @@ export const codexConnector: AgentConnector = {
   mcpToolPrefix,
   refusalKindSql: codexRefusalKindSql,
   injectedTurnSql: (textExpr) => `starts_with(ltrim(${textExpr}), '# AGENTS.md instructions')`,
+  outsideProjectSql: codexOutsideProjectSql,
   hooks: codexHooks,
   projectHooks: codexProjectHooks,
   plugins: codexPlugins,

@@ -105,6 +105,9 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
   records elsewhere in the file.
 - A fork replays the parent's records with new timestamps and no marker. Tell
   copies by their UUIDv7 turn id (`copiedPrefixLength`), never by timestamp.
+- The desktop app gives a chat without a project its own folder,
+  `~/Documents/Codex/<date>/<first words>`. `outsideProjectSql` groups these at the session,
+  so the events keep the folder that resume needs.
 - The compaction marker is the top-level `compacted` record. The `compaction` item
   and the `context_compacted` event belong to the same one.
 

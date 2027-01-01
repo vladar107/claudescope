@@ -20,6 +20,8 @@ interface AgentCapabilities {
   subagentInvocation: boolean;
   mcpInvocation: boolean;
   surface: boolean;
+  // Rows copied from another session name the client of the session that holds them, not that of the original.
+  copiesNameOwnClient?: true;
   // Fork copies keep these call ids verbatim and the ids never repeat across sessions,
   // so a copied edit is recognised by its tool_use_id alone.
   forkStableToolUseIds: boolean;
@@ -69,7 +71,8 @@ const CAPABILITIES = {
     skillInvocation: true,
     subagentInvocation: true,
     mcpInvocation: true,
-    surface: false,
+    surface: true,
+    copiesNameOwnClient: true,
     forkStableToolUseIds: true,
     questionTools: ['request_user_input', 'request_user_input_async'],
     notes: {
@@ -303,6 +306,10 @@ export const connectorsWithoutMcpInvocationSignal = lacking('mcpInvocation');
 export const hasSurfaceSignal = has('surface');
 export const connectorsWithSurfaceSignal = having('surface');
 export const connectorsWithoutSurfaceSignal = lacking('surface');
+
+export function connectorsWhoseCopiesNameOwnClient(): string[] {
+  return AGENT_IDS.filter((id) => capabilitiesOf(id)?.copiesNameOwnClient);
+}
 
 export const connectorsWithForkStableToolUseIds = having('forkStableToolUseIds');
 
