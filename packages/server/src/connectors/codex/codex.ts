@@ -124,6 +124,7 @@ async function loadSession(
       toolUseId: meta?.toolUseId,
       ...(parentAgentId ? { parentAgentId } : {}),
       events: s.events,
+      copiedUuids: s.copiedUuids,
     });
   }
   const mainEvents = main?.events ?? [];

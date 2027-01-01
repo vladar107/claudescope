@@ -184,11 +184,11 @@ function usageTokens(usage?: MessageUsage): number {
   );
 }
 
-function subagentUsageTokens(events: RawEvent[]): number {
+function subagentUsageTokens({ events, copiedUuids }: SubagentSource): number {
   const byMessageId = new Map<string, MessageUsage>();
   let total = 0;
   for (const e of events) {
-    if (e.type !== 'assistant' || !e.message?.usage) continue;
+    if (e.type !== 'assistant' || !e.message?.usage || copiedUuids?.has(e.uuid)) continue;
     const usage = e.message.usage;
     const id = e.message.id;
     if (id === undefined) {
@@ -295,11 +295,12 @@ export interface AssembledRun {
 
 export function assembleRun(src: SubagentSource, opts: AssembleOptions = {}): AssembledRun {
   const thread = assembleThread(src.events, opts);
-  const toolCallCount = thread.reduce(
+  const own = thread.filter((t) => !src.copiedUuids?.has(t.uuid));
+  const toolCallCount = own.reduce(
     (n, t) => n + t.blocks.filter((b) => b.kind === 'tool').length,
     0,
   );
-  return { src, thread, messageCount: thread.length, toolCallCount, totalTokens: subagentUsageTokens(src.events) };
+  return { src, thread, messageCount: own.length, toolCallCount, totalTokens: subagentUsageTokens(src) };
 }
 
 export function buildSubagentRuns(
