@@ -15,6 +15,9 @@ const {
   SETTING_DEFS,
   fileValueOf,
   grokSessionsDir,
+  keepDeletedSessions,
+  keepMaxAgeDays,
+  keepMaxSizeMb,
   opencodeDataDir,
   openBrowserOnStart,
   reindexIntervalMs,
@@ -54,6 +57,17 @@ describe('resolveSetting precedence (env > file > default, per call)', () => {
     writeSettings({ syncCompress: true });
     process.env.CLAUDESCOPE_SYNC_COMPRESS = '0';
     expect(syncCompress()).toBe(false);
+  });
+
+  it('keeping deleted sessions is off and without limits unless the file or the environment says otherwise', () => {
+    const resolved = () => [keepDeletedSessions(), keepMaxAgeDays(), keepMaxSizeMb()];
+    expect(resolved()).toEqual([false, 0, 0]);
+    writeSettings({ keepDeletedSessions: true, keepMaxAgeDays: 90, keepMaxSizeMb: 500 });
+    expect(resolved()).toEqual([true, 90, 500]);
+    process.env.CLAUDESCOPE_KEEP_DELETED_SESSIONS = '0';
+    process.env.CLAUDESCOPE_KEEP_MAX_AGE_DAYS = '0';
+    process.env.CLAUDESCOPE_KEEP_MAX_SIZE_MB = '20';
+    expect(resolved()).toEqual([false, 0, 20]);
   });
 
   it('path key: env wins over file, file over default, with ~ expanded on both layers', () => {
@@ -233,6 +247,14 @@ describe('validateSettingsPatch', () => {
     expect(validateSettingsPatch({ reindexIntervalMs: '5000' }).errors.reindexIntervalMs).toMatch(
       /integer/,
     );
+  });
+
+  it('limits of kept sessions: 0 and whole numbers from 1 accepted, and an error names the unit of the key', () => {
+    for (const [key, unit] of [['keepMaxAgeDays', 'days'], ['keepMaxSizeMb', 'MB']] as const) {
+      for (const value of [0, 1, 30]) expect([key, value, validateSettingsPatch({ [key]: value }).errors]).toEqual([key, value, {}]);
+      for (const value of [-1, 1.5, '30']) expect([key, value, validateSettingsPatch({ [key]: value }).errors]).toEqual([key, value, { [key]: expect.any(String) }]);
+      expect(validateSettingsPatch({ [key]: -1 }).errors[key]).toMatch(new RegExp(`\\b${unit}\\b`));
+    }
   });
 
   it('rejects a boolean type mismatch', () => {

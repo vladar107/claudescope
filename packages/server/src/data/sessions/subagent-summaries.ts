@@ -188,7 +188,7 @@ export async function loadSessionPage(
   if (paths.length === 0) return { thread: [], subagents: [] };
   if (connector.subagentFiles) {
     const { agentIdOf } = connector.subagentFiles;
-    const files = [...paths].sort().map((path) => ({ path, agentId: agentIdOf(sessionId, path) }));
+    const files = paths.map((path) => ({ path, agentId: agentIdOf(sessionId, path) }));
     return summariesFromFiles(sessionId, connector, files, opts, assemble);
   }
   const { mainEvents, subagents } = await connector.loadSession(sessionId, paths, opts);

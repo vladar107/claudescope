@@ -14,6 +14,7 @@ import type {
   IndexerStatus,
   InsightsQuery,
   InsightsResponse,
+  KeptResponse,
   LiveCountResponse,
   LiveResponse,
   LiveSessionDetail,
@@ -436,6 +437,18 @@ export const api = {
       method: 'DELETE',
       signal,
     });
+  },
+
+  getKept(signal?: AbortSignal): Promise<KeptResponse> {
+    return request<KeptResponse>('/kept', { signal });
+  },
+
+  deleteAllKept(signal?: AbortSignal): Promise<KeptResponse> {
+    return request<KeptResponse>('/kept', { method: 'DELETE', signal });
+  },
+
+  deleteKeptSession(id: string, signal?: AbortSignal): Promise<KeptResponse> {
+    return request<KeptResponse>(`/kept/sessions/${encodeURIComponent(id)}`, { method: 'DELETE', signal });
   },
 
   deleteSyncMirror(id: string, signal?: AbortSignal): Promise<SyncResponse> {

@@ -102,6 +102,10 @@ npm run bundle      # the publishable package in dist/
   may bypass `derivedDirty`.
 - **Absence deletes, doubt does not.** A source or mirror that could not be read
   keeps its indexed sessions and its cache.
+- **A kept file is the agent's own file** while the original exists: a hard link. Never
+  open one for writing, and never change its mode or times.
+- **Do not mix originals and `kept/` in one session**, because connectors look for a
+  parent or a child only below the same root. `kept/select.ts` has the one exception.
 - **Counting:** token and cost sums filter on `usage_canonical`; per-row counts use
   `toolCallRowsSql`. Sort a cost sum with `costSumSql`, and end every sort in a
   unique key.

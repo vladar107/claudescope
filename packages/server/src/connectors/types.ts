@@ -157,6 +157,7 @@ export interface AgentConnector {
 
   fallbackTitleCandidateSql?(sourceExpr: string, textExpr: string): string;
 
+  /** `paths` are in the order in which their messages are shown. */
   loadSession(
     sessionId: string,
     paths: string[],

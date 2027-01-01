@@ -21,3 +21,29 @@
   shows as "not recorded" rather than zero: Copilot's cost lands only at session
   end, mid-run messages between agents exist only for Claude Code and Codex, and
   Junie records no subagent linkage at all.
+
+## Sessions that an agent deletes
+
+Some agents delete old transcripts. Claude Code does so after 30 days
+(`cleanupPeriodDays`), and the session then leaves Claudescope too. Turn on
+**Settings → Deleted sessions** to keep them. It is off by default, works without
+sync, and covers every project on this machine.
+
+- Claudescope makes a hard link to each transcript in `~/.claudescope/kept/`. It
+  takes no extra space while the agent still has the file, and keeps the content
+  once the agent has deleted it.
+- A session that you delete in the agent on purpose is kept too. It shows a
+  **kept** badge, and its page has a **Delete** button. Settings shows the space
+  that kept sessions use and can delete all of them, or limit them by age and size.
+- A kept session cannot be resumed, and sync does not upload it. Deleting it here
+  does not delete what sync has already uploaded.
+- When you point a source to another directory, the sessions of the previous one
+  count as deleted and are kept.
+- When an agent deletes only a subagent's transcript, it stays hidden until the
+  agent deletes the main transcript too.
+- The agent's own file always counts first. If an agent that is still open writes a new,
+  shorter transcript for a session it had deleted, that one replaces the kept one.
+- opencode is not supported, as it keeps all sessions in one database. Neither are
+  agents whose directory is on another disk than `~/.claudescope`. Settings says so.
+- To rebuild the index, delete `index.duckdb*` only. Deleting `~/.claudescope/kept`
+  deletes the kept sessions for good.

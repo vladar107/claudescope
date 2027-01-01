@@ -12,6 +12,8 @@ import { connectorById } from '../../connectors/registry.js';
 import { agentMessageSignal, hasPromptSizedUsage, usageGranularity } from '../agents/capabilities.js';
 import { buildAgentMessages } from './agent-messages.js';
 import { DerivedCache, type Derivation, type OnError, type RunningRead } from './derived-cache.js';
+import { inOriginalOrder } from '../kept/select.js';
+import { isKeptSession } from '../kept/sessions.js';
 import { fingerprintFromRows } from '../sessions/fingerprint.js';
 import { getDataVersion } from '../indexing/index.js';
 import {
@@ -93,10 +95,9 @@ function loadThread<T>(
 }
 
 async function readThread(meta: SessionMeta, candidate: LiveCandidate) {
-  const paths = candidate.files.map((f) => f.path);
-  const { mainEvents, subagents, endedAt } = await connectorById(
-    String(candidate.files[0]?.connector_id ?? ''),
-  ).loadSession(candidate.id, paths, { resolveImages: false, imageChars: 0 });
+  const connector = connectorById(String(candidate.files[0]?.connector_id ?? ''));
+  const paths = inOriginalOrder(connector, candidate.files.map((f) => f.path).sort());
+  const { mainEvents, subagents, endedAt } = await connector.loadSession(candidate.id, paths, { resolveImages: false, imageChars: 0 });
   const assemble = { deriveContextSizes: hasPromptSizedUsage(meta.connectorId) };
   const thread = assembleThread(mainEvents, assemble);
   const runs = buildSubagentRuns(thread, subagents, assemble);
@@ -172,6 +173,7 @@ async function findCandidate(
   let files = snap.files.get(id);
   let row = snap.sessionRows.get(id);
   if (!files || !row) {
+    if (isKeptSession(id)) return null;
     const version = getDataVersion();
     let cached = fallbackCache.get(id);
     if (!cached || cached.version !== version) {

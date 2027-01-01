@@ -3,6 +3,7 @@ import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { localMachine } from '../../machine.js';
 import { reindexIntervalMs } from '../../settings.js';
 import { usageGranularity } from '../agents/capabilities.js';
+import { isKeptSession } from '../kept/sessions.js';
 import { usageRowsSql } from '../../db/counting-rules.js';
 import { getDataVersion } from '../indexing/index.js';
 
@@ -42,6 +43,7 @@ async function build(): Promise<LiveSnapshot> {
   const files = new Map<string, SnapshotFile[]>();
   for (const r of fileRows) {
     const id = String(r.session_id);
+    if (isKeptSession(id)) continue;
     const entry: SnapshotFile = {
       path: String(r.path),
       connector_id: r.connector_id,

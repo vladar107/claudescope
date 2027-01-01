@@ -57,11 +57,12 @@ function sessionLine(s: SessionMeta, showMachine: boolean): string {
   const local = s.hasLocalProvider ? ' (local)' : '';
   const machineLabel = s.machineName ?? s.machineId;
   const machine = showMachine && machineLabel ? ` · on ${machineLabel}` : '';
+  const kept = s.kept ? ' · deleted by the agent, kept here' : '';
   return (
     `- ${s.id} [${s.connectorId}] ${s.title}\n` +
     `  ${s.projectDisplayName} · ${day(s.startedAt)} → ${day(s.endedAt)} · ` +
     `${s.messageCount} msgs · ${s.toolCallCount} tools · ${fmtTokens(s.totalTokens)} tok · ` +
-    `${fmtCost(s.totalCostUsd)}${local}${branch}${machine}`
+    `${fmtCost(s.totalCostUsd)}${local}${branch}${machine}${kept}`
   );
 }
 

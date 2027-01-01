@@ -2,6 +2,7 @@ import type { RawEvent } from '@claudescope/shared';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { connectorById } from '../../connectors/registry.js';
 import type { AgentConnector } from '../../connectors/types.js';
+import { inOriginalOrder, readablePaths } from '../kept/select.js';
 
 /** What places and names a subagent run. */
 export interface SubagentHead {
@@ -49,7 +50,8 @@ export async function sessionFiles(
     `SELECT path, connector_id FROM files WHERE session_id = ${id} ${indexed} ORDER BY path`,
   );
   const connectorId = rows[0]?.connector_id != null ? String(rows[0].connector_id) : null;
-  return { connector: connectorById(connectorId), paths: rows.map((r) => String(r.path)) };
+  const connector = connectorById(connectorId);
+  return { connector, paths: inOriginalOrder(connector, readablePaths(connector, rows.map((r) => String(r.path)))) };
 }
 
 export async function loadSessionData(

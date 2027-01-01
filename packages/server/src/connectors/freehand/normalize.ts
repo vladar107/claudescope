@@ -1,4 +1,4 @@
-import { closeSync, fstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from 'node:fs';
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, realpathSync } from 'node:fs';
 import { basename, dirname, join, sep } from 'node:path';
 import type {
   AssistantEvent,
@@ -7,11 +7,13 @@ import type {
   SystemEvent,
   UserEvent,
 } from '@claudescope/shared';
+import { keptRootPath } from '../../kept-paths.js';
+import { freehandSessionsDir } from '../../settings.js';
 import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { num, rec, str } from '../json.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { resolveImageWithin } from '../safe-image.js';
-import { isAbsent, isUnreadable } from '../source-files.js';
+import { isAbsent, isUnreadable, listDir } from '../source-files.js';
 import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse } from '../v4a-patch.js';
 
@@ -117,8 +119,13 @@ function bashOutput(
   const root = dirname(sessionDir);
   const recorded = basename(dirname(dirname(dirname(outputRef))));
   const dir = isPlainName(recorded) ? join(root, recorded) : sessionDir;
-  const path = join(dir, 'log', 'outputs', name);
-  const text = readWithin(root, path, 4 * maxChars);
+  let path = join(dir, 'log', 'outputs', name);
+  let text = readWithin(root, path, 4 * maxChars);
+  for (const other of dir === sessionDir ? [] : rootsAround(root)) {
+    if (text !== '' || other === root) continue;
+    path = join(other, recorded, 'log', 'outputs', name);
+    text = readWithin(other, path, 4 * maxChars);
+  }
   if (text === null) {
     unread.push(path);
     return '';
@@ -215,6 +222,26 @@ function opensWith(path: string, line: string): boolean {
 const opensBeforeCreated = (createdMs: number, firstTs: number): boolean =>
   createdMs > 0 && firstTs > 0 && firstTs * 1000 < Math.floor(createdMs / 1000) * 1000;
 
+/** The source folder and the kept one, if `root` is one of them: a fork and its parent need not be in the same. */
+function rootsAround(root: string): string[] {
+  const both = [freehandSessionsDir(), keptRootPath('freehand', 'sessions')];
+  return both.includes(root) ? both : [root];
+}
+
+/** The directories of other sessions by name. */
+function siblingDirs(root: string, matches: (name: string) => boolean): Map<string, string> {
+  const dirs = new Map<string, string>();
+  for (const from of rootsAround(root)) {
+    for (const { name } of listDir(from)) {
+      if (!matches(name)) continue;
+      const dir = join(from, name);
+      // FreeHand can leave the folder of a session whose journal it has deleted.
+      if (!dirs.has(name) || !existsSync(journalPath(dirs.get(name)!))) dirs.set(name, dir);
+    }
+  }
+  return dirs;
+}
+
 const forkHeads = new Map<string, string | null>();
 
 export function forkParentsPresent(path: string): number {
@@ -238,8 +265,8 @@ export function forkParentsPresent(path: string): number {
   const own = basename(sessionDir);
   const root = dirname(sessionDir);
   try {
-    return readdirSync(root).filter(
-      (n) => n < own && isPlainName(n) && opensWith(journalPath(join(root, n)), line),
+    return [...siblingDirs(root, (n) => n < own && isPlainName(n)).values()].filter((dir) =>
+      opensWith(journalPath(dir), line),
     ).length;
   } catch {
     return 0;
@@ -264,15 +291,15 @@ function forkOrigin(
     });
     return { parent, copied: end < 0 ? lines.length : end };
   }
-  let siblings: string[];
+  let siblings: [string, string][];
   try {
-    siblings = readdirSync(root).filter((n) => n < own && isPlainName(n));
+    siblings = [...siblingDirs(root, (n) => n < own && isPlainName(n))].sort(([a], [b]) => (a < b ? -1 : 1));
   } catch {
     return null;
   }
   let best: { parent: string; copied: number } | null = null;
-  for (const name of siblings) {
-    const path = journalPath(join(root, name));
+  for (const [name, dir] of siblings) {
+    const path = journalPath(dir);
     if (!opensWith(path, lines[0]!)) continue;
     const theirs = readJsonl(path)?.lines ?? [];
     let n = 0;
