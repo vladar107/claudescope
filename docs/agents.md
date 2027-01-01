@@ -25,8 +25,9 @@ Formats differ, so the same view can look different per agent. What an agent doe
 - **Thinking blocks** appear empty because Claude Code stores only a signature
   (and Codex only encrypted reasoning), not the plaintext — the app notes this
   explicitly. (Not a bug.)
-- **Codex sessions have no stored title**, so the title falls back to the first
-  user message. The same is true for **pi** sessions.
+- **Codex titles are the names that Codex gives its sessions**
+  (`~/.codex/session_index.jsonl`). Older sessions have none, so their title falls
+  back to the first user message. **pi** stores no titles at all.
 - **Codex compresses older sessions.** The ChatGPT desktop app turns a rollout that
   is a week old into `rollout-*.jsonl.zst`. Claudescope reads both forms and shows
   them as the same session.

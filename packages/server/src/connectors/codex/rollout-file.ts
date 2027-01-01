@@ -1,6 +1,7 @@
 import { constants as bufferLimits } from 'node:buffer';
 import { closeSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { basename } from 'node:path';
 import { promisify } from 'node:util';
 import { constants as zlibConstants, zstdDecompress, zstdDecompressSync } from 'node:zlib';
 import { isAbsent, statSource } from '../source-files.js';
@@ -15,6 +16,14 @@ const ROLLOUT_NAME = /^(rollout-.*\.jsonl)(?:\.zst)?$/;
 /** The `.jsonl` name of a rollout file, or null for any other file. */
 export function rolloutName(fileName: string): string | null {
   return ROLLOUT_NAME.exec(fileName)?.[1] ?? null;
+}
+
+export function sessionIdFromPath(path: string): string {
+  const name = basename(path);
+  const m =
+    name.match(/^rollout-\d{4}(?:-\d\d){2}T\d\d(?:-\d\d){2}-(.+)\.jsonl$/) ??
+    name.match(/rollout-.*-([0-9a-f-]{36})\.jsonl$/i);
+  return m?.[1] ?? name.replace(/\.jsonl$/, '');
 }
 
 /**

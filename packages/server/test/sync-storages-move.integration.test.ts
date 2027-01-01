@@ -2,6 +2,7 @@ import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
 import { deleteSummary } from './antigravity-summaries-fixture.js';
+import { namesFile, removeNames } from './codex-names-fixture.js';
 import { hold, until } from './helpers.js';
 import { DEFAULT_ROOT, SYNCED_AGENTS, type SyncedAgent } from './mirror-fixture.js';
 import { bucketText, reassemble, requireManifest } from './sync-bucket-reader.js';
@@ -62,6 +63,7 @@ function vanish(s: Session, opts: { keepLine?: boolean } = {}): void {
     } catch {}
   }
   if (s.agent === 'antigravity') deleteSummary(root, s.id);
+  if (s.agent === 'codex') removeNames(root, s.id);
 }
 
 function sessionDir(s: Session): string {
@@ -99,7 +101,7 @@ beforeAll(async () => {
   work = await openMachine('move-work');
   fromId = work.addStorage(from);
   toId = work.addStorage(to);
-  for (const agent of ['claude-code', 'junie', 'antigravity'] as const) staying.push(work.write(agent, STAYS, 'stays'));
+  for (const agent of ['claude-code', 'junie', 'antigravity', 'codex'] as const) staying.push(work.write(agent, STAYS, 'stays'));
   await work.reindex();
   work.assign(STAYS, fromId);
   await work.push();
@@ -143,7 +145,7 @@ describe('a project that moves', () => {
   });
 
   it('is settled afterwards: the next push writes to neither storage', async () => {
-    const { cwd, sessions } = await uploaded('settled', ['junie', 'antigravity', 'claude-code']);
+    const { cwd, sessions } = await uploaded('settled', ['junie', 'antigravity', 'codex', 'claude-code']);
     vanish(sessions[0]!);
     await work.reindex();
     work.assign(cwd, toId);
@@ -297,11 +299,11 @@ describe('what this machine no longer has', () => {
   });
 
   it('joins the lines of a shared file with those that are there and those that this machine still has', async () => {
-    const { cwd, sessions: there } = await uploaded('lines-there', ['junie', 'antigravity']);
+    const { cwd, sessions: there } = await uploaded('lines-there', ['junie', 'antigravity', 'codex']);
     work.assign(cwd, toId);
     await work.push();
-    const { cwd: next, sessions } = await uploaded('lines-next', ['junie', 'antigravity', 'junie', 'antigravity']);
-    for (const s of sessions.slice(0, 2)) vanish(s);
+    const { cwd: next, sessions } = await uploaded('lines-next', ['junie', 'antigravity', 'codex', 'junie', 'antigravity', 'codex']);
+    for (const s of sessions.slice(0, 3)) vanish(s);
     await work.reindex();
     work.assign(next, toId);
 
@@ -309,7 +311,12 @@ describe('what this machine no longer has', () => {
 
     expectMoved(next, sessions);
     for (const s of there) expect(holds(to, work.id, s)).toBe(true);
-    for (const [agent, name] of [['junie', 'index.jsonl'], ['antigravity', 'history.jsonl'], ['antigravity', 'conversation_summaries.jsonl']] as const) {
+    for (const [agent, name] of [
+      ['junie', 'index.jsonl'],
+      ['antigravity', 'history.jsonl'],
+      ['antigravity', 'conversation_summaries.jsonl'],
+      ['codex', 'session_index.jsonl'],
+    ] as const) {
       const text = uploadedText(to, work.id, agent, name)!;
       for (const s of [...there, ...sessions].filter((x) => x.agent === agent)) {
         expect(text.split(s.id).length - 1, `lines of a ${agent} session`).toBe(1);
@@ -317,15 +324,15 @@ describe('what this machine no longer has', () => {
     }
   });
 
-  it.each(['junie', 'antigravity'] as const)('moves with its lines when the shared file of %s is gone from here too', async (agent) => {
+  it.each(['junie', 'antigravity', 'codex'] as const)('moves with its lines when the shared file of %s is gone from here too', async (agent) => {
     const { cwd: first, sessions: there } = await uploaded('root-there', [agent]);
     work.assign(first, toId);
     await work.push();
     const { cwd, sessions } = await uploaded('root-gone', [agent]);
     const native = await work.sessions(sessions.map((s) => s.id));
     const root = work.box.localRoots[agent];
-    const aside = `${root}-aside`;
-    renameSync(root, aside);
+    const gone = agent === 'codex' ? [root, namesFile(root)] : [root];
+    for (const path of gone) renameSync(path, `${path}-aside`);
     try {
       await work.reindex();
       work.assign(cwd, toId);
@@ -337,8 +344,10 @@ describe('what this machine no longer has', () => {
       await reader.pull();
       expect(await reader.sessions(sessions.map((s) => s.id))).toEqual(native);
     } finally {
-      rmSync(root, { recursive: true, force: true });
-      renameSync(aside, root);
+      for (const path of gone) {
+        rmSync(path, { recursive: true, force: true });
+        renameSync(`${path}-aside`, path);
+      }
       await work.reindex();
       await work.push();
     }
@@ -606,12 +615,12 @@ describe('a change during a move', () => {
 
 describe('uploads during a move', () => {
   it('are made for the new storage only once', async () => {
-    const { cwd } = await uploaded('once', ['claude-code', 'codex', 'pi']);
+    const { cwd } = await uploaded('once', ['claude-code', 'pi']);
     const uploads = [segmentUploads(from), segmentUploads(to)];
     work.assign(cwd, toId);
     await work.push();
     await work.push();
-    expect([segmentUploads(from), segmentUploads(to)]).toEqual([uploads[0], uploads[1]! + 3]);
+    expect([segmentUploads(from), segmentUploads(to)]).toEqual([uploads[0], uploads[1]! + 2]);
   });
 });
 

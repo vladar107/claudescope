@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type {
@@ -15,7 +14,7 @@ import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
 import { mcpToolInput, mcpToolName } from '../tool-names.js';
 import { ndjsonCache } from '../ndjson-cache.js';
-import { isAbsent, isAccessible, listDir, statSource } from '../source-files.js';
+import { changeMark, isAbsent, isAccessible, listDir, statSource } from '../source-files.js';
 import type { ReportUnreadable } from '../types.js';
 import { readSummaries, type Summaries } from './summaries.js';
 
@@ -710,15 +709,10 @@ function sideFactsOf(filePath: string, ctx: AntigravityContext): { cwd: string; 
   return { cwd: cwd || ANTIGRAVITY_UNKNOWN_CWD, title: (sessionId === convId && title) || '' };
 }
 
-/**
- * What discovery adds to the size and the time of a transcript, so that the indexer loads it again when its folder or
- * its title changes: these are not in the transcript. Both stay small, because users see the size and the time.
- */
 export function sideFactsMark(filePath: string, ctx: AntigravityContext): { bytes: number; ms: number } {
   const { cwd, title } = sideFactsOf(filePath, ctx);
   if (cwd === ANTIGRAVITY_UNKNOWN_CWD && !title) return { bytes: 0, ms: 0 };
-  const hash = createHash('sha256').update(JSON.stringify([cwd, title])).digest();
-  return { bytes: 1 + (hash.readUInt32BE(0) % 1021), ms: hash.readUInt32BE(4) % 997 };
+  return changeMark(cwd, title);
 }
 
 export interface AntigravitySession {

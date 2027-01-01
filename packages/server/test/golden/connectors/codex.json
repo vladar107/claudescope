@@ -424,7 +424,12 @@
     ],
     "file": "<home>/.codex/sessions/2026/07/08/rollout-2026-07-08T10-00-00-019c0000-0100-7000-8000-000000000000.jsonl",
     "prLinks": null,
-    "titles": null
+    "titles": [
+      {
+        "session_id": "019c0000-0100-7000-8000-000000000000",
+        "title": "Exchange rates in the app"
+      }
+    ]
   },
   {
     "compactions": [],
@@ -568,7 +573,7 @@
     ],
     "file": "<home>/.codex/sessions/2026/07/08/rollout-2026-07-08T10-00-00-019c0000-0150-7000-8000-000000000000.jsonl",
     "prLinks": null,
-    "titles": null
+    "titles": []
   },
   {
     "compactions": [],
@@ -610,7 +615,7 @@
     ],
     "file": "<home>/.codex/sessions/2026/07/08/rollout-2026-07-08T10-00-00-019c0000-0160-7000-8000-000000000000.jsonl",
     "prLinks": null,
-    "titles": null
+    "titles": []
   },
   {
     "compactions": [],
@@ -1060,7 +1065,7 @@
     ],
     "file": "<home>/.codex/sessions/2026/07/09/rollout-2026-07-09T10-00-00-019c0000-0200-7000-8000-000000000000.jsonl",
     "prLinks": null,
-    "titles": null
+    "titles": []
   },
   {
     "compactions": [],
@@ -1204,6 +1209,6 @@
     ],
     "file": "<home>/.codex/sessions/2026/07/10/rollout-2026-07-10T10-00-00-codex-no-model.jsonl",
     "prLinks": null,
-    "titles": null
+    "titles": []
   }
 ]

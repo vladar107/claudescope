@@ -197,3 +197,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0170 | [Read Codex sessions that Codex compressed](./0170-codex-compressed-rollouts.md) | done |
 | 0171 | [Codex file edits from the recorded changes](./0171-codex-recorded-file-changes.md) | done |
 | 0173 | [Project and title of Antigravity desktop sessions](./0173-antigravity-app-projects.md) | done |
+| 0177 | [Use the session names that Codex stores](./0177-codex-session-names.md) | done |

@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { nameLine, namesFile } from '../codex-names-fixture.js';
 import { ACME, BETA, clock, envDir, putLines, type Clock } from './shared.js';
 
 type Rec = { type: string; payload: Record<string, unknown> };
@@ -127,5 +128,14 @@ export function writeCodex(): void {
     out('cn-1', 'This action was rejected due to unacceptable risk.\nReason: deletes files.'),
     said('assistant', 'No turn context names one.'),
     event({ type: 'token_count', info: { last_token_usage: { input_tokens: 50, output_tokens: 5 } } }),
+  ]);
+
+  putLines(namesFile(envDir('CODEX_SESSIONS_DIR')), [
+    nameLine(parent, 'Rates'),
+    nameLine(parent, 'Exchange rates in the app'),
+    nameLine(child, 'A map of the caves'),
+    nameLine(codexId(160), 'Guardian review'),
+    // Cut from the first message, so it is no title.
+    nameLine('codex-no-model', 'which model are'),
   ]);
 }

@@ -31,7 +31,8 @@ None of these are misused; they're listed here so you can verify that.
   as **strictly read-only** — Claudescope never writes to any of them. Each
   source is optional; a directory that doesn't exist is simply skipped:
   - `~/.claude/projects/**` — Claude Code (override: `$CLAUDE_PROJECTS_DIR`)
-  - `~/.codex/sessions/**` — OpenAI Codex (override: `$CODEX_SESSIONS_DIR`)
+  - `~/.codex/sessions/**` and `~/.codex/session_index.jsonl` beside it — OpenAI
+    Codex (override: `$CODEX_SESSIONS_DIR`)
   - `~/.junie/sessions/**` — JetBrains Junie (override: `$JUNIE_SESSIONS_DIR`)
   - `~/.pi/agent/sessions/**` — pi (override: `$PI_SESSIONS_DIR`)
   - `~/.copilot/session-state/**` — GitHub Copilot CLI (override: `$COPILOT_SESSIONS_DIR`)

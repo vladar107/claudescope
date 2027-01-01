@@ -1,5 +1,5 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, readFileSync, renameSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import {
@@ -214,6 +214,17 @@ describe.each([false, true])('an indexed session, without a change of its transc
     expect(await shown()).toEqual({ [conv(1)]: [localPath(BETA), 'Newest name'] });
     expect(filesIn(app)).toEqual(before);
   });
+});
+
+// With other numbers, every such session would be read again after an update.
+it('a title and a folder add the same to the size and the time in every version', () => {
+  const path = converse(app, conv(1), 'the first message');
+  bumpMtime(path);
+  writeSummaries(app, [{ id: conv(1), title: 'Find the config', project: 'outside-of-project' }]);
+  const { size, mtimeMs } = statSync(path);
+  const connector = server.connectors.find((c) => c.id === 'antigravity')!;
+  const root = connector.roots().find((r) => r.path === app)!;
+  expect(connector.discover(root)).toEqual([{ path, size: size + 10, mtimeMs: mtimeMs + 613 }]);
 });
 
 describe('while the database cannot be read', () => {

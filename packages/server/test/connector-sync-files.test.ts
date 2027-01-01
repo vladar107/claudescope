@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
 import { writeSummaries } from './antigravity-summaries-fixture.js';
+import { addNames, namesFile } from './codex-names-fixture.js';
 import { jsonl } from './helpers.js';
 import {
   DEFAULT_ROOT,
@@ -61,6 +62,7 @@ function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixtu
       return { id, cwd, transcripts: [main, sub], companions };
     }
     case 'codex': {
+      addNames(root, [id, `Title ${which}`]);
       if (which === 'a') {
         const { parent, child } = writeCodexSubagentPair(root, { parentId: id, childId: `${id}-child`, cwd });
         return { id, cwd, transcripts: [parent, child], companions };
@@ -207,8 +209,12 @@ beforeAll(() => {
     const b = writeFixture(agent, root.path, 'b');
     fixtures.set(agent, { a, b });
   }
-  for (const shared of [join(sourceRoots.get('junie')!.path, 'index.jsonl'), join(sourceRoots.get('antigravity')!.path, 'history.jsonl')]) {
-    appendFileSync(shared, `{"sessionId": "${idOf('junie', 'a')}", "torn\n[1,2]\n"just a string"\n{"projectDir": "/tmp/orphan"}\n{"sessionId": 7, "conversationId": 7}\n`);
+  for (const shared of [
+    join(sourceRoots.get('junie')!.path, 'index.jsonl'),
+    join(sourceRoots.get('antigravity')!.path, 'history.jsonl'),
+    namesFile(sourceRoots.get('codex')!.path),
+  ]) {
+    appendFileSync(shared, `{"sessionId": "${idOf('junie', 'a')}", "torn\n[1,2]\n"just a string"\n{"projectDir": "/tmp/orphan"}\n{"sessionId": 7, "conversationId": 7, "id": 7}\n`);
   }
 });
 
@@ -240,8 +246,12 @@ describe.each(SYNCED_AGENTS)('%s sync files', (agent) => {
   it('filters every shared file down to the selected session', () => {
     const { a, b } = fixtures.get(agent)!;
     const shared = hook().sharedFiles(root());
-    const expected = agent === 'junie' ? ['index.jsonl'] : agent === 'antigravity' ? ['history.jsonl', 'conversation_summaries.jsonl'] : [];
-    expect(shared.map((p) => relative(root().path, p))).toEqual(expected);
+    const expected: Partial<Record<SyncedAgent, string[]>> = {
+      codex: ['session_index.jsonl'],
+      junie: ['index.jsonl'],
+      antigravity: ['history.jsonl', 'conversation_summaries.jsonl'],
+    };
+    expect(shared.map((p) => relative(root().path, p))).toEqual(expected[agent] ?? []);
     for (const path of shared) {
       const content = sharedText(agent, path);
       expect(content).toContain(b.id);
@@ -251,7 +261,7 @@ describe.each(SYNCED_AGENTS)('%s sync files', (agent) => {
       expect(out).not.toContain('/tmp/orphan');
       const lines = out.split('\n').filter(Boolean).map((l) => JSON.parse(l) as Record<string, unknown>);
       expect(lines.length).toBe(1);
-      expect(lines[0]!.sessionId ?? lines[0]!.conversationId).toBe(a.id);
+      expect(lines[0]!.sessionId ?? lines[0]!.conversationId ?? lines[0]!.id).toBe(a.id);
       expect(hook().filterShared(path, content, [], root())).toBe('');
       expect(hook().filterShared(path, content, b.transcripts.map((t) => t.replace(root().path, join(box.work, 'elsewhere'))), root())).toBe('');
       expect(hook().filterShared(join(root().path, 'other.jsonl'), content, a.transcripts, root())).toBe('');
@@ -368,6 +378,6 @@ describe('a mirror built from the upload', () => {
     expect(rows[0]!.cwd).toBe(a.cwd);
     expect(rows[0]!.machine_id).toBe(MACHINE);
     if (agent === 'grok') expect(Number(rows[0]!.total_tokens)).toBe(150);
-    if (agent === 'antigravity') expect(rows[0]!.title).toBe('Title a');
+    if (agent === 'antigravity' || agent === 'codex') expect(rows[0]!.title).toBe('Title a');
   });
 });

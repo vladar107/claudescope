@@ -1,6 +1,6 @@
 import { realpathSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { CLAUDESCOPE_HOME } from '../config.js';
 import { connectors } from '../connectors/registry.js';
 import { isFileWithin, segmentsUnder } from '../connectors/sync-files.js';
@@ -143,7 +143,7 @@ export async function select(ctx: SelectContext): Promise<Selection> {
       for (const sharedPath of shared) {
         const made = s.sync.madeShared?.(sharedPath, root);
         const onDisk = made?.from ?? sharedPath;
-        const located = locate([root], sharedPath, stateDir, onDisk);
+        const located = locate([root], sharedPath, stateDir, onDisk, made ? dirname(made.from) : root.path);
         if (!located || 'unsafe' in located) continue;
         const key = entryKey({ agent, root: root.name, relPath: located.relPath });
         let content: string;
@@ -167,7 +167,8 @@ export async function select(ctx: SelectContext): Promise<Selection> {
         const filtered = sticky + current;
         if (filtered === '') continue;
         sharedContent.set(key, filtered);
-        add(agent, [root], sharedPath, { kind: 'memory', bytes: Buffer.from(filtered, 'utf8'), mtimeMs }, onDisk);
+        const source: Source = { kind: 'memory', bytes: Buffer.from(filtered, 'utf8'), mtimeMs };
+        candidates.set(key, { key, agent, root, relPath: located.relPath, source });
       }
     }
   }
@@ -281,6 +282,7 @@ function locate(
   path: string,
   realStateDir: string,
   onDisk = path,
+  within?: string,
 ): { root: SourceRoot; relPath: string } | { unsafe: true; relPath: string } | undefined {
   let best: { root: SourceRoot; segs: string[] } | undefined;
   for (const root of roots) {
@@ -291,7 +293,7 @@ function locate(
   const relPath = best.segs.join('/');
   if (
     !isSafeRelPath(relPath) ||
-    !isFileWithin(best.root.path, onDisk) ||
+    !isFileWithin(within ?? best.root.path, onDisk) ||
     segmentsUnder(CLAUDESCOPE_HOME, path) !== null ||
     segmentsUnder(realStateDir, realOrSelf(onDisk)) !== null
   ) {

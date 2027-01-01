@@ -82,7 +82,11 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
   always has its `.jsonl` path and the size of its content. Code outside the connector
   that opens a transcript asks `compressedFile` first.
 - Node 22.15 decodes a cut `.zst` without an error, so check that the frame is whole.
-- No stored title, and reasoning is encrypted.
+- Reasoning is encrypted.
+- The title is the last `thread_name` of a session in `session_index.jsonl`, which is
+  beside `sessions/` and in a mirror inside it. A name that only repeats the start of the
+  first message is no title. Names change after the transcript, so `discover` puts them in
+  the size and the time (`nameMark`).
 - Subagent rollouts are separate files, keyed under their root thread. Old output
   links by `agent_id`, new output by `task_name` and the child's `agent_path`.
 - `apply_patch` arrives as `custom_tool_call`, or inside a JavaScript `exec` call.

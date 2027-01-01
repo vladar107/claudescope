@@ -1,4 +1,4 @@
-import { basename, dirname, join } from 'node:path';
+import { dirname, join } from 'node:path';
 import type {
   AssistantEvent,
   ContentBlock,
@@ -12,14 +12,22 @@ import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { segmentsUnder } from '../sync-files.js';
 import { ndjsonCache } from '../ndjson-cache.js';
-import { listDir } from '../source-files.js';
+import { changeMark, listDir } from '../source-files.js';
 import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse, type PatchFile } from '../v4a-patch.js';
 import { isRecordOf, recordedFileChanges } from './file-changes.js';
 import { isCodexRefusalOutput } from './refusals.js';
-import { compressedRollout, firstLine, readRollout, rolloutName, statRollout } from './rollout-file.js';
+import {
+  compressedRollout,
+  firstLine,
+  readRollout,
+  rolloutName,
+  sessionIdFromPath,
+  statRollout,
+} from './rollout-file.js';
+import { readSessionNames, type SessionNames } from './session-names.js';
 
 interface CodexLine {
   type?: string;
@@ -664,11 +672,6 @@ const patchToolUses = (files: PatchFile[], callId: string): ToolUseBlock[] =>
 const patchResults = (files: PatchFile[], uses: ToolUseBlock[]): ContentBlock[] =>
   files.map((f, i) => ({ type: 'tool_result', tool_use_id: uses[i]!.id, content: patchFileStatus(f) }));
 
-function sessionIdFromPath(path: string): string {
-  const m = basename(path).match(/rollout-.*-([0-9a-f-]{36})\.jsonl$/i);
-  return m?.[1] ?? basename(path).replace(/\.jsonl$/, '');
-}
-
 export function parseRollout(path: string): CodexSession | null {
   let raw: string;
   try {
@@ -1093,6 +1096,39 @@ export function parseRollout(path: string): CodexSession | null {
   };
 }
 
+/** While the names cannot be read, a session keeps the one that it was indexed with. */
+function storedName(path: string, names: SessionNames): string {
+  return (names ? names.get(sessionIdFromPath(path)) : cache.lastPrepared(path)?.title) ?? '';
+}
+
+export function nameMark(path: string, names: SessionNames): { bytes: number; ms: number } {
+  const name = storedName(path, names);
+  return name ? changeMark(name) : { bytes: 0, ms: 0 };
+}
+
+// What Codex puts before the prompt can be in the same text.
+const PREAMBLE_END = /<\/(?:INSTRUCTIONS|environment_context)>/;
+
+const oneLine = (text: string): string => text.trim().replace(/\s+/g, ' ');
+
+/** Until Codex has made a name, it stores the start of the first message as one. */
+function isStartOfPrompt(name: string, events: CodexEvent[]): boolean {
+  const start = oneLine(name);
+  for (const e of events) {
+    if (e.type === 'assistant') return false;
+    if (e.type !== 'user' || !Array.isArray(e.message.content)) continue;
+    const parts = e.message.content.flatMap((b) => (b.type === 'text' ? b.text.split(PREAMBLE_END) : []));
+    if (parts.some((part) => oneLine(part).startsWith(start))) return true;
+  }
+  return false;
+}
+
+function storedTitle(session: CodexSession, path: string): string {
+  // A subagent's rows belong to the session of its parent, which has the title.
+  const name = session.isSidechain ? '' : storedName(path, readSessionNames(rootOf(path)));
+  return name && !isStartOfPrompt(name, session.events) ? name : '';
+}
+
 export function toCanonicalRows(session: CodexSession, filePath: string): CanonicalRow[] {
   const identity = {
     file_path: filePath,
@@ -1100,11 +1136,12 @@ export function toCanonicalRows(session: CodexSession, filePath: string): Canoni
     cwd: session.cwd,
     is_sidechain: session.isSidechain,
   };
+  const title = storedTitle(session, filePath);
   return session.events.map((e) => {
-    if (e.type === 'system') return compactionRow(e, identity);
+    if (e.type === 'system') return { ...compactionRow(e, identity), title };
     const { content, usage } = e.message;
     const blocks = Array.isArray(content) ? content : [];
-    return messageRow(e, {
+    const row = messageRow(e, {
       ...identity,
       git_branch: session.gitBranch ?? null,
       provider: e.type === 'assistant' ? (session.modelProvider ?? null) : null,
@@ -1116,5 +1153,6 @@ export function toCanonicalRows(session: CodexSession, filePath: string): Canoni
       message_id: session.usageIds.get(usage) ?? null,
       forked_from_session_id: session.copiedUuids.has(e.uuid) ? session.forkedFrom : null,
     });
+    return { ...row, title };
   });
 }
