@@ -179,7 +179,7 @@ const CAPABILITIES = {
       usage:
         "Antigravity transcripts of older desktop apps may carry no tokens and read as zero, and a compaction's own model call is not counted.",
       errors:
-        'Antigravity desktop result records (file views, directory listings, code actions) carry no error signal, so only failures reported by a generic tool result are counted.',
+        'Antigravity counts a failed tool result and a command that exits with a code other than 0 as errors. File views, directory listings and code actions of older desktop apps carry no error signal, and a command that moved to the background is not counted.',
       skillUsage: readNote('Antigravity', 'view'),
     },
   },

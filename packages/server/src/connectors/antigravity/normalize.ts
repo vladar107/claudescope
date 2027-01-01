@@ -39,6 +39,7 @@ export interface AntigravityRecord {
   tool_calls?: { name?: string; args?: Record<string, unknown> }[];
   status?: string;
   error?: unknown;
+  exit_code?: unknown;
   media?: { mime_type?: string; uri?: string }[];
   model?: string;
   input_tokens?: number;
@@ -629,10 +630,21 @@ export function orderRecords(records: readonly AntigravityRecord[]): OrderedReco
   return records.map((r, pos) => ({ r, pos })).sort((a, b) => key(a) - key(b));
 }
 
+// Anchored to the tool's own header, because the output after it can hold the same words.
+const EXIT_LINE_RE =
+  /^Created At: [^\n]*\nCompleted At: [^\n]*\n(?:The tool's output was truncated [^\n]*\n\nHere is a preview [^\n]*\n)?Command exited with code (-?\d+)\.(?:\n|$)/;
+
+function commandExitCode(r: AntigravityRecord): number | null {
+  if (typeof r.exit_code === 'number') return r.exit_code;
+  const m = EXIT_LINE_RE.exec(str(r.content));
+  return m ? Number(m[1]) : null;
+}
+
 export interface GenericResult {
   content: string;
   status: string;
   hasError: boolean;
+  exitCode: number | null;
 }
 
 export interface GenericPairing {
@@ -668,6 +680,7 @@ export function pairGenericResults(ordered: readonly OrderedRecord[], ids: strin
         content: str(r.content) || (hasError ? errorText : ''),
         status: str(r.status),
         hasError,
+        exitCode: commandExitCode(r),
       });
       answerTo.set(pos, id);
     }
@@ -731,7 +744,7 @@ export function parseAntigravitySession(
   > => ({ sessionId, timestamp: ts, cwd, isSidechain });
 
   const pending: Record<ToolKind, string[]> = { read: [], write: [], list: [] };
-  const genericTarget = new Map<string, string>();
+  const genericTarget = new Map<string, ToolUseBlock>();
 
   const emitUser = (ts: string, blocks: ContentBlock[]): void => {
     if (blocks.length === 0) return;
@@ -818,7 +831,7 @@ export function parseAntigravitySession(
         blocks.push(...tubs);
         const k = generic.typedResults ? toolKind(name) : null;
         if (k) pending[k].push(id);
-        else if (tubs[0]) genericTarget.set(id, tubs[0].id);
+        else if (tubs[0]) genericTarget.set(id, tubs[0]);
       });
       emitAssistant(ts, blocks, responseUsage(r));
       continue;
@@ -854,9 +867,11 @@ export function parseAntigravitySession(
       const target = callId ? genericTarget.get(callId) : undefined;
       const result = callId ? generic.results.get(callId) : undefined;
       if (target && result) {
-        const failed = result.status === 'ERROR' || result.hasError;
+        // Another tool's result can start with the same line, such as a command run by an MCP server.
+        const exitCode = target.name === 'Bash' ? result.exitCode : null;
+        const failed = result.status === 'ERROR' || result.hasError || (exitCode !== null && exitCode !== 0);
         emitUser(ts, [
-          { type: 'tool_result', tool_use_id: target, content: result.content, ...(failed ? { is_error: true } : {}) },
+          { type: 'tool_result', tool_use_id: target.id, content: result.content, ...(failed ? { is_error: true } : {}) },
         ]);
         continue;
       }
