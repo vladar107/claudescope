@@ -2,6 +2,7 @@ import { afterAll, afterEach } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
 import { appendFileSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, sep } from 'node:path';
+import { writeSummaries } from './antigravity-summaries-fixture.js';
 import { startFakeS3, type FakeRequest, type FakeS3 } from './fake-s3.js';
 import { FREEHAND_T0, bashCall, modelCall, requestOf, writeFreehandSession } from './freehand-fixture.js';
 import { jsonl } from './helpers.js';
@@ -327,6 +328,7 @@ export function writeFullSession(agent: SyncedAgent, root: string, label: string
       const image = join(convDir, 'uploaded_media_x.png');
       writeFileSync(image, Buffer.concat([PNG, Buffer.from(prompt)]));
       writeFileSync(join(convDir, 'uploaded_media_unlisted.png'), PNG);
+      writeSummaries(root, [{ id, title: `title of ${prompt}`, workspace: [cwd], content: `text of ${prompt}` }]);
       files.push(file, image);
       break;
     }

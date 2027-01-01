@@ -1,4 +1,5 @@
 import { join } from 'node:path';
+import { writeSummaries } from '../antigravity-summaries-fixture.js';
 import { ACME, clock, envDir, putLines, type Clock } from './shared.js';
 
 type Row = Record<string, unknown>;
@@ -54,7 +55,7 @@ export function writeAntigravity(): void {
     c('MODEL', 'PLANNER_RESPONSE', { content: 'One cave.', model: 'gemini-3-flash', input_tokens: 60, output_tokens: 6 }),
   ]);
 
-  // The desktop app: typed results, no tokens, no recorded directory.
+  // The desktop app: typed results, no tokens, folder and title only in its database. A `file://` URI depends on the platform.
   const d = stepper(clock('2026-07-18T09:00:00.000Z'));
   transcript(envDir('ANTIGRAVITY_DIR'), conv(3), [
     d('USER_EXPLICIT', 'USER_INPUT', { content: request('where is the config') }),
@@ -66,4 +67,5 @@ export function writeAntigravity(): void {
     d('MODEL', 'LIST_DIRECTORY', { content: 'config.ts' }),
     d('MODEL', 'VIEW_FILE', { content: 'File Path: `file:///golden/acme/orphan.ts`\nx' }),
   ]);
+  writeSummaries(envDir('ANTIGRAVITY_DIR'), [{ id: conv(3), title: 'Find the config', project: 'outside-of-project' }]);
 }

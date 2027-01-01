@@ -22,6 +22,10 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - When a side file only adds text and failing the load would cost more, `prepare` returns its
   path instead. The rows are stored, and the transcript is loaded again once it can be read.
   Tell `cache.write` that the rows are not complete, or the secret scan trusts them.
+- Read another app's SQLite database through `readForeignDatabase`, which reads a
+  copy: even a read-only open can create or delete files beside the database.
+- A chat that the user started outside of any project gets `NO_PROJECT_CWD`, the same group
+  for every agent. `(unknown — <agent>)` means that the folder is not recorded.
 - Declare `transcriptSql` only if each event row depends on its own line alone,
   and `fixedEditCalls` only if an indexed edit call never changes.
 - `secretScan` must see the whole text of a message. If the page cuts tool output,
@@ -111,7 +115,11 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 ## Google Antigravity
 
 - Read `transcript_full.jsonl`, never the buggy `transcript.jsonl`. `cwd`
-  comes from `~/.gemini/<surface>/history.jsonl`.
+  comes from `~/.gemini/<surface>/history.jsonl`, which only the CLI writes, or else from
+  `conversation_summaries.db`, as the title does. Both can change after the transcript, so
+  `discover` puts them in the size and the time (`sideFactsMark`).
+- `conversation_summaries.db` holds the text of all conversations. It must never be uploaded:
+  `conversation_summaries.jsonl`, made for the upload, stands for it in a mirror.
 - The CLI and the desktop app (seen in 2.43.1) answer each call with a `GENERIC`
   record by position; one missing result makes the whole response uncertain.
   Older desktop apps write typed records.

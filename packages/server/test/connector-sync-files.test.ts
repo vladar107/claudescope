@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { appendFileSync, copyFileSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative } from 'node:path';
+import { writeSummaries } from './antigravity-summaries-fixture.js';
 import { jsonl } from './helpers.js';
 import {
   DEFAULT_ROOT,
@@ -153,6 +154,7 @@ function writeFixture(agent: SyncedAgent, root: string, which: 'a' | 'b'): Fixtu
       const upload = join(convDir, '.user_uploaded', `upload_${which}.png`);
       mkdirSync(dirname(upload), { recursive: true });
       writeFileSync(upload, PNG);
+      writeSummaries(root, [{ id, title: `Title ${which}`, workspace: [cwd], content: `text of ${id}` }]);
       companions.set(file, [image, upload]);
       return { id, cwd, transcripts: [file], companions };
     }
@@ -192,6 +194,9 @@ const fixtures = new Map<SyncedAgent, { a: Fixture; b: Fixture }>();
 const mirrored = new Map<SyncedAgent, string[]>();
 const connectorOf = (agent: string): AgentConnector => connectors.find((c) => c.id === agent)!;
 const sorted = (xs: Iterable<string>): string[] => [...xs].sort();
+/** What an upload filters: the shared file, or the text that stands for a file that must stay here. */
+const sharedText = (agent: SyncedAgent, path: string): string =>
+  connectorOf(agent).sync!.madeShared?.(path, sourceRoots.get(agent)!)?.text() ?? readFileSync(path, 'utf8');
 
 beforeAll(() => {
   for (const agent of SYNCED_AGENTS) {
@@ -235,10 +240,11 @@ describe.each(SYNCED_AGENTS)('%s sync files', (agent) => {
   it('filters every shared file down to the selected session', () => {
     const { a, b } = fixtures.get(agent)!;
     const shared = hook().sharedFiles(root());
-    const expected = agent === 'junie' ? ['index.jsonl'] : agent === 'antigravity' ? ['history.jsonl'] : [];
+    const expected = agent === 'junie' ? ['index.jsonl'] : agent === 'antigravity' ? ['history.jsonl', 'conversation_summaries.jsonl'] : [];
     expect(shared.map((p) => relative(root().path, p))).toEqual(expected);
     for (const path of shared) {
-      const content = readFileSync(path, 'utf8');
+      const content = sharedText(agent, path);
+      expect(content).toContain(b.id);
       const out = hook().filterShared(path, content, a.transcripts, root());
       expect(out).not.toContain(b.id);
       expect(out).not.toContain(b.cwd);
@@ -332,7 +338,7 @@ describe('a mirror built from the upload', () => {
       for (const shared of hook.sharedFiles(src)) {
         const to = join(dst, relative(src.path, shared));
         mkdirSync(dirname(to), { recursive: true });
-        writeFileSync(to, hook.filterShared(shared, readFileSync(shared, 'utf8'), a.transcripts, src));
+        writeFileSync(to, hook.filterShared(shared, sharedText(agent, shared), a.transcripts, src));
       }
       mirrored.set(agent, transcripts);
     }
@@ -356,11 +362,12 @@ describe('a mirror built from the upload', () => {
     const { a } = fixtures.get(agent)!;
     const rows = await queryRows(
       await getConnection(),
-      `SELECT id, cwd, machine_id, total_tokens FROM sessions WHERE connector_id = '${agent}'`,
+      `SELECT id, cwd, title, machine_id, total_tokens FROM sessions WHERE connector_id = '${agent}'`,
     );
     expect(rows.map((r) => r.id)).toEqual([a.id]);
     expect(rows[0]!.cwd).toBe(a.cwd);
     expect(rows[0]!.machine_id).toBe(MACHINE);
     if (agent === 'grok') expect(Number(rows[0]!.total_tokens)).toBe(150);
+    if (agent === 'antigravity') expect(rows[0]!.title).toBe('Title a');
   });
 });

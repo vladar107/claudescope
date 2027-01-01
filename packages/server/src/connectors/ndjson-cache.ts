@@ -17,7 +17,7 @@ export interface NdjsonCache {
    */
   write(sourcePath: string, rows: CanonicalRow[] | null, complete?: boolean): void;
   /** What the last `write` for the source recorded. It outlives a restart, unlike what a connector remembers. */
-  lastPrepared(sourcePath: string): { sessionId: string; cwd: string } | null;
+  lastPrepared(sourcePath: string): { sessionId: string; cwd: string; title: string } | null;
   /** The session that the last `write` for the source recorded as the origin of copied rows, or ''. */
   lastForkedFrom(sourcePath: string): string;
   secretScan: SecretScanSource;
@@ -126,7 +126,7 @@ export function ndjsonCache(agentId: string): NdjsonCache {
     },
     lastPrepared(sourcePath) {
       const row = findRow(path(sourcePath), (r) => str(r.session_id) !== '');
-      return row && { sessionId: str(row.session_id), cwd: str(row.cwd) };
+      return row && { sessionId: str(row.session_id), cwd: str(row.cwd), title: str(row.title) };
     },
     lastForkedFrom(sourcePath) {
       return str(findRow(path(sourcePath), (r) => str(r.forked_from_session_id) !== '')?.forked_from_session_id);

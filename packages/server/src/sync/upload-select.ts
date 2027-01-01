@@ -65,8 +65,8 @@ export async function select(ctx: SelectContext): Promise<Selection> {
   const stateDir = realOrSelf(CLAUDESCOPE_HOME);
   const selectedByRoot = new Map<string, string[]>();
 
-  const add = (agent: string, roots: SourceRoot[], path: string, source: Source): Candidate | undefined => {
-    const located = locate(roots, path, stateDir);
+  const add = (agent: string, roots: SourceRoot[], path: string, source: Source, onDisk = path): Candidate | undefined => {
+    const located = locate(roots, path, stateDir, onDisk);
     if (!located) return undefined;
     if ('unsafe' in located) {
       skipped.push({ relPath: located.relPath, agent, reason: 'outside-root' });
@@ -131,14 +131,16 @@ export async function select(ctx: SelectContext): Promise<Selection> {
         .map((f) => join(root.path, ...f.relPath.split('/')))
         .filter((p) => !notSticky.has(p));
       for (const sharedPath of shared) {
-        const located = locate([root], sharedPath, stateDir);
+        const made = s.sync.madeShared?.(sharedPath, root);
+        const onDisk = made?.from ?? sharedPath;
+        const located = locate([root], sharedPath, stateDir, onDisk);
         if (!located || 'unsafe' in located) continue;
         const key = entryKey({ agent, root: root.name, relPath: located.relPath });
         let content: string;
         let mtimeMs: number;
         try {
-          mtimeMs = (await stat(sharedPath)).mtimeMs;
-          content = await readFile(sharedPath, 'utf8');
+          mtimeMs = (await stat(onDisk)).mtimeMs;
+          content = made ? made.text() : await readFile(sharedPath, 'utf8');
         } catch {
           skipped.push({ relPath: located.relPath, agent, reason: 'unreadable' });
           continue;
@@ -155,7 +157,7 @@ export async function select(ctx: SelectContext): Promise<Selection> {
         const filtered = sticky + current;
         if (filtered === '') continue;
         sharedContent.set(key, filtered);
-        add(agent, [root], sharedPath, { kind: 'memory', bytes: Buffer.from(filtered, 'utf8'), mtimeMs });
+        add(agent, [root], sharedPath, { kind: 'memory', bytes: Buffer.from(filtered, 'utf8'), mtimeMs }, onDisk);
       }
     }
   }
@@ -268,6 +270,7 @@ function locate(
   roots: SourceRoot[],
   path: string,
   realStateDir: string,
+  onDisk = path,
 ): { root: SourceRoot; relPath: string } | { unsafe: true; relPath: string } | undefined {
   let best: { root: SourceRoot; segs: string[] } | undefined;
   for (const root of roots) {
@@ -278,9 +281,9 @@ function locate(
   const relPath = best.segs.join('/');
   if (
     !isSafeRelPath(relPath) ||
-    !isFileWithin(best.root.path, path) ||
+    !isFileWithin(best.root.path, onDisk) ||
     segmentsUnder(CLAUDESCOPE_HOME, path) !== null ||
-    segmentsUnder(realStateDir, realOrSelf(path)) !== null
+    segmentsUnder(realStateDir, realOrSelf(onDisk)) !== null
   ) {
     return { unsafe: true, relPath };
   }

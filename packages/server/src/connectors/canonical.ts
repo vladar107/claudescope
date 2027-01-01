@@ -18,6 +18,9 @@ export interface CanonicalRow extends Omit<EventRow, 'entrypoint'> {
   compaction_post_tokens?: number | null;
 }
 
+/** The project of a chat that the user started outside of any project. Not for a folder that is only unknown. */
+export const NO_PROJECT_CWD = '(no project)';
+
 type RowIdentity = Pick<CanonicalRow, 'file_path' | 'session_id' | 'cwd' | 'is_sidechain'>;
 
 const eventIds = (e: { uuid: string; parentUuid: string | null; timestamp: string }) => ({

@@ -1,6 +1,7 @@
 import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { appendFileSync, readFileSync, renameSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs';
 import { dirname, join, sep } from 'node:path';
+import { deleteSummary } from './antigravity-summaries-fixture.js';
 import { hold, until } from './helpers.js';
 import { DEFAULT_ROOT, SYNCED_AGENTS, type SyncedAgent } from './mirror-fixture.js';
 import { bucketText, reassemble, requireManifest } from './sync-bucket-reader.js';
@@ -60,6 +61,7 @@ function vanish(s: Session, opts: { keepLine?: boolean } = {}): void {
       writeFileSync(path, lines.filter((l) => !l.includes(s.id)).join('\n'));
     } catch {}
   }
+  if (s.agent === 'antigravity') deleteSummary(root, s.id);
 }
 
 function sessionDir(s: Session): string {
@@ -307,7 +309,7 @@ describe('what this machine no longer has', () => {
 
     expectMoved(next, sessions);
     for (const s of there) expect(holds(to, work.id, s)).toBe(true);
-    for (const [agent, name] of [['junie', 'index.jsonl'], ['antigravity', 'history.jsonl']] as const) {
+    for (const [agent, name] of [['junie', 'index.jsonl'], ['antigravity', 'history.jsonl'], ['antigravity', 'conversation_summaries.jsonl']] as const) {
       const text = uploadedText(to, work.id, agent, name)!;
       for (const s of [...there, ...sessions].filter((x) => x.agent === agent)) {
         expect(text.split(s.id).length - 1, `lines of a ${agent} session`).toBe(1);

@@ -12,16 +12,16 @@ import type {
   SyncFiles,
 } from '../types.js';
 import { filterJsonlEntries, isFileWithin, segmentsUnder, sharedFileAt } from '../sync-files.js';
-import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
+import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { readEach } from '../read-each.js';
 import {
   convDirFromPath,
   getContext,
-  isMissingCwd,
   listTranscripts,
   parseAntigravitySession,
   ancestorConvIds,
+  sideFactsMark,
   subagentMetaFor,
   toCanonicalRows,
   uploadedImagePaths,
@@ -38,6 +38,7 @@ import {
   antigravityProjectPlugins,
 } from './extensions.js';
 import { antigravityGlobalMemory } from './memory.js';
+import { summariesDbPath, syncedSummariesPath, syncedSummariesText } from './summaries.js';
 import { antigravityCliSkillDirs, antigravityProjectSkills, antigravitySkills } from './skills.js';
 import { antigravityProjectSubagents, antigravitySubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
@@ -64,9 +65,8 @@ function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFi
       ancestors.length === 0
         ? t.mtimeMs
         : Math.max(t.mtimeMs, ...ancestors.map((c) => mtimeByConv.get(c) ?? 0)) + ancestors.length;
-    // The other size makes it load again once the history can be read.
-    const size = isMissingCwd(t.path, ctx) ? t.size + 1 : t.size;
-    out.push({ path: t.path, mtimeMs, size });
+    const mark = sideFactsMark(t.path, ctx);
+    out.push({ path: t.path, mtimeMs: mtimeMs + mark.ms, size: t.size + mark.bytes });
   }
   return out;
 }
@@ -81,7 +81,10 @@ function eventsProjectionSql(filePath: string): string {
 }
 
 function auxProjections(filePath: string): AuxProjections {
-  return { compactions: compactionsProjectionSql(cache.path(filePath)) };
+  return {
+    titles: titlesProjectionSql(cache.path(filePath)),
+    compactions: compactionsProjectionSql(cache.path(filePath)),
+  };
 }
 
 async function loadSession(
@@ -129,10 +132,17 @@ const sync: SyncFiles = {
     const convDir = convDirFromPath(filePath);
     return uploadedImagePaths(filePath).filter((p) => isFileWithin(convDir, p));
   },
-  sharedPaths: (root) => [join(root.path, 'history.jsonl')],
-  sharedFiles: (root) => sharedFileAt(root, 'history.jsonl'),
+  sharedPaths: (root) => [join(root.path, 'history.jsonl'), syncedSummariesPath(root.path)],
+  sharedFiles: (root) => [
+    ...sharedFileAt(root, 'history.jsonl'),
+    ...(isFileWithin(root.path, summariesDbPath(root.path)) ? [syncedSummariesPath(root.path)] : []),
+  ],
+  madeShared: (sharedPath, root) =>
+    sharedPath === syncedSummariesPath(root.path)
+      ? { from: summariesDbPath(root.path), text: () => syncedSummariesText(root.path) }
+      : null,
   filterShared(sharedPath, content, selected, root) {
-    if (sharedPath !== join(root.path, 'history.jsonl')) return '';
+    if (!sync.sharedPaths(root).includes(sharedPath)) return '';
     const convIds = new Set<string>();
     for (const p of selected) {
       const segs = segmentsUnder(root.path, p);
@@ -156,7 +166,7 @@ const sync: SyncFiles = {
 export const antigravityConnector: AgentConnector = {
   id: 'antigravity',
   label: 'Antigravity',
-  indexRevision: 2,
+  indexRevision: 3,
   get sourceDir() {
     return antigravitySourceDir();
   },
