@@ -9,14 +9,17 @@ import { addFindings, awaitScan, forgetSecrets, replaceFindings } from '../secre
 import { forgetReadPositions } from './read-position.js';
 import type { MachineFile } from './mirror-scan.js';
 
-async function deleteTitlesAndPrLinks(conn: DuckDBConnection, path: string): Promise<void> {
+async function deleteTitlesAndPrLinks(conn: DuckDBConnection, path: string, { reload }: { reload: boolean }): Promise<void> {
   const p = sqlString(path);
   // Another file of the session, such as the main transcript of a subagent run, may have supplied these.
-  const onlyHere = `
+  const sessionsWhereAll = (condition: string): string => `
     SELECT session_id FROM events
     WHERE session_id IN (SELECT session_id FROM events WHERE file_path = ${p})
-    GROUP BY session_id HAVING bool_and(file_path = ${p})`;
-  await conn.run(`DELETE FROM titles   WHERE session_id IN (${onlyHere})`);
+    GROUP BY session_id HAVING bool_and(${condition})`;
+  const onlyHere = sessionsWhereAll(`file_path = ${p}`);
+  // A subagent's file has no title. It keeps that of a main transcript that is gone, not one that the transcript lost.
+  const noOtherTitle = reload ? sessionsWhereAll(`file_path = ${p} OR COALESCE(is_sidechain, FALSE)`) : onlyHere;
+  await conn.run(`DELETE FROM titles   WHERE session_id IN (${noOtherTitle})`);
   await conn.run(`DELETE FROM pr_links WHERE session_id IN (${onlyHere})`);
 }
 
@@ -24,7 +27,7 @@ export async function deleteFileRows(conn: DuckDBConnection, path: string): Prom
   const p = sqlString(path);
   await forgetReadPositions(conn, [path]);
   await forgetFileSize(conn, path);
-  await deleteTitlesAndPrLinks(conn, path);
+  await deleteTitlesAndPrLinks(conn, path, { reload: false });
   await conn.run(`DELETE FROM events WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${p}`);
   await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${p}`);
@@ -313,7 +316,7 @@ export async function loadFile(
   await forgetReadPositions(conn, [file.path, ...[...shadowing.beaten.values()].flat()]);
   await forgetFileSize(conn, file.path);
   await awaitScan(conn, file.path);
-  await deleteTitlesAndPrLinks(conn, file.path);
+  await deleteTitlesAndPrLinks(conn, file.path, { reload: true });
   await conn.run(`DELETE FROM events WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM compactions WHERE file_path = ${path}`);
   await conn.run(`DELETE FROM shadowed_sessions WHERE file_path = ${path}`);

@@ -1,4 +1,5 @@
-import { join } from 'node:path';
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
 import { codexHome, codexSessionsDir } from '../../settings.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../../data/sessions/loader.js';
 import type {
@@ -9,14 +10,15 @@ import type {
   SourceRoot,
   SyncFiles,
 } from '../types.js';
-import { NO_SHARED_FILES } from '../sync-files.js';
-import { canonicalProjectionSql, compactionsProjectionSql } from '../canonical.js';
+import { filterJsonlEntries, isFileWithin, segmentsUnder } from '../sync-files.js';
+import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { readEach } from '../read-each.js';
 import { mcpToolPrefix } from '../tool-names.js';
 import { codexGlobalMemory } from './memory.js';
 import {
   listRollouts,
+  nameMark,
   parseGuardianRollout,
   parseRollout,
   toCanonicalRows,
@@ -31,7 +33,8 @@ import {
 } from './extensions.js';
 import { codexInterAgentSignals } from './inter-agent.js';
 import { codexRefusalKindSql } from './refusals.js';
-import { compressedRollout, statRollout } from './rollout-file.js';
+import { compressedRollout, sessionIdFromPath, statRollout } from './rollout-file.js';
+import { readSessionNames, sessionIndexPath, syncedIndexPath } from './session-names.js';
 import { codexSkills } from './skills.js';
 import { codexProjectSubagents, codexSubagents } from './subagents.js';
 import { globalTarget as g, projectTarget as p } from '../harness-config.js';
@@ -40,7 +43,11 @@ import { projectMcpKey, projectSkillsIn } from '../project-extensions.js';
 const cache = ndjsonCache('codex');
 
 function discover(root: SourceRoot, unreadable?: ReportUnreadable): DiscoveredFile[] {
-  return listRollouts(root.path, unreadable);
+  const names = readSessionNames(root.path);
+  return listRollouts(root.path, unreadable).map((f) => {
+    const mark = nameMark(f.path, names);
+    return { path: f.path, mtimeMs: f.mtimeMs + mark.ms, size: f.size + mark.bytes };
+  });
 }
 
 async function prepare(filePath: string): Promise<void> {
@@ -54,7 +61,10 @@ function eventsProjectionSql(filePath: string): string {
 }
 
 function auxProjections(filePath: string): AuxProjections {
-  return { compactions: compactionsProjectionSql(cache.path(filePath)) };
+  return {
+    titles: titlesProjectionSql(cache.path(filePath)),
+    compactions: compactionsProjectionSql(cache.path(filePath)),
+  };
 }
 
 function fallbackTitleCandidateSql(sourceExpr: string, textExpr: string): string {
@@ -123,7 +133,21 @@ async function loadSession(
   return { mainEvents, subagents };
 }
 
-const sync: SyncFiles = { companions: () => [], ...NO_SHARED_FILES };
+const sync: SyncFiles = {
+  companions: () => [],
+  sharedPaths: (root) => [syncedIndexPath(root.path)],
+  sharedFiles: (root) =>
+    isFileWithin(dirname(root.path), sessionIndexPath(root.path)) ? [syncedIndexPath(root.path)] : [],
+  madeShared: (sharedPath, root) => {
+    const from = sessionIndexPath(root.path);
+    return sharedPath === syncedIndexPath(root.path) ? { from, text: () => readFileSync(from, 'utf8') } : null;
+  },
+  filterShared(sharedPath, content, selected, root) {
+    if (sharedPath !== syncedIndexPath(root.path)) return '';
+    const ids = new Set(selected.filter((p) => segmentsUnder(root.path, p)).map(sessionIdFromPath));
+    return filterJsonlEntries(content, (e) => typeof e.id === 'string' && ids.has(e.id));
+  },
+};
 
 export const codexConnector: AgentConnector = {
   id: 'codex',

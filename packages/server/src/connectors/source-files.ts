@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { accessSync, closeSync, constants, openSync, readdirSync, readSync, statSync, type Dirent } from 'node:fs';
 import type { DiscoveredFile, ReportUnreadable } from './types.js';
 
@@ -27,6 +28,15 @@ export function statSource(
     if (!isAbsent(err)) unreadable?.(path);
     return null;
   }
+}
+
+/**
+ * For facts that are not in the transcript: added to its size and its time by `discover`, so that the indexer loads it
+ * again when one of them changes. Both stay small, because users see the size and the time.
+ */
+export function changeMark(...facts: string[]): { bytes: number; ms: number } {
+  const hash = createHash('sha256').update(JSON.stringify(facts)).digest();
+  return { bytes: 1 + (hash.readUInt32BE(0) % 1021), ms: hash.readUInt32BE(4) % 997 };
 }
 
 export function isAccessible(path: string): boolean {

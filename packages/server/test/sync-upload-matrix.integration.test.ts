@@ -1,8 +1,9 @@
 import { beforeAll, afterEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes, randomUUID } from 'node:crypto';
-import { appendFileSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, mkdirSync, readFileSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { inspect } from 'node:util';
+import { namesFile } from './codex-names-fixture.js';
 import type { FakeRequest } from './fake-s3.js';
 import { jsonl } from './helpers.js';
 import {
@@ -58,7 +59,7 @@ const segIds = (m: Manifest): string[] => m.files.flatMap((f) => f.segments.map(
 
 const SHARED_FILES: Record<SyncedAgent, string[]> = {
   'claude-code': [],
-  codex: [],
+  codex: ['session_index.jsonl'],
   junie: ['index.jsonl'],
   pi: [],
   copilot: [],
@@ -267,6 +268,29 @@ describe.skipIf(process.platform === 'win32')('containment', () => {
     expect(text).toContain(kept.prompt);
     expect(text).not.toContain(prompt);
     expect(text).not.toContain(id);
+  });
+
+  it('leaves out a shared file beside the root that is a symlink to somewhere else', async () => {
+    const root = box.localRoots.codex;
+    const s = writeFullSession('codex', root, 'linked-names');
+    await reindex();
+    const names = namesFile(root);
+    const target = join(outside, `names-${hex()}.jsonl`);
+    mkdirSync(outside, { recursive: true });
+    renameSync(names, target);
+    symlinkSync(target, names);
+    const bucket = await newBucket();
+    const relPaths = s.files.map((f) => relTo(root, f));
+    try {
+      expect(await bucket.push([s.cwd])).toMatchObject({ status: 'pushed', skipped: [] });
+      expect(bucket.manifest().files.map((f) => f.relPath).sort()).toEqual([...relPaths].sort());
+      expect(bucketText(bucket.fake, keys)).not.toContain(`title of ${s.prompt}`);
+    } finally {
+      rmSync(names);
+      renameSync(target, names);
+    }
+    await bucket.push([s.cwd]);
+    expect(bucket.manifest().files.map((f) => f.relPath).sort()).toEqual([...relPaths, 'session_index.jsonl'].sort());
   });
 
   it('leaves out a companion that is a symlink out of its session dir', async () => {

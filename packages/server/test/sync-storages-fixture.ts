@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { writeSummaries } from './antigravity-summaries-fixture.js';
+import { addNames } from './codex-names-fixture.js';
 import { startFakeS3, type FakeRequest, type FakeS3 } from './fake-s3.js';
 import { DEFAULT_ROOT, sandboxEnv, writeAgentSession, type Sandbox, type SyncedAgent } from './mirror-fixture.js';
 import { reassemble, requireManifest } from './sync-bucket-reader.js';
@@ -24,6 +25,7 @@ const MACHINE_ENV = [
 ] as const;
 
 const SHARED_FILES: Partial<Record<SyncedAgent, string[]>> = {
+  codex: ['session_index.jsonl'],
   junie: ['index.jsonl'],
   antigravity: ['history.jsonl', 'conversation_summaries.jsonl'],
 };
@@ -141,6 +143,7 @@ export class Machine {
     const root = this.box.localRoots[agent];
     const path = writeAgentSession(agent, root, { sessionId: id, cwd, prompt });
     if (agent === 'antigravity') writeSummaries(root, [{ id, title: `title of ${prompt}`, workspace: [cwd] }]);
+    if (agent === 'codex') addNames(root, [id, `title of ${prompt}`]);
     return { agent, id, cwd, prompt, path, relPath: relTo(root, path) };
   }
 

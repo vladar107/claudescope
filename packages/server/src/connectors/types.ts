@@ -46,7 +46,10 @@ export interface SyncFiles {
   sharedFiles(root: SourceRoot): string[];
   // Unattributed records may belong to projects the user excluded from sync.
   filterShared(sharedPath: string, content: string, selected: readonly string[], root: SourceRoot): string;
-  /** For a shared file that this machine does not have, because its text is made from another file, `from`. */
+  /**
+   * For a shared file that this machine does not have, because its text is made from another file. That one, `from`,
+   * may be outside the root.
+   */
   madeShared?(sharedPath: string, root: SourceRoot): { from: string; text(): string } | null;
 }
 
