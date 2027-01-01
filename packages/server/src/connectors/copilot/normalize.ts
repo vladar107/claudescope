@@ -40,6 +40,22 @@ function deniedText(kind: string, decisionSource: string): string {
   }
 }
 
+const SHELL_RESULT_TOOL_RE = /^(?:(?:read|write)_)?(?:bash|powershell)$/;
+
+// Copilot puts this line after the output, which can hold a line like it.
+const EXIT_LINE_RE =
+  /(?:^|\n)<(?:shellId: [^\n]+ completed|command with id: [^\n]+ exited|exited) with exit code (-?\d+)>\s*$/;
+
+/** The exit code of the command that a result reports. Null when it records none. */
+function commandExitCode(data: Record<string, unknown>, toolName: string): number | null {
+  const recorded = [rec(data.shellExecution).exitCode, rec(rec(data.toolTelemetry).metrics).exit_code];
+  const code = recorded.find((c) => typeof c === 'number');
+  if (typeof code === 'number') return code;
+  if (!SHELL_RESULT_TOOL_RE.test(toolName)) return null;
+  const line = EXIT_LINE_RE.exec(str(rec(data.result).content));
+  return line ? Number(line[1]) : null;
+}
+
 export type CopilotThreadEvent = UserEvent | AssistantEvent | SystemEvent;
 
 export interface CopilotSubagent {
@@ -239,7 +255,8 @@ export function parseCopilotSession(
   let cwd = '';
   let branch: string | null = null;
 
-  const resultById = new Map<string, { content: string; isError: boolean }>();
+  const resultById = new Map<string, { content: string; isError: boolean; ran: boolean }>();
+  const toolNameById = new Map<string, string>();
   const deniedById = new Map<string, string>();
   const toolCallByRequest = new Map<string, string>();
   const agentMetaById = new Map<string, { agentType: string; model: string }>();
@@ -254,6 +271,7 @@ export function parseCopilotSession(
       const reqs = Array.isArray(d.toolRequests) ? d.toolRequests : [];
       for (const r of reqs) {
         const tr = rec(r);
+        toolNameById.set(str(tr.toolCallId), str(tr.name));
         if (str(tr.name) === 'task' && str(tr.toolCallId)) {
           taskDescById.set(str(tr.toolCallId), str(rec(tr.arguments).description));
           taskOwnerById.set(str(tr.toolCallId), str(ev.agentId));
@@ -268,8 +286,15 @@ export function parseCopilotSession(
       const server = str(d.mcpConfigServerName) || str(d.mcpServerName);
       if (server && str(d.toolCallId)) mcpServerById.set(str(d.toolCallId), server);
     } else if (ev.type === 'tool.execution_complete') {
-      const r = rec(d.result);
-      resultById.set(str(d.toolCallId), { content: str(r.content), isError: d.success === false });
+      const id = str(d.toolCallId);
+      // `success` is true for a command that ran, whatever its exit code.
+      const ran = d.success !== false;
+      const exitCode = commandExitCode(d, toolNameById.get(id) ?? '');
+      resultById.set(id, {
+        content: str(rec(d.result).content),
+        isError: !ran || (exitCode !== null && exitCode !== 0),
+        ran,
+      });
     } else if (ev.type === 'permission.requested') {
       const id = str(rec(d.permissionRequest).toolCallId);
       if (id && str(d.requestId)) toolCallByRequest.set(str(d.requestId), id);
@@ -286,7 +311,7 @@ export function parseCopilotSession(
     }
   }
   for (const [id, text] of deniedById) {
-    if (resultById.get(id)?.isError !== false) resultById.set(id, { content: text, isError: true });
+    if (!resultById.get(id)?.ran) resultById.set(id, { content: text, isError: true, ran: false });
   }
   if (!cwd && ws.cwd) cwd = ws.cwd;
   if (!branch && ws.branch) branch = ws.branch;

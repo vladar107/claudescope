@@ -140,6 +140,9 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - Subagents are inline: `agentId` on an event is the id of the spawning `task`
   call.
 - Compaction is `session.context_changed` with reason `compaction`.
+- `success` is true for a command that ran, whatever its exit code. The code is in
+  `shellExecution` (seen from 1.0.95), in the telemetry when it is not 0 (from 1.0.62), and in
+  older releases only in the last line of the result.
 
 ## Google Antigravity
 
