@@ -86,7 +86,11 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - Subagent rollouts are separate files, keyed under their root thread. Old output
   links by `agent_id`, new output by `task_name` and the child's `agent_path`.
 - `apply_patch` arrives as `custom_tool_call`, or inside a JavaScript `exec` call.
-  Only one static call is unwrapped; dynamic ones stay raw.
+  Only one static call is unwrapped. For any other script the edits come from its
+  `FileChange` records (`item_completed`), and the raw call stays.
+- Such a record has an id of its own, so it belongs to the script that runs then
+  (`scriptOf`). A fork may copy a call without its records, so never prefer them
+  for a static patch: the copy's edit would count twice.
 - Tool output is a string or an array of text items.
 - A changed rollout is normalized again in full on purpose, because rows depend on
   records elsewhere in the file.

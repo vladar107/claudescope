@@ -128,7 +128,7 @@ const sync: SyncFiles = { companions: () => [], ...NO_SHARED_FILES };
 export const codexConnector: AgentConnector = {
   id: 'codex',
   label: 'Codex',
-  indexRevision: 1,
+  indexRevision: 2,
   get sourceDir() {
     return codexSessionsDir();
   },
