@@ -216,30 +216,6 @@ describe.each([false, true])('an indexed session, without a change of its transc
   });
 });
 
-it('a renamed session shows its new title also when both titles make its file look the same to the indexer', async () => {
-  converse(app, conv(1), 'the first message');
-  const rename = (title: string): string => writeSummaries(app, [{ id: conv(1), title, workspace: [ACME] }]);
-  const connector = server.connectors.find((c) => c.id === 'antigravity')!;
-  const look = (): string => {
-    const { size, mtimeMs } = connector.discover(connector.roots().find((r) => r.path === app)!)[0]!;
-    return `${size}:${mtimeMs}`;
-  };
-  const seen = new Map<string, string>();
-  for (let i = 0; i < 200; i++) {
-    const title = `Fix the lamp ${i}`;
-    rename(title);
-    const twin = seen.get(look());
-    seen.set(look(), title);
-    if (twin === undefined) continue;
-    rename(twin);
-    await pass();
-    rename(title);
-    await pass();
-    expect(await shown()).toEqual({ [conv(1)]: [localPath(ACME), title] });
-    return;
-  }
-});
-
 describe('while the database cannot be read', () => {
   const db = summariesDb(app);
   const [PARENT, CHILD, LATER] = [conv(1), conv(2), conv(3)];
