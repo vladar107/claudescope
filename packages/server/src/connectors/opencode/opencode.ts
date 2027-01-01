@@ -89,7 +89,7 @@ async function loadSession(
 export const opencodeConnector: AgentConnector = {
   id: 'opencode',
   label: 'opencode',
-  indexRevision: 1,
+  indexRevision: 2,
   get sourceDir() {
     return opencodeDataDir();
   },

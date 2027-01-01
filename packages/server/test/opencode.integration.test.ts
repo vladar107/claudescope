@@ -35,6 +35,28 @@ const ADD_PATCH = [
   '+hello world',
 ].join('\n');
 
+const TIMEOUT_TEXT =
+  '(no output)\n\n<shell_metadata>\nshell tool terminated command after exceeding timeout 500 ms.\n</shell_metadata>';
+
+const completed = (command: string, output: string, metadata: unknown): Record<string, unknown> => ({
+  status: 'completed', input: { command, description: 'run' }, output, metadata, title: command,
+});
+
+const ran = (command: string, output: string, exit: unknown): Record<string, unknown> =>
+  completed(command, output, { output, exit, truncated: false });
+
+const COMMANDS: [name: string, tool: string, state: Record<string, unknown>, text: string, isError: boolean][] = [
+  ['a failed command with output', 'bash', ran('echo before; exit 3', 'before\n', 3), 'Exit code: 3\nbefore\n', true],
+  ['a failed command without output', 'bash', ran('false', '(no output)', 1), 'Exit code: 1\n(no output)', true],
+  ['exit 0, whatever the output says', 'bash', ran('cat old.log', 'Exit code: 1\nbad', 0), 'Exit code: 1\nbad', false],
+  ['a timeout, with a null exit', 'bash', ran('sleep 5', TIMEOUT_TEXT, null), TIMEOUT_TEXT, false],
+  ['a command the user ran, without an exit', 'bash', { ...completed('make', 'make: *** Error 2', { output: 'make: *** Error 2' }), title: '' }, 'make: *** Error 2', false],
+  ['an exit that is not a number', 'bash', ran('ls', 'a', '3'), 'a', false],
+  ['metadata that is not an object', 'bash', completed('ls', 'b', null), 'b', false],
+  ['another tool with an exit', 'docs_run', ran('ls', 'c', 3), 'c', false],
+  ['the status error', 'bash', { status: 'error', input: { command: 'ls' }, error: 'Tool execution aborted' }, 'Tool execution aborted', true],
+];
+
 function writeDb(): void {
   mkdirSync(ocDataDir, { recursive: true });
   const db = new DatabaseSync(join(ocDataDir, 'opencode.db'));
@@ -50,6 +72,7 @@ function writeDb(): void {
   ses.run('ses_dangling', '/tmp/ocproj', 'Dangling child', 'ses_ghost', 4000, 4100);
   ses.run('ses_cyc1', '/tmp/ocproj', 'Cycle one', 'ses_cyc2', 5000, 5100);
   ses.run('ses_cyc2', '/tmp/ocproj', 'Cycle two', 'ses_cyc1', 5000, 5100);
+  ses.run('ses_exit', '/tmp/ocexit', 'Exit codes', null, 6000, 6100);
 
   const msg = db.prepare('INSERT INTO message VALUES (?,?,?,?,?)');
   msg.run('u1', 'ses_test1', 1000, 1000, JSON.stringify({ role: 'user', time: { created: 1000 } }));
@@ -160,6 +183,10 @@ function writeDb(): void {
   });
   msg.run('y2u', 'ses_cyc2', 5000, 5000, JSON.stringify({ role: 'user', time: { created: 5000 } }));
   part.run('y2p', 'y2u', 'ses_cyc2', 5001, 5001, JSON.stringify({ type: 'text', text: 'cycle two prompt' }));
+  msg.run('x1', 'ses_exit', 6000, 6000, JSON.stringify({ role: 'assistant', modelID: 'gpt-5.4-mini-fast', providerID: 'openai', time: { created: 6000 } }));
+  COMMANDS.forEach(([, tool, state], i) => {
+    part.run(`x1t${i}`, 'x1', 'ses_exit', 6001 + i, 6001 + i, JSON.stringify({ type: 'tool', tool, callID: `call_x${i}`, state }));
+  });
   db.close();
 }
 
@@ -192,7 +219,7 @@ describe('opencode session indexing', () => {
   it('lists the SQLite-sourced sessions; task children fold, degraded links stay standalone', async () => {
     const sessions = (await get('/api/sessions')).json();
     expect(sessions.map((s: { id: string }) => s.id).sort()).toEqual([
-      'ses_cyc1', 'ses_cyc2', 'ses_dangling', 'ses_test1',
+      'ses_cyc1', 'ses_cyc2', 'ses_dangling', 'ses_exit', 'ses_test1',
     ]);
     const parent = sessions.find((s: { id: string }) => s.id === 'ses_test1');
     expect(parent.connectorId).toBe('opencode');
@@ -332,6 +359,26 @@ describe('opencode refusals', () => {
       { kind: 'permission rule', tools: 'Bash' },
       { kind: null, tools: 'Bash' },
     ]);
+  });
+});
+
+describe('opencode command exit codes', () => {
+  it.each(COMMANDS.map(([name, , , text, isError], i) => [name, i, text, isError] as const))(
+    'shows the result of %s',
+    async (_name, i, text, isError) => {
+      const detail = (await get('/api/sessions/ses_exit')).json();
+      const call = detail.thread
+        .flatMap((t: { blocks: Record<string, unknown>[] }) => t.blocks)
+        .find((b: { id?: string }) => b.id === `call_x${i}`);
+      expect(call.result).toMatchObject({ isError, content: [{ type: 'text', text }] });
+    },
+  );
+
+  it('counts only the failed calls as errors', async () => {
+    const session = (await get('/api/sessions')).json().find((s: { id: string }) => s.id === 'ses_exit');
+    const { rows } = (await get(`/api/analytics/errors?project=${encodeURIComponent(session.projectId)}`)).json();
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ connectorId: 'opencode', sessions: 1, toolCalls: COMMANDS.length, toolErrors: 3 });
   });
 });
 
