@@ -52,6 +52,16 @@ export interface DiscoveredFile {
   size: number;
 }
 
+/** A transcript that the agent compressed. Its discovered path no longer exists. */
+export interface CompressedFile {
+  /** The file that holds it now. */
+  path: string;
+  /** Of the content, or null when only reading it tells. */
+  size: number | null;
+  /** The content. Rejects when the file is damaged. */
+  read(): Promise<Buffer>;
+}
+
 /** Takes a folder or file that is there but cannot be read. What was indexed from it, or below it, then stays. */
 export type ReportUnreadable = (path: string) => void;
 
@@ -143,6 +153,10 @@ export interface AgentConnector {
   fixedEditCalls?: true;
 
   statFile?(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null;
+
+  // Declared when the agent may compress a transcript. Discovery keeps its path from before that, and the size of
+  // its content. Null for a transcript that is at that path.
+  compressedFile?(path: string): CompressedFile | null;
 
   globalMemory?(): MemorySource[];
 

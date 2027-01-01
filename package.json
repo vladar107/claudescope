@@ -54,7 +54,7 @@
     "screenshots": "node scripts/screenshots.mjs"
   },
   "engines": {
-    "node": ">=22.13.0"
+    "node": ">=22.15.0"
   },
   "devDependencies": {
     "concurrently": "^10.0.6",

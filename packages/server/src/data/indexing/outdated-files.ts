@@ -1,5 +1,5 @@
 import type { DuckDBConnection } from '@duckdb/node-api';
-import { connectors } from '../../connectors/registry.js';
+import { connectorById, connectors } from '../../connectors/registry.js';
 import { isUnreadable } from '../../connectors/source-files.js';
 import { queryRows, sqlString } from '../../db/duckdb.js';
 
@@ -56,6 +56,12 @@ export async function markSessionFilesOutdated(conn: DuckDBConnection, sessionId
   return new Map(rows.map((r) => [String(r.path), String(r.session_id)]));
 }
 
+async function cannotBeRead(path: string, connectorId: string | null): Promise<boolean> {
+  const compressed = connectorById(connectorId).compressedFile?.(path);
+  if (!compressed) return isUnreadable(path);
+  return compressed.read().then(() => false, () => true);
+}
+
 /**
  * Has the files of these sessions that cannot be read now loaded again once they can. File edits are extracted from
  * the files, so the ones of such a file are gone although its rows are still there.
@@ -64,10 +70,14 @@ export async function markUnreadableFilesOutdated(conn: DuckDBConnection, sessio
   if (sessionIds.length === 0) return;
   const files = await queryRows(
     conn,
-    `SELECT path, session_id FROM files WHERE indexed_at IS NOT NULL AND session_id IN (${sessionIds.map(sqlString).join(', ')})`,
+    `SELECT path, session_id, connector_id FROM files WHERE indexed_at IS NOT NULL AND session_id IN (${sessionIds.map(sqlString).join(', ')})`,
   );
   const unreadable = new Map<string, string>();
-  for (const r of files) if (isUnreadable(String(r.path))) unreadable.set(String(r.path), String(r.session_id));
+  for (const r of files) {
+    const path = String(r.path);
+    const connectorId = r.connector_id != null ? String(r.connector_id) : null;
+    if (await cannotBeRead(path, connectorId)) unreadable.set(path, String(r.session_id));
+  }
   if (unreadable.size === 0) return;
   const withEdits = await queryRows(
     conn,

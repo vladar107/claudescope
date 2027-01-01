@@ -76,6 +76,12 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 
 ## Codex
 
+- Codex compresses a rollout that is a week old to `.jsonl.zst` and keeps its mtime. When
+  the session continues, it restores the `.jsonl` first. If both exist, the `.jsonl` counts.
+- **Open a rollout only through `rollout-file.ts`.** In the index, the cache and sync it
+  always has its `.jsonl` path and the size of its content. Code outside the connector
+  that opens a transcript asks `compressedFile` first.
+- Node 22.15 decodes a cut `.zst` without an error, so check that the frame is whole.
 - No stored title, and reasoning is encrypted.
 - Subagent rollouts are separate files, keyed under their root thread. Old output
   links by `agent_id`, new output by `task_name` and the child's `agent_path`.

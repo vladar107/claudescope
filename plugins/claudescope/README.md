@@ -9,7 +9,7 @@ which use ClaudeScope's existing read-only query CLI.
 - A current Claude Code or Codex version with plugin support.
 - The `claudescope` CLI on `PATH`. Choose npm, Homebrew, or Nix from the
   [ClaudeScope install guide](https://claudescope.ramazaev.dev/#install).
-  npm requires Node.js 22.13+:
+  npm requires Node.js 22.15+:
 
   ```bash
   npm install -g @vladar107/claudescope

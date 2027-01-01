@@ -67,7 +67,7 @@ Every channel installs the same app. It runs in the background at
 
 ### npm
 
-Requires [Node.js](https://nodejs.org) 22.13 or newer.
+Requires [Node.js](https://nodejs.org) 22.15 or newer.
 
 ```bash
 npm install -g @vladar107/claudescope
