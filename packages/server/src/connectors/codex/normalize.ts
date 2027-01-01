@@ -17,6 +17,7 @@ import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse, type PatchFile } from '../v4a-patch.js';
+import { codexClient } from './client.js';
 import { isRecordOf, recordedFileChanges } from './file-changes.js';
 import { isCodexRefusalOutput } from './refusals.js';
 import {
@@ -47,6 +48,7 @@ export interface CodexSession {
   cwd: string;
   gitBranch?: string;
   modelProvider?: string;
+  client: string | null;
   events: CodexEvent[];
   spawnedAgents: Map<string, { description: string; agentType: string; toolUseId: string }>;
   nestedMcpCalls: Map<string, string[]>;
@@ -1087,6 +1089,7 @@ export function parseRollout(path: string): CodexSession | null {
     cwd,
     gitBranch,
     modelProvider,
+    client: codexClient(str(meta.originator)),
     events,
     spawnedAgents,
     nestedMcpCalls,
@@ -1145,6 +1148,7 @@ export function toCanonicalRows(session: CodexSession, filePath: string): Canoni
       ...identity,
       git_branch: session.gitBranch ?? null,
       provider: e.type === 'assistant' ? (session.modelProvider ?? null) : null,
+      entrypoint: session.client,
       cache_write_tokens: 0,
       speed: usage?.speed === 'fast' ? 'fast' : null,
       nested_tool_names: nestedToolNamesCsv(blocks, (b) =>

@@ -66,6 +66,11 @@ function writeFixtures(): void {
     row({ uuid: 'f-a1', sessionId: 'fork', minute: 21, entrypoint: 'claude-desktop' }),
   ]));
 
+  writeFileSync(join(proj, 'untouchedFork.jsonl'), jsonl([
+    row({ uuid: 'o-u1', sessionId: 'untouchedFork', minute: 10, entrypoint: 'cli', forkedFrom: { sessionId: 'origin', messageUuid: 'o-u1' } }),
+    row({ uuid: 'o-a1', sessionId: 'untouchedFork', minute: 11, entrypoint: 'cli', forkedFrom: { sessionId: 'origin', messageUuid: 'o-a1' } }),
+  ]));
+
   writeFileSync(withSubFile, jsonl([
     row({ uuid: 'w-u1', sessionId: 'withSub', minute: 30 }),
     row({ uuid: 'w-a1', sessionId: 'withSub', minute: 31 }),
@@ -132,6 +137,12 @@ describe('session surface', () => {
     expect(await surfaceOf('origin')).toBe('cli');
     expect(await surfaceOf('fork')).toBe('claude-desktop');
     expect((await sessions()).get('fork')?.surface).toBe('claude-desktop');
+  });
+
+  it('leaves the surface absent for a fork with copied rows only, which name the client of the origin', async () => {
+    const meta = (await sessions()).get('untouchedFork')!;
+    expect(meta).toBeDefined();
+    expect('surface' in meta).toBe(false);
   });
 
   it('leaves the surface absent when no row records an entrypoint', async () => {
