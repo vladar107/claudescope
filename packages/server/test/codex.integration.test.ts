@@ -761,9 +761,8 @@ describe('Codex session detail', () => {
     expect((web.input as { query: string }).query).toBe('codex docs');
 
     const currentExec = flat.find((b: Record<string, unknown>) => b.id === 'call_exec_current');
-    expect(currentExec.result.content[0].text).toBe(
-      'Script completed\nWall time: 0.1 seconds\nOutput:\n/tmp/codexproj\n',
-    );
+    expect(currentExec).toMatchObject({ name: 'Bash', input: { command: 'pwd' } });
+    expect(currentExec.result.content[0].text).toBe('/tmp/codexproj\n');
 
     const unknown = flat.find((b: Record<string, unknown>) => b.id === 'call_unknown_output');
     expect(unknown.result.content[0].text).toContain('future_content');
@@ -877,8 +876,8 @@ describe('Codex refusals', () => {
        ORDER BY e.ts`,
     );
     expect(rows).toEqual([
-      { kind: 'auto review', tools: 'exec' },
-      { kind: 'auto review failure', tools: 'exec' },
+      { kind: 'auto review', tools: 'Bash' },
+      { kind: 'auto review failure', tools: 'Bash' },
       { kind: 'auto review', tools: 'Bash' },
       { kind: 'user', tools: 'Bash' },
       { kind: 'user', tools: 'apply_patch' },
@@ -920,33 +919,53 @@ describe('Codex compaction markers', () => {
   });
 });
 
-describe('Codex file changes recorded while a script runs', () => {
-  type Rec = { type: string; payload: Record<string, unknown> };
-  interface Tool {
-    kind: string;
-    id: string;
-    name: string;
-    input: Record<string, unknown>;
-    result?: { isError: boolean; content: { text: string }[] };
-  }
+type Rec = { type: string; payload: Record<string, unknown> };
+interface Tool {
+  kind: string;
+  id: string;
+  name: string;
+  input: Record<string, unknown>;
+  result?: { isError: boolean; content: { text: string }[] };
+}
 
+const exec = (call_id: string, input: string): Rec => ({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id, input } });
+const out = (call_id: string, text: string): Rec => ({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id, output: [{ type: 'input_text', text }] } });
+const done = (call_id: string, text = '{}'): Rec => out(call_id, `Script completed\nWall time 0.1 seconds\nOutput:\n${text}`);
+const yielded = (call_id: string, cell: string): Rec => out(call_id, `Script running with cell ID ${cell}\nWall time 10.0 seconds\nOutput:\n`);
+const wait = (call_id: string, cell_id: string): Rec => ({ type: 'response_item', payload: { type: 'function_call', name: 'wait', call_id, arguments: JSON.stringify({ cell_id }) } });
+const waited = (call_id: string, text = '{}'): Rec => ({ type: 'response_item', payload: { type: 'function_call_output', call_id, output: `Script completed\nWall time 12.0 seconds\nOutput:\n${text}` } });
+const completed = (item: Record<string, unknown>): Rec => ({ type: 'event_msg', payload: { type: 'item_completed', thread_id: 't', turn_id: 'u', item } });
+const shell = (call_id: string, cmd: string): Rec => ({ type: 'response_item', payload: { type: 'function_call', name: 'exec_command', call_id, arguments: JSON.stringify({ cmd }) } });
+const callOut = (call_id: string, output: string): Rec => ({ type: 'response_item', payload: { type: 'function_call_output', call_id, output } });
+const started = (turn_id: string): Rec => ({ type: 'event_msg', payload: { type: 'task_started', turn_id } });
+const context = (turn_id: string): Rec => ({ type: 'turn_context', payload: { turn_id, model: 'gpt-5.4' } });
+
+async function indexSessions(day: string, cwd: string, sessions: Record<string, Rec[]>): Promise<void> {
+  const dir = join(codexDir, '2026', '01', day);
+  mkdirSync(dir, { recursive: true });
+  for (const [id, records] of Object.entries(sessions)) {
+    const all: Rec[] = [
+      { type: 'session_meta', payload: { id, cwd } },
+      { type: 'turn_context', payload: { model: 'gpt-5.4' } },
+      { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'change the files' }] } },
+      ...records,
+    ];
+    writeFileSync(join(dir, `rollout-2026-01-${day}T09-00-00-${id}.jsonl`), jsonl(all.map((r, i) => ({ timestamp: ts(i), ...r }))));
+  }
+  const { reindex } = await import('../src/data/indexing/index.js');
+  await reindex();
+}
+
+const toolsOf = async (id: string): Promise<Tool[]> =>
+  (await get(`/api/sessions/${id}`)).json().thread.flatMap((t: { blocks: Tool[] }) => t.blocks.filter((b) => b.kind === 'tool'));
+
+describe('Codex file changes recorded while a script runs', () => {
   const at = (file: string): string => `/tmp/codexrec/${file}`;
   const patchOf = (...files: string[]): string =>
     `*** Begin Patch\n${files.map((f) => `*** Update File: ${at(f)}\n@@\n-old\n+new\n`).join('')}*** End Patch`;
   const applied = (...files: string[]): string => `await tools.apply_patch(${JSON.stringify(patchOf(...files))})`;
 
-  const exec = (call_id: string, input: string): Rec => ({ type: 'response_item', payload: { type: 'custom_tool_call', name: 'exec', call_id, input } });
-  const out = (call_id: string, text: string): Rec => ({ type: 'response_item', payload: { type: 'custom_tool_call_output', call_id, output: [{ type: 'input_text', text }] } });
-  const done = (call_id: string, text = '{}'): Rec => out(call_id, `Script completed\nWall time 0.1 seconds\nOutput:\n${text}`);
   const failed = (call_id: string): Rec => out(call_id, 'Script failed\nWall time 0.1 seconds\nOutput:\nScript error:\napply_patch verification failed');
-  const yielded = (call_id: string, cell: string): Rec => out(call_id, `Script running with cell ID ${cell}\nWall time 10.0 seconds\nOutput:\n`);
-  const wait = (call_id: string, cell_id: string): Rec => ({ type: 'response_item', payload: { type: 'function_call', name: 'wait', call_id, arguments: JSON.stringify({ cell_id }) } });
-  const waited = (call_id: string): Rec => ({ type: 'response_item', payload: { type: 'function_call_output', call_id, output: 'Script completed\nWall time 12.0 seconds\nOutput:\n{}' } });
-  const completed = (item: Record<string, unknown>): Rec => ({ type: 'event_msg', payload: { type: 'item_completed', thread_id: 't', turn_id: 'u', item } });
-  const shell = (call_id: string, cmd: string): Rec => ({ type: 'response_item', payload: { type: 'function_call', name: 'exec_command', call_id, arguments: JSON.stringify({ cmd }) } });
-  const callOut = (call_id: string, output: string): Rec => ({ type: 'response_item', payload: { type: 'function_call_output', call_id, output } });
-  const started = (turn_id: string): Rec => ({ type: 'event_msg', payload: { type: 'task_started', turn_id } });
-  const context = (turn_id: string): Rec => ({ type: 'turn_context', payload: { turn_id, model: 'gpt-5.4' } });
   let items = 0;
   const record = (changes: unknown, extra: Record<string, unknown> = {}): Rec =>
     completed({ type: 'FileChange', id: `exec-${items++}`, status: 'completed', stdout: '', stderr: '', changes, ...extra });
@@ -1088,24 +1107,8 @@ describe('Codex file changes recorded while a script runs', () => {
     ],
   };
 
-  beforeAll(async () => {
-    const dir = join(codexDir, '2026', '01', '10');
-    mkdirSync(dir, { recursive: true });
-    for (const [id, records] of Object.entries(sessions)) {
-      const all: Rec[] = [
-        { type: 'session_meta', payload: { id, cwd: '/tmp/codexrec' } },
-        { type: 'turn_context', payload: { model: 'gpt-5.4' } },
-        { type: 'response_item', payload: { type: 'message', role: 'user', content: [{ type: 'input_text', text: 'change the files' }] } },
-        ...records,
-      ];
-      writeFileSync(join(dir, `rollout-2026-01-10T09-00-00-${id}.jsonl`), jsonl(all.map((r, i) => ({ timestamp: ts(i), ...r }))));
-    }
-    const { reindex } = await import('../src/data/indexing/index.js');
-    await reindex();
-  });
+  beforeAll(() => indexSessions('10', '/tmp/codexrec', sessions));
 
-  const toolsOf = async (id: string): Promise<Tool[]> =>
-    (await get(`/api/sessions/${id}`)).json().thread.flatMap((t: { blocks: Tool[] }) => t.blocks.filter((b) => b.kind === 'tool'));
   const brief = (tools: Tool[]): unknown[] =>
     tools.map((b) => (b.input.file_path ? [b.id, b.name, b.input.file_path, b.result?.content[0]?.text] : [b.id, b.name]));
   const updated = (id: string, file: string): unknown[] => [id, 'MultiEdit', at(file), `Updated ${at(file)}`];
@@ -1173,7 +1176,7 @@ describe('Codex file changes recorded while a script runs', () => {
     const edits = brief((await toolsOf('rec-background')).filter((b) => b.name !== 'wait'));
     expect(edits).toEqual([
       ['c_bg', 'exec'], updated('c_bg#0', 'bg-1.ts'), updated('c_bg#1', 'bg-2.ts'), updated('c_bg#2', 'bg-3.ts'),
-      ['c_ls', 'exec'],
+      ['c_ls', 'Bash'],
     ]);
   });
 
@@ -1264,5 +1267,430 @@ describe('Codex file changes recorded while a script runs', () => {
   it('ignores malformed records and keeps the rest of the session', async () => {
     expect(brief(await toolsOf('rec-malformed'))).toEqual([['c1', 'exec'], updated('c1#0', 'good.ts')]);
     expect((await get('/api/sessions/rec-malformed')).body).toContain('still here');
+  });
+});
+
+describe('Codex shell commands that a script runs', () => {
+  const run = (cmd: string): string => `await tools.exec_command({cmd:${JSON.stringify(cmd)},workdir:"/w"})`;
+  const printOutput = (cmd: string): string => `const r = ${run(cmd)}; text(r.output);`;
+  const printResult = (cmd: string): string => `const r = ${run(cmd)}; text(r);`;
+  const result = (output: string, exit_code: number): string =>
+    JSON.stringify({ chunk_id: 'a', wall_time_seconds: 0.1, exit_code, original_token_count: 3, output });
+  const unfinished = (session_id: number, output: string): string =>
+    JSON.stringify({ chunk_id: 'a', wall_time_seconds: 1, session_id, original_token_count: 3, output });
+  const poll = (session_id: number): string => `text(await tools.write_stdin({session_id:${session_id},chars:""}));`;
+  let items = 0;
+  const ran = (cmd: string, output: string, exit_code = 0, extra: Record<string, unknown> = {}): Rec =>
+    completed({
+      type: 'CommandExecution', id: `exec-${items++}`, process_id: String(9000 + items), command: ['/bin/zsh', '-lc', cmd], cwd: '/w',
+      source: 'unified_exec_startup', status: exit_code === 0 ? 'completed' : 'failed', aggregated_output: output, exit_code, ...extra,
+    });
+  const declined = (cmd: string, refusal: string): Rec => ran(cmd, refusal, -1, { status: 'declined' });
+  const edited = (file: string): Rec =>
+    completed({
+      type: 'FileChange', id: `exec-${items++}`, status: 'completed',
+      changes: { [file]: { type: 'update', unified_diff: '@@ -1 +1 @@\n-old\n+new\n', move_path: null } },
+    });
+
+  const forms: [name: string, script: string, command: string, printed: string, shown: string][] = [
+    ['output', 'const r = await tools.exec_command({cmd:"ls x",workdir:"/w"}); text(r.output);', 'ls x', 'a\nb\n', 'a\nb\n'],
+    ['output without semicolons', 'const r = await tools.exec_command({cmd:"ls x"})\ntext(r.output)', 'ls x', 'a', 'a'],
+    ['result', 'const r = await tools.exec_command({cmd:"ls x"}); text(r);', 'ls x', result('a\n', 0), 'a\n'],
+    ['result as JSON', 'const r = await tools.exec_command({cmd:"ls x"}); text(JSON.stringify(r));', 'ls x', result('a', 0), 'a'],
+    ['direct result', 'text(await tools.exec_command({cmd:"ls x"}));', 'ls x', result('a', 0), 'a'],
+    ['direct output', 'text((await tools.exec_command({cmd:"ls x"})).output);', 'ls x', 'a', 'a'],
+    ['quoted keys', 'text(await tools.exec_command({"cmd":"ls x","workdir":"/w"}));', 'ls x', result('a', 0), 'a'],
+    [
+      'extra keys',
+      'const r = await tools.exec_command({sandbox_permissions:"require_escalated",prefix_rule:["ls","x"],justification:"a cmd: \\"no\\"",cmd:"ls x",yield_time_ms:1000}); text(r.output);',
+      'ls x', 'a', 'a',
+    ],
+    ['pragma', '// @exec: {"yield_time_ms": 1000}\nconst r = await tools.exec_command({cmd:"ls x"});\ntext(r.output);\n', 'ls x', 'a', 'a'],
+    ['template text', 'const r = await tools.exec_command({cmd:"ls x"}); text(`exit ${r.exit_code}\\n${r.output}`);', 'ls x', 'exit 0\na', 'exit 0\na'],
+    ['escapes', String.raw`const r = await tools.exec_command({cmd:"grep \"a b\" x.txt \\\n  | wc -l"}); text(r.output);`, 'grep "a b" x.txt \\\n  | wc -l', '1', '1'],
+    ['fixed template command', "const r = await tools.exec_command({cmd:`ls\nx`}); text(r.output);", 'ls\nx', 'a', 'a'],
+    ['words of other calls in the command', 'const r = await tools.exec_command({cmd:"npm run eval -- tools.write_stdin"}); text(r.output);', 'npm run eval -- tools.write_stdin', 'a', 'a'],
+    ['words of other calls in the text', 'const r = await tools.exec_command({cmd:"uptime"}); text(`load and tools: ${r.output}`);', 'uptime', 'load and tools: a', 'load and tools: a'],
+  ];
+  const rawScripts: [name: string, script: string, commands: string[]][] = [
+    ['several', `const a = ${run('ls a')}; const b = ${run('ls b')}; text(a.output + b.output);`, ['ls a', 'ls b']],
+    ['loop', 'for (const f of ["a","b"]) text(await tools.exec_command({cmd:"cat " + f}));', ['cat a', 'cat b']],
+    ['dynamic', 'const path = "a.ts"; const r = await tools.exec_command({cmd:`cat ${path}`}); text(r.output);', ['cat a.ts']],
+    ['dynamic-first', 'const r = await tools.exec_command({cmd:`cat ${globalThis.path}`}); text(r.output);', ['cat b.ts']],
+    ['loaded', 'text(await eval(load("sh"))("ls"));', ['ls']],
+    ['other-tool', `const r = ${run('ls')}; text(r.output); text(await tools.view_image({path:"a.png"}));`, ['ls']],
+  ];
+
+  const sessions: Record<string, Rec[]> = {
+    'cmd-forms': forms.flatMap(([, script, , printed], i) => [exec(`c${i}`, script), done(`c${i}`, printed)]),
+    'cmd-forms-recorded': forms.flatMap(([, script, command, printed], i) => [
+      exec(`c${i}`, script), ran(command, 'a'), done(`c${i}`, printed),
+    ]),
+    'cmd-text-output': [
+      exec('c1', printOutput('ls x')),
+      { type: 'response_item', payload: { type: 'custom_tool_call_output', call_id: 'c1', output: 'Script completed\nWall time 0.1 seconds\nOutput:\na' } },
+    ],
+    'cmd-exit-recorded': [
+      exec('c_output', printOutput('grep a x')), ran('grep a x', '', 1), done('c_output', ''),
+      exec('c_result', printResult('make')), ran('make', 'no rule', 2), done('c_result', result('no rule', 2)),
+      exec('c_ok', printOutput('ls')), ran('ls', 'a'), done('c_ok', 'a'),
+    ],
+    'cmd-exit-printed': [
+      exec('c_result', printResult('make')), done('c_result', result('no rule', 2)),
+      exec('c_json', `const r = ${run('grep a x')}; text(JSON.stringify(r));`), done('c_json', result('', 1)),
+      exec('c_direct', `text(${run('false')});`), done('c_direct', result('', 1)),
+      exec('c_untold', printOutput('make')), done('c_untold', 'no rule'),
+    ],
+    'cmd-exit-lookalike': [
+      exec('c_output', printOutput('cat old.json')), done('c_output', result('old', 1)),
+      exec('c_direct', `text((${run('cat old.json')}).output);`), done('c_direct', result('old', 1)),
+      exec('c_recorded', printOutput('cat old.json')), ran('cat old.json', result('old', 1)), done('c_recorded', result('old', 1)),
+    ],
+    'cmd-script-failed': [
+      exec('c1', `const r = ${run('make')}; if (r.exit_code) throw new Error("stop");`), ran('make', 'no rule', 2),
+      out('c1', 'Script failed\nWall time 0.1 seconds\nOutput:\nScript error:\nError: stop'),
+    ],
+    ...Object.fromEntries(
+      rawScripts.flatMap(([name, script, commands]) => [
+        [`cmd-raw-${name}`, [exec('c1', script), ...commands.map((c, i) => ran(c, `out ${i}`, i)), done('c1', 'all')]],
+        [`cmd-raw-${name}-unrecorded`, [exec('c1', script), done('c1', 'all')]],
+      ]),
+    ),
+    'cmd-with-edits': [
+      exec('c1', 'for (const step of steps) await step(tools);'),
+      edited('/w/a.ts'), ran('ls', 'a.ts'), ran('false', '', 1), edited('/w/b.ts'), done('c1', 'all'),
+    ],
+    'cmd-late-session-id': [
+      exec('c_start', printResult('npm test')), done('c_start', unfinished(123, 'begin')),
+      exec('c_poll', poll(123)), ran('npm test', 'begin\n1 failed', 1, { process_id: '123' }), done('c_poll', result('1 failed', 1)),
+    ],
+    'cmd-late-text': [
+      exec('c_start', printOutput('npm test')), done('c_start', 'begin'),
+      exec('c_poll', poll(123)), ran('npm test', 'begin\n1 failed', 1, { process_id: '123' }), done('c_poll', '1 failed'),
+    ],
+    'cmd-late-alone': [
+      exec('c_start', printOutput('npm test')), done('c_start', 'begin'), ran('npm test', 'begin\n1 failed', 1),
+    ],
+    'cmd-late-of-several': [
+      exec('c_start', `for (const c of cmds) text(await tools.exec_command({cmd:c}));`),
+      ran('ls', 'a'), done('c_start', `${result('a', 0)}\n${unfinished(123, 'begin')}`),
+      exec('c_ls', printOutput('pwd')), ran('npm test', 'begin\n1 failed', 1, { process_id: '123' }), ran('pwd', '/w'), done('c_ls', '/w'),
+    ],
+    ...Object.fromEntries(
+      Object.entries({ poll: poll(123), command: printOutput('pwd') }).map(([name, script]) => [
+        `cmd-late-named-${name}`,
+        [
+          exec('c_start', `const a = ${run('ls')}; const b = ${run('npm test')}; text(a.output + b.output);`),
+          ran('ls', 'a'), done('c_start', 'a begin'),
+          exec('c_next', script), ran('npm test', 'begin\n1 failed', 1, { process_id: '123' }), done('c_next', 'next'),
+        ],
+      ]),
+    ),
+    'cmd-late-cell': [
+      exec('c_start', printOutput('npm test')), yielded('c_start', '5'),
+      exec('c_ls', printOutput('ls')), ran('npm test', '1 failed', 1), ran('ls', 'a'), done('c_ls', 'a'),
+      wait('w1', '5'), waited('w1', '1 failed'),
+    ],
+    'cmd-wait-printed': [
+      exec('c_result', printResult('make')), yielded('c_result', '3'), wait('w1', '3'), waited('w1', result('bad', 1)),
+      exec('c_output', printOutput('cat old.json')), yielded('c_output', '4'), wait('w2', '4'), waited('w2', result('bad', 1)),
+    ],
+    'cmd-parallel-named': [
+      exec('c_single', `text(await tools.exec_command({cmd:'echo it\\'s'})); text(${run('ls a')});`), yielded('c_single', '3'),
+      exec('c_template', `text(await tools.exec_command({cmd:\`cat "b"\nls\`})); text(${run('ls b')});`), yielded('c_template', '4'),
+      exec('c_last', `text(${run('ls a/x')}); text(${run('ls b/x')});`), yielded('c_last', '5'),
+      ran('ls a/x', 'ax'), ran('ls b', 'no b', 1), ran("echo it's", "it's"), ran('cat "b"\nls', 'b'), ran('ls a', 'a'), ran('ls b/x', 'bx'),
+      wait('w1', '3'), waited('w1'), wait('w2', '4'), waited('w2'), wait('w3', '5'), waited('w3'),
+    ],
+    'cmd-printed-session-id': [
+      exec('c_cat', printOutput('cat old.json')), ran('cat old.json', '{"session_id":123}'), done('c_cat', '{"session_id":123}'),
+      exec('c_make', printOutput('make')), ran('make', 'no rule', 2, { process_id: '123' }), done('c_make', 'no rule'),
+    ],
+    'cmd-repeated': [
+      exec('c_old', printOutput('git status')), done('c_old', 'clean'),
+      exec('c_new', `text(${run('git status')}); text(${run('git diff')});`),
+      ran('git status', 'broken', 128), ran('git diff', ''), done('c_new', 'all'),
+    ],
+    'cmd-repeated-parallel': [
+      exec('c_old', printOutput('npm test')), done('c_old', 'passed'),
+      exec('c_new', `const all = await Promise.all([${[run('git status'), run('npm test')].map((c) => c.replace('await ', '')).join(', ')}]); text(all);`),
+      ran('git status', 'clean'), ran('npm test', '1 failed', 1), done('c_new', 'all'),
+    ],
+    'cmd-reused-process-id': [
+      shell('c_bg', 'npm test'), callOut('c_bg', 'Chunk ID: a\nWall time: 1 seconds\nProcess running with session ID 77\nOutput:\nbegin'),
+      ran('npm test', 'begin\npassed', 0, { id: 'c_bg', process_id: '77' }),
+      exec('c_later', printOutput('make')), ran('make', 'no rule', 2, { process_id: '77' }), done('c_later', 'no rule'),
+    ],
+    'cmd-parallel': [
+      exec('c_a', printOutput('ls a')), exec('c_b', printOutput('ls b')), exec('c_c', 'for (const c of cmds) text(await tools.exec_command({cmd:c}));'),
+      ran('ls c', 'c'), ran('ls b', 'no b', 1), ran('ls a', 'a'), done('c_a', 'a'), done('c_b', 'no b'), done('c_c', 'c'),
+    ],
+    'cmd-declined': [
+      exec('c_several', `try { ${run('git push')} } catch {} text(${run('ls')});`),
+      declined('git push', 'exec command rejected by user'), done('c_several', 'a'),
+      exec('c_guardian', `try { ${run('rm a')} } catch {} text(${run('ls')});`),
+      declined('rm a', 'This action was rejected due to unacceptable risk.\nReason: Not asked for.'), done('c_guardian', 'a'),
+      exec('c_own', printOutput('npm publish')), declined('npm publish', 'exec command rejected by user'), done('c_own', 'exec command rejected by user'),
+    ],
+    'cmd-user-shell': [
+      ran('ls u', 'u', 1, { source: 'user_shell' }),
+      exec('c_own', printOutput('ls')), ran('ls', 'no', 1, { source: 'user_shell' }), done('c_own', 'a'),
+      exec('c_loop', 'for (const c of cmds) text(await tools.exec_command({cmd:c}));'), ran('ls u', 'u', 1, { source: 'user_shell' }), done('c_loop', 'all'),
+    ],
+    'cmd-interaction': [
+      exec('c_start', printResult('npm test')), done('c_start', unfinished(123, 'begin')),
+      exec('c_poll', poll(123)), ran('npm test', 'begin', 0, { source: 'unified_exec_interaction', process_id: '123' }), done('c_poll', 'begin'),
+      exec('c_poll_again', poll(123)), ran('npm test', 'begin\n1 failed', 1, { process_id: '123' }), done('c_poll_again', '1 failed'),
+    ],
+    'cmd-direct-failed': [
+      shell('c1', 'make'), ran('make', 'no rule', 2, { id: 'c1' }), callOut('c1', 'no rule'),
+    ],
+    'cmd-direct': [
+      shell('c_ok', 'ls'), ran('ls', 'a', 0, { id: 'c_ok' }), callOut('c_ok', 'Chunk ID: a\nWall time: 0.1 seconds\nProcess exited with code 0\nOutput:\na'),
+      exec('c_bg', 'for (const c of cmds) text(await tools.exec_command({cmd:c}));'), yielded('c_bg', '7'),
+      shell('c_bad', 'make'), ran('make', 'no rule', 2, { id: 'c_bad' }), callOut('c_bad', 'Chunk ID: a\nWall time: 0.1 seconds\nProcess exited with code 2\nOutput:\nno rule'),
+      wait('w1', '7'), waited('w1'),
+    ],
+    'cmd-skill': [
+      exec('c1', `text(${run('cat /w/skills/cmd-demo/SKILL.md')}); text(${run('ls')});`),
+      ran('cat /w/skills/cmd-demo/SKILL.md', 'demo'), ran('ls', 'a'), done('c1', 'all'),
+    ],
+    'cmd-malformed': [
+      exec('c_own', printOutput('ls')),
+      ...[undefined, null, [], 'ls', 7, {}, [null], ['zsh', '-lc', 7]].map((command) => ran('', 'no', 1, { command })),
+      completed({ type: 'CommandExecution' }),
+      ran('ls', 'a', 0, { exit_code: undefined, process_id: 7 }), done('c_own', 'a'),
+      exec('c_loop', 'for (const c of cmds) text(await tools.exec_command({cmd:c}));'),
+      ran('pwd', '', 0, { aggregated_output: { text: 'no' }, exit_code: '1', process_id: null, source: 5 }), ran('false', 'x', 1), done('c_loop', 'all'),
+      { type: 'response_item', payload: { type: 'message', role: 'assistant', content: [{ type: 'output_text', text: 'still here' }] } },
+    ],
+  };
+
+  beforeAll(() => indexSessions('11', '/tmp/codexcmd', sessions));
+
+  type Row = [id: string, name: string, command: unknown, text: string | undefined, isError: boolean];
+  const shown = async (id: string): Promise<Row[]> =>
+    (await toolsOf(id)).map((b) => [
+      b.id, b.name, b.name === 'Bash' ? b.input.command : undefined, b.result?.content[0]?.text, !!b.result?.isError,
+    ]);
+  const bash = (id: string, command: string, text: string, isError = false): Row => [id, 'Bash', command, text, isError];
+  const raw = (id: string, printed: string): Row => [
+    id, 'exec', undefined, `Script completed\nWall time 0.1 seconds\nOutput:\n${printed}`, false,
+  ];
+  const counted = async (id: string): Promise<unknown> => {
+    const [row] = await queryRows(
+      await getConnection(),
+      `SELECT sum(tool_error_count) AS errors, string_agg(NULLIF(tool_names, ''), ',' ORDER BY ts) AS tools FROM events WHERE session_id = '${id}'`,
+    );
+    const session = (await get('/api/sessions?limit=500')).json().find((s: { id: string }) => s.id === id);
+    return { calls: session.toolCallCount, errors: Number(row!.errors), tools: row!.tools };
+  };
+
+  describe.each(['cmd-forms', 'cmd-forms-recorded'])('a script with one fixed command (%s)', (id) => {
+    it.each(forms.map((form, i) => [form[0], i] as const))('is that command, with what it printed: %s', async (_name, i) => {
+      const [, , command, , text] = forms[i]!;
+      expect((await shown(id)).filter(([id]) => id.split('#')[0] === `c${i}`)).toEqual([bash(`c${i}`, command, text)]);
+    });
+  });
+
+  it('reads an output that is a string', async () => {
+    expect(await shown('cmd-text-output')).toEqual([bash('c1', 'ls x', 'a')]);
+  });
+
+  it('makes a recorded exit code other than 0 an error, whatever the command', async () => {
+    expect(await shown('cmd-exit-recorded')).toEqual([
+      bash('c_output', 'grep a x', 'Exit code: 1\n', true),
+      bash('c_result', 'make', 'Exit code: 2\nno rule', true),
+      bash('c_ok', 'ls', 'a'),
+    ]);
+    expect(await counted('cmd-exit-recorded')).toEqual({ calls: 3, errors: 2, tools: 'Bash,Bash,Bash' });
+  });
+
+  it('reads the exit code from a printed result when there is no record', async () => {
+    expect(await shown('cmd-exit-printed')).toEqual([
+      bash('c_result', 'make', 'Exit code: 2\nno rule', true),
+      bash('c_json', 'grep a x', 'Exit code: 1\n', true),
+      bash('c_direct', 'false', 'Exit code: 1\n', true),
+      bash('c_untold', 'make', 'no rule'),
+    ]);
+    expect(await counted('cmd-exit-printed')).toMatchObject({ calls: 4, errors: 3 });
+  });
+
+  it('takes no exit code from a printed output that only looks like a result', async () => {
+    const text = result('old', 1);
+    expect(await shown('cmd-exit-lookalike')).toEqual(['c_output', 'c_direct', 'c_recorded'].map((id) => bash(id, 'cat old.json', text)));
+    expect(await counted('cmd-exit-lookalike')).toMatchObject({ errors: 0 });
+  });
+
+  it('tells the exit code of a command whose script then failed', async () => {
+    const [id, name, command, text, isError] = (await shown('cmd-script-failed'))[0]!;
+    expect([id, name, command, isError]).toEqual(['c1', 'Bash', 'make', true]);
+    expect(text).toMatch(/^Exit code: 2\n/);
+  });
+
+  it.each(rawScripts)('keeps any other script, with its recorded commands beside it: %s', async (name, _script, commands) => {
+    expect(await shown(`cmd-raw-${name}`)).toEqual([
+      raw('c1', 'all'),
+      ...commands.map((c, i) => (i === 0 ? bash('c1#0', c, 'out 0') : bash(`c1#${i}`, c, `Exit code: ${i}\nout ${i}`, true))),
+    ]);
+    expect(await counted(`cmd-raw-${name}`)).toMatchObject({ calls: commands.length + 1, errors: commands.length - 1 });
+    expect(await shown(`cmd-raw-${name}-unrecorded`)).toEqual([raw('c1', 'all')]);
+  });
+
+  it('numbers commands and file edits of a script together, in the order of the records', async () => {
+    const tools = await toolsOf('cmd-with-edits');
+    expect(tools.map((b) => [b.id, b.name, b.input.command ?? b.input.file_path, !!b.result?.isError])).toEqual([
+      ['c1', 'exec', undefined, false],
+      ['c1#0', 'MultiEdit', '/w/a.ts', false],
+      ['c1#1', 'Bash', 'ls', false],
+      ['c1#2', 'Bash', 'false', true],
+      ['c1#3', 'MultiEdit', '/w/b.ts', false],
+    ]);
+  });
+
+  it('gives a command that ends after its script to that script, by its process id', async () => {
+    expect(await shown('cmd-late-session-id')).toEqual([
+      bash('c_start', 'npm test', 'Exit code: 1\nbegin\n1 failed', true), raw('c_poll', result('1 failed', 1)),
+    ]);
+    expect(await counted('cmd-late-session-id')).toMatchObject({ calls: 2, errors: 1 });
+    expect(await shown('cmd-late-of-several')).toEqual([
+      raw('c_start', `${result('a', 0)}\n${unfinished(123, 'begin')}`),
+      bash('c_start#0', 'ls', 'a'), bash('c_start#1', 'npm test', 'Exit code: 1\nbegin\n1 failed', true),
+      bash('c_ls', 'pwd', '/w'),
+    ]);
+  });
+
+  it('gives a command that ends after its script to that script, when no process id was printed', async () => {
+    const late = bash('c_start', 'npm test', 'Exit code: 1\nbegin\n1 failed', true);
+    expect(await shown('cmd-late-text')).toEqual([late, raw('c_poll', '1 failed')]);
+    expect(await shown('cmd-late-alone')).toEqual([late]);
+  });
+
+  it.each(['poll', 'command'])('gives a late command to the script with several commands that names it, not to the one that runs then (%s)', async (name) => {
+    const tools = await shown(`cmd-late-named-${name}`);
+    expect(tools.slice(0, 3)).toEqual([
+      raw('c_start', 'a begin'), bash('c_start#0', 'ls', 'a'), bash('c_start#1', 'npm test', 'Exit code: 1\nbegin\n1 failed', true),
+    ]);
+    expect(tools.slice(3).map(([id, , , , isError]) => [id, isError])).toEqual([['c_next', false]]);
+  });
+
+  it('gives a command to its script in the background, while another script runs', async () => {
+    expect((await shown('cmd-late-cell')).filter(([, name]) => name !== 'wait')).toEqual([
+      bash('c_start', 'npm test', 'Exit code: 1\n1 failed', true), bash('c_ls', 'ls', 'a'),
+    ]);
+    expect(await counted('cmd-late-cell')).toMatchObject({ calls: 3, errors: 1 });
+  });
+
+  it('reads the exit code of a background script from the result that a later wait returns', async () => {
+    const tools = await shown('cmd-wait-printed');
+    expect(tools[0]).toEqual(bash('c_result', 'make', 'Exit code: 1\nbad', true));
+    expect(tools.map(([id, , , , isError]) => [id, isError])).toEqual([['c_result', true], ['w1', false], ['c_output', false], ['w2', false]]);
+    expect(await counted('cmd-wait-printed')).toMatchObject({ calls: 4, errors: 1 });
+  });
+
+  it('gives each command to the one of several running scripts that names it', async () => {
+    expect((await shown('cmd-parallel-named')).filter(([, name]) => name === 'Bash')).toEqual([
+      bash('c_single#0', "echo it's", "it's"), bash('c_single#1', 'ls a', 'a'),
+      bash('c_template#0', 'ls b', 'Exit code: 1\nno b', true), bash('c_template#1', 'cat "b"\nls', 'b'),
+      bash('c_last#0', 'ls a/x', 'ax'), bash('c_last#1', 'ls b/x', 'bx'),
+    ]);
+  });
+
+  it('gives a process id that is used again to the later command', async () => {
+    const tools = await shown('cmd-reused-process-id');
+    expect(tools.map(([id, , command, , isError]) => [id, command, isError])).toEqual([['c_bg', 'npm test', false], ['c_later', 'make', true]]);
+    expect(tools[1]).toEqual(bash('c_later', 'make', 'Exit code: 2\nno rule', true));
+  });
+
+  it('takes no process id from the output of a command that has ended', async () => {
+    expect(await shown('cmd-printed-session-id')).toEqual([
+      bash('c_cat', 'cat old.json', '{"session_id":123}'), bash('c_make', 'make', 'Exit code: 2\nno rule', true),
+    ]);
+  });
+
+  it('gives a repeated command to the script that runs it, not to an older call without a record', async () => {
+    expect(await shown('cmd-repeated')).toEqual([
+      bash('c_old', 'git status', 'clean'),
+      raw('c_new', 'all'), bash('c_new#0', 'git status', 'Exit code: 128\nbroken', true), bash('c_new#1', 'git diff', ''),
+    ]);
+  });
+
+  it('gives a repeated command to the script that runs it beside another one, and keeps the older result', async () => {
+    expect(await shown('cmd-repeated-parallel')).toEqual([
+      bash('c_old', 'npm test', 'passed'),
+      raw('c_new', 'all'), bash('c_new#0', 'git status', 'clean'), bash('c_new#1', 'npm test', 'Exit code: 1\n1 failed', true),
+    ]);
+  });
+
+  it('gives each of several parallel scripts its own record', async () => {
+    expect(await shown('cmd-parallel')).toEqual([
+      bash('c_a', 'ls a', 'a'), bash('c_b', 'ls b', 'Exit code: 1\nno b', true), raw('c_c', 'c'), bash('c_c#0', 'ls c', 'c'),
+    ]);
+  });
+
+  it('shows the refusal of a declined command as an error without an exit code', async () => {
+    const byUser = 'exec command rejected by user';
+    const tools = (await shown('cmd-declined')).filter(([, name]) => name === 'Bash');
+    expect(tools).toEqual([
+      bash('c_several#0', 'git push', byUser, true),
+      bash('c_guardian#0', 'rm a', 'This action was rejected due to unacceptable risk.\nReason: Not asked for.', true),
+      bash('c_own', 'npm publish', byUser, true),
+    ]);
+  });
+
+  it('reads who declined a recorded command', async () => {
+    const { connectors } = await import('../src/connectors/registry.js');
+    const codex = connectors.find((c) => c.id === 'codex')!;
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT ${codex.refusalKindSql!('tool_error_text')} AS kind FROM events
+       WHERE session_id = 'cmd-declined' AND tool_error_count > 0 ORDER BY ts`,
+    );
+    expect(rows.map((r) => r.kind)).toEqual(['user', 'auto review', 'user']);
+  });
+
+  it('leaves out the commands that the user ran', async () => {
+    expect(await shown('cmd-user-shell')).toEqual([bash('c_own', 'ls', 'a'), raw('c_loop', 'all')]);
+  });
+
+  it('leaves out the input for a running command, whose own record still counts', async () => {
+    expect(await shown('cmd-interaction')).toEqual([
+      bash('c_start', 'npm test', 'Exit code: 1\nbegin\n1 failed', true), raw('c_poll', 'begin'), raw('c_poll_again', '1 failed'),
+    ]);
+  });
+
+  it('makes a direct command an error when only its record tells that it failed', async () => {
+    const tools = await shown('cmd-direct-failed');
+    expect(tools.map(([id, name, command, , isError]) => [id, name, command, isError])).toEqual([['c1', 'Bash', 'make', true]]);
+    expect(tools[0]![3]).toContain('no rule');
+    expect(await counted('cmd-direct-failed')).toMatchObject({ calls: 1, errors: 1 });
+  });
+
+  it('shows and counts a direct command with its record once, also while a script runs', async () => {
+    const tools = (await toolsOf('cmd-direct')).filter((b) => b.name !== 'wait');
+    expect(tools.map((b) => [b.id, b.name, !!b.result?.isError])).toEqual([
+      ['c_ok', 'Bash', false], ['c_bg', 'exec', false], ['c_bad', 'Bash', true],
+    ]);
+    expect(await counted('cmd-direct')).toEqual({ calls: 4, errors: 1, tools: 'Bash,exec,Bash,wait' });
+  });
+
+  it('counts a skill file that a script with several commands reads as one use', async () => {
+    const { rows } = (await get('/api/analytics/tools?kind=skill')).json() as { rows: { tool: string; count: number }[] };
+    expect(rows.filter((r) => r.tool === 'cmd-demo').map((r) => r.count)).toEqual([1]);
+  });
+
+  it('ignores malformed records and keeps the rest of the session', async () => {
+    expect(await shown('cmd-malformed')).toEqual([
+      bash('c_own', 'ls', 'a'), raw('c_loop', 'all'), bash('c_loop#0', 'pwd', ''), bash('c_loop#1', 'false', 'Exit code: 1\nx', true),
+    ]);
+    expect((await get('/api/sessions/cmd-malformed')).body).toContain('still here');
+  });
+
+  // A pattern that backtracks over the spaces needs seconds.
+  it('reads a script with very many spaces after the command fast', async () => {
+    const { nestedCommand } = await import('../src/connectors/codex/scripts.js');
+    const begin = performance.now();
+    expect(nestedCommand(`const r = ${run('ls')}${' '.repeat(50_000)}`)?.command).toBe('ls');
+    expect(performance.now() - begin).toBeLessThan(500);
   });
 });

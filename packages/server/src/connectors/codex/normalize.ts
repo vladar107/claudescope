@@ -4,10 +4,12 @@ import type {
   ContentBlock,
   MessageUsage,
   SystemEvent,
+  ToolResultBlock,
   ToolUseBlock,
   UserEvent,
 } from '@claudescope/shared';
 import { codexSessionsDir } from '../../settings.js';
+import { skillNamesCsv } from '../skill-names.js';
 import { mcpToolName, nestedToolNamesCsv } from '../tool-names.js';
 import { compactionRow, messageRow, usageOnlyRow, type CanonicalRow } from '../canonical.js';
 import { segmentsUnder } from '../sync-files.js';
@@ -18,6 +20,15 @@ import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
 import { parseApplyPatch, patchFileStatus, patchFileToolUse, type PatchFile } from '../v4a-patch.js';
 import { codexClient } from './client.js';
+import {
+  bashToolUse,
+  commandResultText,
+  printedResult,
+  recordedCommand,
+  recordedResult,
+  runningProcesses,
+  type RecordedCommand,
+} from './commands.js';
 import { isRecordOf, recordedFileChanges } from './file-changes.js';
 import { isCodexRefusalOutput } from './refusals.js';
 import {
@@ -28,6 +39,7 @@ import {
   sessionIdFromPath,
   statRollout,
 } from './rollout-file.js';
+import { namesCommand, nestedApplyPatch, nestedCommand, type ScriptCommand } from './scripts.js';
 import { readSessionNames, type SessionNames } from './session-names.js';
 
 interface CodexLine {
@@ -52,6 +64,8 @@ export interface CodexSession {
   events: CodexEvent[];
   spawnedAgents: Map<string, { description: string; agentType: string; toolUseId: string }>;
   nestedMcpCalls: Map<string, string[]>;
+  /** The raw scripts whose commands are calls of their own. */
+  commandScripts: Set<string>;
   forkedFrom: string | null;
   copiedUuids: Set<string>;
   usageIds: Map<unknown, string>;
@@ -409,7 +423,7 @@ function codexToolUse(name: string, input: unknown, id: string): ToolUseBlock {
     const action = argsRecord(args.action);
     const raw = args.cmd || args.command || action.command;
     const command = Array.isArray(raw) ? raw.map(quoteArg).join(' ') : str(raw);
-    if (command) return { type: 'tool_use', id, name: 'Bash', input: { command } };
+    if (command) return bashToolUse(command, id);
   }
   if (name === 'spawn_agent') {
     const args = argsRecord(input);
@@ -480,180 +494,6 @@ function stripCustomEnvelope(output: string): string {
   return Number(m[1]) === 0 ? m[2]! : output;
 }
 
-interface JsToken {
-  kind: 'identifier' | 'string' | 'punctuation';
-  value: string;
-}
-
-const JS_IDENTIFIER_START = /[A-Za-z_$]/;
-const JS_IDENTIFIER_PART = /[A-Za-z0-9_$]/;
-const HEX = /^[0-9a-f]+$/i;
-
-function readJsString(
-  source: string,
-  start: number,
-): { value: string; end: number } | null {
-  const quote = source[start];
-  if (quote !== '"' && quote !== "'" && quote !== '`') return null;
-
-  let value = '';
-  let i = start + 1;
-  while (i < source.length) {
-    const ch = source[i]!;
-    if (ch === quote) return { value, end: i + 1 };
-    if (quote === '`' && ch === '$' && source[i + 1] === '{') return null;
-    if (ch === '\n' || ch === '\r') {
-      if (quote !== '`') return null;
-      value += ch;
-      i += 1;
-      continue;
-    }
-    if (ch !== '\\') {
-      value += ch;
-      i += 1;
-      continue;
-    }
-
-    i += 1;
-    if (i >= source.length) return null;
-    const escaped = source[i++]!;
-    if (escaped === '\n') continue;
-    if (escaped === '\r') {
-      if (source[i] === '\n') i += 1;
-      continue;
-    }
-    const simple: Record<string, string> = {
-      n: '\n',
-      r: '\r',
-      t: '\t',
-      b: '\b',
-      f: '\f',
-      v: '\v',
-      '\\': '\\',
-      '"': '"',
-      "'": "'",
-      '`': '`',
-    };
-    if (escaped in simple) {
-      value += simple[escaped]!;
-      continue;
-    }
-    if (escaped === '0') {
-      if (/[0-9]/.test(source[i] ?? '')) return null;
-      value += '\0';
-      continue;
-    }
-    if (escaped === 'x') {
-      const digits = source.slice(i, i + 2);
-      if (digits.length !== 2 || !HEX.test(digits)) return null;
-      value += String.fromCharCode(Number.parseInt(digits, 16));
-      i += 2;
-      continue;
-    }
-    if (escaped === 'u') {
-      if (source[i] === '{') {
-        const end = source.indexOf('}', i + 1);
-        if (end < 0) return null;
-        const digits = source.slice(i + 1, end);
-        const point = Number.parseInt(digits, 16);
-        if (!digits || !HEX.test(digits) || point > 0x10ffff) return null;
-        value += String.fromCodePoint(point);
-        i = end + 1;
-      } else {
-        const digits = source.slice(i, i + 4);
-        if (digits.length !== 4 || !HEX.test(digits)) return null;
-        value += String.fromCharCode(Number.parseInt(digits, 16));
-        i += 4;
-      }
-      continue;
-    }
-    value += escaped;
-  }
-  return null;
-}
-
-// Guessing at dynamic JavaScript could report edits that never ran.
-function staticJsTokens(source: string): JsToken[] | null {
-  const tokens: JsToken[] = [];
-  let i = 0;
-  let braceDepth = 0;
-  while (i < source.length) {
-    const ch = source[i]!;
-    if (/\s/.test(ch)) {
-      i += 1;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '/') {
-      const end = source.indexOf('\n', i + 2);
-      i = end < 0 ? source.length : end + 1;
-      continue;
-    }
-    if (ch === '/' && source[i + 1] === '*') {
-      const end = source.indexOf('*/', i + 2);
-      if (end < 0) return null;
-      i = end + 2;
-      continue;
-    }
-    if (ch === '/') return null;
-    if (ch === '"' || ch === "'" || ch === '`') {
-      const parsed = readJsString(source, i);
-      if (!parsed) return null;
-      tokens.push({ kind: 'string', value: parsed.value });
-      i = parsed.end;
-      continue;
-    }
-    if (JS_IDENTIFIER_START.test(ch)) {
-      const start = i++;
-      while (i < source.length && JS_IDENTIFIER_PART.test(source[i]!)) i += 1;
-      tokens.push({
-        kind: 'identifier',
-        value: source.slice(start, i),
-      });
-      continue;
-    }
-    if (ch === '}') {
-      braceDepth -= 1;
-      if (braceDepth < 0) return null;
-    }
-    tokens.push({ kind: 'punctuation', value: ch });
-    if (ch === '{') braceDepth += 1;
-    i += 1;
-  }
-  return braceDepth === 0 ? tokens : null;
-}
-
-function nestedApplyPatch(source: string): string | null {
-  const tokens = staticJsTokens(source);
-  if (!tokens) return null;
-  if (tokens.at(-1)?.value === ';') tokens.pop();
-  const values = tokens.map((token) => token.value);
-
-  if (
-    tokens.length === 10 &&
-    values.join('\0') ===
-      ['text', '(', 'await', 'tools', '.', 'apply_patch', '(', tokens[7]!.value, ')', ')'].join('\0') &&
-    tokens[7]!.kind === 'string'
-  ) {
-    return tokens[7]!.value;
-  }
-
-  if (
-    tokens.length === 15 &&
-    tokens[1]!.kind === 'identifier' &&
-    tokens[3]!.kind === 'string' &&
-    tokens[12]!.kind === 'identifier' &&
-    tokens[1]!.value === tokens[12]!.value &&
-    values.join('\0') ===
-      [
-        'const', tokens[1]!.value, '=', tokens[3]!.value, ';',
-        'text', '(', 'await', 'tools', '.', 'apply_patch', '(', tokens[12]!.value, ')', ')',
-      ].join('\0')
-  ) {
-    return tokens[3]!.value;
-  }
-  return null;
-}
-
 interface Call {
   block: ToolUseBlock;
   turnId: string;
@@ -665,8 +505,26 @@ interface Call {
   patch: PatchFile[];
   /** Whether the output says that the script did its work. */
   succeeded: boolean;
-  recorded: PatchFile[];
+  /** The command, when running it is the only thing that the script does. */
+  own: ScriptCommand | null;
+  /** What Codex recorded about the command of the call. */
+  run?: RecordedCommand;
+  result?: ToolResultBlock;
+  /** Whether it is known how the command ended. */
+  exited?: boolean;
+  copied: boolean;
+  /** What the script did beside that, in the order of the records. */
+  recorded: (PatchFile | RecordedCommand)[];
 }
+
+const recordedUse = (done: PatchFile | RecordedCommand, id: string): ToolUseBlock =>
+  'command' in done ? bashToolUse(done.command, id) : patchFileToolUse(done, id);
+
+const recordedOutcome = (done: PatchFile | RecordedCommand, id: string): ToolResultBlock => ({
+  type: 'tool_result',
+  tool_use_id: id,
+  ...('command' in done ? recordedResult(done) : { content: patchFileStatus(done) }),
+});
 
 const patchToolUses = (files: PatchFile[], callId: string): ToolUseBlock[] =>
   files.map((f, i) => patchFileToolUse(f, files.length === 1 ? callId : `${callId}#${i}`));
@@ -750,8 +608,10 @@ export function parseRollout(path: string): CodexSession | null {
   /** The `exec` calls whose script has not ended, in the order of their start. */
   const scripts: Call[] = [];
   const scriptByCell = new Map<string, Call>();
+  const callByProcess = new Map<string, Call>();
   const cellByWait = new Map<string, string>();
   const nestedMcpCalls = new Map<string, string[]>();
+  const commandScripts = new Set<string>();
   const copiedLength = copiedPrefixLength(lines, meta);
   const copiedUuids = new Set<string>();
   const usageIds = new Map<unknown, string>();
@@ -806,7 +666,10 @@ export function parseRollout(path: string): CodexSession | null {
   };
 
   const addCall = (block: ToolUseBlock, more: Partial<Call> = {}): Call => {
-    const call = { block, turnId, callTurn: blocks, script: '', patch: [], succeeded: false, recorded: [], ...more };
+    const call: Call = {
+      block, turnId, callTurn: blocks, script: '', patch: [], succeeded: false, own: null, copied: copying, recorded: [],
+      ...more,
+    };
     calls.push(call);
     callById.set(block.id, call);
     return call;
@@ -826,6 +689,39 @@ export function parseRollout(path: string): CodexSession | null {
       if (call) return call;
     }
     return running.at(-1);
+  };
+  const noteProcesses = (call: Call, output: string): void => {
+    for (const id of runningProcesses(output)) if (!callByProcess.has(id)) callByProcess.set(id, call);
+  };
+  // A command can end long after its script, so the script that runs then may be another one.
+  const callOfCommand = (run: RecordedCommand, started: Call | undefined): Call | undefined => {
+    if (started && (!started.own || started.own.command === run.command)) return started;
+    const waits = (call: Call): boolean =>
+      call.copied === copying &&
+      (call.own
+        ? call.own.command === run.command && !call.run
+        : namesCommand(call.script, run.command) &&
+          !call.recorded.some((done) => 'command' in done && done.command === run.command));
+    const running = scripts.filter((call) => !isCut(call));
+    const others = running.filter((call) => !call.own && call.patch.length === 0);
+    return (
+      running.findLast(waits) ??
+      others.findLast((call) => namesCommand(call.script, run.command)) ??
+      calls.findLast((call) => call.script !== '' && waits(call) && (call.exited || !call.result?.is_error)) ??
+      others.findLast((call) => /\b(?:exec_command|eval)\b/.test(call.script)) ??
+      others.at(-1)
+    );
+  };
+  const endCommand = (call: Call, script: RegExpMatchArray | null): void => {
+    const { own, run, result } = call;
+    if (!own || !result) return;
+    const printed = script?.[1] === 'completed' ? script[2]! : null;
+    const ended = printed !== null && own.printsResult ? printedResult(printed) : null;
+    const exitCode = run?.exitCode ?? ended?.exitCode ?? null;
+    if (run && (run.declined || (!script && !result.is_error))) Object.assign(result, recordedResult(run));
+    else if (script) result.content = commandResultText(ended?.output ?? printed ?? str(result.content), exitCode);
+    if (run?.failed || (exitCode !== null && exitCode !== 0)) result.is_error = true;
+    call.exited ||= ended !== null;
   };
 
   for (const [i, line] of lines.entries()) {
@@ -906,6 +802,22 @@ export function parseRollout(path: string): CodexSession | null {
           );
         if (item.status === 'completed') call?.recorded.push(...files);
         else if (call) call.patch = [];
+      } else if (item.type === 'CommandExecution') {
+        const run = recordedCommand(item);
+        if (!run) continue;
+        const started = callByProcess.get(run.processId);
+        callByProcess.delete(run.processId);
+        const call = direct ?? callOfCommand(run, started);
+        if (!call) continue;
+        if (!direct && call.own?.command !== run.command) {
+          call.recorded.push(run);
+          if (!call.own) commandScripts.add(call.block.id);
+          continue;
+        }
+        call.run = run;
+        // The command ended after its call, so the output of the call is only the start.
+        if (call.result && !call.result.is_error && !call.exited) Object.assign(call.result, recordedResult(run));
+        call.exited = true;
       }
       continue;
     }
@@ -952,7 +864,10 @@ export function parseRollout(path: string): CodexSession | null {
       const callId = str(pl.call_id);
       const output = toolOutputText(pl.output);
       const waitedCell = cellByWait.get(callId);
-      if (waitedCell !== undefined && !YIELD_RE.test(output)) endScript(scriptByCell.get(waitedCell));
+      const waited = waitedCell !== undefined && !YIELD_RE.test(output) ? scriptByCell.get(waitedCell) : undefined;
+      endScript(waited);
+      // Without a record, only this output can tell the exit code.
+      if (waited?.own?.printsResult && !waited.exited) endCommand(waited, output.match(SCRIPT_ENVELOPE_RE));
       const call = callById.get(callId);
       if (call) call.outputTurn = blocks;
       const spawn = pendingSpawns.get(callId);
@@ -972,13 +887,23 @@ export function parseRollout(path: string): CodexSession | null {
         } catch {}
       }
       const exitCode = execExitCode(output);
-      const isError = pl.is_error === true || (exitCode !== null && exitCode !== 0) || isCodexRefusalOutput(output);
-      blocks.push({
+      const isError =
+        pl.is_error === true ||
+        (exitCode !== null && exitCode !== 0) ||
+        call?.run?.failed === true ||
+        isCodexRefusalOutput(output);
+      const result: ToolResultBlock = {
         type: 'tool_result',
         tool_use_id: callId,
         content: stripExecEnvelope(output),
         ...(isError ? { is_error: true } : {}),
-      });
+      };
+      blocks.push(result);
+      if (call) {
+        call.result = result;
+        call.exited ||= exitCode !== null;
+        if (call.block.name === 'Bash') noteProcesses(call, output);
+      }
     } else if (kind === 'custom_tool_call') {
       open('assistant', ts);
       const name = str(pl.name);
@@ -997,10 +922,13 @@ export function parseRollout(path: string): CodexSession | null {
         // Its edits are in the turn already, so a record of it adds none.
         directPatches.add(callId);
       } else {
-        const block: ToolUseBlock = { type: 'tool_use', id: callId, name, input: { input: raw } };
+        const own = name === 'exec' ? nestedCommand(raw) : null;
+        const block: ToolUseBlock = own
+          ? bashToolUse(own.command, callId)
+          : { type: 'tool_use', id: callId, name, input: { input: raw } };
         blocks.push(block);
         const patch = name === 'exec' ? parseApplyPatch(nestedApplyPatch(raw) ?? '') : [];
-        const call = addCall(block, { script: raw, patch });
+        const call = addCall(block, { script: raw, patch, own });
         if (name === 'exec') scripts.push(call);
       }
     } else if (kind === 'custom_tool_call_output') {
@@ -1034,12 +962,18 @@ export function parseRollout(path: string): CodexSession | null {
           blocks.push({ type: 'tool_result', tool_use_id: b.id, content: fan.statuses[i]! }),
         );
       } else {
-        blocks.push({
+        const result: ToolResultBlock = {
           type: 'tool_result',
           tool_use_id: callId,
           content: stripCustomEnvelope(output),
           ...(isError ? { is_error: true } : {}),
-        });
+        };
+        blocks.push(result);
+        if (call) {
+          call.result = result;
+          endCommand(call, script);
+          if (call.own || !call.script.includes('write_stdin')) noteProcesses(call, output);
+        }
       }
       patchFanout.delete(callId);
     } else if (kind === 'tool_search_call') {
@@ -1064,18 +998,17 @@ export function parseRollout(path: string): CodexSession | null {
     // The edits of a script that only applies one patch come from the patch and replace the call. A
     // fork may copy the call without its record, and the copy must give the same ids and paths.
     const alone = patch.length > 0;
-    const files = alone ? patch : recorded;
-    if (files.length === 0) continue;
+    if (!alone && recorded.length === 0) continue;
     const uses = alone
-      ? patchToolUses(files, block.id)
-      : files.map((f, i) => patchFileToolUse(f, `${block.id}#${i}`));
+      ? patchToolUses(patch, block.id)
+      : recorded.map((done, i) => recordedUse(done, `${block.id}#${i}`));
     const place = (turn: ContentBlock[], at: number, added: ContentBlock[]): void => {
       turn.splice(alone ? at : at + 1, alone ? 1 : 0, ...added);
     };
     place(callTurn, callTurn.indexOf(block), uses);
     if (!outputTurn) continue;
     const resultAt = outputTurn.findIndex((b) => b.type === 'tool_result' && b.tool_use_id === block.id);
-    place(outputTurn, resultAt, patchResults(files, uses));
+    place(outputTurn, resultAt, alone ? patchResults(patch, uses) : recorded.map((done, i) => recordedOutcome(done, uses[i]!.id)));
   }
   flush();
 
@@ -1093,6 +1026,7 @@ export function parseRollout(path: string): CodexSession | null {
     events,
     spawnedAgents,
     nestedMcpCalls,
+    commandScripts,
     forkedFrom: str(meta.forked_from_id) || null,
     copiedUuids,
     usageIds,
@@ -1154,6 +1088,8 @@ export function toCanonicalRows(session: CodexSession, filePath: string): Canoni
       nested_tool_names: nestedToolNamesCsv(blocks, (b) =>
         b.type === 'tool_use' ? session.nestedMcpCalls.get(b.id) : undefined,
       ),
+      // The commands of a script name the skill files that it reads.
+      skill_names: skillNamesCsv(blocks.filter((b) => b.type !== 'tool_use' || !session.commandScripts.has(b.id))),
       message_id: session.usageIds.get(usage) ?? null,
       forked_from_session_id: session.copiedUuids.has(e.uuid) ? session.forkedFrom : null,
     });

@@ -154,7 +154,7 @@ const sync: SyncFiles = {
 export const codexConnector: AgentConnector = {
   id: 'codex',
   label: 'Codex',
-  indexRevision: 3,
+  indexRevision: 4,
   get sourceDir() {
     return codexSessionsDir();
   },
