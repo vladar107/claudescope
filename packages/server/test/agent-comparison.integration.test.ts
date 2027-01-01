@@ -220,7 +220,9 @@ describe('GET /api/analytics/agents', () => {
     expect(ag.costPerResponse).toBeGreaterThan(0);
     expect(ag.tokensPerResponse).not.toBeNull();
     expect(ag.cacheHitRatio).not.toBeNull();
-    expect(ag.availabilityNote).toMatch(/CLI only/);
+    expect(ag.availabilityNote).not.toMatch(/CLI only|only the CLI/i);
+    expect(ag.availabilityNote).toMatch(/older desktop apps.*no tokens.*zero/i);
+    expect(ag.availabilityNote).toMatch(/compaction.*not counted/i);
     expect(ag.toolErrors).toBe(0);
     expect(ag.interrupts).toBeNull();
   });

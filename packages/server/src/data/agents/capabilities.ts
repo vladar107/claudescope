@@ -177,7 +177,7 @@ const CAPABILITIES = {
     forkStableToolUseIds: false,
     notes: {
       usage:
-        "Antigravity tokens are recorded by the CLI only (desktop transcripts may carry none and read as zero), and a compaction's own model call is not counted.",
+        "Antigravity transcripts of older desktop apps may carry no tokens and read as zero, and a compaction's own model call is not counted.",
       errors:
         'Antigravity desktop result records (file views, directory listings, code actions) carry no error signal, so only failures reported by a generic tool result are counted.',
       skillUsage: readNote('Antigravity', 'view'),
