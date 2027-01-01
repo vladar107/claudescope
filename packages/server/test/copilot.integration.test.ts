@@ -13,7 +13,7 @@ process.env.COPILOT_SESSIONS_DIR = sessionsDir;
 process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
-const ts = (s: number) => `2026-06-16T10:00:${String(s).padStart(2, '0')}.000Z`;
+const ts = (s: number) => new Date(Date.UTC(2026, 5, 16, 10, 0, s)).toISOString();
 let evtId = 0;
 const ev = (type: string, data: unknown) => ({ type, data, id: `e${evtId++}`, timestamp: ts(evtId), parentId: null });
 const sub = (e: Record<string, unknown>, agentId: string) => ({ ...e, agentId });
@@ -171,6 +171,51 @@ function writeSession3(): void {
   symlinkSync(secret, join(sessionsDir, 'sc', 'files', 'evil.png'));
 }
 
+interface CommandCase {
+  name: string;
+  tool?: string;
+  denied?: true;
+  content: string;
+  data?: Record<string, unknown>;
+  isError: boolean;
+}
+const telemetry = (exit_code: number) => ({ toolTelemetry: { metrics: { exit_code } } });
+const SANDBOX_NOTE = '\n\nThis command ran in a sandbox.';
+const COMMAND_CASES: CommandCase[] = [
+  { name: 'recorded exit 3', content: 'before\n<shellId: 1 completed with exit code 3>', data: { shellExecution: { exitCode: 3 }, ...telemetry(3) }, isError: true },
+  { name: 'recorded exit 0', content: 'ok\n<shellId: 0 completed with exit code 0>', data: { shellExecution: { exitCode: 0 }, toolTelemetry: { metrics: {} } }, isError: false },
+  { name: 'recorded exit 0, whatever the text ends with', content: '<exited with exit code 1>', data: { shellExecution: { exitCode: 0 } }, isError: false },
+  { name: 'exit 3 in the telemetry, a note last', content: `before\n<shellId: 2 completed with exit code 3>${SANDBOX_NOTE}`, data: telemetry(3), isError: true },
+  { name: 'exit 0 without a field, a printed line first and a note last', content: `<exited with exit code 1>\n<shellId: 3 completed with exit code 0>${SANDBOX_NOTE}`, isError: false },
+  { name: 'exit 3 in the text only', content: 'before\nexit\n<exited with exit code 3>', isError: true },
+  { name: 'exit 0 in the text only', content: 'ok\n<exited with exit code 0>', isError: false },
+  { name: 'no output but the exit line', content: '<exited with exit code 1>', isError: true },
+  { name: 'exit 1 after a printed exit 0', content: '<shellId: 9 completed with exit code 0>\n<exited with exit code 1>', isError: true },
+  { name: 'exit 0 after a printed exit 1', content: '<shellId: 9 completed with exit code 1>\n<exited with exit code 0>', isError: false },
+  { name: 'started in background', content: '<command started in background with shellId: bg>', isError: false },
+  { name: 'background command read later', tool: 'read_bash', content: 'bg\nexit\n<command with id: bg exited with exit code 6>', isError: true },
+  { name: 'background command read later, exit 0', tool: 'read_bash', content: 'bg\n<command with id: bg exited with exit code 0>', isError: false },
+  { name: 'command ended by input', tool: 'write_bash', content: 'bye\n<command with id: repl exited with exit code 2>', isError: true },
+  { name: 'negative code of PowerShell', tool: 'powershell', content: 'stopped\n<exited with exit code -1>', isError: true },
+  { name: 'file that ends with an exit line', tool: 'view', content: 'log\n<exited with exit code 1>', isError: false },
+  { name: 'failed call with a recorded exit 0', content: 'the shell was lost', data: { success: false, shellExecution: { exitCode: 0 } }, isError: true },
+  { name: 'denied, then ran with exit 3', denied: true, content: 'ran\n<shellId: 5 completed with exit code 3>', data: { shellExecution: { exitCode: 3 }, ...telemetry(3) }, isError: true },
+  { name: 'denied, then ran with exit 0', denied: true, content: 'ran\n<shellId: 6 completed with exit code 0>', data: { shellExecution: { exitCode: 0 } }, isError: false },
+];
+
+function writeSession4(): void {
+  writeSession('sd', 'Run commands', [
+    ev('session.start', { sessionId: 'copilot-sess-4', context: { cwd: '/tmp/cproj', branch: 'main' } }),
+    ev('session.model_change', { newModel: 'gpt-5-mini' }),
+    ev('user.message', { content: 'run them all' }),
+    ...COMMAND_CASES.flatMap(({ name, tool = 'bash', denied, content, data }) => [
+      ev('assistant.message', { model: 'gpt-5-mini', content: '', toolRequests: [{ toolCallId: name, name: tool, arguments: {} }] }),
+      ...(denied ? [ev('permission.completed', { toolCallId: name, result: { kind: 'denied-interactively-by-user' } })] : []),
+      ev('tool.execution_complete', { toolCallId: name, success: true, result: { content }, ...data }),
+    ]),
+  ]);
+}
+
 let app: FastifyInstance;
 let closeConnection: () => Promise<void>;
 
@@ -178,6 +223,7 @@ beforeAll(async () => {
   writeSession1();
   writeSession2();
   writeSession3();
+  writeSession4();
   writeFileSync(join(copilotHome, 'copilot-instructions.md'), '# User profile\nuser.name: Vlad\n');
 
   const Fastify = (await import('fastify')).default;
@@ -205,7 +251,7 @@ const sessionById = async (id: string): Promise<Session> =>
 describe('copilot session indexing', () => {
   it('lists the sessions tagged copilot, with model and workspace.yaml title', async () => {
     const sessions: Session[] = (await get('/api/sessions')).json();
-    expect(sessions.map((s) => s.id).sort()).toEqual(['copilot-sess-1', 'copilot-sess-2', 'copilot-sess-3']);
+    expect(sessions.map((s) => s.id).sort()).toEqual(['copilot-sess-1', 'copilot-sess-2', 'copilot-sess-3', 'copilot-sess-4']);
     for (const s of sessions) {
       expect(s.connectorId).toBe('copilot');
       expect(s.models).toContain('gpt-5-mini');
@@ -305,6 +351,27 @@ describe('copilot refusals', () => {
       { kind: 'assisted approval', tools: 'Bash' },
       { kind: null, tools: 'Bash' },
     ]);
+  });
+});
+
+describe('copilot command exit codes', () => {
+  it.each(COMMAND_CASES)('shows its own result, error $isError: $name', async ({ name, content, isError }) => {
+    const detail = (await get('/api/sessions/copilot-sess-4')).json();
+    const call = detail.thread
+      .flatMap((t: { blocks: Record<string, unknown>[] }) => t.blocks)
+      .find((b: Record<string, unknown>) => b.id === name);
+    expect(call.result.content).toEqual([{ type: 'text', text: content }]);
+    expect(call.result.isError).toBe(isError);
+  });
+
+  it('counts the same calls as errors in the index', async () => {
+    const { getConnection, queryRows } = await import('../src/db/duckdb.js');
+    const rows = await queryRows(
+      await getConnection(),
+      `SELECT tool_error_text AS text FROM events
+       WHERE session_id = 'copilot-sess-4' AND tool_error_count > 0 ORDER BY ts, uuid`,
+    );
+    expect(rows.map((r) => r.text)).toEqual(COMMAND_CASES.filter((c) => c.isError).map((c) => c.content));
   });
 });
 
