@@ -291,7 +291,8 @@ export function parseCopilotSession(
       const ran = d.success !== false;
       const exitCode = commandExitCode(d, toolNameById.get(id) ?? '');
       resultById.set(id, {
-        content: str(rec(d.result).content),
+        // A call that failed before it ran has no `result`, only an `error`.
+        content: str(rec(d.result).content) || str(rec(d.error).message),
         isError: !ran || (exitCode !== null && exitCode !== 0),
         ran,
       });
