@@ -18,6 +18,7 @@ import {
 import { hasRenderableContent } from './blocks.js';
 import {
   ancestorRunIds,
+  RunByIdContext,
   SubagentBlock,
   SubagentJumpMenu,
   SubagentsByToolUseContext,
@@ -624,7 +625,9 @@ function SessionView({
       <div style={tab === 'conversation' ? undefined : { display: 'none' }}>
         <SubagentsByToolUseContext.Provider value={subagentsByToolUseId}>
           <SubagentThreadsContext.Provider value={subagentThreads}>
-            <SecretsContext.Provider value={secretsByRow}>{threadView}</SecretsContext.Provider>
+            <RunByIdContext.Provider value={runById}>
+              <SecretsContext.Provider value={secretsByRow}>{threadView}</SecretsContext.Provider>
+            </RunByIdContext.Provider>
           </SubagentThreadsContext.Provider>
         </SubagentsByToolUseContext.Provider>
       </div>

@@ -7,6 +7,7 @@ import type {
   SkillOrigin,
   SecretPlace,
   SkillPlugin,
+  ToolInteraction,
 } from '@claudescope/shared';
 import type { AgentId } from '../data/agents/capabilities.js';
 import type { LoadSessionOptions, SessionData, SubagentSource } from '../data/sessions/loader.js';
@@ -26,7 +27,10 @@ export interface InterAgentNotice {
 
 export interface InterAgentSignals {
   fromToolCall?(name: string, input: unknown): InterAgentCall | null;
-  fromUserText?(text: string): InterAgentNotice | null;
+  fromUserText?(text: string, isMeta: boolean): InterAgentNotice | null;
+  /** The report that a subagent delivered with this call, which ends its run. */
+  handBack?(tool: ToolInteraction): { text?: string } | null;
+  /** Whether the result of a spawning call only says that the report comes separately. */
   isAsyncLaunch?(input: unknown, resultText: string): boolean;
 }
 

@@ -33,6 +33,8 @@ function parseMs(iso: string | undefined): number | undefined {
   return Number.isNaN(ms) ? undefined : ms;
 }
 
+const squash = (s: string): string => s.replace(/\s+/g, ' ').trim();
+
 function lastSegment(s: string): string {
   return (s.split('/').filter(Boolean).pop() ?? '').toLowerCase();
 }
@@ -54,6 +56,42 @@ function lastAssistantText(thread: ThreadItem[]): { item: ThreadItem; text: stri
     }
   }
   return undefined;
+}
+
+interface DeliveredReport {
+  item: ThreadItem;
+  text: string;
+  at: number;
+}
+
+// A run that is resumed delivers more than one.
+function deliveredReports(thread: ThreadItem[], signals: InterAgentSignals | undefined): DeliveredReport[] {
+  return thread.flatMap((item) =>
+    item.blocks.flatMap((b) => {
+      const text = b.kind === 'tool' ? signals?.handBack?.(b)?.text?.trim() : undefined;
+      const at = parseMs(item.timestamp);
+      return text && at !== undefined ? [{ item, text, at }] : [];
+    }),
+  );
+}
+
+function recordedReports(
+  delivered: DeliveredReport[],
+  records: { item: ThreadItem; text?: string }[],
+): Set<DeliveredReport> {
+  const found = new Set<DeliveredReport>();
+  const changed = records.filter((r) => {
+    const same = delivered.find((d) => !found.has(d) && d.text === r.text);
+    if (same) found.add(same);
+    return !same;
+  });
+  // The harness can change the text of a report, so the rest pair by time.
+  for (const r of changed) {
+    const at = parseMs(r.item.timestamp) ?? Infinity;
+    const last = delivered.filter((d) => !found.has(d) && d.at <= at).pop();
+    if (last) found.add(last);
+  }
+  return found;
 }
 
 export function buildAgentMessages(input: AgentMessagesInput): AgentMessage[] {
@@ -101,7 +139,7 @@ export function buildAgentMessages(input: AgentMessagesInput): AgentMessage[] {
         if (item.role !== 'user') continue;
         for (const b of item.blocks) {
           if (b.kind !== 'text') continue;
-          const n = signals.fromUserText(b.text);
+          const n = signals.fromUserText(b.text, item.isMeta === true);
           const run = n && runById.get(n.from);
           if (n && run && run.agentId !== owner) {
             notices.push({ kind: n.kind, run, owner, item, text: n.text, status: n.status });
@@ -145,22 +183,55 @@ export function buildAgentMessages(input: AgentMessagesInput): AgentMessage[] {
         ...anchor(explicit.item, explicit.owner),
       });
     }
-    if (handbacks.length > 0 || active.has(run.agentId)) continue;
-
     const resultCall = spawn && SUBAGENT_TOOL_NAMES.has(spawn.tool.name) ? spawn : undefined;
     const text = resultCall ? toolResultText(resultCall.tool) : '';
     const asyncLaunch = !!resultCall && !!signals?.isAsyncLaunch?.(resultCall.tool.input, text);
-    if (resultCall && !asyncLaunch) {
-      if (!text) continue;
-      const at = lastAt ?? parseMs(resultCall.item.timestamp);
+    const launchResult = resultCall && !asyncLaunch ? resultCall : undefined;
+
+    const delivered = deliveredReports(run.thread, signals);
+    const recorded = recordedReports(delivered, handbacks);
+    const first = delivered[0];
+    const launchHoldsFirst = !!first && squash(text).includes(squash(first.text));
+    if (first && launchResult && text && !launchHoldsFirst) {
+      // The run ended without a hand-back at first, and was resumed.
+      const before = lastAssistantText(run.thread.slice(0, run.thread.indexOf(first.item)));
+      const at = parseMs((before?.item ?? launchResult.item).timestamp);
       out.push({
         kind: 'result',
         from: run.agentId,
         to: parent,
         ...(at !== undefined ? { at } : {}),
         text: cap(text),
-        ...(resultCall.tool.result?.isError ? { status: 'error' } : {}),
-        ...anchor(resultCall.item, resultCall.owner),
+        ...(launchResult.tool.result?.isError ? { status: 'error' } : {}),
+        ...anchor(launchResult.item, launchResult.owner),
+      });
+    }
+    for (const report of delivered) {
+      // A report that arrived during a turn has no record in the thread of its caller.
+      if (recorded.has(report)) continue;
+      const answered = report === first && launchHoldsFirst ? launchResult : undefined;
+      out.push({
+        kind: 'result',
+        from: run.agentId,
+        to: parent,
+        at: report.at,
+        text: cap(report.text),
+        ...(answered ? anchor(answered.item, answered.owner) : anchor(report.item, run.agentId)),
+      });
+    }
+    if (delivered.length > 0 || handbacks.length > 0 || active.has(run.agentId)) continue;
+
+    if (launchResult) {
+      if (!text) continue;
+      const at = lastAt ?? parseMs(launchResult.item.timestamp);
+      out.push({
+        kind: 'result',
+        from: run.agentId,
+        to: parent,
+        ...(at !== undefined ? { at } : {}),
+        text: cap(text),
+        ...(launchResult.tool.result?.isError ? { status: 'error' } : {}),
+        ...anchor(launchResult.item, launchResult.owner),
       });
       continue;
     }

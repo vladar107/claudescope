@@ -11,7 +11,15 @@ import {
   type ReactNode,
 } from 'react';
 import { Puzzle, RotateCcw } from 'lucide-react';
-import type { CompactionInfo, SubagentSummary, ThreadBlock, ThreadItem } from '@claudescope/shared';
+import {
+  isSentMessage,
+  parseAgentReport,
+  type AgentReport,
+  type CompactionInfo,
+  type SubagentSummary,
+  type ThreadBlock,
+  type ThreadItem,
+} from '@claudescope/shared';
 import {
   ClampedText,
   Collapsible,
@@ -46,6 +54,8 @@ const NestDepthContext = createContext(0);
 
 // Not a prop of each turn, or a change in one run renders every turn again.
 export const SubagentsByToolUseContext = createContext<ReadonlyMap<string, SubagentSummary[]>>(new Map());
+
+export const RunByIdContext = createContext<ReadonlyMap<string, SubagentSummary>>(new Map());
 
 export function ancestorRunIds(run: SubagentSummary, runById: Map<string, SubagentSummary>): string[] {
   const out: string[] = [];
@@ -121,6 +131,9 @@ const Turn = memo(function Turn({ item }: { item: ThreadItem }) {
       <SystemTurn item={item} label="Compaction summary" subtitle="replaced the compacted context" />
     );
   }
+
+  const report = item.role === 'user' ? agentReport(item) : null;
+  if (report) return <AgentReportTurn item={item} report={report} />;
 
   const systemLabel = item.role === 'user' ? classifySystemTurn(item) : null;
   if (systemLabel) return <SystemTurn item={item} label={systemLabel} />;
@@ -210,21 +223,42 @@ function classifySystemTurn(item: ThreadItem): string | null {
   ) {
     return 'Inherited parent context';
   }
+  if (isSentMessage(text, item.isMeta === true)) return 'Message from another session';
   return classifySystemText(text);
+}
+
+function agentReport(item: ThreadItem): AgentReport | null {
+  if (!item.isMeta || !item.blocks.every((b) => b.kind === 'text')) return null;
+  return parseAgentReport(turnText(item), true);
+}
+
+function AgentReportTurn({ item, report }: { item: ThreadItem; report: AgentReport }) {
+  const run = useContext(RunByIdContext).get(report.from);
+  return (
+    <SystemTurn
+      item={item}
+      label="Message from a subagent"
+      subtitle={run?.description || run?.slug || report.from}
+      body={<ClampedText className="tv-system-turn__pre" text={report.text} />}
+    />
+  );
 }
 
 function SystemTurn({
   item,
   label,
   subtitle,
+  body,
 }: {
   item: ThreadItem;
   label: string;
   subtitle?: ReactNode;
+  body?: ReactNode;
 }) {
   const { blockIds } = useContext(SessionSearchContext);
   const forceOpen = item.blocks.some((_, i) => blockIds.has(blockRevealId(item.uuid, i)));
   const cmd = parseCommandTurn(turnText(item));
+  const readable = body ?? (cmd ? <CommandBody cmd={cmd} /> : null);
   return (
     <article id={item.uuid} className="tv-turn tv-turn--system">
       <div className="tv-turn__gutter" aria-hidden="true">
@@ -248,9 +282,9 @@ function SystemTurn({
           }
           open={forceOpen || undefined}
         >
-          {/* The search counts the raw text, and a command shows only parts of it. */}
-          {cmd && !forceOpen ? (
-            <CommandBody cmd={cmd} />
+          {/* The search counts the raw text, and a command or a report shows only parts of it. */}
+          {readable && !forceOpen ? (
+            readable
           ) : (
             item.blocks.map((block, i) =>
               block.kind === 'text' ? (

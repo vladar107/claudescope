@@ -7,6 +7,7 @@ import type {
   SubagentRun,
   ThreadItem,
 } from '@claudescope/shared';
+import type { InterAgentSignals } from '../../connectors/types.js';
 import {
   hasCompactionSignal,
   hasInterruptSignal,
@@ -22,6 +23,7 @@ export interface LiveStateInput {
   connectorId: string;
   thread: ThreadItem[];
   runs: SubagentRun[];
+  signals?: InterAgentSignals;
   nowMs: number;
   windowMs: number;
   endedAt?: string;
@@ -183,6 +185,13 @@ function tailOf(connectorId: string, thread: ThreadItem[], inputCap: number): Ta
   return { state: tailBlock?.kind === 'text' ? 'idle' : 'working' };
 }
 
+function runTail(input: LiveStateInput, thread: ThreadItem[], inputCap: number): Tail {
+  const tail = tailOf(input.connectorId, thread, inputCap);
+  const block = thread[thread.length - 1]?.blocks.at(-1);
+  const delivered = tail.state === 'working' && block?.kind === 'tool' && input.signals?.handBack?.(block);
+  return delivered ? { state: 'idle' } : tail;
+}
+
 export function deriveLiveState(input: LiveStateInput): LiveStateResult {
   const { connectorId, thread, runs, nowMs, windowMs, endedAt, full = false } = input;
   const inputCap = full ? FULL_TEXT_CAP : INPUT_STRING_CAP;
@@ -190,7 +199,7 @@ export function deriveLiveState(input: LiveStateInput): LiveStateResult {
   const liveRuns: LiveRun[] = runs.map((run) => {
     const lastMs = parseMs(run.thread[run.thread.length - 1]?.timestamp);
     const age = lastMs === undefined ? Infinity : nowMs - lastMs;
-    const tail = tailOf(connectorId, run.thread, inputCap);
+    const tail = runTail(input, run.thread, inputCap);
     const active =
       age <= windowMs && (tail.state === 'tool' || (tail.state === 'working' && age <= RUN_QUIET_MS));
     return {

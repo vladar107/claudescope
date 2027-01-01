@@ -3,6 +3,7 @@ import type { RawEvent } from '@claudescope/shared';
 import { assembleThread, buildSubagentRuns } from '../src/data/sessions/parser.js';
 import type { SubagentSource } from '../src/data/sessions/loader.js';
 import { connectorsWithoutToolErrorSignal } from '../src/data/agents/capabilities.js';
+import { claudeCodeConnector } from '../src/connectors/claude-code/claude-code.js';
 import { deriveLiveState, trimMinutes, ACTIVITY_WINDOW_MS } from '../src/data/live/state.js';
 
 const NOW = Date.parse('2026-01-01T01:00:00.000Z');
@@ -30,7 +31,9 @@ function row(
 
 const text = (t: string) => [{ type: 'text', text: t }];
 const toolUse = (id: string, name: string, input: unknown = {}) => ({ type: 'tool_use', id, name, input });
-const toolResult = (id: string) => [{ type: 'tool_result', tool_use_id: id, content: 'ok' }];
+const toolResult = (id: string, content: unknown = 'ok', isError = false) => [
+  { type: 'tool_result', tool_use_id: id, content, ...(isError ? { is_error: true } : {}) },
+];
 
 function derive(
   events: RawEvent[],
@@ -38,10 +41,12 @@ function derive(
 ) {
   const thread = assembleThread(events);
   const runs = buildSubagentRuns(thread, opts.sources ?? []);
+  const connectorId = opts.connectorId ?? 'claude-code';
   return deriveLiveState({
-    connectorId: opts.connectorId ?? 'claude-code',
+    connectorId,
     thread,
     runs,
+    signals: connectorId === 'claude-code' ? claudeCodeConnector.interAgentSignals : undefined,
     nowMs: NOW,
     windowMs: WINDOW,
     endedAt: opts.endedAt,
@@ -162,19 +167,56 @@ describe('deriveLiveState', () => {
       expect(r.subagents).toEqual({ running: 0, done: 1 });
     });
 
-    it('counts a run that ended on a closed hand-back call as done once it goes quiet', () => {
-      const handedBack = (secsAgo: number): SubagentSource => ({
+    describe('that hand back their report', () => {
+      const DELIVERED = '{"success":true,"message":"Report delivered to your caller."}';
+      const REMINDER = '<system-reminder>\nBe brief.\n</system-reminder>';
+      const FAILED = '{"success":false,"message":"Nothing was sent: the caller is gone."}';
+      const call = toolUse('hb', 'SubagentHandback', { message: 'found it' });
+      const run = (secsAgo: number, ...tail: RawEvent[]): SubagentSource => ({
         ...child(1),
         events: [
           row('user', 'c1', text('dig'), at(5)),
-          row('assistant', 'c2', [toolUse('ct1', 'SubagentHandback', { report: 'found it' })], at(0, -secsAgo - 1)),
-          row('user', 'c3', toolResult('ct1'), at(0, -secsAgo)),
+          row('assistant', 'c2', [call], at(0, -secsAgo - 1)),
+          ...tail,
         ],
       });
-      expect(derive(spawnEvents, { sources: [handedBack(10)] }).subagents).toEqual({ running: 1, done: 0 });
-      const quiet = derive(spawnEvents, { sources: [handedBack(120)] });
-      expect(quiet.subagents).toEqual({ running: 0, done: 1 });
-      expect(quiet.state).toBe('idle');
+      const answered = (secsAgo: number, content: unknown, isError = false): SubagentSource =>
+        run(secsAgo, row('user', 'c3', toolResult('hb', content, isError), at(0, -secsAgo)));
+
+      it.each([
+        ['alone', DELIVERED],
+        ['with a reminder in the same text', `${DELIVERED}\n\n${REMINDER}`],
+        ['with a reminder in its own block', [...text(DELIVERED), ...text(REMINDER)]],
+      ])('counts a delivered report as done at once, its answer %s', (_, content) => {
+        const r = derive(spawnEvents, { sources: [answered(1, content)] });
+        expect(r.subagents).toEqual({ running: 0, done: 1 });
+        expect(r.runs[0]).toMatchObject({ active: false, state: 'idle' });
+        expect(r.state).toBe('idle');
+      });
+
+      it.each([
+        ['an answer without success', FAILED, false],
+        ['an error', 'InputValidationError: message is required', true],
+        ['an error that quotes the success', DELIVERED, true],
+      ])('counts a failed delivery with %s as running until it goes quiet', (_, content, isError) => {
+        expect(derive(spawnEvents, { sources: [answered(10, content, isError)] }).subagents.running).toBe(1);
+        expect(derive(spawnEvents, { sources: [answered(120, content, isError)] }).subagents.running).toBe(0);
+      });
+
+      it('counts a hand-back without an answer as running', () => {
+        expect(derive(spawnEvents, { sources: [run(10)] }).subagents.running).toBe(1);
+      });
+
+      it.each([
+        ['another call', [
+          row('assistant', 'c4', [toolUse('ct2', 'Bash')], at(0, -8)),
+          row('user', 'c5', toolResult('ct2'), at(0, -7)),
+        ]],
+        ['a new message', [row('user', 'c4', text('one more thing'), at(0, -8))]],
+      ])('counts a run that goes on with %s after its report as running', (_, more) => {
+        const source = run(10, row('user', 'c3', toolResult('hb', DELIVERED), at(0, -10)), ...more);
+        expect(derive(spawnEvents, { sources: [source] }).subagents.running).toBe(1);
+      });
     });
 
     it('keeps a non-spawn open tool as the main state', () => {

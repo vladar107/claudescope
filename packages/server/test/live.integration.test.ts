@@ -369,6 +369,64 @@ describe('live runs and tool errors', () => {
     expect(s.runs[0]!.openTool?.name).toBe('Grep');
     expect(s.subagents).toEqual({ running: 1, done: 0 });
   });
+
+  it('shows a run that has just handed back its report as done, in the list and on its page', async () => {
+    const dir = join(projectsDir, 'enc-projLive');
+    const id = 'sessHandback';
+    const t = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+    const base = { sessionId: id, cwd: '/tmp/projLive', version: '2.1.0' };
+    const reply = (msgId: string, block: unknown) => ({
+      role: 'assistant', model: 'claude-opus-4-8', id: msgId, content: [block], usage: { input_tokens: 1, output_tokens: 1 },
+    });
+    const result = (toolId: string, content: string) => ({
+      role: 'user', content: [{ type: 'tool_result', tool_use_id: toolId, content }],
+    });
+    writeFileSync(
+      join(dir, `${id}.jsonl`),
+      jsonl([
+        { ...base, isSidechain: false, type: 'user', uuid: 'h-u1', parentUuid: null, timestamp: t(30), message: { role: 'user', content: 'go' } },
+        { ...base, isSidechain: false, type: 'assistant', uuid: 'h-a1', parentUuid: 'h-u1', timestamp: t(25), message: reply('h-m1', { type: 'tool_use', id: 'toolu_h', name: 'Agent', input: { description: 'dig', prompt: 'p', run_in_background: true } }) },
+        { ...base, isSidechain: false, type: 'user', uuid: 'h-u2', parentUuid: 'h-a1', timestamp: t(24), message: result('toolu_h', 'Async agent launched successfully.') },
+        { ...base, isSidechain: false, type: 'assistant', uuid: 'h-a2', parentUuid: 'h-u2', timestamp: t(23), message: reply('h-m2', { type: 'text', text: 'Started it.' }) },
+        {
+          ...base, isSidechain: false, type: 'user', uuid: 'h-u3', parentUuid: 'h-a2', timestamp: t(3), isMeta: true,
+          message: {
+            role: 'user',
+            content:
+              'Another Claude session sent a message:\n<agent-message from="h1">\n' +
+              '[Subagent hand-back] The text below is the final report of a subagent. The report follows:\n' +
+              '  found it\n</agent-message>\n\nThat "other Claude session" is an agent of this session.',
+          },
+        },
+      ]),
+    );
+    const subDir = join(dir, id, 'subagents');
+    mkdirSync(subDir, { recursive: true });
+    const sub = { ...base, isSidechain: true, agentId: 'h1' };
+    writeFileSync(
+      join(subDir, 'agent-h1.jsonl'),
+      jsonl([
+        { ...sub, type: 'user', uuid: 'hs-u1', parentUuid: null, timestamp: t(20), message: { role: 'user', content: 'p' } },
+        { ...sub, type: 'assistant', uuid: 'hs-a1', parentUuid: 'hs-u1', timestamp: t(5), message: reply('hs-m1', { type: 'tool_use', id: 'toolu_hb', name: 'SubagentHandback', input: { message: 'found it' } }) },
+        { ...sub, type: 'user', uuid: 'hs-u2', parentUuid: 'hs-a1', timestamp: t(4), message: result('toolu_hb', '{"success":true,"message":"Report delivered to your caller."}') },
+      ]),
+    );
+    writeFileSync(
+      join(subDir, 'agent-h1.meta.json'),
+      JSON.stringify({ agentType: 'Explore', description: 'dig', toolUseId: 'toolu_h' }),
+    );
+    await reindex();
+    await vi.waitFor(async () => {
+      expect((await getLive()).sessions.map((s) => s.meta.id)).toContain(id);
+    });
+    const listed = (await getLive()).sessions.find((s) => s.meta.id === id)!;
+    expect(listed.subagents).toEqual({ running: 0, done: 1 });
+    const detail = (await app.inject({ method: 'GET', url: `/api/live/${id}` })).json() as LiveSessionDetail;
+    expect(detail.session.subagents).toEqual({ running: 0, done: 1 });
+    expect(detail.messages.filter((m) => m.kind === 'result')).toEqual([
+      expect.objectContaining({ from: 'h1', to: 'main', text: 'found it', anchorUuid: 'h-u3' }),
+    ]);
+  });
 });
 
 describe('live cap', () => {
