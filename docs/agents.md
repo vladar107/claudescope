@@ -49,10 +49,10 @@ Formats differ, so the same view can look different per agent. What an agent doe
   Pasted screenshots embed when screenshot-saving is enabled (otherwise a marker
   remains). Its global `copilot-instructions.md` appears in the memory viewer; it
   keeps no per-project memory.
-- **Google Antigravity records tokens per response in the CLI.** Cost is an
-  estimate at `gemini` family rates until its model id has a rate of its own, and
-  a compaction's own model call is not counted. Desktop transcripts may carry no
-  token counts and show zero. Reasoning renders in full —
+- **Google Antigravity records tokens per response**, in the CLI and the desktop
+  app. Cost is an estimate at `gemini` family rates until its model id has a rate
+  of its own, and a compaction's own model call is not counted. Transcripts of
+  older desktop apps may carry no token counts and show zero. Reasoning renders in full —
   like pi, it stores the plaintext of its thinking blocks. Subagents run as
   separate conversations and are shown nested under the call that spawned them.
 - **xAI Grok CLI spreads a session across three files** (`chat_history.jsonl` +

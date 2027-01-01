@@ -110,12 +110,13 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 
 - Read `transcript_full.jsonl`, never the buggy `transcript.jsonl`. `cwd`
   comes from `~/.gemini/<surface>/history.jsonl`.
-- The CLI answers each call with a `GENERIC` record by position; one missing
-  result makes the whole response uncertain. The desktop app writes typed records.
+- The CLI and the desktop app (seen in 2.43.1) answer each call with a `GENERIC`
+  record by position; one missing result makes the whole response uncertain.
+  Older desktop apps write typed records.
 - Subagents are separate conversations. The CLI's spawn result names the child;
   otherwise the exact prompt links it. Never pair by completion order.
-- `cache_read_tokens` is not part of `input_tokens`. Desktop transcripts may have
-  no tokens.
+- `cache_read_tokens` is not part of `input_tokens`. Transcripts of older
+  desktop apps may have no tokens.
 - A compaction is a `CHECKPOINT` that starts `# Resuming from a compaction`, not
   the desktop's `{{ CHECKPOINT n }}`.
 
