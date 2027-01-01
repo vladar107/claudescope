@@ -12,8 +12,8 @@ import {
 } from 'react';
 import { Puzzle, RotateCcw } from 'lucide-react';
 import {
-  isSentMessage,
-  parseAgentReport,
+  classifySystemTurn,
+  turnText,
   type AgentReport,
   type CompactionInfo,
   type SubagentSummary,
@@ -32,12 +32,7 @@ import {
 import { formatDateTime, shortModel } from '../browse/format.js';
 import { holdAnchor } from './useScrollRestore.js';
 import { ThreadBlockView, hasRenderableContent } from './blocks.js';
-import {
-  classifySystemText,
-  isInheritedCodexContext,
-  parseCommandTurn,
-  type CommandTurn,
-} from './text.js';
+import { parseCommandTurn, type CommandTurn } from './text.js';
 import { SessionSearchContext } from './SearchContext.js';
 import { blockRevealId } from './search.js';
 import { SecretMark } from './Secrets.js';
@@ -126,17 +121,12 @@ export function ThreadList({ items }: { items: ThreadItem[] }) {
 }
 
 const Turn = memo(function Turn({ item }: { item: ThreadItem }) {
-  if (item.compaction?.isSummaryTurn && item.blocks.every((b) => b.kind === 'text')) {
-    return (
-      <SystemTurn item={item} label="Compaction summary" subtitle="replaced the compacted context" />
-    );
+  const system = classifySystemTurn(item);
+  if (system?.report) return <AgentReportTurn item={item} label={system.label} report={system.report} />;
+  if (system) {
+    const subtitle = item.compaction?.isSummaryTurn ? 'replaced the compacted context' : undefined;
+    return <SystemTurn item={item} label={system.label} subtitle={subtitle} />;
   }
-
-  const report = item.role === 'user' ? agentReport(item) : null;
-  if (report) return <AgentReportTurn item={item} report={report} />;
-
-  const systemLabel = item.role === 'user' ? classifySystemTurn(item) : null;
-  if (systemLabel) return <SystemTurn item={item} label={systemLabel} />;
 
   const roleClass = item.role === 'user' ? 'tv-turn--user' : 'tv-turn--assistant';
   const sidechainClass = item.isSidechain ? ' tv-turn--sidechain' : '';
@@ -210,34 +200,20 @@ function RevealableBlock({
   );
 }
 
-function turnText(item: ThreadItem): string {
-  return item.blocks.map((b) => (b.kind === 'text' ? b.text : '')).join('');
-}
-
-function classifySystemTurn(item: ThreadItem): string | null {
-  if (item.blocks.some((b) => b.kind === 'tool' || b.kind === 'attachment')) return null;
-  const text = turnText(item);
-  if (
-    item.blocks.every((block) => block.kind === 'text') &&
-    isInheritedCodexContext(text, item.isSidechain)
-  ) {
-    return 'Inherited parent context';
-  }
-  if (isSentMessage(text, item.isMeta === true)) return 'Message from another session';
-  return classifySystemText(text);
-}
-
-function agentReport(item: ThreadItem): AgentReport | null {
-  if (!item.isMeta || !item.blocks.every((b) => b.kind === 'text')) return null;
-  return parseAgentReport(turnText(item), true);
-}
-
-function AgentReportTurn({ item, report }: { item: ThreadItem; report: AgentReport }) {
+function AgentReportTurn({
+  item,
+  label,
+  report,
+}: {
+  item: ThreadItem;
+  label: string;
+  report: AgentReport;
+}) {
   const run = useContext(RunByIdContext).get(report.from);
   return (
     <SystemTurn
       item={item}
-      label="Message from a subagent"
+      label={label}
       subtitle={run?.description || run?.slug || report.from}
       body={<ClampedText className="tv-system-turn__pre" text={report.text} />}
     />

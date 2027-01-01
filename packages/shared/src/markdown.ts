@@ -2,6 +2,7 @@ import type { SessionDetailResponse } from './api.js';
 import type { SubagentRun, ThreadBlock, ThreadItem } from './thread.js';
 import { extOf, lineDiff } from './diff.js';
 import { redactText } from './redact.js';
+import { classifySystemTurn } from './system-turn.js';
 
 export interface ExportOptions {
   redact: boolean;
@@ -88,13 +89,18 @@ function blockToMd(block: ThreadBlock, rr: Renderers): string | null {
   }
 }
 
+function turnHeading(item: ThreadItem): string {
+  const system = classifySystemTurn(item);
+  if (system) return `⚙ ${system.label}`;
+  return item.role === 'user' ? '👤 User' : `🤖 Assistant${item.model ? ` · ${item.model}` : ''}`;
+}
+
 function turnToMd(item: ThreadItem, rr: Renderers): string {
-  const who = item.role === 'user' ? '👤 User' : `🤖 Assistant${item.model ? ` · ${item.model}` : ''}`;
   const body = item.blocks
     .map((b) => blockToMd(b, rr))
     .filter((s): s is string => s !== null)
     .join('\n\n');
-  return `### ${who}\n\n${body}`;
+  return `### ${turnHeading(item)}\n\n${body}`;
 }
 
 export function orderSubagentRunsDepthFirst(runs: SubagentRun[]): SubagentRun[] {

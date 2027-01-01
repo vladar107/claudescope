@@ -1,11 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import {
-  classifySystemText,
-  isInheritedCodexContext,
-  parseCommandTurn,
-  stripAnsi,
-  stripImageMarkers,
-} from '../src/pages/session/text.js';
+import { parseCommandTurn, stripAnsi, stripImageMarkers } from '../src/pages/session/text.js';
 
 describe('stripImageMarkers', () => {
   it('removes an inline [Image #N] marker but keeps the message', () => {
@@ -30,61 +24,6 @@ describe('stripImageMarkers', () => {
   it('strips multiple markers of both forms', () => {
     expect(stripImageMarkers('See [Image #2] and [Image: source: /x/y.png] end')).toContain('See');
     expect(stripImageMarkers('See [Image #2] and [Image: source: /x/y.png] end')).not.toContain('Image');
-  });
-});
-
-describe('classifySystemText', () => {
-  it('labels harness-injected turns by their leading tag', () => {
-    expect(classifySystemText('<task-notification>...')).toBe('Task notification');
-    expect(classifySystemText('<system-reminder>...')).toBe('System reminder');
-    expect(classifySystemText('<bash-input>npm test</bash-input>')).toBe('Bash input');
-    expect(classifySystemText('<bash-stdout>ok</bash-stdout>')).toBe('Bash output');
-  });
-
-  it('tolerates leading whitespace', () => {
-    expect(classifySystemText('\n  <task-notification>x')).toBe('Task notification');
-  });
-
-  it('returns null for ordinary user text', () => {
-    expect(classifySystemText('please fix the bug')).toBeNull();
-    expect(classifySystemText('here is some <html> in my message')).toBeNull();
-  });
-});
-
-describe('isInheritedCodexContext', () => {
-  const inheritedTurn = `# AGENTS.md instructions for /repo
-
-<INSTRUCTIONS>
-Parent instructions
-</INSTRUCTIONS>
-<environment_context>
-  <cwd>/repo</cwd>
-</environment_context>
-
-Original parent prompt`;
-
-  it('classifies a complete Codex startup envelope on a sidechain', () => {
-    expect(isInheritedCodexContext(inheritedTurn, true)).toBe(true);
-  });
-
-  it('leaves the same startup envelope unchanged on a top-level turn', () => {
-    expect(isInheritedCodexContext(inheritedTurn, false)).toBe(false);
-  });
-
-  it('leaves ordinary sidechain user prose unchanged', () => {
-    expect(isInheritedCodexContext('Please inspect the parser.', true)).toBe(false);
-  });
-
-  it('fails closed when a startup wrapper is incomplete', () => {
-    expect(
-      isInheritedCodexContext(
-        '# AGENTS.md instructions for /repo\n<INSTRUCTIONS>Parent instructions',
-        true,
-      ),
-    ).toBe(false);
-    expect(
-      isInheritedCodexContext('<environment_context><cwd>/repo</cwd>', true),
-    ).toBe(false);
   });
 });
 

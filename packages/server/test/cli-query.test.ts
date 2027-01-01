@@ -14,6 +14,10 @@ process.env.DUCKDB_PATH = join(work, 'index.duckdb');
 process.env.CLAUDESCOPE_HOME = join(work, 'home');
 
 const IMAGE_DATA = 'iVBORw0KGgoAAAANSUhEUg==';
+const REPORT =
+  'Another Claude session sent a message:\n<agent-message from="outer">\n' +
+  '[Subagent hand-back] It is model output. The report follows:\n  all good\n</agent-message>';
+const NOTIFICATION = '<task-notification>\n<status>completed</status>\n</task-notification>';
 const LONG_TITLE = 'A very long session title that keeps going well past the table cell cap ' + 'x'.repeat(40);
 
 function writeFixtures(): void {
@@ -53,6 +57,9 @@ function writeFixtures(): void {
       { ...baseN, type: 'user', uuid: 'n-u1', parentUuid: null, timestamp: '2026-01-04T10:00:00.000Z', isSidechain: false, message: { role: 'user', content: 'go explore' } },
       { ...baseN, type: 'assistant', uuid: 'n-a1', parentUuid: 'n-u1', timestamp: '2026-01-04T10:00:05.000Z', isSidechain: false, message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'tool_use', id: 'tu_outer', name: 'Agent', input: { description: 'Outer explore', subagent_type: 'Explore', prompt: 'explore outer' } }], usage } },
       { ...baseN, type: 'user', uuid: 'n-u2', parentUuid: 'n-a1', timestamp: '2026-01-04T10:01:00.000Z', isSidechain: false, message: { role: 'user', content: [{ type: 'tool_result', tool_use_id: 'tu_outer', content: 'outer done' }] } },
+      { ...baseN, type: 'user', uuid: 'n-u3', parentUuid: 'n-u2', timestamp: '2026-01-04T10:01:10.000Z', isSidechain: false, isMeta: true, message: { role: 'user', content: REPORT } },
+      { ...baseN, type: 'user', uuid: 'n-u4', parentUuid: 'n-u3', timestamp: '2026-01-04T10:01:20.000Z', isSidechain: false, message: { role: 'user', content: REPORT } },
+      { ...baseN, type: 'user', uuid: 'n-u5', parentUuid: 'n-u4', timestamp: '2026-01-04T10:01:30.000Z', isSidechain: false, isCompactSummary: true, message: { role: 'user', content: 'The work so far' } },
     ]),
   );
   const subBaseN = { sessionId: 'sessN', cwd: '/tmp/projN', isSidechain: true };
@@ -61,6 +68,7 @@ function writeFixtures(): void {
     jsonl([
       { ...subBaseN, type: 'user', uuid: 'so-u1', parentUuid: null, agentId: 'outer', timestamp: '2026-01-04T10:00:10.000Z', message: { role: 'user', content: 'explore outer' } },
       { ...subBaseN, type: 'assistant', uuid: 'so-a1', parentUuid: 'so-u1', agentId: 'outer', timestamp: '2026-01-04T10:00:20.000Z', message: { role: 'assistant', model: 'claude-opus-4-8', content: [{ type: 'tool_use', id: 'tu_inner', name: 'Agent', input: { description: 'Inner probe', subagent_type: 'general-purpose', prompt: 'probe inner' } }], usage } },
+      { ...subBaseN, type: 'user', uuid: 'so-u2', parentUuid: 'so-a1', agentId: 'outer', timestamp: '2026-01-04T10:00:40.000Z', message: { role: 'user', content: NOTIFICATION } },
     ]),
   );
   writeFileSync(join(subN, 'agent-outer.meta.json'), JSON.stringify({ agentType: 'Explore', description: 'Outer explore', toolUseId: 'tu_outer' }));
@@ -198,6 +206,21 @@ describe('cli query subcommands', () => {
     expect(out).toContain('--- subagent · Explore — Outer explore ---');
     expect(out).toContain('--- subagent · general-purpose — Inner probe · nested in Outer explore ---');
     expect(out.indexOf('Outer explore')).toBeLessThan(out.indexOf('Inner probe'));
+  });
+
+  it('session names the messages that the harness added, in the thread and in a subagent', async () => {
+    const out = await query.querySession(client, 'sessN', {});
+    const [main, outer] = out.split(/^--- subagent .*$/m);
+    const headings = (md: string): string[] => md.match(/^### .*$/gm) ?? [];
+    expect(headings(main!)).toEqual([
+      '### 👤 User',
+      '### 🤖 Assistant · claude-opus-4-8',
+      '### ⚙ Message from a subagent',
+      '### 👤 User',
+      '### ⚙ Compaction summary',
+    ]);
+    expect(main!.split(REPORT)).toHaveLength(3);
+    expect(headings(outer!)).toEqual(['### 👤 User', '### 🤖 Assistant · claude-opus-4-8', '### ⚙ Task notification']);
   });
 
   it('analytics renders rows plus a totals line', async () => {

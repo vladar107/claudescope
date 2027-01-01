@@ -13,7 +13,12 @@ const REPORT =
 
 const run = { agentId: 'a1b2', agentType: 'Explore', description: 'Check the parser' } as SubagentSummary;
 
-function render(text: string, isMeta: boolean, runs: SubagentSummary[] = [run]): string {
+function render(
+  text: string,
+  isMeta: boolean,
+  runs: SubagentSummary[] = [run],
+  compaction?: ThreadItem['compaction'],
+): string {
   const item: ThreadItem = {
     uuid: 'u1',
     parentUuid: null,
@@ -22,6 +27,7 @@ function render(text: string, isMeta: boolean, runs: SubagentSummary[] = [run]):
     isSidechain: false,
     blocks: [{ kind: 'text', type: 'text', text }],
     ...(isMeta ? { isMeta } : {}),
+    ...(compaction ? { compaction } : {}),
   };
   return renderToStaticMarkup(
     createElement(
@@ -66,5 +72,18 @@ describe('ThreadList messages of other agents', () => {
     const typed = render(bare, false);
     expect(typed).toContain('tv-turn--user');
     expect(typed).not.toContain('Message from');
+  });
+});
+
+describe('ThreadList turns at a compaction', () => {
+  it('folds the summary, but not the prompt that follows a compaction without one', () => {
+    const summary = render('The work so far', false, [], { isSummaryTurn: true });
+    expect(summary).not.toContain('tv-turn--user');
+    expect(summary).toContain('Compaction summary');
+    expect(summary).toContain('replaced the compacted context');
+
+    const prompt = render('go on', false, [], { trigger: 'auto' });
+    expect(prompt).toContain('tv-turn--user');
+    expect(prompt).not.toContain('Compaction summary');
   });
 });

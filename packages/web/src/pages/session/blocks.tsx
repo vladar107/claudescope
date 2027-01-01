@@ -1,5 +1,10 @@
 import { memo } from 'react';
-import type { ThreadBlock, ThreadItem } from '@claudescope/shared';
+import {
+  splitCodexSessionContext,
+  type CodexSessionContext,
+  type ThreadBlock,
+  type ThreadItem,
+} from '@claudescope/shared';
 import {
   ClampedText,
   Collapsible,
@@ -8,12 +13,7 @@ import {
   ToolBlock,
   extractImage,
 } from '../../components';
-import {
-  splitCodexSessionContext,
-  stripCodexMemoryCitation,
-  stripImageMarkers,
-  type CodexSessionContext,
-} from './text.js';
+import { stripCodexMemoryCitation, stripImageMarkers } from './text.js';
 
 export const ThreadBlockView = memo(function ThreadBlockView({
   block,
