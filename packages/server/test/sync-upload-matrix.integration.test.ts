@@ -63,7 +63,7 @@ const SHARED_FILES: Record<SyncedAgent, string[]> = {
   pi: [],
   copilot: [],
   grok: [],
-  antigravity: ['history.jsonl'],
+  antigravity: ['history.jsonl', 'conversation_summaries.jsonl'],
   freehand: [],
 };
 

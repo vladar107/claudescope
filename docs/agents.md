@@ -55,6 +55,8 @@ Formats differ, so the same view can look different per agent. What an agent doe
   older desktop apps may carry no token counts and show zero. Reasoning renders in full —
   like pi, it stores the plaintext of its thinking blocks. Subagents run as
   separate conversations and are shown nested under the call that spawned them.
+  Titles come from the app's own list of conversations. A chat that was started
+  outside of a project is in the **"(no project)"** group.
 - **xAI Grok CLI spreads a session across three files** (`chat_history.jsonl` +
   `updates.jsonl` + `summary.json`). Timestamps and token usage come from
   `updates.jsonl` (recorded once per user turn), so a session whose updates file

@@ -60,6 +60,8 @@ off.
   output). Files
   shared by every project, such as Junie's `index.jsonl` and Antigravity's
   `history.jsonl`, upload as copies holding only the opted-in sessions' lines.
+  Antigravity's database of conversations is never uploaded: a small file with the
+  title and folder of the opted-in sessions takes its place.
 - A manifest per machine: its id and name, its home dir, and the working
   directory of each uploaded project.
 - Not uploaded: opencode sessions (its one database holds every project),

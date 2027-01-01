@@ -194,3 +194,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0167 | [Keep the sessions of a source that cannot be read](./0167-unreadable-sources.md) | done |
 | 0168 | [Complete FreeHand tool output once it can be read](./0168-unreadable-tool-output.md) | done |
 | 0169 | [Repeat a secret scan that missed unreadable output](./0169-secret-scan-unreadable-output.md) | done |
+| 0173 | [Project and title of Antigravity desktop sessions](./0173-antigravity-app-projects.md) | done |

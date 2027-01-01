@@ -183,7 +183,8 @@ forget and silently render nothing in the UI.
      subagent links), limited to the session's own dir with `isFileWithin`.
    - `sharedFiles()` and `filterShared()` cover cross-project files (Junie's
      `index.jsonl`, Antigravity's `history.jsonl`). Use `NO_SHARED_FILES` when
-     there are none.
+     there are none. `madeShared()` is for a source that must not leave the
+     machine, such as a database: it makes the text to upload instead.
    - Add the agent to `SYNCED_AGENTS`, `DEFAULT_ROOT`, and `writeAgentSession` in
      `test/mirror-fixture.ts`, to `test/sync-upload-fixture.ts`, and to
      `SHARED_FILES` in `sync-upload-matrix.integration.test.ts`. The fixture

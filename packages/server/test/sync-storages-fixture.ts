@@ -2,6 +2,7 @@ import { afterAll, vi } from 'vitest';
 import { randomUUID } from 'node:crypto';
 import { cpSync, existsSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { writeSummaries } from './antigravity-summaries-fixture.js';
 import { startFakeS3, type FakeRequest, type FakeS3 } from './fake-s3.js';
 import { DEFAULT_ROOT, sandboxEnv, writeAgentSession, type Sandbox, type SyncedAgent } from './mirror-fixture.js';
 import { reassemble, requireManifest } from './sync-bucket-reader.js';
@@ -22,7 +23,10 @@ const MACHINE_ENV = [
   'CLAUDESCOPE_HOME',
 ] as const;
 
-const SHARED_FILE: Partial<Record<SyncedAgent, string>> = { junie: 'index.jsonl', antigravity: 'history.jsonl' };
+const SHARED_FILES: Partial<Record<SyncedAgent, string[]>> = {
+  junie: ['index.jsonl'],
+  antigravity: ['history.jsonl', 'conversation_summaries.jsonl'],
+};
 
 export interface Server {
   fake: FakeS3;
@@ -136,6 +140,7 @@ export class Machine {
     const prompt = `${label}-prompt-${hex(6)}`;
     const root = this.box.localRoots[agent];
     const path = writeAgentSession(agent, root, { sessionId: id, cwd, prompt });
+    if (agent === 'antigravity') writeSummaries(root, [{ id, title: `title of ${prompt}`, workspace: [cwd] }]);
     return { agent, id, cwd, prompt, path, relPath: relTo(root, path) };
   }
 
@@ -243,11 +248,10 @@ export function uploadedText(server: Server, machineId: string, agent: SyncedAge
   }
 }
 
-/** Whether a reader gets the whole session: its transcript, and its lines in the file that sessions share. */
+/** Whether a reader gets the whole session: its transcript, and its lines in the files that sessions share. */
 export function holds(server: Server, machineId: string, s: Session): boolean {
   if (!uploadedText(server, machineId, s.agent, s.relPath)?.includes(s.prompt)) return false;
-  const shared = SHARED_FILE[s.agent];
-  return !shared || uploadedText(server, machineId, s.agent, shared)?.includes(s.id) === true;
+  return (SHARED_FILES[s.agent] ?? []).every((name) => uploadedText(server, machineId, s.agent, name)?.includes(s.id));
 }
 
 export function uploadedPaths(server: Server, machineId: string): string[] {

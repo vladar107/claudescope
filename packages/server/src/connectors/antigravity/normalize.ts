@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join } from 'node:path';
 import type {
@@ -16,6 +17,7 @@ import { mcpToolInput, mcpToolName } from '../tool-names.js';
 import { ndjsonCache } from '../ndjson-cache.js';
 import { isAbsent, isAccessible, listDir, statSource } from '../source-files.js';
 import type { ReportUnreadable } from '../types.js';
+import { readSummaries, type Summaries } from './summaries.js';
 
 const firstStr = (...vals: unknown[]): string => {
   for (const v of vals) {
@@ -134,6 +136,7 @@ interface AntigravityContext {
   /** False when the history could not be read, so that it may miss the folder of a conversation. */
   historyRead: boolean;
   subagents: Map<string, SubagentLink>;
+  summaries: Summaries;
 }
 
 const SENDER_RE = /sender=([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/i;
@@ -327,7 +330,7 @@ export function ancestorConvIds(convId: string, subagents: Map<string, SubagentL
 }
 
 // Access can come back without a change of time or size, which the fingerprint would miss.
-const ctxCache = new Map<string, { fp: string; ctx: AntigravityContext; denied: string[] }>();
+const ctxCache = new Map<string, { fp: string; ctx: Omit<AntigravityContext, 'summaries'>; denied: string[] }>();
 
 function fingerprint(appDataDir: string, transcripts: AntigravityTranscript[], unreadable: string[]): string {
   let hist = 0;
@@ -341,22 +344,23 @@ function fingerprint(appDataDir: string, transcripts: AntigravityTranscript[], u
 export function getContext(appDataDir: string): AntigravityContext {
   const unreadable: string[] = [];
   const transcripts = listTranscripts(appDataDir, (path) => unreadable.push(path));
+  const summaries = readSummaries(appDataDir);
   const fp = fingerprint(appDataDir, transcripts, unreadable);
   const cached = ctxCache.get(appDataDir);
-  if (cached && cached.fp === fp && !cached.denied.some(isAccessible)) return cached.ctx;
+  if (cached && cached.fp === fp && !cached.denied.some(isAccessible)) return { ...cached.ctx, summaries };
   const { subagents, denied } = buildSubagentMap(
     [...transcripts, ...unreadable.map((path) => ({ convId: convIdFromPath(path), path }))],
     cached?.ctx.subagents ?? new Map(),
   );
   const history = readHistory(appDataDir);
   if (!history && !isAccessible(historyPath(appDataDir))) denied.push(historyPath(appDataDir));
-  const ctx: AntigravityContext = {
+  const ctx = {
     history: history ?? cached?.ctx.history ?? new Map(),
     historyRead: history !== null,
     subagents,
   };
   ctxCache.set(appDataDir, { fp, ctx, denied });
-  return ctx;
+  return { ...ctx, summaries };
 }
 
 export function subagentMetaFor(path: string): {
@@ -692,20 +696,36 @@ export function pairGenericResults(ordered: readonly OrderedRecord[], ids: strin
   return { results, answerTo, typedResults, partlyAnswered };
 }
 
-function cwdOf(filePath: string, sessionId: string, ctx: AntigravityContext): string {
-  const indexed = ctx.historyRead ? undefined : cache.lastPrepared(filePath)?.cwd;
-  return ctx.history.get(sessionId) ?? (indexed || ANTIGRAVITY_UNKNOWN_CWD);
+/** While a file that names them cannot be read, a session keeps the folder and the title that it was indexed with. */
+function sideFactsOf(filePath: string, ctx: AntigravityContext): { cwd: string; title: string } {
+  const convId = convIdFromPath(filePath);
+  const sessionId = rootConvId(convId, ctx.subagents);
+  const { history, historyRead, summaries } = ctx;
+  const summary = summaries.byConv.get(sessionId);
+  const indexed = historyRead && summaries.read ? null : cache.lastPrepared(filePath);
+  const indexedCwd = indexed?.cwd === ANTIGRAVITY_UNKNOWN_CWD ? '' : indexed?.cwd;
+  const cwd = history.get(sessionId) || (!historyRead && indexedCwd) || summary?.cwd || indexedCwd;
+  const title = summary?.title || (summaries.read ? '' : indexed?.title);
+  // A subagent's rows belong to the session of its parent, which has the title.
+  return { cwd: cwd || ANTIGRAVITY_UNKNOWN_CWD, title: (sessionId === convId && title) || '' };
 }
 
-export function isMissingCwd(filePath: string, ctx: AntigravityContext): boolean {
-  if (ctx.historyRead) return false;
-  return cwdOf(filePath, rootConvId(convIdFromPath(filePath), ctx.subagents), ctx) === ANTIGRAVITY_UNKNOWN_CWD;
+/**
+ * What discovery adds to the size and the time of a transcript, so that the indexer loads it again when its folder or
+ * its title changes: these are not in the transcript. Both stay small, because users see the size and the time.
+ */
+export function sideFactsMark(filePath: string, ctx: AntigravityContext): { bytes: number; ms: number } {
+  const { cwd, title } = sideFactsOf(filePath, ctx);
+  if (cwd === ANTIGRAVITY_UNKNOWN_CWD && !title) return { bytes: 0, ms: 0 };
+  const hash = createHash('sha256').update(JSON.stringify([cwd, title])).digest();
+  return { bytes: 1 + (hash.readUInt32BE(0) % 1021), ms: hash.readUInt32BE(4) % 997 };
 }
 
 export interface AntigravitySession {
   sessionId: string;
   convId: string;
   cwd: string;
+  title: string;
   isSidechain: boolean;
   model: string | null;
   events: (UserEvent | AssistantEvent | SystemEvent)[];
@@ -723,7 +743,7 @@ export function parseAntigravitySession(
 
   const isSidechain = ctx.subagents.has(convId);
   const sessionId = isSidechain ? rootConvId(convId, ctx.subagents) : convId;
-  const cwd = cwdOf(filePath, sessionId, ctx);
+  const { cwd, title } = sideFactsOf(filePath, ctx);
   const resolveImages = opts.resolveImages ?? false;
 
   const ids = toolCallIds(convId, raw);
@@ -883,7 +903,7 @@ export function parseAntigravitySession(
     }
   }
 
-  return { sessionId, convId, cwd, isSidechain, model, events };
+  return { sessionId, convId, cwd, title, isSidechain, model, events };
 }
 
 export function toCanonicalRows(session: AntigravitySession, filePath: string): CanonicalRow[] {
@@ -893,9 +913,10 @@ export function toCanonicalRows(session: AntigravitySession, filePath: string): 
     cwd: session.cwd,
     is_sidechain: session.isSidechain,
   };
-  return session.events.map((e) =>
-    e.type === 'system'
+  return session.events.map((e) => ({
+    ...(e.type === 'system'
       ? compactionRow(e, identity, { preTokens: e.compactMetadata?.preTokens })
-      : messageRow(e, identity),
-  );
+      : messageRow(e, identity)),
+    title: session.title,
+  }));
 }
