@@ -124,7 +124,7 @@ function copilotRefusalKindSql(textExpr: string): string {
 export const copilotConnector: AgentConnector = {
   id: 'copilot',
   label: 'GitHub Copilot CLI',
-  indexRevision: 2,
+  indexRevision: 3,
   get sourceDir() {
     return copilotSessionsDir();
   },

@@ -180,6 +180,7 @@ interface CommandCase {
   isError: boolean;
 }
 const telemetry = (exit_code: number) => ({ toolTelemetry: { metrics: { exit_code } } });
+const failed = (error?: unknown) => ({ success: false, result: undefined, error });
 const SANDBOX_NOTE = '\n\nThis command ran in a sandbox.';
 const COMMAND_CASES: CommandCase[] = [
   { name: 'recorded exit 3', content: 'before\n<shellId: 1 completed with exit code 3>', data: { shellExecution: { exitCode: 3 }, ...telemetry(3) }, isError: true },
@@ -201,6 +202,15 @@ const COMMAND_CASES: CommandCase[] = [
   { name: 'failed call with a recorded exit 0', content: 'the shell was lost', data: { success: false, shellExecution: { exitCode: 0 } }, isError: true },
   { name: 'denied, then ran with exit 3', denied: true, content: 'ran\n<shellId: 5 completed with exit code 3>', data: { shellExecution: { exitCode: 3 }, ...telemetry(3) }, isError: true },
   { name: 'denied, then ran with exit 0', denied: true, content: 'ran\n<shellId: 6 completed with exit code 0>', data: { shellExecution: { exitCode: 0 } }, isError: false },
+  { name: 'failed without a result, a bad shell id', tool: 'read_bash', content: 'Invalid shell ID: slow.', data: failed({ message: 'Invalid shell ID: slow.' }), isError: true },
+  { name: 'failed without a result, a refused command', content: "Command not executed. The 'kill' command must specify at least one numeric PID.", data: failed({ message: "Command not executed. The 'kill' command must specify at least one numeric PID." }), isError: true },
+  { name: 'failed with a result and an error', content: 'the result text', data: { success: false, error: { message: 'the error text' } }, isError: true },
+  { name: 'denied, then failed with an error', denied: true, content: 'Permission denied by the user.', data: failed({ message: 'The user rejected this tool call.' }), isError: true },
+  { name: 'failed without a result or an error', content: '', data: failed(), isError: true },
+  { name: 'failed with a null error', content: '', data: failed(null), isError: true },
+  { name: 'failed with a string as the error', content: '', data: failed('broken'), isError: true },
+  { name: 'failed with an error without a message', content: '', data: failed({ code: 'failure' }), isError: true },
+  { name: 'failed with a message that is no string', content: '', data: failed({ message: { text: 'broken' } }), isError: true },
 ];
 
 function writeSession4(): void {
