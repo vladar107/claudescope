@@ -17,6 +17,8 @@ export interface SubagentHead {
 
 export interface SubagentSource extends SubagentHead {
   events: RawEvent[];
+  /** Events that the run took over from its parent. They are shown, but the run did not make them. */
+  copiedUuids?: ReadonlySet<string>;
 }
 
 export interface SessionData {

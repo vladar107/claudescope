@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
+import type { SessionDetailResponse, ThreadItem } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-codexforks-'));
@@ -142,6 +143,49 @@ const subagent = fork(spawner, v7(450), 100, {
 });
 add(subagent, ...turnStart(v7(460), SUB_CWD), reply('subagent answer'), billed(subagent, 3));
 
+// Each subagent is forked while its parent runs the call that spawns it.
+const TEAM_CWD = '/tmp/cxfork-team';
+const spawn = (call_id: string, message: string): Rec =>
+  item({ type: 'function_call', name: 'spawn_agent', arguments: JSON.stringify({ agent_type: 'worker', message }), call_id });
+const spawnOut = (call_id: string, agent: Thread): Rec =>
+  item({ type: 'function_call_output', call_id, output: JSON.stringify({ agent_id: agent.id }) });
+const spawnedBy = (parent: Thread): Record<string, unknown> => ({
+  thread_source: 'subagent',
+  source: { subagent: { thread_spawn: { parent_thread_id: parent.id, depth: 1, agent_role: 'worker' } } },
+});
+const lead = thread(v7(1300), 0, TEAM_CWD);
+add(
+  lead,
+  ...turnStart(v7(1310), TEAM_CWD),
+  user('lead question'),
+  shell('call_lead'), billed(lead, 1), shellOut('call_lead', 0),
+  spawn('call_forked', 'forked work'), billed(lead, 2),
+);
+const forkedRun = fork(lead, v7(1350), 100, spawnedBy(lead));
+add(
+  forkedRun,
+  ...turnStart(v7(1360), TEAM_CWD),
+  shell('call_forked_own'), billed(forkedRun, 3), shellOut('call_forked_own', 0),
+  spawn('call_nested', 'nested work'), billed(forkedRun, 4),
+);
+const nestedRun = fork(forkedRun, v7(1370), 200, spawnedBy(forkedRun));
+add(nestedRun, ...turnStart(v7(1380), TEAM_CWD), shell('call_nested_own'), billed(nestedRun, 5), shellOut('call_nested_own', 0));
+add(forkedRun, spawnOut('call_nested', nestedRun), reply('forked answer'), billed(forkedRun, 6));
+const plainRun: Thread = { ...thread(v7(1390), 300, TEAM_CWD), history: [meta(v7(1390), TEAM_CWD, spawnedBy(lead))] };
+add(
+  plainRun,
+  ...turnStart(v7(1391), TEAM_CWD),
+  user('plain work'),
+  shell('call_plain_own'), billed(plainRun, 7), shellOut('call_plain_own', 0),
+  reply('plain answer'), billed(plainRun, 8),
+);
+add(
+  lead,
+  spawnOut('call_forked', forkedRun),
+  spawn('call_plain', 'plain work'), billed(lead, 9), spawnOut('call_plain', plainRun),
+  reply('lead answer'), billed(lead, 10),
+);
+
 const missing = thread(v7(500), 0, '/tmp/cxfork-orphan');
 add(
   missing,
@@ -258,6 +302,8 @@ beforeAll(async () => {
   save(grandchild, '1');
   save(spawner, '9');
   save(subagent, '1');
+  save(lead, '9');
+  for (const t of [forkedRun, nestedRun, plainRun]) save(t, '1');
   for (const t of [...orphans, boundary, midTurn, compacting, legacyFork]) save(t, '1');
   for (const t of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords, staticCut]) save(t, '1');
   for (const t of [pending, running, scripted, staticRunning, long, legacy, ...unrelated]) save(t, '9');
@@ -391,6 +437,33 @@ describe('forked-context subagent', () => {
       ['spawner answer', spawner.id, false],
       ['subagent answer', null, true],
     ]);
+  });
+});
+
+describe('counts of a subagent run', () => {
+  const load = (query: string): Promise<SessionDetailResponse> => get(`/api/sessions/${lead.id}${query}`);
+  const toolCalls = (items: ThreadItem[]): number => items.flatMap((t) => t.blocks).filter((b) => b.kind === 'tool').length;
+
+  it.each([['full answer', ''], ['page with summaries', '?subagents=summary']])(
+    'leaves out what a forked run copied, in the %s',
+    async (_name, query) => {
+      const { meta: session, thread: main, subagents } = await load(query);
+      const byId = new Map(subagents.map((r) => [r.agentId, [r.messageCount, r.toolCallCount, r.totalTokens]]));
+      expect(Object.fromEntries(byId)).toEqual({
+        [forkedRun.id]: [3, 2, tokens(3, 4, 6)],
+        [nestedRun.id]: [1, 1, tokens(5)],
+        [plainRun.id]: [3, 1, tokens(7, 8)],
+      });
+      expect(session).toMatchObject({ toolCallCount: 7, totalTokens: tokens(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) });
+      expect(toolCalls(main) + subagents.reduce((n, r) => n + r.toolCallCount, 0)).toBe(session.toolCallCount);
+    },
+  );
+
+  it('still shows the copied turns in the thread of a forked run', async () => {
+    const { subagents } = await load('');
+    const shown = subagents.find((r) => r.agentId === nestedRun.id)!.thread;
+    expect(shown[0]!.blocks).toEqual([expect.objectContaining({ kind: 'text', text: 'lead question' })]);
+    expect(toolCalls(shown)).toBe(5);
   });
 });
 
