@@ -79,6 +79,9 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - A background subagent's report is a user record with `isMeta`, and only that flag
   tells it from the same words typed by a user. One that arrives during a turn is a
   `queued_command` attachment, which is not in the thread.
+- The harness added every user record with `isMeta`, such as a hook's feedback or the text of
+  a skill. Not all that it adds have the flag: a task notification, a compaction summary and
+  a command's output do not. `[Image: …]` lines have it, for an image of the user or of a tool.
 - A subagent ends with a `SubagentHandback` call, not with a text. Its result says
   `"success":false` without `is_error` when the report was not delivered.
 

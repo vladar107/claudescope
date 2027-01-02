@@ -63,7 +63,11 @@ describe('classifySystemTurn', () => {
   const CROSS = `${SENT}<cross-session-message from="other">\nhello\n</cross-session-message>`;
   const NOTIFICATION = '<task-notification>done</task-notification>';
   const ENVIRONMENT = '<environment_context><cwd>/repo</cwd></environment_context>\n\nParent prompt';
+  const HOOK = 'Stop hook feedback:\n- run the tests';
+  const IMAGE_SOURCE = '[Image: source: /tmp/shot.png]';
+  const IMAGE_SIZE = '[Image: original 3000x2000, displayed at 2000x1333. Multiply coordinates by 1.50.]';
   const image: ThreadBlock = { kind: 'attachment', attachment: {} };
+  const tool: ThreadBlock = { kind: 'tool', id: 't', name: 'Bash', input: {} };
 
   const item = (text: string, extra: Partial<ThreadItem> = {}, more: ThreadBlock[] = []): ThreadItem => ({
     uuid: 'u', parentUuid: null, role: 'user', timestamp: '2026-01-01T00:00:00Z', isSidechain: false,
@@ -78,10 +82,26 @@ describe('classifySystemTurn', () => {
     expect(classifySystemTurn(item(CROSS, { isMeta: true }))).toEqual({ label: 'Message from another session' });
   });
 
+  it.each([
+    [HOOK, 'Hook feedback'],
+    ['Base directory for this skill: /skills/review\n\n# Review', 'Skill instructions'],
+    ['The coordinator sent a message while you were working:\nstop', 'Message from the coordinator'],
+    ['[SYSTEM NOTIFICATION - NOT USER INPUT]\nA task ended', 'System notification'],
+    ['Your response above was cut off mid-stream', 'Automatic message'],
+    ['<system-reminder>Stop hook feedback:</system-reminder>', 'System reminder'],
+  ])('labels the harness turn %j, but only by its tag when a user typed it', (text, label) => {
+    expect(classifySystemTurn(item(text, { isMeta: true }))).toEqual({ label });
+    expect(classifySystemTurn(item(text))).toEqual(text.startsWith('<') ? { label } : null);
+  });
+
   it.each<[string, ThreadItem]>([
     ['a report typed by the user', item(REPORT)],
     ['a message of another session typed by the user', item(CROSS)],
-    ['a harness turn without known words', item('Carry on.', { isMeta: true })],
+    ['the source line of an image', item(IMAGE_SOURCE, { isMeta: true })],
+    ['the lines of several images', item(IMAGE_SIZE, { isMeta: true }, [{ kind: 'text', type: 'text', text: IMAGE_SOURCE }])],
+    ['a harness text next to an attachment', item(HOOK, { isMeta: true }, [image])],
+    ['a harness text next to a tool', item(HOOK, { isMeta: true }, [tool])],
+    ['an assistant with a harness text', item(HOOK, { role: 'assistant', isMeta: true })],
     ['a tag next to an attachment', item(NOTIFICATION, {}, [image])],
     ['a report next to an attachment', item(REPORT, { isMeta: true }, [image])],
     ['an assistant that starts with a tag', item(NOTIFICATION, { role: 'assistant' })],
