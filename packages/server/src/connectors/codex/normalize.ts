@@ -19,7 +19,7 @@ import type { ReportUnreadable } from '../types.js';
 import { num, rec, str } from '../json.js';
 import { subagentLabel } from '../subagent-label.js';
 import { commandResultText } from '../tool-errors.js';
-import { parseApplyPatch, patchFileStatus, patchFileToolUse, type PatchFile } from '../v4a-patch.js';
+import { patchFileStatus, patchFileToolUse, type PatchFile } from '../v4a-patch.js';
 import { codexClient } from './client.js';
 import {
   bashToolUse,
@@ -29,7 +29,7 @@ import {
   runningProcesses,
   type RecordedCommand,
 } from './commands.js';
-import { isRecordOf, recordedFileChanges } from './file-changes.js';
+import { isRecordOf, patchedFiles, recordedFileChanges } from './file-changes.js';
 import { isCodexRefusalOutput } from './refusals.js';
 import {
   archiveDirOf,
@@ -934,7 +934,7 @@ export function parseRollout(path: string): CodexSession | null {
       const name = str(pl.name);
       const callId = str(pl.call_id);
       const raw = str(pl.input);
-      const patchFiles = name === 'apply_patch' ? parseApplyPatch(raw) : [];
+      const patchFiles = name === 'apply_patch' ? patchedFiles(raw, turnCwd) : [];
       if (patchFiles.length > 0) {
         const fanned = patchToolUses(patchFiles, callId);
         for (const b of fanned) blocks.push(b);
@@ -952,7 +952,7 @@ export function parseRollout(path: string): CodexSession | null {
           ? bashToolUse(own.command, callId)
           : { type: 'tool_use', id: callId, name, input: { input: raw } };
         blocks.push(block);
-        const patch = name === 'exec' ? parseApplyPatch(nestedApplyPatch(raw) ?? '') : [];
+        const patch = name === 'exec' ? patchedFiles(nestedApplyPatch(raw) ?? '', turnCwd) : [];
         const call = addCall(block, { script: raw, patch, own });
         if (name === 'exec') scripts.push(call);
       }

@@ -103,6 +103,8 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - `apply_patch` arrives as `custom_tool_call`, or inside a JavaScript `exec` call.
   Only one static call is unwrapped. For any other script the edits come from its
   `FileChange` records (`item_completed`), and the raw call stays.
+- A patch may name a file relative to the folder of its turn (`turn_context.cwd`), which can
+  change during a session and is copied into a fork. The records have full paths.
 - Such a record has an id of its own, so it belongs to the script that runs then
   (`scriptOf`). A fork may copy a call without its records, so never prefer them
   for a static patch: the copy's edit would count twice.
