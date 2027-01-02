@@ -24,6 +24,8 @@ export interface SubagentSource extends SubagentHead {
 
 export interface SessionData {
   mainEvents: RawEvent[];
+  /** Main events that are copies, when the runs of a session without its main transcript stand in for it. */
+  copiedUuids?: ReadonlySet<string>;
   subagents: SubagentSource[];
   endedAt?: string;
 }

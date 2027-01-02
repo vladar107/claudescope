@@ -8,6 +8,7 @@ import { sessionFiles, type LoadSessionOptions } from './loader.js';
 import {
   SUBAGENT_TOOL_NAMES,
   WORKFLOW_TOOL_NAME,
+  assembleMainThread,
   assembleRun,
   assembleThread,
   buildSubagentRuns,
@@ -191,9 +192,9 @@ export async function loadSessionPage(
     const files = paths.map((path) => ({ path, agentId: agentIdOf(sessionId, path) }));
     return summariesFromFiles(sessionId, connector, files, opts, assemble);
   }
-  const { mainEvents, subagents } = await connector.loadSession(sessionId, paths, opts);
-  const thread = assembleThread(mainEvents, assemble);
-  const runs = buildSubagentRuns(thread, subagents, assemble);
+  const data = await connector.loadSession(sessionId, paths, opts);
+  const thread = assembleMainThread(data, assemble);
+  const runs = buildSubagentRuns(thread, data.subagents, assemble);
   const summaries: SubagentSummary[] = [];
   for (const run of runs) {
     summaries.push(toSummary(run, factsOf(run.thread, await threadDigest(run.thread, opts.signal))));
