@@ -13,6 +13,7 @@ import {
 import { Puzzle, RotateCcw } from 'lucide-react';
 import {
   classifySystemTurn,
+  hasRenderableContent,
   turnText,
   type AgentReport,
   type CompactionInfo,
@@ -31,7 +32,7 @@ import {
 } from '../../components';
 import { formatDateTime, shortModel } from '../browse/format.js';
 import { holdAnchor } from './useScrollRestore.js';
-import { ThreadBlockView, hasRenderableContent } from './blocks.js';
+import { ThreadBlockView } from './blocks.js';
 import { parseCommandTurn, type CommandTurn } from './text.js';
 import { SessionSearchContext } from './SearchContext.js';
 import { blockRevealId } from './search.js';

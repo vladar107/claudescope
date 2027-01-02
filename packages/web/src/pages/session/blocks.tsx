@@ -1,6 +1,7 @@
 import { memo } from 'react';
 import {
   splitCodexSessionContext,
+  stripImageMarkers,
   type CodexSessionContext,
   type ThreadBlock,
   type ThreadItem,
@@ -13,7 +14,7 @@ import {
   ToolBlock,
   extractImage,
 } from '../../components';
-import { stripCodexMemoryCitation, stripImageMarkers } from './text.js';
+import { stripCodexMemoryCitation } from './text.js';
 
 export const ThreadBlockView = memo(function ThreadBlockView({
   block,
@@ -116,11 +117,4 @@ function AttachmentView({ attachment }: { attachment: unknown }) {
       <Markdown markdown={false}>{text}</Markdown>
     </div>
   );
-}
-
-export function hasRenderableContent(blocks: ThreadBlock[]): boolean {
-  return blocks.some((b) => {
-    if (b.kind === 'text') return stripImageMarkers(b.text).length > 0;
-    return true;
-  });
 }

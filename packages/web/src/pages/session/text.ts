@@ -1,9 +1,3 @@
-const IMAGE_MARKER_RE = /\[Image(?:\s+#\d+|:[^\]]*)\]/g;
-
-export function stripImageMarkers(text: string): string {
-  return text.replace(IMAGE_MARKER_RE, '').trim();
-}
-
 const CODEX_MEMORY_CITATION_RE =
   /\s*<oai-mem-citation>\s*<citation_entries>[\s\S]*?<\/citation_entries>\s*<rollout_ids>[\s\S]*?<\/rollout_ids>\s*<\/oai-mem-citation>\s*$/i;
 

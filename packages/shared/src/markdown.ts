@@ -1,8 +1,9 @@
 import type { SessionDetailResponse } from './api.js';
 import type { SubagentRun, ThreadBlock, ThreadItem } from './thread.js';
 import { extOf, lineDiff } from './diff.js';
+import { hasRenderableContent, imageSourceMarkers } from './image-markers.js';
 import { redactText } from './redact.js';
-import { classifySystemTurn } from './system-turn.js';
+import { classifySystemTurn, turnText } from './system-turn.js';
 
 export interface ExportOptions {
   redact: boolean;
@@ -95,12 +96,22 @@ function turnHeading(item: ThreadItem): string {
   return item.role === 'user' ? '👤 User' : `🤖 Assistant${item.model ? ` · ${item.model}` : ''}`;
 }
 
-function turnToMd(item: ThreadItem, rr: Renderers): string {
+function turnToMd(item: ThreadItem, rr: Renderers): string | null {
+  const text = turnText(item);
+  // Without a heading, the path of an image reads as part of the turn before it, which holds the image.
+  // A marker that the user typed stays a turn of the user.
+  if (!hasRenderableContent(item.blocks) && (item.isMeta || !text.trim())) {
+    return imageSourceMarkers(text).map(rr.r).join('\n') || null;
+  }
   const body = item.blocks
     .map((b) => blockToMd(b, rr))
     .filter((s): s is string => s !== null)
     .join('\n\n');
   return `### ${turnHeading(item)}\n\n${body}`;
+}
+
+function turnsToMd(items: ThreadItem[], rr: Renderers): string[] {
+  return items.map((t) => turnToMd(t, rr)).filter((s): s is string => s !== null);
 }
 
 export function orderSubagentRunsDepthFirst(runs: SubagentRun[]): SubagentRun[] {
@@ -136,8 +147,7 @@ export function orderSubagentRunsDepthFirst(runs: SubagentRun[]): SubagentRun[] 
 }
 
 function subagentToMd(run: SubagentRun, rr: Renderers, parent?: SubagentRun): string {
-  const turns = run.thread
-    .map((t) => turnToMd(t, rr))
+  const turns = turnsToMd(run.thread, rr)
     .join('\n\n')
     .replace(/^### /gm, '#### ');
   const head = `### 🧩 Subagent · ${run.agentType} — ${rr.r(run.description || run.agentId)}`;
@@ -154,8 +164,7 @@ function renderers(opts: ExportOptions): Renderers {
 }
 
 export function threadItemsToMarkdown(items: ThreadItem[], opts: ExportOptions): string {
-  const rr = renderers(opts);
-  return items.map((t) => turnToMd(t, rr)).join('\n\n');
+  return turnsToMd(items, renderers(opts)).join('\n\n');
 }
 
 export function sessionToMarkdown(data: SessionDetailResponse, opts: ExportOptions): string {
@@ -175,7 +184,7 @@ export function sessionToMarkdown(data: SessionDetailResponse, opts: ExportOptio
   if (meta.prUrl) head.push(`**PR:** ${meta.prUrl}`);
   if (opts.redact) head.push('_Exported with redaction (paths & likely secrets masked)._');
 
-  const parts = [head.join('\n\n'), '---', ...thread.map((t) => turnToMd(t, rr))];
+  const parts = [head.join('\n\n'), '---', ...turnsToMd(thread, rr)];
   if (subagents.length > 0) {
     const byId = new Map(subagents.map((s) => [s.agentId, s]));
     const ordered = orderSubagentRunsDepthFirst(subagents);

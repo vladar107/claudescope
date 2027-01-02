@@ -175,7 +175,7 @@ describe('Markdown of messages that were added automatically', () => {
         '### ⚙ Compaction summary\n\nThe work so far',
         `### ⚙ Hook feedback\n\n${HOOK}`,
         `### ⚙ Automatic message\n\n${CUT_OFF}`,
-        `### 👤 User\n\n${IMAGE}`,
+        IMAGE,
         `### 👤 User\n\n${REPORT}`,
         `### 👤 User\n\n${HOOK}`,
       ].join('\n\n'),
@@ -195,13 +195,81 @@ describe('Markdown of messages that were added automatically', () => {
       '⚙ Automatic message',
       '👤 User',
       '👤 User',
-      '👤 User',
     ];
     expect(md.match(/^#{3,4} .*$/gm)).toEqual([
       ...names.map((name) => `### ${name}`),
       '### 🧩 Subagent · general-purpose — Check',
       ...names.map((name) => `#### ${name}`),
     ]);
+  });
+});
+
+describe('Markdown of image markers', () => {
+  const source = (path: string) => `[Image: source: ${path}]`;
+  const SHOT = source('/Users/me/shots/1.png');
+  const SIZE = '[Image: original 3000x2000, displayed at 2000x1333. Multiply coordinates by 1.50 to map to original image.]';
+  const text = (t: string): ThreadItem['blocks'][number] => ({ kind: 'text', type: 'text', text: t });
+  const added = (...texts: string[]): ThreadItem => ({ ...turn('user', texts.map(text)), isMeta: true });
+  const PROMPT = turn('user', [text('What is wrong here?'), { kind: 'attachment', attachment: { type: 'image' } }]);
+  const PROMPT_MD = '### 👤 User\n\nWhat is wrong here?\n\n_[attachment]_';
+  const ANSWER = turn('assistant', [text('A typo.')]);
+  const ANSWER_MD = '### 🤖 Assistant\n\nA typo.';
+  const toMd = (items: ThreadItem[], redact = false) => threadItemsToMarkdown(items, { redact });
+
+  it('puts the path directly after the prompt or the tool result that holds the image', () => {
+    const shell = turn('assistant', [
+      {
+        kind: 'tool',
+        id: 't',
+        name: 'Bash',
+        input: { command: 'shoot' },
+        result: { isError: false, content: [{ type: 'text', text: 'saved' }] },
+      },
+    ]);
+    expect(toMd([PROMPT, added(SHOT), shell, added(source('/tmp/2.png'), source('/tmp/3.png')), ANSWER])).toBe(
+      [
+        PROMPT_MD,
+        SHOT,
+        '### 🤖 Assistant\n\n**⚙ Bash**\n\n```bash\nshoot\n```\n\n```\nsaved\n```',
+        `${source('/tmp/2.png')}\n${source('/tmp/3.png')}`,
+        ANSWER_MD,
+      ].join('\n\n'),
+    );
+  });
+
+  it('keeps and redacts the path when the turn is the first of a window', () => {
+    expect(toMd([added(SHOT), ANSWER])).toBe(`${SHOT}\n\n${ANSWER_MD}`);
+    expect(toMd([added(SHOT), ANSWER], true)).toBe(`${source('~/shots/1.png')}\n\n${ANSWER_MD}`);
+  });
+
+  it('keeps the whole path when it holds a bracket', () => {
+    const route = source('/tmp/app/[id]/page.png');
+    expect(toMd([PROMPT, added(route), ANSWER])).toBe([PROMPT_MD, route, ANSWER_MD].join('\n\n'));
+  });
+
+  it('leaves out the size of an image and turns without visible content', () => {
+    const hidden = [added(SIZE), added(SIZE, SIZE), added(), added(' \n'), turn('user', []), turn('assistant', [text('\n')])];
+    expect(toMd([PROMPT, ...hidden, ANSWER])).toBe(`${PROMPT_MD}\n\n${ANSWER_MD}`);
+    expect(toMd([PROMPT, added(SIZE, SHOT), ANSWER])).toBe([PROMPT_MD, SHOT, ANSWER_MD].join('\n\n'));
+    expect(toMd(hidden)).toBe('');
+  });
+
+  it('leaves a marker alone that stands next to other text or that the user typed', () => {
+    const mixed = `${SHOT} Compare it with ${SIZE}`;
+    expect(toMd([turn('user', [text(mixed)]), added(mixed), turn('user', [text(SHOT)]), turn('user', [text(SIZE)])])).toBe(
+      [mixed, mixed, SHOT, SIZE].map((t) => `### 👤 User\n\n${t}`).join('\n\n'),
+    );
+  });
+
+  it('does the same in the exported thread of a session and of a subagent', () => {
+    const thread = [PROMPT, added(SHOT), added(SIZE), ANSWER];
+    const md = sessionToMarkdown(
+      { meta: baseMeta, thread, subagents: [{ ...subagentRun('a1b2', 'Check'), thread }] },
+      { redact: false },
+    );
+    const turns = [PROMPT_MD, SHOT, ANSWER_MD].join('\n\n');
+    expect(md).toContain(`---\n\n${turns}\n\n---`);
+    expect(md.endsWith(`— Check\n\n${turns.replaceAll('### ', '#### ')}\n`)).toBe(true);
   });
 });
 
