@@ -143,18 +143,26 @@ describe('one file of a machine in the mirrors of two storages', () => {
     expect(await rows('SELECT count(*) AS n FROM sessions')).toEqual([{ n: SYNCED_AGENTS.length + 1 }]);
   });
 
-  it.each([
+  const PICKS = [
     ['the newer one, although it is shorter and not in the default storage', { turns: 3, at: T0 }, { turns: 1, at: T0 + 60 }, 'second'],
     ['the newer one in the default storage', { turns: 1, at: T0 + 60 }, { turns: 3, at: T0 }, 'first'],
     ['the longer one of two with one time', { turns: 1, at: T0 }, { turns: 2, at: T0 }, 'second'],
     ['the longer one in the default storage', { turns: 2, at: T0 }, { turns: 1, at: T0 }, 'first'],
     ['the one in the default storage when time and size are equal', { turns: 1, at: T0, text: 'aaaa' }, { turns: 1, at: T0, text: 'bbbb' }, 'first'],
-  ] as const)('is %s', async (_, first, second, wins) => {
-    const paths = { first: writeCopy(FIRST, 'pick', first), second: writeCopy(SECOND, 'pick', second) };
+  ] as const;
+
+  it('is the newer one, then the longer one, then the one in the default storage', async () => {
+    const paths = PICKS.map(([, first, second], i) => ({
+      first: writeCopy(FIRST, `pick${i}`, first),
+      second: writeCopy(SECOND, `pick${i}`, second),
+    }));
     await reindex();
-    expect(await indexedFiles('pick')).toEqual([paths[wins]]);
-    expect(await inputTokens('pick')).toBe(100 * (wins === 'first' ? first : second).turns);
-    expect(await rows(`SELECT path FROM files WHERE path LIKE '%pick.jsonl'`)).toEqual([{ path: paths[wins] }]);
+    for (const [i, [which, first, second, wins]] of PICKS.entries()) {
+      const winner = paths[i]![wins];
+      expect(await indexedFiles(`pick${i}`), which).toEqual([winner]);
+      expect(await inputTokens(`pick${i}`), which).toBe(100 * (wins === 'first' ? first : second).turns);
+      expect(await rows(`SELECT path FROM files WHERE path LIKE '%pick${i}.jsonl'`), which).toEqual([{ path: winner }]);
+    }
     await expectLikeRebuild();
   });
 

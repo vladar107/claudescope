@@ -140,8 +140,9 @@ describe('the title and the project that only the database of the Antigravity ap
   }
   const recordsIn = (path: string): unknown[] => linesOf(path).map((r) => [r.conversationId, r.title, r.workspace]).sort();
 
+  // Once the folder is gone, only the kept record is read, so what the agent deletes later does not matter.
   const deletions = (['its row', 'the whole database'] as const).flatMap((what) =>
-    (['in the same pass', 'a pass before the folder', 'a pass after the folder'] as const).map((when) => ({ what, when })),
+    (['in the same pass', 'a pass before the folder'] as const).map((when) => ({ what, when })),
   );
   it.each(deletions)('stay when the agent deletes the conversation folder and $what, $when', async ({ what, when }) => {
     for (const id of [GONE, ALIVE]) converse(id);
@@ -154,10 +155,9 @@ describe('the title and the project that only the database of the Antigravity ap
 
     const deleteFolder = (): void => rmSync(join(root, 'brain', GONE), { recursive: true });
     const deleteRecord = (): void => (what === 'its row' ? deleteSummary(root, GONE) : rmSync(summariesDb(root)));
-    const [first, second] = when === 'a pass before the folder' ? [deleteRecord, deleteFolder] : [deleteFolder, deleteRecord];
-    first();
-    if (when !== 'in the same pass') await pass();
-    second();
+    deleteRecord();
+    if (when === 'a pass before the folder') await pass();
+    deleteFolder();
     for (const step of ['deleted', 'after a rebuild', 'after a restart']) {
       if (step === 'after a rebuild') await w.server.rebuildIndex();
       if (step === 'after a restart') w = world = await start(w);

@@ -324,14 +324,14 @@ describe('what this machine no longer has', () => {
     }
   });
 
-  it.each(['junie', 'antigravity', 'codex'] as const)('moves with its lines when the shared file of %s is gone from here too', async (agent) => {
-    const { cwd: first, sessions: there } = await uploaded('root-there', [agent]);
+  it('moves with its lines when the shared files are gone from here too', async () => {
+    const agents = ['junie', 'antigravity', 'codex'] as const;
+    const { cwd: first, sessions: there } = await uploaded('root-there', agents);
     work.assign(first, toId);
     await work.push();
-    const { cwd, sessions } = await uploaded('root-gone', [agent]);
+    const { cwd, sessions } = await uploaded('root-gone', agents);
     const native = await work.sessions(sessions.map((s) => s.id));
-    const root = work.box.localRoots[agent];
-    const gone = agent === 'codex' ? [root, namesFile(root)] : [root];
+    const gone = [...agents.map((agent) => work.box.localRoots[agent]), namesFile(work.box.localRoots.codex)];
     for (const path of gone) renameSync(path, `${path}-aside`);
     try {
       await work.reindex();
@@ -339,7 +339,7 @@ describe('what this machine no longer has', () => {
       await work.push();
       await work.push();
 
-      for (const s of there) expect(holds(to, work.id, s), 'the session that was there').toBe(true);
+      for (const s of there) expect(holds(to, work.id, s), `the ${s.agent} session that was there`).toBe(true);
       expectMoved(cwd, sessions);
       await reader.pull();
       expect(await reader.sessions(sessions.map((s) => s.id))).toEqual(native);

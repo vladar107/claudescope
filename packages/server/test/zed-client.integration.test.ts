@@ -378,29 +378,30 @@ describe('the databases of Zed', () => {
 
 describe('while the database of Zed cannot be read', () => {
   const db = zedDb(zed);
-  const breaks: [string, boolean, () => () => void][] = [
-    ['it is corrupt', true, () => {
+  // Every failure ends in one place. Only whether the database could be found before it matters after a restart.
+  const breaks: [string, boolean, restarts: boolean[], () => () => void][] = [
+    ['it is corrupt', true, [false, true], () => {
       const original = readFileSync(db);
       writeFileSync(db, 'not a database '.repeat(500));
       return () => writeFileSync(db, original);
     }],
-    ['access to it is denied', chmodStopsReads, () => {
+    ['access to it is denied', chmodStopsReads, [false], () => {
       lock(db);
       // chmod alone does not tell that there is something to read again.
       const { atime, mtimeMs } = statSync(db);
       utimesSync(db, atime, mtimeMs / 1000 + 5);
       return unlock;
     }],
-    ['access to its folder is denied', chmodStopsReads, () => {
+    ['access to its folder is denied', chmodStopsReads, [false, true], () => {
       lock(dirname(db));
       return unlock;
     }],
-    ['access to the folder of all channels is denied', chmodStopsReads, () => {
+    ['access to the folder of all channels is denied', chmodStopsReads, [false], () => {
       lock(dirname(dirname(db)));
       return unlock;
     }],
   ];
-  const cases = breaks.flatMap(([name, can, damage]) => [false, true].map((restarts) => ({ name, can, damage, restarts })));
+  const cases = breaks.flatMap(([name, can, withRestart, damage]) => withRestart.map((restarts) => ({ name, can, damage, restarts })));
 
   for (const { name, can, damage, restarts } of cases) it.skipIf(!can)(`because ${name}, sessions keep "zed" (restarts meanwhile: ${restarts})`, async () => {
     for (const id of [ONE, TWO]) converse(id);

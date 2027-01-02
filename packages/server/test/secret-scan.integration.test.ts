@@ -17,65 +17,65 @@ useScanWorlds();
 const warnings = (): string => vi.mocked(console.warn).mock.calls.map((c) => c.map(String).join(' ')).join('\n');
 
 describe('what a scan finds', () => {
-  it('names the message and the place of each secret, once', async () => {
+  it('is every secret once for each message and place, whatever record or line holds it, and never its value', async () => {
     const secret = (n: number): string => githubToken(n);
-    put(file('a'), [
-      prompt('a', 'u-1', `use ${secret(1)}, I repeat ${secret(1)}`),
-      line('a', 'a-1', 'assistant', [{ type: 'text', text: `I use ${secret(2)}` }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: `curl ${secret(3)}`, env: [{ KEY: secret(3) }] } }]),
-      line('a', 'u-2', 'user', [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: `ok\n${secret(4)}` }] }], { toolUseResult: { stdout: `ok\n${secret(4)}` } }),
-      line('a', 'u-3', 'user', [{ type: 'tool_result', tool_use_id: 't2', content: 'cut' }], { toolUseResult: { stdout: secret(5) } }),
-      { type: 'attachment', uuid: 'x-1', sessionId: 'a', timestamp: ts(50), cwd: '/tmp/proj', attachment: { type: 'file', content: `${secret(6)} ${secret(1)}` } },
+    put(file('places'), [
+      prompt('places', 'u-1', `use ${secret(1)}, I repeat ${secret(1)}`),
+      line('places', 'a-1', 'assistant', [{ type: 'text', text: `I use ${secret(2)}` }, { type: 'tool_use', id: 't1', name: 'Bash', input: { command: `curl ${secret(3)}`, env: [{ KEY: secret(3) }] } }]),
+      line('places', 'u-2', 'user', [{ type: 'tool_result', tool_use_id: 't1', content: [{ type: 'text', text: `ok\n${secret(4)}` }] }], { toolUseResult: { stdout: `ok\n${secret(4)}` } }),
+      line('places', 'u-3', 'user', [{ type: 'tool_result', tool_use_id: 't2', content: 'cut' }], { toolUseResult: { stdout: secret(5) } }),
+      { type: 'attachment', uuid: 'x-1', sessionId: 'places', timestamp: ts(50), cwd: '/tmp/proj', attachment: { type: 'file', content: `${secret(6)} ${secret(1)}` } },
     ]);
-    await start();
-    expect((await placesOf('a')).sort()).toEqual([
-      'a-1: github-token in assistant', 'a-1: github-token in tool_input', 'u-1: github-token in user',
-      'u-2: github-token in tool_output', 'u-3: github-token in tool_output', 'x-1: github-token in other',
-    ]);
-    expect((await shown('a')).scan).toEqual({ found: 6 });
-    // The record that no message shows repeats the first secret, which counts only for its message.
-    expect((await shown('a')).secrets.find((s) => s.place === 'other')!.masked).toBe(findSecrets(secret(6))[0]!.masked);
-  });
 
-  it('takes a prompt that was typed while Claude worked for words of the user', async () => {
     const queued = (uuid: string, prompt: unknown): object => ({
-      type: 'attachment', uuid, sessionId: 'a', timestamp: ts(50), cwd: '/tmp/proj',
+      type: 'attachment', uuid, sessionId: 'queued', timestamp: ts(50), cwd: '/tmp/proj',
       rendered: [{ type: 'text', text: `The user sent: ${JSON.stringify(prompt)}` }], attachment: { type: 'queued_command', prompt },
     });
-    put(file('a'), [prompt('a', 'u-1'), queued('q-1', `use ${githubToken()}`), queued('q-2', [{ type: 'text', text: `or ${anthropicKey()}` }])]);
-    await start();
-    expect((await placesOf('a')).sort()).toEqual(['q-1: github-token in user', 'q-2: anthropic-key in user']);
-    expect((await shown('a')).scan).toEqual({ found: 2 });
-  });
+    put(file('queued'), [prompt('queued', 'u-1'), queued('q-1', `use ${githubToken()}`), queued('q-2', [{ type: 'text', text: `or ${anthropicKey()}` }])]);
 
-  it('counts two values that look the same once masked, but one that several strings repeat only once in each place', async () => {
     const url = (password: string): string => `postgres:${'//'}app:${password}@db.example.com/app`;
     const [one, two] = ['Xk4Qz81nWm', 'Yp7Rt52vLs'].map(url) as [string, string];
     const use = (input: object): object => ({ type: 'tool_use', id: 't1', name: 'Bash', input });
-    put(file('a'), [
-      line('a', 'a-1', 'assistant', [use({ from: one, to: two })]),
-      line('a', 'a-2', 'assistant', [{ type: 'text', text: one }, { type: 'text', text: `again ${one}` }, use({ command: one, env: [one, `x ${one}`] })]),
+    put(file('masked'), [
+      line('masked', 'm-1', 'assistant', [use({ from: one, to: two })]),
+      line('masked', 'm-2', 'assistant', [{ type: 'text', text: one }, { type: 'text', text: `again ${one}` }, use({ command: one, env: [one, `x ${one}`] })]),
     ]);
-    await start();
-    const secrets = (await shown('a')).secrets.map((s) => `${s.uuid} ${s.place} ${s.masked}`).sort();
-    expect(secrets).toEqual([
-      `a-1 tool_input postgres:${'//'}…`, `a-1 tool_input postgres:${'//'}… #2`,
-      `a-2 assistant postgres:${'//'}…`, `a-2 tool_input postgres:${'//'}…`,
-    ]);
-  });
 
-  it('includes a line with half of a surrogate pair, which DuckDB rejects', async () => {
     const half = '\ud83d';
-    put(file('a'), [prompt('a', 'a-1', `${half} cut ${githubToken()}`), prompt('a', 'a-2', anthropicKey()), prompt('a', 'a-3', `\udd11 ${githubToken(2)}`)]);
-    expect(readFileSync(file('a'), 'utf8')).toContain('\\ud83d cut');
-    await start();
-    expect((await app.rows(`SELECT DISTINCT uuid FROM secret_findings ORDER BY uuid`)).map((r) => r.uuid)).toEqual(['a-1', 'a-2', 'a-3']);
-  });
+    put(file('halves'), [
+      prompt('halves', 'h-1', `${half} cut ${githubToken()}`), prompt('halves', 'h-2', anthropicKey()), prompt('halves', 'h-3', `\udd11 ${githubToken(2)}`),
+    ]);
+    expect(readFileSync(file('halves'), 'utf8')).toContain('\\ud83d cut');
 
-  it('stores no value in the index beside the text of the messages', async () => {
-    put(file('a'), [line('a', 'a-1', 'assistant', [{ type: 'tool_use', id: 't1', name: 'Bash', input: { command: `curl ${githubToken()}` } }])]);
+    const onlyInInput = githubToken(9);
+    put(file('input'), [line('input', 'i-1', 'assistant', [use({ command: `curl ${onlyInInput}` })])]);
     await start();
-    expect((await shown('a')).scan).toEqual({ found: 1 });
-    expect(JSON.stringify(await app.contents(), (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v))).not.toContain(githubToken());
+
+    expect((await placesOf('places')).sort()).toEqual([
+      'a-1: github-token in assistant', 'a-1: github-token in tool_input', 'u-1: github-token in user',
+      'u-2: github-token in tool_output', 'u-3: github-token in tool_output', 'x-1: github-token in other',
+    ]);
+    expect((await shown('places')).scan).toEqual({ found: 6 });
+    // The record that no message shows repeats the first secret, which counts only for its message.
+    expect((await shown('places')).secrets.find((s) => s.place === 'other')!.masked).toBe(findSecrets(secret(6))[0]!.masked);
+
+    // A prompt that was typed while Claude worked is words of the user.
+    expect((await placesOf('queued')).sort()).toEqual(['q-1: github-token in user', 'q-2: anthropic-key in user']);
+    expect((await shown('queued')).scan).toEqual({ found: 2 });
+
+    // Two values that look the same once masked count twice, and one that several strings repeat counts once in each place.
+    const secrets = (await shown('masked')).secrets.map((s) => `${s.uuid} ${s.place} ${s.masked}`).sort();
+    expect(secrets).toEqual([
+      `m-1 tool_input postgres:${'//'}…`, `m-1 tool_input postgres:${'//'}… #2`,
+      `m-2 assistant postgres:${'//'}…`, `m-2 tool_input postgres:${'//'}…`,
+    ]);
+
+    // DuckDB rejects a line with half of a surrogate pair.
+    expect((await app.rows(`SELECT DISTINCT uuid FROM secret_findings WHERE session_id = 'halves' ORDER BY uuid`)).map((r) => r.uuid)).toEqual(['h-1', 'h-2', 'h-3']);
+
+    // The index holds a value only in the text of a message, which has no input of a tool.
+    expect((await shown('input')).scan).toEqual({ found: 1 });
+    expect(JSON.stringify(await app.contents(), (_, v: unknown) => (typeof v === 'bigint' ? String(v) : v))).not.toContain(onlyInInput);
   });
 });
 
@@ -84,7 +84,7 @@ describe('a file that is not scanned', () => {
     for (const id of ['a', 'b', 'c']) put(file(id), [prompt(id, `${id}-1`, githubToken())]);
   };
 
-  it('waits for the passes after the first one, which scan at least one file each', async () => {
+  it('waits for the passes after the first one, which scan at least one file each and change the data version', async () => {
     several();
     await boot(0);
     await app.reindex();
@@ -95,7 +95,9 @@ describe('a file that is not scanned', () => {
       const waiting = [];
       for (const id of ['a', 'b', 'c']) if ((await shown(id)).scan?.notScanned) waiting.push(id);
       expect(waiting).toHaveLength(left);
-      await app.reindex();
+      const version = app.getDataVersion();
+      expect(await app.reindex()).toMatchObject({ reindexed: 0 });
+      expect(app.getDataVersion() - version).toBe(1);
     }
     expect(app.hasUnscannedFiles()).toBe(false);
     for (const id of ['a', 'b', 'c']) expect((await shown(id)).scan).toEqual({ found: 1 });
@@ -132,15 +134,6 @@ describe('a file that is not scanned', () => {
     expect(app.getDataVersion() - first).toBe(2);
     await app.reindex();
     expect(app.getDataVersion() - first).toBe(2);
-  });
-
-  it('changes the data version also in a pass that only scans', async () => {
-    several();
-    await boot();
-    await app.reindex();
-    const first = app.getDataVersion();
-    expect(await app.reindex()).toMatchObject({ reindexed: 0 });
-    expect(app.getDataVersion() - first).toBe(1);
   });
 
   it('is scanned again when the patterns change, without being indexed again', async () => {
@@ -259,12 +252,16 @@ describe('an index that an earlier version of the app used, which does not know 
   }
 
   it.each<[string, () => void]>([
-    ['added lines', () => grow(file('a'), prompt('a', 'a-2', anthropicKey()))],
-    ['wrote a transcript anew', () => put(file('a'), [prompt('a', 'a-2', anthropicKey())])],
-    ['loaded a new transcript', () => put(file('new'), [prompt('new', 'n-1', anthropicKey())])],
+    ['added lines, loaded a new transcript, and took a session from the copy of another machine', () => {
+      grow(file('a'), prompt('a', 'a-2', anthropicKey()));
+      put(file('new'), [prompt('new', 'n-1', anthropicKey())]);
+      put(file('t'), [prompt('t', 't-1', githubToken(4))]);
+    }],
+    ['wrote a transcript anew, and gave a session to the copy of another machine, as the local one went', () => {
+      put(file('a'), [prompt('a', 'a-2', anthropicKey())]);
+      rmSync(file('s'));
+    }],
     ['removed a transcript', () => rmSync(file('a'))],
-    ['gave a session to the copy of another machine, as the local one went', () => rmSync(file('s'))],
-    ['took a session from the copy of another machine', () => put(file('t'), [prompt('t', 't-1', githubToken(4))])],
   ])('shows no session as clean and is repaired after it %s', async (_, change) => {
     writeMirrorMachine(join(work, 'home', 'mirror'), M1);
     put(file('a'), [prompt('a', 'a-1', githubToken())]);

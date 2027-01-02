@@ -19,8 +19,6 @@ describe('the sessions of every agent on another machine', () => {
     await pass();
   });
 
-  rules('in a mirror', syncedIds);
-
   it.runIf(chmodStopsReads).each([
     ['the machine', machineDir],
     ['all machines', mirrorDir],
@@ -32,4 +30,7 @@ describe('the sessions of every agent on another machine', () => {
     unlock();
     expect(await pass()).toEqual({ reindexed: 0, failed: 0 });
   });
+
+  // Last, as it leaves the file edits of some sessions to be read again.
+  rules('in a mirror', syncedIds);
 });

@@ -49,6 +49,11 @@ const foldersOf = (id: string, place: Place): string[][] =>
   });
 // The deepest transcripts are the ones of nested subagents.
 const LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8];
+/** Picks one of `foldersOf`. Below its root, a mirror is read by the same code as the sources of this machine. */
+const LOCKED: Record<Place, [string, (folders: string[]) => string | undefined][]> = {
+  'on this machine': LEVELS.map((level) => [`the folder ${level} levels above a transcript`, (folders) => folders[level]]),
+  'in a mirror': [['the root', (folders) => folders.at(-2)], ['the folder of the root', (folders) => folders.at(-1)]],
+};
 
 export const pass = (): Promise<{ reindexed: number; failed: number }> => passOf(world.server);
 
@@ -133,20 +138,22 @@ export function rules(place: Place, agents: string[]): void {
   // Two roots of an agent can have one parent.
   const distinct = (all: { id: string; path: string }[]): { id: string; path: string }[] =>
     all.filter(({ path }, i) => all.findIndex((other) => other.path === path) === i);
-  const atLevel = (level: number): { id: string; path: string }[] =>
-    distinct(agents.flatMap((id) => foldersOf(id, place).flatMap((folders) => (folders[level] ? [{ id, path: folders[level] }] : []))));
+  const foldersAt = (pick: (folders: string[]) => string | undefined): { id: string; path: string }[] =>
+    distinct(agents.flatMap((id) => foldersOf(id, place).map(pick).flatMap((path) => (path ? [{ id, path }] : []))));
   const indexFiles = (): { id: string; path: string }[] =>
     agents.filter((id) => id in INDEX_FILES).map((id) => ({ id, path: join(rootsOf(id, place)[0]!.path, INDEX_FILES[id]!) }));
 
-  it('have no folder above the levels that are tested here', () => {
-    expect(atLevel(LEVELS.at(-1)!).length).toBeGreaterThan(0);
-    expect(atLevel(LEVELS.length)).toEqual([]);
-  });
+  if (place === 'on this machine') {
+    it('have no folder above the levels that are tested here', () => {
+      expect(foldersAt((folders) => folders[LEVELS.length - 1]).length).toBeGreaterThan(0);
+      expect(foldersAt((folders) => folders[LEVELS.length])).toEqual([]);
+    });
+  }
 
-  it.runIf(chmodStopsReads).each(LEVELS)('stay as they were while the folder %i levels above a transcript cannot be read, and after that', async (level) => {
-    await keepWhileLocked(atLevel(level), 0o000, false);
+  it.runIf(chmodStopsReads).each(LOCKED[place])('stay as they were while %s cannot be read, and after that', async (_, pick) => {
+    await keepWhileLocked(foldersAt(pick), 0o000, false);
     // The folder can be listed, but nothing in it can be opened or have its size read.
-    await keepWhileLocked(atLevel(level), 0o444, true);
+    await keepWhileLocked(foldersAt(pick), 0o444, true);
   });
 
   it.runIf(chmodStopsReads)('stay as they were while the file that names them cannot be read, and after that', () =>
@@ -155,7 +162,7 @@ export function rules(place: Place, agents: string[]): void {
   it.each<[string, (folders: string[]) => string]>([
     ['the folder of a transcript', (folders) => folders[0]!],
     ['the folder of the root', (folders) => folders.at(-1)!],
-  ])('are removed when %s is gone', (_, pick) => removedWhileGone(distinct(agents.flatMap((id) => foldersOf(id, place).map((folders) => ({ id, path: pick(folders) }))))));
+  ])('are removed when %s is gone', (_, pick) => removedWhileGone(foldersAt(pick)));
 
   it('are removed when the file that names them is gone', () => removedWhileGone(indexFiles()));
 

@@ -65,9 +65,11 @@ function expectOneLinkEach(step: string): void {
   expect([step, stored.map((path) => statSync(path).nlink)]).toEqual([step, all.map(() => 2)]);
 }
 
+// That a compressed rollout without a link gets one is tested without the archive.
 it.each([
-  { form: 'plain', linked: true }, { form: 'plain', linked: false },
-  { form: 'compressed', linked: true }, { form: 'compressed', linked: false },
+  { form: 'plain', linked: true },
+  { form: 'plain', linked: false },
+  { form: 'compressed', linked: true },
 ])('archiving a $form rollout is no deletion, but deleting it from the archive is (linked before: $linked)', async ({ form, linked }) => {
   keep(linked);
   await settle(w!);

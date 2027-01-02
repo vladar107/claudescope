@@ -10,8 +10,6 @@ it('knows a fixture of every connector', () => {
 });
 
 describe('the sessions of every agent on this machine', () => {
-  rules('on this machine', ids);
-
   it.runIf(chmodStopsReads)('stay as they were after a restart in which no transcript can be read', async () => {
     const before = await indexedOfEach(ids);
     const paths = ids.flatMap((id) => transcriptsOf(id, 'on this machine'));
@@ -25,4 +23,7 @@ describe('the sessions of every agent on this machine', () => {
     expect(await pass()).toEqual({ reindexed: paths.filter(isFile).length, failed: 0 });
     expect(await indexedOfEach(ids)).toEqual(before);
   });
+
+  // Last, as it leaves the file edits of some sessions to be read again.
+  rules('on this machine', ids);
 });

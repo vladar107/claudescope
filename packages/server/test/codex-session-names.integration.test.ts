@@ -106,24 +106,27 @@ describe('the title of a session', () => {
     ['after the context, in the same text', PROMPT, [said('user', `${AGENTS}\n${ENVIRONMENT}\n${PROMPT}`)]],
   ];
 
-  it.each(messages)('is not the cut start of the first message (%s)', async (_, prompt, items) => {
-    rollout(1, {}, ...items, said('assistant', 'Done.'), said('user', 'go on'));
-    await loads(1);
+  it('is not the cut start of the first message, wherever that stands', async () => {
+    messages.forEach(([, , items], i) => rollout(i, {}, ...items, said('assistant', 'Done.'), said('user', 'go on')));
+    await loads(messages.length);
     const before = await shown();
-    expect(before[codexId(1)]![1]).toBe(true);
+    for (const [i, [place]] of messages.entries()) expect(before[codexId(i)]![1], place).toBe(true);
 
-    name(1, prompt.slice(0, 36));
+    messages.forEach(([, prompt], i) => name(i, prompt.slice(0, 36)));
     await passOf(server);
     expect(await shown()).toEqual(before);
 
-    name(1, 'Exchange rates in the report');
+    messages.forEach(([place], i) => name(i, `Rates, ${place}`));
     await passOf(server);
-    await expectShown([[1, 'Exchange rates in the report', false]]);
+    await expectShown(messages.map(([place], i) => [i, `Rates, ${place}`, false]));
   });
 });
 
 describe.each([['plain', false], ['compressed', true]])('an indexed session in a %s rollout', (_, compressed) => {
-  it.each([false, true])('gets a name that is new, changed or gone, without a change of its rollout (restarts: %s)', async (restarts) => {
+  // The index keeps the same of both forms, so a restart is the same for both.
+  const RESTARTS = compressed ? [false] : [false, true];
+
+  it.each(RESTARTS)('gets a name that is new, changed or gone, without a change of its rollout (restarts: %s)', async (restarts) => {
     const next = async (reindexed: number): Promise<void> => {
       if (restarts) await restart();
       await loads(reindexed);
@@ -150,7 +153,7 @@ describe.each([['plain', false], ['compressed', true]])('an indexed session in a
     await expectShown([[1, 'first message 1', true], [2, 'first message 2', true]]);
   });
 
-  it.skipIf(!chmodStopsReads).each([false, true])('keeps its title while the names cannot be read (restarts: %s)', async (restarts) => {
+  it.skipIf(!chmodStopsReads).each(RESTARTS)('keeps its title while the names cannot be read (restarts: %s)', async (restarts) => {
     const PROMPT = 'a first message that is longer than the name that Codex cuts from it';
     const paths = [session(1, 'first message 1'), session(2, 'first message 2'), session(3, PROMPT)];
     if (compressed) paths.forEach((path) => compressRollout(path));
@@ -189,25 +192,30 @@ describe('a rollout that belongs to the session of another one', () => {
     ['a guardian', { thread_source: 'subagent', parent_thread_id: codexId(1), source: { subagent: { other: 'guardian' } } }],
   ];
 
-  it.each(runs)('never names it (%s)', async (_, meta) => {
+  const writeRuns = (): string[] =>
+    runs.map(([, meta], i) => rollout(2 + i, meta, said('user', 'Map the caves.'), said('assistant', 'One cave.')));
+
+  it('never names it', async () => {
     session(1, 'first message 1');
-    const run = rollout(2, meta, said('user', 'Map the caves.'), said('assistant', 'One cave.'));
-    name(2, 'Guardian review');
-    await loads(2);
-    expect(await rows(`SELECT DISTINCT session_id FROM events WHERE file_path = '${run}'`)).toEqual([{ session_id: codexId(1) }]);
+    const paths = writeRuns();
+    for (const n of [2, 3]) name(n, 'Guardian review');
+    await loads(3);
+    for (const [i, [run]] of runs.entries()) {
+      expect(await rows(`SELECT DISTINCT session_id FROM events WHERE file_path = '${paths[i]}'`), run).toEqual([{ session_id: codexId(1) }]);
+    }
     await expectShown([[1, 'first message 1', true]]);
 
     name(1, 'The session');
     await loads(1);
     await expectShown([[1, 'The session', false]]);
-    bumpMtime(run);
-    await loads(1);
+    paths.forEach((path) => bumpMtime(path));
+    await loads(2);
     await expectShown([[1, 'The session', false]]);
-    name(2, 'Another review');
+    for (const n of [2, 3]) name(n, 'Another review');
     await passOf(server);
     await expectShown([[1, 'The session', false]]);
 
-    rmSync(run);
+    for (const path of paths) rmSync(path);
     await passOf(server);
     await expectShown([[1, 'The session', false]]);
   });
@@ -218,7 +226,7 @@ describe('a rollout that belongs to the session of another one', () => {
     ['the file of names is deleted', () => rmSync(index)],
   ])('does not keep the title that the session loses when %s', async (_, lose) => {
     session(1, PROMPT);
-    runs.forEach(([, meta], i) => rollout(2 + i, meta, said('user', 'Map the caves.'), said('assistant', 'One cave.')));
+    writeRuns();
     name(1, 'The session');
     await loads(3);
     expect(await rows('SELECT DISTINCT session_id FROM events')).toEqual([{ session_id: codexId(1) }]);

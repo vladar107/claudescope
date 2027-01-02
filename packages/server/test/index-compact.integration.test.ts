@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, lstatSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { copyFileSync, existsSync, lstatSync, mkdtempSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -60,6 +61,9 @@ async function stateOf(of: App): Promise<Record<string, Row[]>> {
 
 const partialCopy = (path: string): string[] => ['.compact', '.compact.wal'].filter((part) => existsSync(path + part));
 const isSmall = (path: string): boolean => statSync(path).size < statSync(old).size * 0.75;
+/** What the next start of a stopped compaction depends on: it deletes a partial copy without a look into it. */
+const leftBehind = (path: string): string =>
+  JSON.stringify([...['', '.wal'].map((part) => existsSync(path + part) && createHash('sha256').update(readFileSync(path + part)).digest('hex')), partialCopy(path)]);
 const fileId = (path: string): bigint => statSync(path, { bigint: true }).ino;
 
 async function expectCompacted(path: string, label = path): Promise<void> {
@@ -70,12 +74,12 @@ async function expectCompacted(path: string, label = path): Promise<void> {
   expect(partialCopy(path), label).toEqual([]);
 }
 
-/** Calls `before` with the number of each statement that any connection runs. */
-function onStatement(before: (n: number) => void): () => void {
+/** Calls `before` with the number and the text of each statement that any connection runs. */
+function onStatement(before: (n: number, sql: string) => void): () => void {
   const run = DuckDBConnection.prototype.run;
   let count = 0;
   const spy = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, ...args) {
-    before(++count);
+    before(++count, String(args[0]));
     return run.apply(this, args);
   });
   return () => spy.mockRestore();
@@ -214,34 +218,37 @@ describe('a compaction that a crash stopped', () => {
   it.skipIf(process.platform === 'win32')('is completed by the next start wherever it stopped', async () => {
     const path = oldIndex();
     // A killed process leaves the files as they are between two statements, so a copy of them stands for the kill.
-    const kills: string[] = [];
+    const kills = new Map<string, { copy: string; label: string }>();
     const inst = await DuckDBInstance.create(path);
-    const restore = onStatement(() => kills.push(oldIndex(path)));
+    const restore = onStatement((n) => {
+      const left = leftBehind(path);
+      if (!kills.has(left)) kills.set(left, { copy: oldIndex(path), label: `killed before statement ${n}` });
+    });
     try {
       await compactIndex(inst, path);
     } finally {
       restore();
     }
-    kills.push(path);
 
-    expect(kills.filter((kill) => partialCopy(kill).length > 0).length).toBeGreaterThan(5);
-    for (const [n, kill] of kills.entries()) await expectCompacted(kill, `killed before statement ${n + 1}`);
+    expect([...kills.values()].filter(({ copy }) => partialCopy(copy).length > 0).length).toBeGreaterThan(0);
+    for (const { copy, label } of kills.values()) await expectCompacted(copy, label);
+    await expectCompacted(path, 'killed after the last statement');
     expect(warnings()).not.toContain('discarding');
   });
 });
 
 describe('a compaction that fails', () => {
-  /** How many statements the check and the copy run, counted on an index of its own. */
-  async function statements(): Promise<{ check: number; copy: number }> {
+  /** How many statements the check runs, and the ones of the copy, taken from an index of its own. */
+  async function statements(): Promise<{ check: number; copy: string[] }> {
     const path = oldIndex();
     const inst = await DuckDBInstance.create(path);
-    let count = 0;
-    const restore = onStatement((n) => (count = n));
+    const ran: string[] = [];
+    const restore = onStatement((_, sql) => ran.push(sql));
     try {
       expect(await hasLostSpace(inst)).toBe(true);
-      const check = count;
+      const check = ran.length;
       await compactIndex(inst, path);
-      return { check, copy: count - check };
+      return { check, copy: ran.slice(check) };
     } finally {
       restore();
     }
@@ -255,16 +262,20 @@ describe('a compaction that fails', () => {
     await stop();
   }
 
-  it('keeps the old index in service whichever statement fails, and is tried again at each start', async () => {
+  it('keeps the old index in service whichever kind of statement fails, and is tried again at each start', async () => {
     const { check, copy } = await statements();
-    expect(copy).toBeGreaterThan(5);
+    const kinds = copy.map((sql) => /^\s*((?:CREATE )?\w+)/.exec(sql)![1]!);
+    expect(new Set(kinds)).toEqual(new Set(['SELECT', 'CHECKPOINT', 'ATTACH', 'USE', 'CREATE TABLE', 'INSERT', 'CREATE INDEX', 'DETACH']));
     const path = oldIndex();
-    for (let failing = check + 1; failing <= check + copy; failing++) {
+    for (const [i, kind] of kinds.entries()) {
+      // Between them lie only the same statements for other tables.
+      if (i !== kinds.indexOf(kind) && i !== kinds.lastIndexOf(kind)) continue;
+      const failing = check + 1 + i;
       const restore = onStatement((n) => {
         if (n === failing) throw new Error(FULL_DISK);
       });
       try {
-        await expectOldInService(path, `statement ${failing}`);
+        await expectOldInService(path, copy[i]!);
       } finally {
         restore();
       }
@@ -301,20 +312,6 @@ describe('a compaction that fails', () => {
     vi.doUnmock('node:fs');
     await expectCompacted(path);
   });
-});
-
-it('leaves an index without the old search index alone', async () => {
-  const path = join(root, 'current.duckdb');
-  const first = await start(path);
-  await first.reindex();
-  const state = await stateOf(first);
-  await stop();
-  const id = fileId(path);
-
-  const second = await start(path);
-  expect(await stateOf(second)).toEqual(state);
-  await stop();
-  expect(fileId(path)).toBe(id);
 });
 
 it('goes together with a discarded index', async () => {

@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, chmodSync, rmSync, statSync, truncateSync } from 'node:fs';
+import { isDeepStrictEqual } from 'node:util';
 import { codexId } from './golden-fixtures/codex.js';
 import { AGENT_FIXTURES, sandboxUser } from './golden-fixtures/index.js';
 import { envDir } from './golden-fixtures/shared.js';
@@ -155,11 +156,15 @@ describe.skipIf(!chmodStopsReads)('the sessions of a connector whose transcripts
     sessions: await rows(`SELECT id, message_count, output_tokens FROM sessions WHERE connector_id = '${id}' ORDER BY id`),
   });
 
-  /** Reads the transcripts again, so that a test starts from a right index whatever the one before it left. */
-  async function readAll(id: string, paths: string[]): Promise<Awaited<ReturnType<typeof indexed>>> {
-    paths.forEach(bumpMtime);
-    expect(await reindex()).toMatchObject({ reindexed: paths.length, failed: 0 });
-    return indexed(id);
+  const right = new Map<string, Awaited<ReturnType<typeof indexed>>>();
+  /** A test starts from a right index whatever the one before it left. */
+  async function ensureRight(id: string, paths: string[]): Promise<Awaited<ReturnType<typeof indexed>>> {
+    if (!isDeepStrictEqual(await indexed(id), right.get(id))) {
+      paths.forEach(bumpMtime);
+      expect(await reindex()).toMatchObject({ failed: 0 });
+      expect(await indexed(id)).toEqual(right.get(id));
+    }
+    return right.get(id)!;
   }
   async function changeAndLock(paths: string[], unreadable: string[], failed = unreadable.length): Promise<void> {
     paths.forEach(bumpMtime);
@@ -175,7 +180,8 @@ describe.skipIf(!chmodStopsReads)('the sessions of a connector whose transcripts
   beforeAll(async () => {
     for (const path of codexSessions) rmSync(path);
     for (const id of ids) AGENT_FIXTURES[id]!();
-    await reindex();
+    expect(await reindex()).toMatchObject({ failed: 0 });
+    for (const id of ids) right.set(id, await indexed(id));
   });
 
   // A subagent's transcript finds its session through the one of its parent.
@@ -194,7 +200,7 @@ describe.skipIf(!chmodStopsReads)('the sessions of a connector whose transcripts
 
   it.each(withRunFiles)('stay as they were when one transcript of several cannot be read, and after the retry (%s)', async (id) => {
     const paths = await filesOfRuns(id);
-    const before = await readAll(id, paths);
+    const before = await ensureRight(id, paths);
     if (id === 'pi') expect(paths.filter(isPiRoot)).toHaveLength(1);
     if (id === 'codex') expect(paths.filter(isParentOfGuardian)).toHaveLength(1);
     for (const path of paths) {
@@ -210,7 +216,7 @@ describe.skipIf(!chmodStopsReads)('the sessions of a connector whose transcripts
 
   it.each(ids)('stay as they were when no transcript can be read, and after the retry (%s)', async (id) => {
     const paths = transcriptsOf(id);
-    const before = await readAll(id, paths);
+    const before = await ensureRight(id, paths);
     expect([before.events.length > 0, before.sessions.length > 0]).toEqual([true, true]);
     await changeAndLock(paths, paths);
     expect(await indexed(id)).toEqual(before);

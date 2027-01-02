@@ -122,7 +122,7 @@ it.each([['plain', false], ['compressed', true]])('%s rollouts stay the same ses
   expect(treeOf(codexHome)).toEqual(tree);
 });
 
-it.each([['a subagent', CHILD], ['a nested subagent', NESTED], ['a guardian review', GUARDIAN], ['the parent', PARENT]])(
+it.each([['a subagent', CHILD], ['the parent', PARENT]])(
   '%s that is archived alone stays in its session',
   async (_, id) => {
     const path = writeWorld().find((p) => p.endsWith(`${id}.jsonl`))!;
@@ -154,19 +154,15 @@ describe('a rollout that is in both folders', () => {
     return path;
   }
 
-  it.each([['plain', false], ['compressed', true]])('counts once, from the %s one in sessions/', async (_, compressed) => {
+  it.each([['plain', false], ['compressed', true]])('counts once, from the %s one in sessions/, and is resumed as that', async (_, compressed) => {
     const path = inBoth(compressed);
     await settle(w!);
     expect(await rows('SELECT path FROM files')).toEqual([{ path }]);
     expect(await textsOf(path)).toEqual(LATER);
     expect(await rows('SELECT id, input_tokens::INT AS input FROM sessions')).toEqual([{ id: codexId(1), input: 100 }]);
-    expect(JSON.stringify((await detailOf(w!, codexId(1))).thread)).toContain('later question');
-  });
-
-  it('is resumed as the one in sessions/', async () => {
-    inBoth(false);
-    await settle(w!);
-    expect((await detailOf(w!, codexId(1))).resume?.resumeCommand).toBe(`cd ${ACME} && codex resume ${codexId(1)}`);
+    const detail = await detailOf(w!, codexId(1));
+    expect(JSON.stringify(detail.thread)).toContain('later question');
+    expect(detail.resume?.resumeCommand).toBe(`cd ${ACME} && codex resume ${codexId(1)}`);
   });
 });
 

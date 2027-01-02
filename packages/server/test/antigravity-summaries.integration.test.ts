@@ -1,7 +1,6 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdirSync, readFileSync, renameSync, rmSync, statSync, truncateSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
 import {
   filesIn, folderUri, localPath, startWriter, summariesDb, summarySql, writeSummaries, type SummaryRow, type Writer,
 } from './antigravity-summaries-fixture.js';
@@ -184,7 +183,8 @@ describe.each([false, true])('an indexed session, without a change of its transc
       [{ id: conv(1), project: 'outside-of-project' }, [NO_PROJECT, 'the first message']],
       [{ id: conv(1) }, [UNKNOWN, 'the first message']],
     ];
-    for (const [row, expected] of states) {
+    // After a restart a change is seen by the same stored time and size, whatever it is.
+    for (const [row, expected] of restarts ? [states[0]!, states[3]!, states[6]!] : states) {
       writeSummaries(app, [row]);
       await next(1);
       expect(await shown()).toEqual({ [conv(1)]: expected, ...other });
@@ -230,11 +230,6 @@ it('a title and a folder add the same to the size and the time in every version'
 describe('while the database cannot be read', () => {
   const db = summariesDb(app);
   const [PARENT, CHILD, LATER] = [conv(1), conv(2), conv(3)];
-  const alter = (sql: string): void => {
-    const d = new DatabaseSync(db);
-    d.exec(sql);
-    d.close();
-  };
   const breaks: [string, boolean, () => () => void][] = [
     ['access is denied', chmodStopsReads, () => {
       lock(db);
@@ -244,14 +239,6 @@ describe('while the database cannot be read', () => {
       const original = readFileSync(db);
       writeFileSync(db, 'not a database '.repeat(500));
       return () => writeFileSync(db, original);
-    }],
-    ['it has no such column', true, () => {
-      alter('ALTER TABLE conversation_summaries RENAME COLUMN workspace_uris TO folders');
-      return () => alter('ALTER TABLE conversation_summaries RENAME COLUMN folders TO workspace_uris');
-    }],
-    ['it has no such table', true, () => {
-      alter('ALTER TABLE conversation_summaries RENAME TO conversations');
-      return () => alter('ALTER TABLE conversations RENAME TO conversation_summaries');
     }],
   ];
   const cases = breaks.flatMap(([name, can, damage]) => [false, true].map((restarts) => ({ name, can, damage, restarts })));

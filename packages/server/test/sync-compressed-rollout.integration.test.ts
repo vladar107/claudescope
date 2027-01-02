@@ -112,16 +112,18 @@ describe.each(HEADERS)('a rollout that Codex compressed, %s the size of its cont
     expect(segmentBytes(bucket.fake, keys, machineId, fileEntry(bucket.manifest(), s.relPath), 1).toString()).toBe(TURN);
     expect(uploaded(bucket, s).toString()).toBe(s.content.toString() + TURN);
   });
+});
 
-  const DAMAGES: [string, (whole: Buffer) => Buffer][] = [
-    ['cut after its header', (whole) => whole.subarray(0, 12)],
-    ['cut in the middle', (whole) => whole.subarray(0, whole.length >> 1)],
-    ['cut before its last byte', (whole) => whole.subarray(0, -1)],
-    ['garbage', () => GARBAGE],
-    ['empty', () => Buffer.alloc(0)],
+describe('a damaged rollout that Codex compressed', () => {
+  const cut = (whole: Buffer): Buffer => whole.subarray(0, -1);
+  // All damage is found in one place. What differs is the size that the file tells: as if it were whole, or its own.
+  const DAMAGES: [string, ZstdOptions, (whole: Buffer) => Buffer][] = [
+    ['cut, with the size of its content', {}, cut],
+    ['garbage', {}, () => GARBAGE],
+    ['cut, without the size of its content', { sized: false }, cut],
   ];
 
-  it.each(DAMAGES)('is skipped while it is %s, and the rest is uploaded', async (__, damage) => {
+  it.each(DAMAGES)('is skipped while it is %s, and the rest is uploaded', async (_, opts, damage) => {
     const [s, never, other] = [newSession(), newSession(), newSession()];
     const projects = [s.cwd, never.cwd, other.cwd];
     await reindex();
