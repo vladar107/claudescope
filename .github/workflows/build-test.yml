@@ -43,4 +43,11 @@ jobs:
 
       - name: Test
         shell: bash # PowerShell drops the `--`
-        run: npm test -- --shard=${{ inputs.shard }}
+        # The tests commit thousands of small writes, and the system disk of a runner is slow.
+        run: |
+          if [ "$RUNNER_OS" = Windows ]; then
+            export TEMP="$RUNNER_TEMP" TMP="$RUNNER_TEMP"
+          elif [ "$RUNNER_OS" = Linux ]; then
+            export TMPDIR=/dev/shm
+          fi
+          npm test -- --shard=${{ inputs.shard }} --maxWorkers=100%
