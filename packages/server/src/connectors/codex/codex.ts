@@ -174,7 +174,7 @@ function isArchived(sessionId: string): boolean {
 export const codexConnector: AgentConnector = {
   id: 'codex',
   label: 'Codex',
-  indexRevision: 4,
+  indexRevision: 5,
   get sourceDir() {
     return codexSessionsDir();
   },

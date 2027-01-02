@@ -1,7 +1,7 @@
-import { posix } from 'node:path';
+import { posix, win32 } from 'node:path';
 import { rec, str } from '../json.js';
 import { parseHunks } from '../unified-diff.js';
-import type { PatchFile } from '../v4a-patch.js';
+import { parseApplyPatch, type PatchFile } from '../v4a-patch.js';
 
 const fileText = (content: unknown): string => str(content).replace(/\r\n/g, '\n').replace(/\n$/, '');
 
@@ -22,12 +22,22 @@ export function recordedFileChanges(item: Record<string, unknown>): PatchFile[] 
   });
 }
 
-/** Whether the recorded files are those of the patch of a call, whose paths can be relative to `cwd`. */
+/** Codex runs a patch in the folder of the turn. A Windows session can be read on another system. */
+function fullPath(path: string, cwd: string): string {
+  const { isAbsolute, resolve } = [path, cwd].some((p) => /^(?:[a-z]:[\\/]|\\\\)/i.test(p)) ? win32 : posix;
+  return isAbsolute(cwd) || isAbsolute(path) ? resolve(cwd, path) : path;
+}
+
+/** The files of a patch, with full paths as in a `FileChange` record. */
+export function patchedFiles(patch: string, cwd: string): PatchFile[] {
+  const files = parseApplyPatch(patch);
+  // The folder of an environment that the patch names is not recorded.
+  if (/^\*\*\* Environment ID: /m.test(patch)) return files;
+  return files.map((f) => ({ ...f, path: fullPath(f.path, cwd) }));
+}
+
+/** Whether the recorded files are those of the patch of a call. */
 export function isRecordOf(recorded: PatchFile[], patch: PatchFile[], cwd: string): boolean {
-  const absolute = (path: string): string => {
-    const slashed = path.replaceAll('\\', '/');
-    return posix.normalize(/^(\/|[a-z]:)/i.test(slashed) ? slashed : `${cwd.replaceAll('\\', '/')}/${slashed}`);
-  };
-  const paths = new Set(patch.map((f) => absolute(f.path)));
-  return recorded.every((f) => paths.has(absolute(f.path)));
+  const paths = new Set(patch.map((f) => fullPath(f.path, cwd)));
+  return recorded.every((f) => paths.has(fullPath(f.path, cwd)));
 }

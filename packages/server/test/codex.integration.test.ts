@@ -1201,11 +1201,11 @@ describe('Codex file changes recorded while a script runs', () => {
 
   it.each([
     ['rec-relative-src', 'src/a.ts', 'lib/b.ts'],
-    ['rec-relative-dot', './a.ts', 'lib/b.ts'],
-    ['rec-same-name', './a.ts', 'lib/a.ts'],
+    ['rec-relative-dot', 'a.ts', 'lib/b.ts'],
+    ['rec-same-name', 'a.ts', 'lib/a.ts'],
   ])('tells the record of a static patch with a relative path from one of a background script (%s)', async (id, own, other) => {
     const edits = (await toolsOf(id)).filter((b) => b.input.file_path);
-    expect(edits.map((b) => [b.id, b.input.file_path])).toEqual([['c_bg#0', at(other)], ['c_static', own]]);
+    expect(edits.map((b) => [b.id, b.input.file_path])).toEqual([['c_bg#0', at(other)], ['c_static', at(own)]]);
   });
 
   it('lists a patch that Codex took from a shell command after that call, and adds no nested MCP name for a direct call', async () => {
