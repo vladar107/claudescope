@@ -19,6 +19,7 @@ export interface EditToolCall {
   toolUseId: string;
   timestamp: string;
   isSidechain: boolean;
+  copied: boolean;
   edits: FileEdit[];
 }
 
@@ -64,12 +65,14 @@ function collect(thread: ThreadItem[], sidechain: boolean, out: EditToolCall[]):
         toolUseId: block.id ?? '',
         timestamp: turn.timestamp,
         isSidechain: sidechain || turn.isSidechain,
+        copied: turn.copied === true,
         edits,
       });
     }
   }
 }
 
+/** With the copied calls: the index stores them and elects the original. */
 export function collectEditCalls(thread: ThreadItem[], subagents: SubagentRun[]): EditToolCall[] {
   const out: EditToolCall[] = [];
   collect(thread, false, out);
@@ -79,7 +82,15 @@ export function collectEditCalls(thread: ThreadItem[], subagents: SubagentRun[])
 
 export function buildChangeset(thread: ThreadItem[], subagents: SubagentRun[]): FileChange[] {
   const byPath = new Map<string, FileEdit[]>();
-  for (const call of collectEditCalls(thread, subagents)) {
+  const calls = collectEditCalls(thread, subagents);
+  const keyOf = (call: EditToolCall): string => `${call.toolUseId}\n${call.path}`;
+  const listed = new Set(calls.filter((c) => !c.copied).map(keyOf));
+  for (const call of calls) {
+    if (call.copied) {
+      // The transcript with the original can be gone. Then the first copy stands for it.
+      if (listed.has(keyOf(call))) continue;
+      listed.add(keyOf(call));
+    }
     const list = byPath.get(call.path) ?? [];
     list.push(...call.edits);
     byPath.set(call.path, list);

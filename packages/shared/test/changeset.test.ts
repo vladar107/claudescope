@@ -45,6 +45,40 @@ describe('buildChangeset', () => {
     expect(changes[0]!.lang).toBe('py');
   });
 
+  describe('copied turns of forked runs', () => {
+    const edit = (id: string, path: string, to: string, copied?: true): ThreadItem => ({
+      ...turn([{ kind: 'tool', id, name: 'Edit', input: { file_path: path, old_string: 'a', new_string: to } }]),
+      ...(copied ? { copied } : {}),
+    });
+    const run = (agentId: string, ...thread: ThreadItem[]): SubagentRun => ({
+      agentId, agentType: 'worker', description: 'd', messageCount: 1, toolCallCount: 1, totalTokens: 0, thread,
+    });
+    const listed = (thread: ThreadItem[], runs: SubagentRun[]) =>
+      buildChangeset(thread, runs).map((c) => [c.path, c.edits.map((e) => e.newText)]);
+
+    it('leaves out a copy whose original is there, but not an own edit of the same file', () => {
+      const main = [edit('c1', 'a.ts', 'parent')];
+      const runs = [run('s1', edit('c1', 'a.ts', 'parent', true), edit('c2', 'a.ts', 'run'))];
+      expect(listed(main, runs)).toEqual([['a.ts', ['parent', 'run']]]);
+      expect(collectEditCalls(main, runs).map((c) => [c.toolUseId, c.copied])).toEqual([['c1', false], ['c1', true], ['c2', false]]);
+    });
+
+    it('leaves out a copy that comes before its original', () => {
+      const runs = [run('nested', edit('c1', 'a.ts', 'forked', true)), run('forked', edit('c1', 'a.ts', 'forked'))];
+      expect(listed([], runs)).toEqual([['a.ts', ['forked']]]);
+    });
+
+    it('lists one of several copies when the original is gone', () => {
+      const copy = edit('c1', 'a.ts', 'lost', true);
+      expect(listed([], [run('s1', copy), run('s2', copy)])).toEqual([['a.ts', ['lost']]]);
+    });
+
+    it('tells copies apart by the call id and the path', () => {
+      const copies = [edit('c1', 'a.ts', 'one', true), edit('c1', 'b.ts', 'two', true), edit('c2', 'a.ts', 'three', true)];
+      expect(listed([], [run('s1', ...copies), run('s2', ...copies)])).toEqual([['a.ts', ['one', 'three']], ['b.ts', ['two']]]);
+    });
+  });
+
   it('ignores non-file tools and returns empty when nothing changed', () => {
     const thread = [turn([tool('Bash', { command: 'ls' }), tool('Read', { file_path: 'x.ts' })])];
     expect(buildChangeset(thread, [])).toEqual([]);

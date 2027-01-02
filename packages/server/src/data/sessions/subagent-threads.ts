@@ -4,7 +4,7 @@ import type { AgentConnector } from '../../connectors/types.js';
 import { getConnection, queryRows, sqlString } from '../../db/duckdb.js';
 import { counterpartOf, syncedRoots } from '../kept/select.js';
 import { sessionFiles } from './loader.js';
-import { assembleThread, type AssembleOptions } from './parser.js';
+import { assembleRunThread, type AssembleOptions } from './parser.js';
 import { fileVersion } from './subagent-summaries.js';
 import { threadDigest } from './thread-digest.js';
 
@@ -61,15 +61,15 @@ export async function loadSubagentThreads(
       // Taken before the read: a line added meanwhile then makes the thread look old, never new.
       const version = fileVersion(path);
       const { subagents } = await connector.loadSession(sessionId, [path], opts);
-      for (const { agentId, events } of subagents) add(agentId, assembleThread(events, assemble), version);
+      for (const src of subagents) add(src.agentId, assembleRunThread(src, assemble), version);
     }
     return threads;
   }
   if (paths.length === 0) return threads;
   const { subagents } = await connector.loadSession(sessionId, paths, opts);
-  for (const { agentId, events } of subagents) {
-    const thread = assembleThread(events, assemble);
-    add(agentId, thread, await threadDigest(thread, signal));
+  for (const src of subagents) {
+    const thread = assembleRunThread(src, assemble);
+    add(src.agentId, thread, await threadDigest(thread, signal));
   }
   return threads;
 }
