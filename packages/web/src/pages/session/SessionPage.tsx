@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ArrowUpRight, GitBranch, GitPullRequest, MessageSquare, RefreshCw, RotateCcw, Wrench } from 'lucide-react';
 import type { SessionMeta, SessionPageResponse } from '@claudescope/shared';
-import { findTurnIndex } from '@claudescope/shared';
+import { findTurnIndex, hasRenderableContent } from '@claudescope/shared';
 import { api, ApiError } from '../../api/client.js';
 import { useMachines } from '../../api/useMachines.js';
 import { getHighlighter } from '../../components/highlighter.js';
@@ -15,7 +15,6 @@ import {
   formatDuration,
   shortModel,
 } from '../browse/format.js';
-import { hasRenderableContent } from './blocks.js';
 import {
   ancestorRunIds,
   RunByIdContext,
