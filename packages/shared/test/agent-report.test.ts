@@ -60,4 +60,14 @@ describe('parseAgentReport', () => {
     expect(parseAgentReport(cross, true)).toBeNull();
     expect(isSentMessage(cross, false)).toBe(false);
   });
+
+  it('knows a message that arrived during a turn, which has only its tag', () => {
+    const cross = '<cross-session-message from="other">\nhello\n</cross-session-message>';
+    expect(isSentMessage(cross, true)).toBe(true);
+    expect(isSentMessage(`\n  ${cross}`, true)).toBe(true);
+    expect(parseAgentReport(cross, true)).toBeNull();
+    expect(isSentMessage(cross, false)).toBe(false);
+    expect(isSentMessage(`What is this? ${cross}`, true)).toBe(false);
+    expect(parseAgentReport(message(`${FRAME}  all good`), true)).toEqual({ from: 'a1b2', text: 'all good', isHandBack: true });
+  });
 });

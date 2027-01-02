@@ -60,6 +60,9 @@ const reply = (sessionId: string, uuid: string, { edit, call = `msg-${uuid}`, ou
 const prompt = (sessionId: string, uuid: string, text: string, extra: object = {}): object => ({
   sessionId, cwd: '/tmp/proj', isSidechain: false, type: 'user', uuid, parentUuid: null, timestamp: ts(clock++ % 60), message: { role: 'user', content: text }, ...extra,
 });
+const queued = (sessionId: string, uuid: string, text: unknown, attachment: object = {}): object => ({
+  sessionId, cwd: '/tmp/proj', isSidechain: false, type: 'attachment', uuid, parentUuid: null, timestamp: ts(0), attachment: { type: 'queued_command', prompt: text, ...attachment },
+});
 const title = (aiTitle: string, sessionId = 'a'): object => ({ type: 'ai-title', sessionId, aiTitle });
 const custom = (customTitle: string): object => ({ type: 'custom-title', sessionId: 'a', customTitle });
 const pr = (n: number): object => ({ type: 'pr-link', sessionId: 'a', prNumber: n, prRepository: 'acme/app', prUrl: `https://github.com/acme/app/pull/${n}`, timestamp: ts(9) });
@@ -161,6 +164,19 @@ describe('a transcript that only grew', () => {
 
     grow(file('a'), reply('b', 'b-1', { edit: '/tmp/proj/b.ts' }));
     await pass(['b-1']);
+  });
+
+  it('has the prompts that were typed while the agent worked, and its title from the first one', async () => {
+    put(file('a'), [reply('a', 'a-1', { edit: '/tmp/proj/a.ts' })]);
+    await start();
+    grow(file('a'), queued('a', 'q-1', 'sharpen the compass'), queued('a', 'q-none', null), { ...queued('a', 'q-text', 'x'), attachment: 'x' });
+    await pass(['q-1', 'q-none', 'q-text']);
+    grow(file('a'), queued('a', 'q-background', 'earlier words', { forwardedIntent: {} }), queued('a', 'q-2', [{ type: 'text', text: 'and the needle' }]), reply('a', 'a-2'));
+    await pass(['q-background', 'q-2', 'a-2']);
+    expect(await app.rows(`SELECT uuid, role, text_content FROM events WHERE session_id = 'a' AND role = 'user' ORDER BY uuid`)).toEqual([
+      { uuid: 'q-1', role: 'user', text_content: 'sharpen the compass' }, { uuid: 'q-2', role: 'user', text_content: 'and the needle' },
+    ]);
+    expect(await app.rows(`SELECT title, message_count FROM sessions WHERE id = 'a'`)).toEqual([{ title: 'sharpen the compass', message_count: 4 }]);
   });
 
   it('keeps a line that is repeated with the same uuid, as a full read does', async () => {

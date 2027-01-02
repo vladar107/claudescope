@@ -62,20 +62,33 @@ describe('Claude Code loadSession with an image limit', () => {
   });
 
   it('counts the images of a prompt that was queued while the agent worked', async () => {
-    const queued = (data: string) => ({
-      type: 'attachment', uuid: 'q1',
-      attachment: { type: 'queued_command', prompt: [{ type: 'text', text: 'and this' }, image(data)] },
-    });
-    const file = join(work, 'queued.jsonl');
-    writeFileSync(file, JSON.stringify(queued('a'.repeat(40))));
-    const { mainEvents } = await claudeCodeConnector.loadSession('queued', [file], { imageChars: 0 });
-    expect(mainEvents).toEqual([queued('')]);
+    const content = (data: string) => [{ type: 'text', text: 'and this' }, image(data)];
+    const stored = (data: string) => ({ type: 'attachment', uuid: 'q1', attachment: { type: 'queued_command', prompt: content(data) } });
+    const shown = (data: string) => ({ type: 'user', uuid: 'q1', message: { role: 'user', content: content(data) } });
+    for (const data of ['a'.repeat(40), 'a'.repeat(5000)]) {
+      expect(await load('queued', JSON.stringify(stored(data)), { imageChars: 0 })).toEqual([shown('')]);
+    }
 
     const later = (data: string) => ({ type: 'user', uuid: 'u1', message: { role: 'user', content: [image(data)] } });
     const [first, second] = ['a'.repeat(60), 'b'.repeat(60)];
-    const text = jsonl([queued(first), later(second)]);
-    expect(await load('queued-first', text, { imageChars: 100 })).toEqual([queued(first), later('')]);
-    expect(await load('queued-first', text, { imageChars: 120 })).toEqual([queued(first), later(second)]);
+    const text = jsonl([stored(first), later(second)]);
+    expect(await load('queued-first', text, { imageChars: 100 })).toEqual([shown(first), later('')]);
+    expect(await load('queued-first', text, { imageChars: 120 })).toEqual([shown(first), later(second)]);
+  });
+
+  it('counts the images in the background of a new subagent, which no message shows', async () => {
+    const background = (data: string) => ({
+      type: 'attachment', uuid: 'b1', attachment: { type: 'queued_command', prompt: [image(data)], forwardedIntent: { kind: 'user' } },
+    });
+    for (const data of ['a'.repeat(40), 'a'.repeat(5000)]) {
+      const events = await load('background', JSON.stringify(background(data)), { imageChars: 0 });
+      expect(JSON.stringify(events)).not.toContain(data);
+    }
+    const later = (data: string) => ({ type: 'user', uuid: 'u1', message: { role: 'user', content: [image(data)] } });
+    const second = 'b'.repeat(60);
+    const text = jsonl([background('a'.repeat(60)), later(second)]);
+    expect((await load('background-first', text, { imageChars: 100 })).at(-1)).toEqual(later(''));
+    expect((await load('background-first', text, { imageChars: 120 })).at(-1)).toEqual(later(second));
   });
 
   const LONG = 'iVBORw0KGgo'.repeat(400);
@@ -133,7 +146,7 @@ describe('Claude Code loadSession with an image limit', () => {
 describe('Claude Code loadSession and record types', () => {
   const MODES = [undefined, { imageChars: 0 }, { imageChars: 100 }];
 
-  it('skips a record that names no type of the thread, and keeps a queued prompt', async () => {
+  it('skips a record that names no type of the thread, and reads a queued prompt as a user record', async () => {
     const queued = { type: 'attachment', uuid: 'q1', attachment: { type: 'queued_command', prompt: 'and this' } };
     const skipped = [
       { type: 'queue-operation', operation: 'enqueue', content: 'and this' },
@@ -142,7 +155,7 @@ describe('Claude Code loadSession and record types', () => {
       { type: 'a-type-of-a-later-version', userType: 'user', role: 'assistant' },
     ];
     const text = jsonl([skipped[0]!, event('u1'), skipped[1]!, queued, skipped[2]!, event('u2'), skipped[3]!]);
-    for (const opts of MODES) expect(await load('skipped', text, opts)).toEqual([event('u1'), queued, event('u2')]);
+    for (const opts of MODES) expect(await load('skipped', text, opts)).toEqual([event('u1'), event('q1', 'and this'), event('u2')]);
   });
 
   it('reads a record whose own type comes after nested ones', async () => {

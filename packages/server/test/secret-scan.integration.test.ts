@@ -36,6 +36,17 @@ describe('what a scan finds', () => {
     expect((await shown('a')).secrets.find((s) => s.place === 'other')!.masked).toBe(findSecrets(secret(6))[0]!.masked);
   });
 
+  it('takes a prompt that was typed while Claude worked for words of the user', async () => {
+    const queued = (uuid: string, prompt: unknown): object => ({
+      type: 'attachment', uuid, sessionId: 'a', timestamp: ts(50), cwd: '/tmp/proj',
+      rendered: [{ type: 'text', text: `The user sent: ${JSON.stringify(prompt)}` }], attachment: { type: 'queued_command', prompt },
+    });
+    put(file('a'), [prompt('a', 'u-1'), queued('q-1', `use ${githubToken()}`), queued('q-2', [{ type: 'text', text: `or ${anthropicKey()}` }])]);
+    await start();
+    expect((await placesOf('a')).sort()).toEqual(['q-1: github-token in user', 'q-2: anthropic-key in user']);
+    expect((await shown('a')).scan).toEqual({ found: 2 });
+  });
+
   it('counts two values that look the same once masked, but one that several strings repeat only once in each place', async () => {
     const url = (password: string): string => `postgres:${'//'}app:${password}@db.example.com/app`;
     const [one, two] = ['Xk4Qz81nWm', 'Yp7Rt52vLs'].map(url) as [string, string];

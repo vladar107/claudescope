@@ -106,6 +106,25 @@ describe('migrating an index of another version', () => {
 });
 
 describe('reading outdated files again', () => {
+  it('adds the prompts typed while Claude worked to an index from before they were read', async () => {
+    const queued = turn('a', 'q-1', '', { type: 'attachment', message: undefined, attachment: { type: 'queued_command', prompt: 'typed meanwhile' } });
+    put(file('a'), [turn('a', 'a-1', 'working'), queued], 1000);
+    const earlier: Patch = (connectors) => {
+      const claude = connectors.find((c) => c.id === 'claude-code')!;
+      const project = claude.eventsProjectionSql.bind(claude);
+      claude.indexRevision = 1;
+      claude.eventsProjectionSql = (path, source) => `SELECT * FROM (${project(path, source)}) WHERE uuid <> 'q-1'`;
+    };
+    app = await bootApp(0, earlier);
+    await app.reindex();
+    expect(await text('a')).toEqual(['working']);
+
+    await restart();
+    await app.reindex();
+    await reload(app);
+    expect(await text('a')).toEqual(['working', 'typed meanwhile']);
+  });
+
   it('keeps the title and PR of a session that goes on while its subagent files are still outdated', async () => {
     const main = [
       turn('a', 'a-1', 'main'),
@@ -274,7 +293,7 @@ describe('a session of several files', () => {
     }
   };
   const current: Patch = (connectors) => {
-    for (const c of connectors) if (c.id === 'pi' || c.id === 'claude-code') c.indexRevision = 2;
+    for (const c of connectors) if (c.id === 'pi' || c.id === 'claude-code') c.indexRevision += 1;
   };
   const freshBuild = async (): Promise<Awaited<ReturnType<App['contents']>>> => {
     await app.close();

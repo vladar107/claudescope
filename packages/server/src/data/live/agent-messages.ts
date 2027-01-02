@@ -207,7 +207,7 @@ export function buildAgentMessages(input: AgentMessagesInput): AgentMessage[] {
       });
     }
     for (const report of delivered) {
-      // A report that arrived during a turn has no record in the thread of its caller.
+      // A report that its caller has not received yet has no record in the thread there.
       if (recorded.has(report)) continue;
       const answered = report === first && launchHoldsFirst ? launchResult : undefined;
       out.push({
