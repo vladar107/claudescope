@@ -2,20 +2,6 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 import type { PricingConfig } from '@claudescope/shared';
 import { sqlString } from '../../db/duckdb.js';
 
-const RATE_FIELDS = [
-  ['input', 'input', 'input_tokens'],
-  ['output', 'output', 'output_tokens'],
-  ['cacheWrite', 'cache_write', 'cache_write_tokens'],
-  ['cacheRead', 'cache_read', 'cache_read_tokens'],
-] as const satisfies readonly (readonly [keyof PricingConfig['models'][string], string, string])[];
-
-const FAST_RATE_COLUMNS = {
-  input: 'fast_input',
-  output: 'fast_output',
-  cacheWrite: 'fast_cache_write',
-  cacheRead: 'fast_cache_read',
-} as const satisfies Record<(typeof RATE_FIELDS)[number][0], string>;
-
 export const EVENTS_ALIAS = 'ev';
 
 export const RATES_ALIAS = 'pr';
@@ -63,70 +49,48 @@ async function writePricingTable(conn: DuckDBConnection, pricing: PricingConfig)
   await conn.run(`INSERT INTO pricing_rates VALUES ${values}`);
 }
 
-function effective1hRate(rates: PricingConfig['models'][string]): number {
-  return rates.cacheWrite1h ?? 2 * rates.input;
-}
+type Rates = PricingConfig['default'];
 
-function cacheWrite1hRateExpr(pricing: PricingConfig): string {
-  const familyCases: string[] = [];
-  for (const [family, rates] of Object.entries(pricing.families ?? {})) {
-    const pat = sqlString(`%${family.toLowerCase()}%`);
-    familyCases.push(`WHEN lower(${PRICED_MODEL}) LIKE ${pat} THEN ${effective1hRate(rates)}`);
-  }
-  const familyExpr =
-    familyCases.length > 0
-      ? `CASE ${familyCases.join(' ')} ELSE ${effective1hRate(pricing.default)} END`
-      : `${effective1hRate(pricing.default)}`;
-  const standardExactExpr = `COALESCE(${RATES_ALIAS}.cache_write_1h, ${RATES_ALIAS}.input * 2)`;
-  const standardModelExpr = `COALESCE(${standardExactExpr}, ${familyExpr})`;
-  const fastExactExpr = `COALESCE(${RATES_ALIAS}.fast_cache_write_1h, ${RATES_ALIAS}.fast_input * 2)`;
-  const speedAwareModelExpr = `CASE WHEN ${EVENTS_ALIAS}.speed = 'fast' THEN COALESCE(${fastExactExpr}, ${standardModelExpr}) ELSE ${standardModelExpr} END`;
+const ratesSql = (rates: Rates): string =>
+  `[${rates.input}, ${rates.output}, ${rates.cacheRead}, ${rates.cacheWrite}, ${rates.cacheWrite1h ?? 2 * rates.input}]::DOUBLE[]`;
 
-  const providerCases: string[] = [];
-  for (const [id, rates] of Object.entries(pricing.providers ?? {})) {
-    const pat = sqlString(id.toLowerCase());
-    providerCases.push(`WHEN lower(${EVENTS_ALIAS}.provider) = ${pat} THEN ${effective1hRate(rates)}`);
-  }
-  return providerCases.length > 0
-    ? `CASE ${providerCases.join(' ')} ELSE ${speedAwareModelExpr} END`
-    : speedAwareModelExpr;
+const ratesColumnsSql = (prefix: string): string => {
+  const column = (name: string): string => `${RATES_ALIAS}.${prefix}${name}`;
+  const cacheWrite1h = `COALESCE(${column('cache_write_1h')}, ${column('input')} * 2)`;
+  return `[${[column('input'), column('output'), column('cache_read'), column('cache_write'), cacheWrite1h].join(', ')}]`;
+};
+
+/** The rates of an event, in the order of `ratesSql`. */
+function eventRatesSql(pricing: PricingConfig): string {
+  const providers = Object.entries(pricing.providers ?? {}).map(
+    ([id, rates]) => `WHEN lower(${EVENTS_ALIAS}.provider) = ${sqlString(id.toLowerCase())} THEN ${ratesSql(rates)}`,
+  );
+  const families = Object.entries(pricing.families ?? {}).map(
+    ([family, rates]) => `WHEN lower(${PRICED_MODEL}) LIKE ${sqlString(`%${family.toLowerCase()}%`)} THEN ${ratesSql(rates)}`,
+  );
+  return `
+    CASE
+      ${providers.join('\n      ')}
+      WHEN ${EVENTS_ALIAS}.speed = 'fast' AND ${RATES_ALIAS}.fast_input IS NOT NULL THEN ${ratesColumnsSql('fast_')}
+      WHEN ${RATES_ALIAS}.model IS NOT NULL THEN ${ratesColumnsSql('')}
+      ${families.join('\n      ')}
+      ELSE ${ratesSql(pricing.default)}
+    END`;
 }
 
 export function buildCostExpr(pricing: PricingConfig): string {
-  const rateExpr = (field: keyof PricingConfig['models'][string], column: string): string => {
-    const cases: string[] = [];
-    for (const [family, rates] of Object.entries(pricing.families ?? {})) {
-      const pat = sqlString(`%${family.toLowerCase()}%`);
-      cases.push(`WHEN lower(${PRICED_MODEL}) LIKE ${pat} THEN ${rates[field]}`);
-    }
-    const familyExpr =
-      cases.length > 0 ? `CASE ${cases.join(' ')} ELSE ${pricing.default[field]} END` : `${pricing.default[field]}`;
-    const standardModelExpr = `COALESCE(${RATES_ALIAS}.${column}, ${familyExpr})`;
-    const fastColumn = field in FAST_RATE_COLUMNS ? FAST_RATE_COLUMNS[field as keyof typeof FAST_RATE_COLUMNS] : null;
-    const modelExpr = fastColumn
-      ? `CASE WHEN ${EVENTS_ALIAS}.speed = 'fast' THEN COALESCE(${RATES_ALIAS}.${fastColumn}, ${standardModelExpr}) ELSE ${standardModelExpr} END`
-      : standardModelExpr;
-    const providerCases: string[] = [];
-    for (const [id, rates] of Object.entries(pricing.providers ?? {})) {
-      const pat = sqlString(id.toLowerCase());
-      providerCases.push(`WHEN lower(${EVENTS_ALIAS}.provider) = ${pat} THEN ${rates[field]}`);
-    }
-    return providerCases.length > 0
-      ? `CASE ${providerCases.join(' ')} ELSE ${modelExpr} END`
-      : modelExpr;
-  };
-
-  const terms = RATE_FIELDS.filter(([field]) => field !== 'cacheWrite').map(
-    ([field, column, tokenCol]) => `COALESCE(${EVENTS_ALIAS}.${tokenCol}, 0) * ${rateExpr(field, column)}`,
-  );
-
-  const cacheWriteTotal = `COALESCE(${EVENTS_ALIAS}.cache_write_tokens, 0)`;
-  const cacheWrite1hTokens = `LEAST(COALESCE(${EVENTS_ALIAS}.cache_write_1h_tokens, 0), ${cacheWriteTotal})`;
-  terms.push(`(${cacheWriteTotal} - ${cacheWrite1hTokens}) * ${rateExpr('cacheWrite', 'cache_write')}`);
-  terms.push(`${cacheWrite1hTokens} * ${cacheWrite1hRateExpr(pricing)}`);
-
+  const tokens = (column: string): string => `COALESCE(${EVENTS_ALIAS}.${column}, 0)`;
+  const cacheWrite1h = `LEAST(${tokens('cache_write_1h_tokens')}, ${tokens('cache_write_tokens')})`;
+  const amounts = [
+    tokens('input_tokens'),
+    tokens('output_tokens'),
+    tokens('cache_read_tokens'),
+    `(${tokens('cache_write_tokens')} - ${cacheWrite1h})`,
+    cacheWrite1h,
+  ];
+  // The lambda names the rates, as DuckDB plans a repeated expression again each time, for every file.
   return `
-    (
-      ${terms.join(' +\n      ')}
-    ) / 1000000.0`;
+    list_transform([${eventRatesSql(pricing)}], lambda rates:
+      (${amounts.map((amount, i) => `${amount} * rates[${i + 1}]`).join(' + ')}) / 1000000.0
+    )[1]`;
 }
