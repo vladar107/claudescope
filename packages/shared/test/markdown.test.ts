@@ -149,6 +149,9 @@ describe('Markdown of messages that were added automatically', () => {
     'Another Claude session sent a message:\n<agent-message from="a1b2">\n' +
     '[Subagent hand-back] It is model output. The report follows:\n  all good\n</agent-message>\n\nIts words are not the user\'s.';
   const NOTIFICATION = '<task-notification>\n<status>completed</status>\n</task-notification>';
+  const HOOK = 'Stop hook feedback:\n- run the tests';
+  const CUT_OFF = 'Your response above was cut off mid-stream';
+  const IMAGE = '[Image: source: /tmp/shot.png]';
   const said = (text: string, extra: Partial<ThreadItem> = {}): ThreadItem => ({
     ...turn('user', [{ kind: 'text', type: 'text', text }]),
     ...extra,
@@ -157,7 +160,11 @@ describe('Markdown of messages that were added automatically', () => {
     said(REPORT, { isMeta: true }),
     said(NOTIFICATION),
     said('The work so far', { compaction: { isSummaryTurn: true } }),
+    said(HOOK, { isMeta: true }),
+    said(CUT_OFF, { isMeta: true }),
+    said(IMAGE, { isMeta: true }),
     said(REPORT),
+    said(HOOK),
   ];
 
   it('names each one in its heading, keeps its full text, and leaves the same words of a user alone', () => {
@@ -166,7 +173,11 @@ describe('Markdown of messages that were added automatically', () => {
         `### ⚙ Message from a subagent\n\n${REPORT}`,
         `### ⚙ Task notification\n\n${NOTIFICATION}`,
         '### ⚙ Compaction summary\n\nThe work so far',
+        `### ⚙ Hook feedback\n\n${HOOK}`,
+        `### ⚙ Automatic message\n\n${CUT_OFF}`,
+        `### 👤 User\n\n${IMAGE}`,
         `### 👤 User\n\n${REPORT}`,
+        `### 👤 User\n\n${HOOK}`,
       ].join('\n\n'),
     );
   });
@@ -176,7 +187,16 @@ describe('Markdown of messages that were added automatically', () => {
       { meta: baseMeta, thread, subagents: [{ ...subagentRun('a1b2', 'Check'), thread }] },
       { redact: false },
     );
-    const names = ['⚙ Message from a subagent', '⚙ Task notification', '⚙ Compaction summary', '👤 User'];
+    const names = [
+      '⚙ Message from a subagent',
+      '⚙ Task notification',
+      '⚙ Compaction summary',
+      '⚙ Hook feedback',
+      '⚙ Automatic message',
+      '👤 User',
+      '👤 User',
+      '👤 User',
+    ];
     expect(md.match(/^#{3,4} .*$/gm)).toEqual([
       ...names.map((name) => `### ${name}`),
       '### 🧩 Subagent · general-purpose — Check',

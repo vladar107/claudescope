@@ -80,6 +80,21 @@ export function classifySystemText(text: string): string | null {
   return hit ? hit.label : null;
 }
 
+const HARNESS_TURN_STARTS: { start: string; label: string }[] = [
+  { start: 'Stop hook feedback:', label: 'Hook feedback' },
+  { start: 'Base directory for this skill:', label: 'Skill instructions' },
+  { start: 'The coordinator sent a message', label: 'Message from the coordinator' },
+  { start: '[SYSTEM NOTIFICATION', label: 'System notification' },
+];
+
+/** The text of a turn that the format marks as the harness's own. */
+function classifyHarnessText(text: string): string | null {
+  const trimmed = text.trimStart();
+  // It describes an image of the turn before it, which can be the user's.
+  if (trimmed.startsWith('[Image: ')) return null;
+  return HARNESS_TURN_STARTS.find((t) => trimmed.startsWith(t.start))?.label ?? 'Automatic message';
+}
+
 export interface SystemTurn {
   label: string;
   /** Set when the turn is a subagent's message. */
@@ -106,6 +121,6 @@ export function classifySystemTurn(item: ThreadItem): SystemTurn | null {
     return { label: 'Inherited parent context' };
   }
   if (isSentMessage(text, isMeta)) return { label: 'Message from another session' };
-  const label = classifySystemText(text);
+  const label = classifySystemText(text) ?? (isMeta && isTextOnly ? classifyHarnessText(text) : null);
   return label ? { label } : null;
 }

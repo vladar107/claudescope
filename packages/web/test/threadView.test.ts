@@ -75,6 +75,28 @@ describe('ThreadList messages of other agents', () => {
   });
 });
 
+describe('ThreadList messages of the harness', () => {
+  it.each([
+    ['Stop hook feedback:\n- run the tests', 'Hook feedback'],
+    ['Base directory for this skill: /skills/review', 'Skill instructions'],
+    ['Your response above was cut off mid-stream', 'Automatic message'],
+  ])('folds %j, but not when a user typed it', (text, label) => {
+    const html = render(text, true);
+    expect(html).not.toContain('tv-turn--user');
+    expect(html).toContain(label);
+
+    const typed = render(text, false);
+    expect(typed).toContain('tv-turn--user');
+    expect(typed).not.toContain(label);
+  });
+
+  it('keeps the line of an image as a user turn', () => {
+    const html = render('[Image: source: /tmp/shot.png]', true);
+    expect(html).toContain('tv-turn--user');
+    expect(html).not.toContain('Automatic message');
+  });
+});
+
 describe('ThreadList turns at a compaction', () => {
   it('folds the summary, but not the prompt that follows a compaction without one', () => {
     const summary = render('The work so far', false, [], { isSummaryTurn: true });
