@@ -8,6 +8,8 @@ export interface AgentReport {
 
 /** Claude Code puts it above a message that another agent or session sent. */
 const SENT_MESSAGE = 'Another Claude session sent a message:';
+/** One that arrived during a turn has only its tag. */
+const SESSION_MESSAGE = '<cross-session-message ';
 const OPEN = /^<agent-message from="([^"]+)">/;
 const CLOSE = '</agent-message>';
 // The harness indents a report below this frame, so a frame at the start of a line is its own.
@@ -15,14 +17,15 @@ const FRAME = /^\[Subagent hand-back\].*The report follows:$/m;
 const SHORT_FRAME = /^\s*\[Subagent hand-back\]/;
 
 export function isSentMessage(text: string, isMeta: boolean): boolean {
-  return isMeta && text.trimStart().startsWith(SENT_MESSAGE);
+  const source = text.trimStart();
+  return isMeta && (source.startsWith(SENT_MESSAGE) || source.startsWith(SESSION_MESSAGE));
 }
 
 /** A subagent's message without the notices for the model around it. */
 export function parseAgentReport(text: string, isMeta: boolean): AgentReport | null {
   let source = text.trimStart();
   // A user can type or paste the same words, and only `isMeta` tells the two apart.
-  if (isSentMessage(source, isMeta)) source = source.slice(SENT_MESSAGE.length).trimStart();
+  if (isMeta && source.startsWith(SENT_MESSAGE)) source = source.slice(SENT_MESSAGE.length).trimStart();
   const open = OPEN.exec(source);
   if (!open) return null;
   const close = source.lastIndexOf(CLOSE);

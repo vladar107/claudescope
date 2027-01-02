@@ -77,11 +77,14 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 - Discovery reads a directory again when its `ctime` changed; `mtime` can be set
   back.
 - A background subagent's report is a user record with `isMeta`, and only that flag
-  tells it from the same words typed by a user. One that arrives during a turn is a
-  `queued_command` attachment, which is not in the thread.
+  tells it from the same words typed by a user.
 - The harness added every user record with `isMeta`, such as a hook's feedback or the text of
   a skill. Not all that it adds have the flag: a task notification, a compaction summary and
   a command's output do not. `[Image: …]` lines have it, for an image of the user or of a tool.
+- A message that arrives during a turn, from the user or not, is only a `queued_command`
+  attachment; `queued-prompt.ts` makes it a user record. Its time is when it was sent, its
+  place in the file when Claude received it. One with `forwardedIntent` is background for a
+  new subagent, not a message.
 - A subagent ends with a `SubagentHandback` call, not with a text. Its result says
   `"success":false` without `is_error` when the report was not delivered.
 

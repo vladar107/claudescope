@@ -34,6 +34,7 @@ import {
 } from './extensions.js';
 import { discoverTranscripts } from './discover.js';
 import { claudeInterAgentSignals } from './inter-agent.js';
+import { ATTACHMENT_COLUMN, IS_QUEUED_PROMPT, QUEUED_MESSAGE, queuedPromptAsUser } from './queued-prompt.js';
 import { claudeCodeSkills } from './skills.js';
 import { claudeCodeProjectSubagents, claudeCodeSubagents } from './subagents.js';
 import { claudeCodeSessionClients } from './zed.js';
@@ -149,20 +150,25 @@ const SUBAGENT_NAMES_EXPR = `
 // A longer minimum length than 100 makes the pattern slow to compile, and every thread compiles it for every file.
 function transcriptSql(readPath: string): string {
   return `
-    SELECT * REPLACE (
-      CASE WHEN type IN ('user', 'assistant') THEN
-        regexp_replace(message::VARCHAR, '"data":"[A-Za-z0-9+/=]{100,}"', '"data":""', 'g')::JSON
+    SELECT * EXCLUDE (attachment, is_queued) REPLACE (
+      CASE WHEN is_queued THEN 'user' ELSE type END AS type,
+      CASE WHEN is_queued OR type IN ('user', 'assistant') THEN
+        regexp_replace(
+          (CASE WHEN is_queued THEN ${QUEUED_MESSAGE} ELSE message END)::VARCHAR,
+          '"data":"[A-Za-z0-9+/=]{100,}"', '"data":""', 'g'
+        )::JSON
       END AS message
     )
-    FROM read_ndjson(${sqlPath(readPath)}, ${READ_OPTS}, columns={
+    FROM (SELECT *, ${IS_QUEUED_PROMPT} AS is_queued FROM read_ndjson(${sqlPath(readPath)}, ${READ_OPTS}, columns={
       type:'VARCHAR', uuid:'VARCHAR', parentUuid:'VARCHAR', sessionId:'VARCHAR',
       timestamp:'VARCHAR', cwd:'VARCHAR', gitBranch:'VARCHAR', isSidechain:'BOOLEAN',
       message:'JSON', forkedFrom:'JSON', entrypoint:'VARCHAR',
       aiTitle:'VARCHAR', customTitle:'VARCHAR',
       prNumber:'BIGINT', prRepository:'VARCHAR', prUrl:'VARCHAR',
-      subtype:'VARCHAR', isCompactSummary:'BOOLEAN', compactMetadata:'JSON'
-    })
-    WHERE type IN ('user', 'assistant', 'system', 'ai-title', 'custom-title', 'pr-link')`;
+      subtype:'VARCHAR', isCompactSummary:'BOOLEAN', compactMetadata:'JSON',
+      ${ATTACHMENT_COLUMN}
+    }))
+    WHERE is_queued OR type IN ('user', 'assistant', 'system', 'ai-title', 'custom-title', 'pr-link')`;
 }
 
 function eventsProjectionSql(filePath: string, source = `(${transcriptSql(filePath)})`): string {
@@ -253,7 +259,7 @@ function auxProjections(filePath: string, source = `(${transcriptSql(filePath)})
 
 // Also the records that no message shows: an attachment or a stored API request can hold what a message does not.
 function textsOf(record: unknown): ScanLine | null {
-  const { message, toolUseResult, ...rest } = rec(record);
+  const { message, toolUseResult, ...rest } = rec(queuedPromptAsUser(record));
   const sessionId = str(rest.sessionId);
   if (!sessionId) return null;
   const { role, content, ...restOfMessage } = rec(message);
@@ -312,8 +318,7 @@ function dropUnusedData(event: RawEvent, budget: ImageBudget): void {
 }
 
 const TYPE_KEY = Buffer.from('"type":"');
-// The thread is built from the first three. The other two mark a queued prompt and the images that
-// count towards the limit.
+// The thread is built from the first four. The last marks the images that count towards the limit.
 const READ_TYPES = ['user"', 'assistant"', 'system"', 'queued_command"', 'image"'].map((t) => Buffer.from(t));
 
 // Looks at every type in the line, because the record's own type can come after nested ones.
@@ -353,11 +358,11 @@ function holdsCutMark(value: unknown): boolean {
   return value === CUT_MARK;
 }
 
-function parseLine(line: Buffer, budget: ImageBudget): RawEvent | undefined {
+function parseLine(line: Buffer, budget: ImageBudget, previousTime: string): RawEvent | undefined {
   const parse = (bytes: Buffer): RawEvent | undefined => {
     const text = bytes.toString('utf8').trim();
     if (!text) return undefined;
-    const event = JSON.parse(text) as RawEvent;
+    const event = queuedPromptAsUser(JSON.parse(text), previousTime) as RawEvent;
     dropUnusedData(event, budget);
     return event;
   };
@@ -376,13 +381,15 @@ async function parseJsonl(
 ): Promise<RawEvent[]> {
   const out: RawEvent[] = [];
   let ended = false;
+  let previousTime = '';
   const push = (parts: Buffer[]): void => {
     try {
       const line = parts.length === 1 ? parts[0]! : Buffer.concat(parts);
       if (!namesReadType(line)) return;
-      const event = parseLine(line, budget);
+      const event = parseLine(line, budget, previousTime);
       if (event === undefined) return;
       out.push(event);
+      previousTime = timestampOf(event) || previousTime;
       ended = isLast?.(event) ?? false;
     } catch {}
   };
@@ -544,7 +551,7 @@ const sync: SyncFiles = {
 export const claudeCodeConnector: AgentConnector = {
   id: 'claude-code',
   label: 'Claude Code',
-  indexRevision: 1,
+  indexRevision: 2,
   get sourceDir() {
     return claudeProjectsDir();
   },

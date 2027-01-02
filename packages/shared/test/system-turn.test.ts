@@ -60,7 +60,8 @@ Original parent prompt`;
 describe('classifySystemTurn', () => {
   const SENT = 'Another Claude session sent a message:\n';
   const REPORT = `${SENT}<agent-message from="a1b2">\n[Subagent hand-back] all good\n</agent-message>`;
-  const CROSS = `${SENT}<cross-session-message from="other">\nhello\n</cross-session-message>`;
+  const BARE_CROSS = '<cross-session-message from="other">\nhello\n</cross-session-message>';
+  const CROSS = `${SENT}${BARE_CROSS}`;
   const NOTIFICATION = '<task-notification>done</task-notification>';
   const ENVIRONMENT = '<environment_context><cwd>/repo</cwd></environment_context>\n\nParent prompt';
   const HOOK = 'Stop hook feedback:\n- run the tests';
@@ -79,7 +80,9 @@ describe('classifySystemTurn', () => {
       label: 'Message from a subagent',
       report: { from: 'a1b2', text: 'all good', isHandBack: true },
     });
-    expect(classifySystemTurn(item(CROSS, { isMeta: true }))).toEqual({ label: 'Message from another session' });
+    for (const cross of [CROSS, BARE_CROSS]) {
+      expect(classifySystemTurn(item(cross, { isMeta: true }))).toEqual({ label: 'Message from another session' });
+    }
   });
 
   it.each([
@@ -102,6 +105,7 @@ describe('classifySystemTurn', () => {
     ['a harness text next to an attachment', item(HOOK, { isMeta: true }, [image])],
     ['a harness text next to a tool', item(HOOK, { isMeta: true }, [tool])],
     ['an assistant with a harness text', item(HOOK, { role: 'assistant', isMeta: true })],
+    ['the tag of such a message typed by the user', item(BARE_CROSS)],
     ['a tag next to an attachment', item(NOTIFICATION, {}, [image])],
     ['a report next to an attachment', item(REPORT, { isMeta: true }, [image])],
     ['an assistant that starts with a tag', item(NOTIFICATION, { role: 'assistant' })],

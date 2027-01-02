@@ -207,3 +207,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0181 | [Read opencode's database from a copy](./0181-opencode-database-copy.md) | done |
 | 0182 | [Name automatic messages in the Markdown export](./0182-export-automatic-messages.md) | done |
 | 0183 | [Codex: read archived sessions](./0183-codex-archived-sessions.md) | done |
+| 0184 | [Show prompts that were typed while Claude works](./0184-claude-queued-prompts.md) | done |
