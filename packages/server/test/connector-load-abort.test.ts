@@ -35,6 +35,11 @@ vi.mock('node:sqlite', async (importOriginal) => {
       disk.note(args[0]);
       super(...args);
     }
+    // A database can stay open from one load to the next, so each query counts too.
+    override prepare(...args: Parameters<InstanceType<typeof sqlite.DatabaseSync>['prepare']>) {
+      disk.note(args[0]);
+      return super.prepare(...args);
+    }
   }
   return { ...sqlite, DatabaseSync };
 });

@@ -1,9 +1,15 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DatabaseSync } from 'node:sqlite';
-import { mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { filesIn, startWriter, type Writer } from './antigravity-summaries-fixture.js';
+import { closeDatabaseCopies } from './close-database-copies.js';
+import { copying } from './database-copy-hook.js';
+
+vi.mock('node:fs', async (original) => (await import('./database-copy-hook.js')).hookedFs(await original()));
+vi.mock('node:child_process', async (original) => (await import('./database-copy-hook.js')).hookedChildProcess(await original()));
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-opencode-'));
 const ocDataDir = join(work, 'opencode');
@@ -57,14 +63,16 @@ const COMMANDS: [name: string, tool: string, state: Record<string, unknown>, tex
   ['the status error', 'bash', { status: 'error', input: { command: 'ls' }, error: 'Tool execution aborted' }, 'Tool execution aborted', true],
 ];
 
+const SCHEMA = `
+  CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, title TEXT, parent_id TEXT, time_created INTEGER, time_updated INTEGER);
+  CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+  CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
+`;
+
 function writeDb(): void {
   mkdirSync(ocDataDir, { recursive: true });
   const db = new DatabaseSync(join(ocDataDir, 'opencode.db'));
-  db.exec(`
-    CREATE TABLE session (id TEXT PRIMARY KEY, directory TEXT, title TEXT, parent_id TEXT, time_created INTEGER, time_updated INTEGER);
-    CREATE TABLE message (id TEXT PRIMARY KEY, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
-    CREATE TABLE part (id TEXT PRIMARY KEY, message_id TEXT, session_id TEXT, time_created INTEGER, time_updated INTEGER, data TEXT);
-  `);
+  db.exec(SCHEMA);
   const ses = db.prepare('INSERT INTO session VALUES (?,?,?,?,?,?)');
   ses.run('ses_test1', '/tmp/ocproj', 'Test session', null, 1000, 3000);
   ses.run('ses_child1', '/tmp/ocproj', 'Inspect entry point (@explore subagent)', 'ses_test1', 2500, 2900);
@@ -210,6 +218,7 @@ beforeAll(async () => {
 afterAll(async () => {
   await app?.close();
   await closeConnection?.();
+  closeDatabaseCopies();
   rmSync(work, { recursive: true, force: true });
 });
 
@@ -428,5 +437,237 @@ describe('opencode in-flight tool parts', () => {
     expect(events).toHaveLength(1);
     const content = (events[0] as { message: { content: { type: string; name?: string }[] } }).message.content;
     expect(content.map((b) => b.name)).toEqual(['Bash', 'apply_patch']);
+  });
+});
+
+describe('opencode database', () => {
+  const COPY_IDLE_MS = 60_000;
+  const cacheDir = join(work, 'home', 'cache');
+  const copies = (): string[] => readdirSync(cacheDir).filter((name) => name.startsWith('db-copy-'));
+  let db: typeof import('../src/connectors/opencode/db.js');
+  let n = 0;
+  let dir: string;
+  let path: string;
+  let writer: Writer | undefined;
+
+  beforeAll(async () => {
+    db = await import('../src/connectors/opencode/db.js');
+  });
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    dir = join(work, `app-${++n}`);
+    mkdirSync(dir);
+    path = join(dir, 'opencode.db');
+  });
+  afterEach(async () => {
+    copying.before = undefined;
+    closeDatabaseCopies();
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    await writer?.close();
+    writer = undefined;
+  });
+
+  const sessionSql = (id: string): string => `INSERT INTO session VALUES ('${id}', '/tmp/p', 'Title ${id}', NULL, 1000, 1000)`;
+  const messageSql = (session: string, i: number): string =>
+    `INSERT INTO message VALUES ('m${i}', '${session}', ${i}, ${i}, 'message ${i}');
+     INSERT INTO part VALUES ('p${i}', 'm${i}', '${session}', ${i}, ${i}, 'part ${i}')`;
+  const closedDb = (...sql: string[]): void => {
+    const own = new DatabaseSync(path);
+    own.exec(`PRAGMA journal_mode=WAL; ${[SCHEMA, ...sql].join(';')}`);
+    own.close();
+  };
+  const readAll = (id: string) => ({
+    listed: db.listSessions(path),
+    stat: db.statSession(path, id),
+    messages: db.readSession(path, id)?.messages.map((m) => m.data),
+    parts: [...(db.readSession(path, id)?.partsByMessage.values() ?? [])].flat(),
+  });
+  const withMessages = (...at: number[]) => {
+    const stat = { mtimeMs: Math.max(1000, ...at), size: at.length * 2 };
+    return {
+      listed: [{ id: 'ses_a', ...stat }],
+      stat,
+      messages: at.map((i) => `message ${i}`),
+      parts: at.map((i) => `part ${i}`),
+    };
+  };
+
+  it('is read without a change in its folder while opencode is closed', () => {
+    closedDb(sessionSql('ses_a'), messageSql('ses_a', 2000));
+    const before = filesIn(dir);
+    expect(Object.keys(before)).toEqual([path]);
+    for (const read of [
+      () => db.listSessions(path),
+      () => db.statSession(path, 'ses_a'),
+      () => db.readSession(path, 'ses_a'),
+    ]) {
+      read();
+      expect(filesIn(dir)).toEqual(before);
+    }
+    expect(readAll('ses_a')).toEqual(withMessages(2000));
+    expect(filesIn(dir)).toEqual(before);
+  });
+
+  it('is read with every committed row, and without a change in its folder, while opencode writes', async () => {
+    closedDb(sessionSql('ses_a'));
+    writer = await startWriter(path);
+    const main = readFileSync(path);
+    const written: number[] = [];
+    for (const at of [2000, 3000, 4000]) {
+      await writer.exec(messageSql('ses_a', at));
+      written.push(at);
+      const before = filesIn(dir);
+      expect(readAll('ses_a')).toEqual(withMessages(...written));
+      expect(filesIn(dir)).toEqual(before);
+    }
+    expect(readFileSync(path).equals(main)).toBe(true);
+    expect(statSync(`${path}-wal`).size).toBeGreaterThan(0);
+
+    await writer.exec(sessionSql('ses_b'));
+    expect(db.listSessions(path).map((s) => s.id).sort()).toEqual(['ses_a', 'ses_b']);
+  });
+
+  it('has no sessions when it is missing', () => {
+    const nothing = () => [db.listSessions(path), db.statSession(path, 'ses_a'), db.readSession(path, 'ses_a')];
+    expect(nothing()).toEqual([[], null, null]);
+    expect(existsSync(path)).toBe(false);
+    closedDb(sessionSql('ses_a'));
+    expect(readAll('ses_a')).toEqual(withMessages());
+    rmSync(path);
+    expect(nothing()).toEqual([[], null, null]);
+    expect(filesIn(dir)).toEqual({});
+  });
+
+  it.each([
+    ['cannot be read', () => mkdirSync(path)],
+    ['is no database', () => writeFileSync(path, 'not a database, but long enough to hold a header '.repeat(100))],
+    ['is empty', () => writeFileSync(path, '')],
+  ])('fails to list while it %s, and lists again once it is good', (_, damage) => {
+    damage();
+    expect(() => db.listSessions(path)).toThrow();
+    rmSync(path, { recursive: true });
+    closedDb(sessionSql('ses_a'));
+    const good = readFileSync(path);
+    const sessions = withMessages().listed;
+    expect(db.listSessions(path)).toEqual(sessions);
+
+    rmSync(path);
+    damage();
+    for (let i = 0; i < 2; i++) expect(() => db.listSessions(path)).toThrow();
+    rmSync(path, { recursive: true });
+    writeFileSync(path, good);
+    expect(db.listSessions(path)).toEqual(sessions);
+  });
+
+  it('is not copied again to list its sessions while it is unchanged', () => {
+    closedDb(sessionSql('ses_a'));
+    closeDatabaseCopies();
+    expect(db.listSessions(path)).toEqual(withMessages().listed);
+    expect(copies()).toHaveLength(1);
+    vi.advanceTimersByTime(COPY_IDLE_MS);
+    expect(copies()).toEqual([]);
+    expect(db.listSessions(path)).toEqual(withMessages().listed);
+    expect(copies()).toEqual([]);
+
+    const own = new DatabaseSync(path);
+    own.exec(messageSql('ses_a', 2000));
+    own.close();
+    expect(db.listSessions(path)).toEqual(withMessages(2000).listed);
+  });
+
+  const isDatabase = (from: string): boolean => from === realpathSync(path);
+  const idsListed = (): string[] => db.listSessions(path).map((s) => s.id).sort();
+
+  it('is copied once per 20 times the copying time while it is large and opencode writes', () => {
+    const COPYING_MS = 10_000;
+    const STEP_MS = 5_000;
+    closedDb(sessionSql('ses_0'), `CREATE TABLE filler AS SELECT zeroblob(${16 << 20}) AS b`);
+    let now = 1;
+    let step = 0;
+    const copiedAt: number[] = [];
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    copying.before = (from) => {
+      if (!isDatabase(from)) return;
+      now += COPYING_MS;
+      copiedAt.push(step);
+    };
+    const own = new DatabaseSync(path);
+    try {
+      const pause = (20 * COPYING_MS) / STEP_MS;
+      for (; step <= 2 * pause; step++) {
+        expect(idsListed()).toHaveLength(1 + Math.floor(step / pause) * pause);
+        own.exec(sessionSql(`ses_${step + 1}`));
+        now += STEP_MS;
+        vi.advanceTimersByTime(STEP_MS);
+      }
+      expect(copiedAt).toEqual([0, pause, 2 * pause]);
+    } finally {
+      own.close();
+    }
+  });
+
+  it('lists the sessions of the earlier copy while opencode writes during each copy, and the new ones after that', () => {
+    closedDb(sessionSql('ses_a'));
+    expect(idsListed()).toEqual(['ses_a']);
+    const write = (sql: string): void => {
+      const own = new DatabaseSync(path);
+      own.exec(sql);
+      own.close();
+    };
+    write(sessionSql('ses_b'));
+    let n = 0;
+    copying.before = (from) => {
+      if (isDatabase(from)) write(messageSql('ses_a', 2000 + ++n));
+    };
+    for (let i = 0; i < 2; i++) expect(idsListed()).toEqual(['ses_a']);
+    expect(n).toBeGreaterThan(0);
+    copying.before = undefined;
+    expect(idsListed()).toEqual(['ses_a', 'ses_b']);
+  });
+
+  it('goes on listing the earlier sessions while it is large and each later copy fails because opencode writes', () => {
+    const COPYING_MS = 4_000;
+    const STEP_MS = 5_000;
+    closedDb(sessionSql('ses_0'), `CREATE TABLE filler AS SELECT zeroblob(${16 << 20}) AS b`);
+    let now = 1;
+    let step = 0;
+    let written = 0;
+    let failing = true;
+    const copiedAt = new Set<number>();
+    const own = new DatabaseSync(path);
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    copying.before = (from) => {
+      if (!isDatabase(from)) return;
+      now += COPYING_MS;
+      copiedAt.add(step);
+      // Only a checkpoint changes the database itself.
+      if (step > 0 && failing) own.exec(`${sessionSql(`ses_${++written}`)}; PRAGMA wal_checkpoint(TRUNCATE)`);
+    };
+    const tick = (): void => {
+      own.exec(sessionSql(`ses_${++written}`));
+      now += STEP_MS;
+      vi.advanceTimersByTime(STEP_MS);
+      step += 1;
+    };
+    try {
+      // The first copy, and two that failed after it.
+      for (; copiedAt.size < 3; tick()) {
+        expect(step).toBeLessThan(500);
+        expect([step, idsListed()]).toEqual([step, ['ses_0']]);
+      }
+      // Each pause is longer than the minute after which an unused copy is deleted.
+      const [, second, third] = [...copiedAt] as [number, number, number];
+      expect(second * STEP_MS).toBeGreaterThan(COPY_IDLE_MS);
+      expect((third - second) * STEP_MS).toBeGreaterThan(COPY_IDLE_MS);
+      failing = false;
+      for (; copiedAt.size < 4; tick()) {
+        expect(step).toBeLessThan(1000);
+        const ids = idsListed();
+        expect([step, ids.length]).toEqual([step, copiedAt.size < 4 ? 1 : written + 1]);
+      }
+    } finally {
+      own.close();
+    }
   });
 });

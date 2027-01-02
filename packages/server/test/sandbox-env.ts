@@ -2,6 +2,7 @@ import { afterAll } from 'vitest';
 import { mkdtempSync, realpathSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { closeDatabaseCopies } from './close-database-copies.js';
 
 export const SANDBOXED_SOURCE_ENV: Record<string, string> = {
   CLAUDE_PROJECTS_DIR: '.claude/projects',
@@ -30,6 +31,10 @@ process.env.ZED_DATA_DIR = join(home, 'zed');
 for (const name of ['OSV_API_URL', 'GITHUB_API_URL', 'SKILLS_SH_API_URL']) process.env[name] = 'http://127.0.0.1:9';
 for (const name of ['XDG_STATE_HOME', 'SKILL_AUDITS_PATH', 'SECURITY_CHECKS_PATH']) delete process.env[name];
 
+// Every `vi.resetModules` loads the server again, and each instance listens for the exit.
+process.setMaxListeners(0);
+
 afterAll(() => {
+  closeDatabaseCopies();
   rmSync(home, { recursive: true, force: true });
 });

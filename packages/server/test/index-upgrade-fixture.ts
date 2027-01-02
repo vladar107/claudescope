@@ -1,12 +1,14 @@
 import { expect, vi } from 'vitest';
 import { DuckDBConnection } from '@duckdb/node-api';
 import type { AgentConnector } from '../src/connectors/types.js';
+import { closeDatabaseCopies } from './close-database-copies.js';
 
 export type Row = Record<string, unknown>;
 
 /** Starts the app's modules again, as a new process would. A slice of 0 ms reads one outdated file per pass. */
 export async function bootApp(sliceMs: number, patch: (connectors: readonly AgentConnector[]) => void = () => {}) {
   process.env.RELOAD_SLICE_MS = String(sliceMs);
+  closeDatabaseCopies();
   vi.resetModules();
   patch((await import('../src/connectors/registry.js')).connectors);
   const index = await import('../src/data/indexing/index.js');

@@ -4,6 +4,7 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { vi } from 'vitest';
+import { closeDatabaseCopies } from './close-database-copies.js';
 import { envDir } from './golden-fixtures/shared.js';
 import { readTable, type Row } from './golden.js';
 import { sha256 } from './helpers.js';
@@ -72,6 +73,7 @@ export type Server = Awaited<ReturnType<typeof importServer>>;
 /** A new process as far as the server can tell: it remembers nothing but its files. */
 export async function startServer(running?: Server): Promise<Server> {
   await running?.closeConnection();
+  closeDatabaseCopies();
   vi.resetModules();
   return importServer();
 }
