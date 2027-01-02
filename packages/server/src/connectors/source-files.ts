@@ -22,8 +22,9 @@ export function statSource(
   unreadable?: ReportUnreadable,
 ): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null {
   try {
-    const st = statSync(path);
-    return { mtimeMs: Math.floor(st.mtimeMs), size: st.size };
+    // A miss is common for a transcript that can be in several places, and an exception for each is slow.
+    const st = statSync(path, { throwIfNoEntry: false });
+    return st ? { mtimeMs: Math.floor(st.mtimeMs), size: st.size } : null;
   } catch (err) {
     if (!isAbsent(err)) unreadable?.(path);
     return null;

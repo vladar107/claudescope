@@ -8,7 +8,7 @@ Every source is optional: a directory that doesn't exist is skipped. To point a 
 | Agent | Transcripts read from |
 | ------------------------------------------------- | --------------------------------------------- |
 | [Claude Code](https://claude.com/claude-code)     | `~/.claude/projects/**/*.jsonl`               |
-| [OpenAI Codex](https://openai.com/codex)          | `~/.codex/sessions/**/rollout-*.jsonl`, `.jsonl.zst` |
+| [OpenAI Codex](https://openai.com/codex)          | `~/.codex/sessions/**/rollout-*.jsonl`, `.jsonl.zst`, and `~/.codex/archived_sessions` |
 | [JetBrains Junie](https://www.jetbrains.com/junie/) | `~/.junie/sessions/session-*/events.jsonl`  |
 | [pi](https://pi.dev)                              | `~/.pi/agent/sessions/**/*.jsonl`             |
 | [opencode](https://opencode.ai)                   | `~/.local/share/opencode/opencode.db` (SQLite) |
@@ -34,6 +34,8 @@ Formats differ, so the same view can look different per agent. What an agent doe
 - **Codex compresses older sessions.** The ChatGPT desktop app turns a rollout that
   is a week old into `rollout-*.jsonl.zst`. Claudescope reads both forms and shows
   them as the same session.
+- **Archived Codex sessions stay.** They show like the others, and sync uploads them. Codex
+  does not resume an archived session, so its resume command runs `codex unarchive` first.
 - **Codex sessions name their client**, such as "Codex Desktop" or "GoLand". A chat that
   was started in the desktop app outside of a project is in the **"(no project)"** group;
   resume still uses its own folder.

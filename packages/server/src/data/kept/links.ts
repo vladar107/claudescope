@@ -11,7 +11,7 @@ import {
   statSync,
   writeFileSync,
 } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import type { KeptLinkFailure } from '@claudescope/shared';
 import { STATE_DIR_MODE, STATE_FILE_MODE } from '../../config.js';
 import { isAbsent } from '../../connectors/source-files.js';
@@ -46,8 +46,8 @@ export function rootOf(roots: readonly SourceRoot[], path: string): SourceRoot |
   return best;
 }
 
-/** The file that holds a transcript. An agent can compress one, which keeps its path in the index. */
-export const storedPath = (connector: AgentConnector, path: string): string => connector.compressedFile?.(path)?.path ?? path;
+/** The file that holds a transcript. An agent can move or compress one, which keeps its path in the index. */
+export const storedPath = (connector: AgentConnector, path: string): string => connector.storedPath?.(path) ?? path;
 
 const linked = new Set<string>();
 const failures = new Map<string, { connectorId: string; reason: string; attempts: number; retryAtMs: number }>();
@@ -127,9 +127,9 @@ export function linkTranscript(connector: SyncedConnector, roots: readonly Sourc
   let staged = false;
   try {
     source = storedPath(connector, path);
-    target = link + source.slice(path.length);
+    target = join(dirname(link), basename(source));
     const before = storedPath(connector, link);
-    if (!isRead && source !== path && before !== target && existsSync(before)) {
+    if (!isRead && target !== link && before !== target && existsSync(before)) {
       linked.add(path);
       return;
     }

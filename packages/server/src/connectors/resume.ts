@@ -13,8 +13,8 @@ function quoteArgv(argv: string[]): string {
   return argv.map(shQuote).join(' ');
 }
 
-export function displayCommand(cwd: string, argv: string[]): string {
-  return `cd ${shQuote(cwd)} && ${quoteArgv(argv)}`;
+export function displayCommand(cwd: string, ...argvs: string[][]): string {
+  return [`cd ${shQuote(cwd)}`, ...argvs.map(quoteArgv)].join(' && ');
 }
 
 export function buildResumeInfo(
@@ -25,10 +25,11 @@ export function buildResumeInfo(
   if (!cwd) return undefined;
   const spec = connector.resumeSpec?.(sessionId);
   if (!spec) return undefined;
+  const before = spec.beforeArgv ? [spec.beforeArgv] : [];
   const info: ResumeInfo = {
     cwd,
-    resumeCommand: displayCommand(cwd, spec.resumeArgv),
+    resumeCommand: displayCommand(cwd, ...before, spec.resumeArgv),
   };
-  if (spec.forkArgv) info.forkCommand = displayCommand(cwd, spec.forkArgv);
+  if (spec.forkArgv) info.forkCommand = displayCommand(cwd, ...before, spec.forkArgv);
   return info;
 }

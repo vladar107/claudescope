@@ -1,10 +1,11 @@
 import { realpathSync } from 'node:fs';
 import { readFile, stat } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { CLAUDESCOPE_HOME } from '../config.js';
 import { connectors } from '../connectors/registry.js';
 import { isFileWithin, segmentsUnder } from '../connectors/sync-files.js';
 import type { AgentConnector, CompressedFile, SourceRoot, SyncFiles } from '../connectors/types.js';
+import { storedPath } from '../data/kept/links.js';
 import { getConnection, queryRows, sqlString } from '../db/duckdb.js';
 import { open, type SyncKeys } from './envelope.js';
 import { entryKey, isSafeRelPath, segmentAad, segmentKey, type Manifest, type ManifestFile } from './format.js';
@@ -86,12 +87,15 @@ export async function select(ctx: SelectContext): Promise<Selection> {
   for (const row of await selectTranscripts(ctx.machineId, projects)) {
     const s = synced.get(row.agent);
     if (!s) continue;
+    const stored = storedPath(s.connector, row.path);
     const compressed = s.connector.compressedFile?.(row.path);
     if (!row.allOpted) {
-      const located = locate(s.roots, row.path, stateDir, compressed?.path);
+      const located = locate(s.roots, row.path, stateDir, stored);
       if (located) skipped.push({ relPath: located.relPath, agent: row.agent, reason: 'mixed-projects' });
       continue;
     }
+    // One that is compressed right now must not be uploaded as the plain file. It is then skipped as unreadable.
+    const plain = join(dirname(stored), basename(row.path));
     const own = (candidate: Candidate): void => {
       const cwds = owners.get(candidate.key) ?? new Set();
       for (const cwd of row.projects) cwds.add(cwd);
@@ -101,8 +105,8 @@ export async function select(ctx: SelectContext): Promise<Selection> {
       row.agent,
       s.roots,
       row.path,
-      compressed ? { kind: 'compressed', file: compressed } : { kind: 'disk', path: row.path },
-      compressed?.path,
+      compressed ? { kind: 'compressed', file: compressed } : { kind: 'disk', path: plain },
+      stored,
     );
     if (!c) continue;
     own(c);
@@ -282,7 +286,8 @@ function locate(
   path: string,
   realStateDir: string,
   onDisk = path,
-  within?: string,
+  // An agent can keep a moved transcript in a folder beside the root.
+  within = roots.some((root) => segmentsUnder(root.path, onDisk)) ? undefined : dirname(onDisk),
 ): { root: SourceRoot; relPath: string } | { unsafe: true; relPath: string } | undefined {
   let best: { root: SourceRoot; segs: string[] } | undefined;
   for (const root of roots) {

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync, type PathLike } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { CanonicalRow } from '../src/connectors/canonical.js';
+import { archiveRollout, unarchiveRollout } from './archived-rollout-fixture.js';
 import { jsonl } from './helpers.js';
 import { ts } from './helpers.js';
 
@@ -235,5 +236,37 @@ describe('codex root changes', () => {
     await codexConnector.prepare(stray);
     const walks = vi.mocked(readdirSync).mock.calls.filter((call) => String(call[0]).startsWith(strayDir));
     expect(walks).toHaveLength(0);
+  });
+});
+
+describe('codex archive during a walk', () => {
+  it.each([
+    ['archived', archiveRollout, unarchiveRollout],
+    ['brought back', unarchiveRollout, archiveRollout],
+  ])('a session that is %s meanwhile is listed once, whichever folder was read last', async (_, move, moveBack) => {
+    const { readdirSync: read } = await vi.importActual<typeof import('node:fs')>('node:fs');
+    const root = join(work, 'moving', 'codex', 'sessions');
+    const path = writeRolloutIn(root, '019f7777-aaaa-7bbb-8ccc-000000000001');
+    // Both folders are there from the start, as Codex leaves them.
+    archiveRollout(path);
+    if (move === archiveRollout) unarchiveRollout(path);
+    const home = join(work, 'moving');
+    const listed: string[][] = [];
+    for (let moveAfter = 1, reads = moveAfter; reads >= moveAfter; moveAfter++) {
+      reads = 0;
+      vi.mocked(readdirSync).mockImplementation(((dir: PathLike, options: { withFileTypes: true }) => {
+        const entries = read(dir, options);
+        if (String(dir).startsWith(home) && ++reads === moveAfter) move(path);
+        return entries;
+      }) as typeof readdirSync);
+      try {
+        listed.push(codexConnector.discover({ name: 'sessions', path: root }).map((f) => f.path));
+      } finally {
+        vi.mocked(readdirSync).mockImplementation(read);
+      }
+      if (reads >= moveAfter) moveBack(path);
+    }
+    expect(listed.length).toBeGreaterThan(5);
+    expect(listed).toEqual(listed.map(() => [path]));
   });
 });

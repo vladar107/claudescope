@@ -10,6 +10,7 @@ import type {
   SourceRoot,
   SyncFiles,
 } from '../types.js';
+import { listDir } from '../source-files.js';
 import { filterJsonlEntries, isFileWithin, segmentsUnder } from '../sync-files.js';
 import { canonicalProjectionSql, compactionsProjectionSql, titlesProjectionSql } from '../canonical.js';
 import { ndjsonCache } from '../ndjson-cache.js';
@@ -34,7 +35,16 @@ import {
 import { codexInterAgentSignals } from './inter-agent.js';
 import { codexOutsideProjectSql } from './client.js';
 import { codexRefusalKindSql } from './refusals.js';
-import { compressedRollout, sessionIdFromPath, statRollout } from './rollout-file.js';
+import {
+  archiveDirOf,
+  compressedRollout,
+  isArchivedRollout,
+  rolloutName,
+  sessionIdFromPath,
+  statRollout,
+  storedRollout,
+  unarchivedPath,
+} from './rollout-file.js';
 import { readSessionNames, sessionIndexPath, syncedIndexPath } from './session-names.js';
 import { codexSkills } from './skills.js';
 import { codexProjectSubagents, codexSubagents } from './subagents.js';
@@ -151,6 +161,16 @@ const sync: SyncFiles = {
   },
 };
 
+function isArchived(sessionId: string): boolean {
+  const sessionsDir = codexSessionsDir();
+  return listDir(archiveDirOf(sessionsDir)).some((entry) => {
+    const name = rolloutName(entry.name);
+    if (name === null || sessionIdFromPath(name) !== sessionId) return false;
+    const path = unarchivedPath(sessionsDir, name);
+    return path !== null && isArchivedRollout(path);
+  });
+}
+
 export const codexConnector: AgentConnector = {
   id: 'codex',
   label: 'Codex',
@@ -161,6 +181,7 @@ export const codexConnector: AgentConnector = {
   roots: () => [{ name: 'sessions', path: codexSessionsDir() }],
   discover,
   statFile: (path) => statRollout(path),
+  storedPath: storedRollout,
   compressedFile: compressedRollout,
   prepare,
   eventsProjectionSql,
@@ -198,5 +219,7 @@ export const codexConnector: AgentConnector = {
   resumeSpec: (id) => ({
     resumeArgv: ['codex', 'resume', id],
     forkArgv: ['codex', 'fork', id],
+    // Codex refuses to resume or fork an archived session.
+    ...(isArchived(id) ? { beforeArgv: ['codex', 'unarchive', id] } : {}),
   }),
 };

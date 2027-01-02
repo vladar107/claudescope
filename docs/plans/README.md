@@ -205,3 +205,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0178 | [Codex desktop sessions: project, client and subagent counts](./0178-codex-desktop-sessions.md) | done |
 | 0181 | [Read opencode's database from a copy](./0181-opencode-database-copy.md) | done |
 | 0182 | [Name automatic messages in the Markdown export](./0182-export-automatic-messages.md) | done |
+| 0183 | [Codex: read archived sessions](./0183-codex-archived-sessions.md) | done |

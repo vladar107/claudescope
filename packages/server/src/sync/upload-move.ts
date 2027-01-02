@@ -1,7 +1,8 @@
 import { lstat } from 'node:fs/promises';
 import { join } from 'node:path';
-import { connectors } from '../connectors/registry.js';
+import { connectorById, connectors } from '../connectors/registry.js';
 import type { SourceRoot, SyncFiles } from '../connectors/types.js';
+import { storedPath } from '../data/kept/links.js';
 import { open } from './envelope.js';
 import { entryKey, newSegmentId, segmentAad, segmentKey, type Manifest, type ManifestFile, type ManifestSegment } from './format.js';
 import { sha256Hex } from './s3.js';
@@ -114,10 +115,13 @@ async function attribute(
   };
 }
 
-async function isGone(path: string | undefined): Promise<boolean> {
+/** `path` is the one in the index, and the agent can have moved the file. */
+const statStored = (agent: string, path: string) => lstat(storedPath(connectorById(agent), path));
+
+async function isGone(agent: string, path: string | undefined): Promise<boolean> {
   if (path === undefined) return true;
   try {
-    await lstat(path);
+    await statStored(agent, path);
     return false;
   } catch (err) {
     const { code } = err as NodeJS.ErrnoException;
@@ -131,9 +135,9 @@ const isCurrent = (held: ManifestFile | undefined, file: ManifestFile): boolean 
   held !== undefined && (held.sha256 === file.sha256 || held.mtimeMs >= file.mtimeMs);
 
 /** An agent can rewrite a file with an older time. The copy of what is on disk counts then. */
-async function matchesDisk(path: string | undefined, copies: (ManifestFile | undefined)[]): Promise<boolean> {
+async function matchesDisk(agent: string, path: string | undefined, copies: (ManifestFile | undefined)[]): Promise<boolean> {
   if (path === undefined || copies.some((copy) => !copy)) return false;
-  const st = await lstat(path).catch(() => null);
+  const st = await statStored(agent, path).catch(() => null);
   return st !== null && copies.every((copy) => copy!.size === st.size && copy!.mtimeMs === st.mtimeMs);
 }
 
@@ -221,7 +225,7 @@ async function receiveFrom(
     const owners = shared.has(entryKey(f)) ? undefined : ownersOf(f);
     if (!owners?.length || !owners.every((cwd) => mine.has(cwd)) || isCurrent(held.get(entryKey(f)), f)) continue;
     // A file that the index does not have is never selected, so its upload is all that can move.
-    if (!selected.has(entryKey(f)) || (await isGone(pathOf(f)))) wanted.push(f);
+    if (!selected.has(entryKey(f)) || (await isGone(f.agent, pathOf(f)))) wanted.push(f);
   }
   if (wanted.length === 0) return;
 
@@ -325,7 +329,7 @@ export async function releaseMoved(
     }
     if (owners.length === 0) continue;
     const copies = owners.map((cwd) => holds(cwd, key));
-    if (copies.every((copy) => isCurrent(copy, f)) || (await matchesDisk(pathOf(f), copies))) dropped.add(key);
+    if (copies.every((copy) => isCurrent(copy, f)) || (await matchesDisk(f.agent, pathOf(f), copies))) dropped.add(key);
   }
 
   const texts = new Map<string, string>();

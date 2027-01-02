@@ -1,4 +1,4 @@
-import { dirname, join } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import type {
   AssistantEvent,
   ContentBlock,
@@ -32,12 +32,14 @@ import {
 import { isRecordOf, recordedFileChanges } from './file-changes.js';
 import { isCodexRefusalOutput } from './refusals.js';
 import {
+  archiveDirOf,
   compressedRollout,
   firstLine,
   readRollout,
   rolloutName,
   sessionIdFromPath,
   statRollout,
+  unarchivedPath,
 } from './rollout-file.js';
 import { namesCommand, nestedApplyPatch, nestedCommand, type ScriptCommand } from './scripts.js';
 import { readSessionNames, type SessionNames } from './session-names.js';
@@ -122,7 +124,30 @@ function walkRollouts(rootPath: string, unreadable?: ReportUnreadable): RolloutL
       if (st) out.files.push({ path, ...st });
     }
   };
+  const archiveDir = archiveDirOf(rootPath);
+  const archived = new Set<string>();
+  const listArchive = (): void => {
+    if (archiveDir === resolve(rootPath)) return;
+    const entries = listDir(archiveDir, (path) => {
+      report(path);
+      // Any session that is missing now may be in there.
+      report(rootPath);
+    });
+    for (const entry of entries) {
+      const name = entry.isFile() ? rolloutName(entry.name) : null;
+      const path = name && unarchivedPath(rootPath, name);
+      if (path) archived.add(path);
+    }
+  };
+  // On both sides of the walk, or a session that is archived or brought back meanwhile is in neither list.
+  listArchive();
   walk(rootPath);
+  listArchive();
+  for (const { path } of out.files) archived.delete(path);
+  for (const path of archived) {
+    const st = statRollout(path, report);
+    if (st) out.files.push({ path, ...st });
+  }
   for (const key of [...lastRollouts.keys()]) {
     if (isWithin(rootPath, key) || isWithin(key, rootPath)) {
       lastRollouts.delete(key);
