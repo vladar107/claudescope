@@ -2,6 +2,7 @@ import type { DuckDBConnection } from '@duckdb/node-api';
 import { connectorById, connectors } from '../../connectors/registry.js';
 import { isUnreadable } from '../../connectors/source-files.js';
 import { queryRows, sqlString } from '../../db/duckdb.js';
+import { storedPath } from '../kept/links.js';
 
 // Read once per open index, so that an idle pass costs no query.
 const outdatedByConnection = new WeakMap<DuckDBConnection, Map<string, string>>();
@@ -57,8 +58,9 @@ export async function markSessionFilesOutdated(conn: DuckDBConnection, sessionId
 }
 
 async function cannotBeRead(path: string, connectorId: string | null): Promise<boolean> {
-  const compressed = connectorById(connectorId).compressedFile?.(path);
-  if (!compressed) return isUnreadable(path);
+  const connector = connectorById(connectorId);
+  const compressed = connector.compressedFile?.(path);
+  if (!compressed) return isUnreadable(storedPath(connector, path));
   return compressed.read().then(() => false, () => true);
 }
 

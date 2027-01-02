@@ -174,8 +174,12 @@ export interface AgentConnector {
 
   statFile?(path: string): Pick<DiscoveredFile, 'mtimeMs' | 'size'> | null;
 
+  // Declared when the agent may move or compress a transcript while discovery keeps its path. The file that holds it
+  // now, or the place that cannot be looked at. The same path when it is gone.
+  storedPath?(path: string): string;
+
   // Declared when the agent may compress a transcript. Discovery keeps its path from before that, and the size of
-  // its content. Null for a transcript that is at that path.
+  // its content. Null for a transcript that is not compressed.
   compressedFile?(path: string): CompressedFile | null;
 
   globalMemory?(): MemorySource[];
@@ -230,6 +234,8 @@ export interface AgentConnector {
 export interface ResumeSpec {
   resumeArgv: string[];
   forkArgv?: string[];
+  /** A command that has to run before either of them. */
+  beforeArgv?: string[];
 }
 
 export interface SkillEntry {

@@ -85,9 +85,12 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 
 - Codex compresses a rollout that is a week old to `.jsonl.zst` and keeps its mtime. When
   the session continues, it restores the `.jsonl` first. If both exist, the `.jsonl` counts.
+- `codex archive` moves a rollout, with those of its subagents, to the flat folder
+  `archived_sessions/` beside `sessions/`. Codex resumes it only after `codex unarchive`,
+  which moves it to the folder of the date in its name.
 - **Open a rollout only through `rollout-file.ts`.** In the index, the cache and sync it
-  always has its `.jsonl` path and the size of its content. Code outside the connector
-  that opens a transcript asks `compressedFile` first.
+  always has its `.jsonl` path below `sessions/` and the size of its content. Code outside the
+  connector that opens a transcript asks `compressedFile` and `storedPath` first.
 - Node 22.15 decodes a cut `.zst` without an error, so check that the frame is whole.
 - Reasoning is encrypted.
 - The title is the last `thread_name` of a session in `session_index.jsonl`, which is

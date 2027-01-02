@@ -204,3 +204,4 @@ decision, or a change worth explaining before doing. Skip it for one-line fixes.
 | 0177 | [Use the session names that Codex stores](./0177-codex-session-names.md) | done |
 | 0178 | [Codex desktop sessions: project, client and subagent counts](./0178-codex-desktop-sessions.md) | done |
 | 0182 | [Name automatic messages in the Markdown export](./0182-export-automatic-messages.md) | done |
+| 0183 | [Codex: read archived sessions](./0183-codex-archived-sessions.md) | done |
