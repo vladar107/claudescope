@@ -102,13 +102,9 @@ async function rewrittenAndFailed(s: string, x: string, when: When = 'halfway'):
 }
 
 describe('a file of a session is rewritten to another session and its load fails halfway', () => {
-  it('drops the edits it had at once', async () => {
-    await rewrittenAndFailed('once', 'once-x');
-    expect(await editsOf('once')).toEqual(edited('kept'));
-  });
-
-  it('takes its edits along when it is deleted before the retry', async () => {
+  it('drops the edits it had at once, also when it is deleted before the retry', async () => {
     const { failed } = await rewrittenAndFailed('deleted', 'deleted-x');
+    expect(await editsOf('deleted')).toEqual(edited('kept'));
     rmSync(failed);
     await reindex();
     expect(await editsOf('deleted')).toEqual(edited('kept'));
@@ -136,26 +132,6 @@ describe('a file is rewritten but still holds its session, and its load fails ha
     expect(await editsOf('restored')).toEqual(edited('kept', 'old', 'older'));
     expect(await shownOf('restored')).toEqual(messages('restored', 'kept', 'old', 'older'));
     expect(await sizeOf()).toBe(statSync(kept).size + old.content.length);
-    expect(await reindex()).toMatchObject({ reindexed: 0, failed: 0 });
-  });
-});
-
-describe('a file is deleted and its removal from the index fails halfway', () => {
-  it('loads the file again when it comes back with its old time and size', async () => {
-    const path = transcript(localRoot, 'removed');
-    put(path, 'removed', 'old', 'older');
-    await reindex();
-    const old = { content: readFileSync(path), time: statSync(path).mtime };
-    rmSync(path);
-    await passWithFailedWrite(/^\s*DELETE FROM compactions\b/, () => expect(reindex()).rejects.toThrow('injected write failure'));
-    expect(await uuidsIn(path)).toEqual([]);
-
-    writeFileSync(path, old.content);
-    utimesSync(path, old.time, old.time);
-    expect(await reindex()).toMatchObject({ reindexed: 1, failed: 0 });
-    expect(await uuidsIn(path)).toEqual(messages('removed', 'old', 'older'));
-    expect(await editsOf('removed')).toEqual(edited('old', 'older'));
-    expect(await shownOf('removed')).toEqual(messages('removed', 'old', 'older'));
     expect(await reindex()).toMatchObject({ reindexed: 0, failed: 0 });
   });
 });

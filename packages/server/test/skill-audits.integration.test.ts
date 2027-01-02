@@ -96,6 +96,7 @@ const osvPath = join(box.home, 'security-checks.json');
 
 let app: FastifyInstance;
 let logs = '';
+let slotSpentAt = 0;
 
 function write(path: string, content: string | object): void {
   mkdirSync(dirname(path), { recursive: true });
@@ -210,19 +211,24 @@ beforeAll(async () => {
 });
 
 // The route starts at most one refresh a minute. Spending that slot on a frozen clock keeps
-// pending rows from refreshing behind a test that drives the refresh itself.
-beforeEach(async () => {
-  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() });
-  vi.setSystemTime(Date.now() + HOUR);
-  turn(true);
-  delete process.env.XDG_STATE_HOME;
-  answerDefaults();
-  cleanDisk();
+// pending rows from refreshing behind a test that drives the refresh itself. It stays spent until a test moves the clock.
+async function spendRefreshSlot(): Promise<void> {
+  if (Date.now() === slotSpentAt) return;
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.now() + HOUR });
   installGlobal({ warmup: from('acme/warmup') });
   await skills();
   await refreshSecurityChecks();
   expect(existsSync(auditsPath)).toBe(true);
+  slotSpentAt = Date.now();
   cleanDisk();
+}
+
+beforeEach(async () => {
+  turn(true);
+  delete process.env.XDG_STATE_HOME;
+  answerDefaults();
+  cleanDisk();
+  await spendRefreshSlot();
   forget();
   logs = '';
 });
@@ -464,36 +470,39 @@ describe('a project lock file', () => {
 });
 
 describe('a source that is not a GitHub owner/repo', () => {
-  it.each([
-    ['git', 'acme/tools'],
-    ['gitlab', 'acme/tools'],
-    ['local', 'acme/tools'],
-    ['well-known', 'acme/tools'],
-    ['github', 'https://github.com/acme/tools'],
-    ['github', 'git@github.com:acme/tools.git'],
-    ['github', './acme'],
-    ['github', '/acme/tools'],
-    ['github', '../tools'],
-    ['github', 'acme/..'],
-    ['github', 'acme/.'],
-    ['github', 'acme/tools/sub'],
-    ['github', 'acme/tools/'],
-    ['github', 'acme/../tools'],
-    ['github', 'acme'],
-    ['github', ''],
-    ['github', 'acme/to ols'],
-    ['github', ' acme/tools'],
-    ['github', 'acme/tools\n'],
-    ['github', '-acme/tools'],
-    ['github', 'acme/tools?x=1'],
-    ['github', 'acme/tools#main'],
-    ['github', 'acme/%2e%2e'],
-    ['github', 'acme\\tools'],
-  ])('(%s %j) is never sent anywhere', async (sourceType, source) => {
-    installGlobal({ tool: { source, sourceType } });
+  it('is never sent anywhere', async () => {
+    const sources = [
+      ['git', 'acme/tools'],
+      ['gitlab', 'acme/tools'],
+      ['local', 'acme/tools'],
+      ['well-known', 'acme/tools'],
+      ['github', 'https://github.com/acme/tools'],
+      ['github', 'git@github.com:acme/tools.git'],
+      ['github', './acme'],
+      ['github', '/acme/tools'],
+      ['github', '../tools'],
+      ['github', 'acme/..'],
+      ['github', 'acme/.'],
+      ['github', 'acme/tools/sub'],
+      ['github', 'acme/tools/'],
+      ['github', 'acme/../tools'],
+      ['github', 'acme'],
+      ['github', ''],
+      ['github', 'acme/to ols'],
+      ['github', ' acme/tools'],
+      ['github', 'acme/tools\n'],
+      ['github', '-acme/tools'],
+      ['github', 'acme/tools?x=1'],
+      ['github', 'acme/tools#main'],
+      ['github', 'acme/%2e%2e'],
+      ['github', 'acme\\tools'],
+    ] as const;
+    installGlobal(Object.fromEntries(sources.map(([sourceType, source], i) => [`tool${i}`, { source, sourceType }])));
     await refreshSecurityChecks(T0);
     expect([...github, ...skillsSh]).toEqual([]);
-    expect(await checkOf('tool')).toEqual({ state: 'uncheckable', reason: 'unsupported-source' });
+    for (const [i, source] of sources.entries()) {
+      expect(await checkOf(`tool${i}`), source.join(' ')).toEqual({ state: 'uncheckable', reason: 'unsupported-source' });
+    }
   });
 });
 
@@ -580,19 +589,6 @@ describe('a plugin skill', () => {
     ['a git source', { mk: { source: { source: 'git', url: 'https://planted@h.test/x.git', repo: 'acme/planted' } } }],
     ['a url source', { mk: { source: { source: 'url', url: 'https://h.test/planted', repo: 'acme/planted' } } }],
     ['no repo', { mk: { source: { source: 'github', url: 'https://github.com/acme/planted' } } }],
-    ['a numeric repo', fromGithub(7)],
-    ['a repo in a list', fromGithub(['acme/planted'])],
-    ['a URL', fromGithub('https://github.com/acme/planted')],
-    ['a token', fromGithub('x-access-token:planted@github.com/acme/tools')],
-    ['a token in the owner', fromGithub('planted@acme/tools')],
-    ['an ssh address', fromGithub('git@github.com:acme/planted.git')],
-    ['an extra segment', fromGithub('acme/tools/planted')],
-    ['a query', fromGithub('acme/tools?token=planted')],
-    ['a space', fromGithub('acme/planted tools')],
-    ['a trailing newline', fromGithub('acme/planted\n')],
-    ['a parent dir', fromGithub('acme/..')],
-    ['a current dir', fromGithub('acme/.')],
-    ['a leading dash', fromGithub('-planted/tools')],
   ])('has no repository with %s', async (_label, content) => {
     if (content !== undefined) marketplaces(content);
     await refreshSecurityChecks(T0);
@@ -600,6 +596,38 @@ describe('a plugin skill', () => {
     const row = await pluginRow();
     expect(row.plugin).toEqual({ name: 'typesafe', marketplace: 'mk', version: '1.0.0' });
     expect(row.check).toEqual(NO_SOURCE);
+  });
+
+  it('has no repository with a repo that is not a GitHub owner/repo', async () => {
+    const repos: [string, unknown][] = [
+      ['a numeric repo', 7],
+      ['a repo in a list', ['acme/planted']],
+      ['a URL', 'https://github.com/acme/planted'],
+      ['a token', 'x-access-token:planted@github.com/acme/tools'],
+      ['a token in the owner', 'planted@acme/tools'],
+      ['an ssh address', 'git@github.com:acme/planted.git'],
+      ['an extra segment', 'acme/tools/planted'],
+      ['a query', 'acme/tools?token=planted'],
+      ['a space', 'acme/planted tools'],
+      ['a trailing newline', 'acme/planted\n'],
+      ['a parent dir', 'acme/..'],
+      ['a current dir', 'acme/.'],
+      ['a leading dash', '-planted/tools'],
+    ];
+    const rootOf = (i: number): string => join(claudePlugins, 'cache', `mk${i}`, 'typesafe', '1.0.0');
+    marketplaces(Object.fromEntries(repos.map(([, repo], i) => [`mk${i}`, fromGithub(repo).mk])));
+    write(join(claudePlugins, 'installed_plugins.json'), {
+      version: 2,
+      plugins: Object.fromEntries(repos.map((_, i) => [`typesafe@mk${i}`, [{ scope: 'user', installPath: rootOf(i), version: '1.0.0' }]])),
+    });
+    repos.forEach((_, i) => writeSkill(join(rootOf(i), 'skills', 'folder'), `skill${i}`));
+    await refreshSecurityChecks(T0);
+    expect([...github, ...skillsSh]).toEqual([]);
+    for (const [i, [label]] of repos.entries()) {
+      const row = await pluginRow(`typesafe:skill${i}`);
+      expect(row.plugin, label).toEqual({ name: 'typesafe', marketplace: `mk${i}`, version: '1.0.0' });
+      expect(row.check, label).toEqual(NO_SOURCE);
+    }
   });
 
   it('brings nothing else from the marketplaces file into a response or a request', async () => {
@@ -798,29 +826,31 @@ describe('the repository check', () => {
 });
 
 describe('the verdict', () => {
-  it.each<[string[], string, string | undefined]>([
-    [['fail', 'fail', 'pass'], 'flagged', 'fail'],
-    [['fail', 'pass', 'warn', 'fail', 'fail'], 'flagged', 'fail'],
-    [['pass', 'pass', 'fail'], 'flagged', 'warn'],
-    [['fail'], 'flagged', 'warn'],
-    [['fail', 'warn'], 'flagged', 'warn'],
-    [['warn', 'warn', 'warn'], 'flagged', 'warn'],
-    [['pass', 'warn', 'pass'], 'flagged', 'warn'],
-    [['pass', 'pass'], 'clear', undefined],
-  ])('of %j is %s', async (statuses, state, severity) => {
-    installGlobal({ tool: from('acme/tools') });
-    onAudit = () => verdict(...statuses);
+  it('is "fail" when two providers fail the skill, "warn" when anything else is no pass, and else clear', async () => {
+    const verdicts: [string[], string, string | undefined][] = [
+      [['fail', 'fail', 'pass'], 'flagged', 'fail'],
+      [['fail', 'pass', 'warn', 'fail', 'fail'], 'flagged', 'fail'],
+      [['pass', 'pass', 'fail'], 'flagged', 'warn'],
+      [['fail'], 'flagged', 'warn'],
+      [['fail', 'warn'], 'flagged', 'warn'],
+      [['warn', 'warn', 'warn'], 'flagged', 'warn'],
+      [['pass', 'warn', 'pass'], 'flagged', 'warn'],
+      [['pass', 'pass'], 'clear', undefined],
+    ];
+    installGlobal(Object.fromEntries(verdicts.map((_, i) => [`tool${i}`, from('acme/tools')])));
+    onAudit = (key) => verdict(...verdicts[Number(key.replace('acme/tools/tool', ''))]![0]);
     await refreshSecurityChecks(T0);
-    const check = await checkOf('tool');
-    expect(check).toEqual({
-      state,
-      source: 'skills.sh',
-      skill: { source: 'acme/tools', slug: 'tool' },
-      url: 'https://skills.sh/acme/tools/tool',
-      audits: statuses.map((status, i) => ({ provider: `p${i}`, status })),
-      ...(severity ? { severity } : {}),
-      checkedAt: iso(T0),
-    });
+    for (const [i, [statuses, state, severity]] of verdicts.entries()) {
+      expect(await checkOf(`tool${i}`), statuses.join(' ')).toEqual({
+        state,
+        source: 'skills.sh',
+        skill: { source: 'acme/tools', slug: `tool${i}` },
+        url: `https://skills.sh/acme/tools/tool${i}`,
+        audits: statuses.map((status, n) => ({ provider: `p${n}`, status })),
+        ...(severity ? { severity } : {}),
+        checkedAt: iso(T0),
+      });
+    }
   });
 
   it.each<[string, [string, string][], string]>([

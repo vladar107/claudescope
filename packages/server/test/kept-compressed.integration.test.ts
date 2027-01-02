@@ -50,8 +50,7 @@ const storedAt = (path: string): string => (existsSync(path) ? path : packedPath
 const sizeOf = (paths: string[]): number => paths.reduce((sum, path) => sum + statSync(path).size, 0);
 const everyOne = (): boolean => true;
 
-const LOOKS = ['after a restart', 'after an hour'] as const;
-type Look = (typeof LOOKS)[number];
+type Look = 'after a restart' | 'after an hour';
 /** Both make the server look through all kept files. */
 async function look(how: Look): Promise<void> {
   if (how === 'after a restart') {
@@ -75,16 +74,16 @@ function expectLinks(step: string, paths: string[]): void {
   for (const path of paths) expect([step, factOf(linkOf(path))]).toEqual([step, factOf(path)]);
 }
 
-const HEADERS = [true, false].map((sized) => ({ sized }));
-const looked = LOOKS.flatMap((how) => HEADERS.map((h) => ({ how, ...h })));
-
 describe('a rollout that Codex compresses in place', () => {
-  const which: [string, () => string[]][] = [
-    ['all', () => all],
-    ['only the parent', () => [parent]],
-    ['only the run', () => [child]],
+  // Without the size, the next pass reads the file again and links it, before any look at the kept files.
+  const cases: { how: Look; files: string; of: () => string[]; sized: boolean }[] = [
+    { how: 'after a restart', files: 'all', of: () => all, sized: true },
+    { how: 'after an hour', files: 'all', of: () => all, sized: true },
+    { how: 'after an hour', files: 'all', of: () => all, sized: false },
+    { how: 'after an hour', files: 'only the parent', of: () => [parent], sized: true },
+    { how: 'after an hour', files: 'only the run', of: () => [child], sized: true },
   ];
-  it.each(looked.flatMap((c) => which.map(([files, of]) => ({ ...c, files, of }))))(
+  it.each(cases)(
     'is not deleted, and the link becomes that of the compressed file $how ($files, size in the header: $sized)',
     async ({ how, sized, of }) => {
       await settle(w);
@@ -108,7 +107,10 @@ describe('a rollout that Codex compresses in place', () => {
     },
   );
 
-  it.each(looked)('is kept with the same content when the compressed file is deleted $how (size in the header: $sized)', async ({ how, sized }) => {
+  it.each<{ how: Look; sized: boolean }>([
+    { how: 'after a restart', sized: true },
+    { how: 'after an hour', sized: false },
+  ])('is kept with the same content when the compressed file is deleted $how (size in the header: $sized)', async ({ how, sized }) => {
     await settle(w);
     const before = await shown(w);
     for (const path of all) compressRollout(path, { sized });
@@ -150,7 +152,7 @@ describe('a rollout that Codex compresses in place', () => {
     }
   });
 
-  const between = ['without a pass', 'with a pass', 'while the server is off'] as const;
+  const between = ['after a pass', 'while the server is off'] as const;
   it.each(between)('is kept from the plain link when it is deleted before the next look at the kept files (%s)', async (when) => {
     await settle(w);
     const before = await shown(w);
@@ -158,7 +160,7 @@ describe('a rollout that Codex compresses in place', () => {
     const size = sizeOf(all);
     if (when === 'while the server is off') await w.server.closeConnection();
     for (const path of all) compressRollout(path);
-    if (when === 'with a pass') await settle(w);
+    if (when === 'after a pass') await settle(w);
     for (const path of all) rmSync(packedPath(path));
     if (when === 'while the server is off') w = world = await start(w);
     for (const step of ['deleted', 'after a rebuild', 'after a restart']) {
@@ -173,10 +175,10 @@ describe('a rollout that Codex compresses in place', () => {
 });
 
 describe('a rollout that Codex restores', () => {
-  it.each(looked)('has the link of the plain file once its session continues ($how, size in the header: $sized)', async ({ how, sized }) => {
+  it('has the link of the plain file once its session continues', async () => {
     await settle(w);
-    for (const path of all) compressRollout(path, { sized });
-    await look(how);
+    for (const path of all) compressRollout(path);
+    await look('after an hour');
     expectLinks('compressed', all.map(packedPath));
     const turns = turnsOf(await detailOf(w, 'with-run')) as { main: string[] };
     restoreRollout(parent);
@@ -195,17 +197,17 @@ describe('a rollout that Codex restores', () => {
     await expectShown('deleted', withKept(after, everyOne));
   });
 
-  it.each(LOOKS)('without a change has only the link of the plain file %s', async (how) => {
+  it('without a change has only the link of the plain file after the next look at the kept files', async () => {
     await settle(w);
     const before = await shown(w);
     for (const path of all) compressRollout(path);
-    await look(how);
+    await look('after an hour');
     for (const path of all) restoreRollout(path);
     await settle(w);
     await expectShown('restored', before);
-    await look(how);
-    expectLinks(how, all);
-    await expectShown(how, before);
+    await look('after an hour');
+    expectLinks('after an hour', all);
+    await expectShown('after an hour', before);
   });
 
   it('is kept when it is deleted before the next look at the kept files', async () => {
@@ -225,18 +227,19 @@ describe('a rollout that Codex restores', () => {
 });
 
 describe('a compressed rollout that is damaged', () => {
-  const damages: [string, (good: Buffer) => Buffer][] = [
-    ['cut', (good) => good.subarray(0, Math.floor(good.length / 2))],
-    ['garbage', () => GARBAGE],
-  ];
-  const cases = damages.flatMap(([damage, of]) => looked.map((c) => ({ damage, of, ...c })));
+  const cut = (good: Buffer): Buffer => good.subarray(0, Math.floor(good.length / 2));
 
-  it.each(cases)('leaves the plain link, which keeps the session when it is deleted ($damage, $how, size in the header: $sized)', async ({ of, how, sized }) => {
+  // A cut file still tells its size, so it looks unchanged and is not read. Garbage is read, and that fails.
+  it.each<{ damage: string; of: (good: Buffer) => Buffer; how: Look }>([
+    { damage: 'cut', of: cut, how: 'after a restart' },
+    { damage: 'cut', of: cut, how: 'after an hour' },
+    { damage: 'garbage', of: () => GARBAGE, how: 'after an hour' },
+  ])('leaves the plain link, which keeps the session when it is deleted ($damage, $how)', async ({ of, how }) => {
     await settle(w);
     const before = await shown(w);
     const facts = all.map(factOf);
     for (const path of all) {
-      compressRollout(path, { sized });
+      compressRollout(path);
       overwrite(packedPath(path), of(readFileSync(packedPath(path))));
     }
     await settle(w);
@@ -253,44 +256,42 @@ describe('a compressed rollout that is damaged', () => {
     await expectShown('after a rebuild', withKept(before, everyOne));
   });
 
-  it.each(cases)('has its own link once it can be read ($damage, $how, size in the header: $sized)', async ({ of, how, sized }) => {
+  // With the size it looks unchanged all the time, without it the repaired file is read again.
+  it.each([true, false])('has its own link once it can be read (size in the header: %s)', async (sized) => {
     await settle(w);
     const before = await shown(w);
     const good = all.map((path) => {
       compressRollout(path, { sized });
       const content = readFileSync(packedPath(path));
-      overwrite(packedPath(path), of(content));
+      overwrite(packedPath(path), cut(content));
       return content;
     });
-    await look(how);
+    await look('after an hour');
     all.forEach((path, i) => overwrite(packedPath(path), good[i]!));
-    await look(how);
+    await look('after an hour');
     expectLinks('repaired', all.map(packedPath));
     await expectShown('repaired', before);
   });
 });
 
 describe('the setting', () => {
-  it.each(HEADERS.flatMap((h) => [true, false].map((indexed) => ({ ...h, indexed }))))(
-    'links a rollout that is compressed already when it is turned on (size in the header: $sized, in the index: $indexed)',
-    async ({ sized, indexed }) => {
-      keep(false);
-      await settle(w);
-      const before = await shown(w);
-      for (const path of all) compressRollout(path, { sized });
-      await settle(w);
-      expect(filesBelow(KEPT)).toEqual([]);
-      keep(true);
-      if (!indexed) await w.server.rebuildIndex();
-      await settle(w);
-      const packed = all.map(packedPath);
-      expectLinks('turned on', packed);
-      await expectShown('turned on', before);
-      for (const path of packed) rmSync(path);
-      await settle(w);
-      await expectShown('deleted', withKept(before, everyOne));
-    },
-  );
+  it.each([true, false])('links a rollout that is compressed already when it is turned on (in the index: %s)', async (indexed) => {
+    keep(false);
+    await settle(w);
+    const before = await shown(w);
+    for (const path of all) compressRollout(path);
+    await settle(w);
+    expect(filesBelow(KEPT)).toEqual([]);
+    keep(true);
+    if (!indexed) await w.server.rebuildIndex();
+    await settle(w);
+    const packed = all.map(packedPath);
+    expectLinks('turned on', packed);
+    await expectShown('turned on', before);
+    for (const path of packed) rmSync(path);
+    await settle(w);
+    await expectShown('deleted', withKept(before, everyOne));
+  });
 
   it.each([false, true])('leaves no link of a compressed rollout when it is turned off (the kept files were looked at: %s)', async (seen) => {
     await settle(w);

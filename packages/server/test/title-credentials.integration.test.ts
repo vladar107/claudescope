@@ -116,12 +116,15 @@ describe('an index from a version that cut a token in the title', () => {
     expect(await titles(), 'after another start').toEqual(once);
   });
 
-  /** Runs one pass in a process that dies at its write `n`, and returns the writes it tried. */
+  /**
+   * Runs one pass in a process that dies at its write `n` to the index file, and returns the writes it tried. A death
+   * at a write to the in-memory database leaves the same index as one at the next write to the file.
+   */
   async function dieAtWrite(n: number): Promise<string[]> {
     const run = DuckDBConnection.prototype.run;
     const writes: string[] = [];
     const spy = vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, sql, ...rest) {
-      if (/^\s*(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)/.test(sql)) {
+      if (/^\s*(INSERT|UPDATE|DELETE|CREATE|DROP|ALTER)\b(?![\sA-Z]*\bstage\.)/.test(sql)) {
         writes.push(sql.trim().replace(/\s+/g, ' ').slice(0, 80));
         if (writes.length > n) return Promise.reject(new Error('the process died'));
       }

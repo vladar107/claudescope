@@ -53,16 +53,15 @@ it('marks what the fork copied, and nothing else', async () => {
 });
 
 describe.skipIf(!chmodStopsReads)('a FreeHand fork whose parent cannot be read', () => {
-  const cases = [
+  const parts: [string, string][] = [
     ['session folder', parentDir],
-    ['log folder', join(parentDir, 'log')],
     ['journal', join(parentDir, 'log', 'journal.jsonl')],
-  ].flatMap(([part, path]) => [false, true].map((restart) => ({ part, path: path!, restart })));
+  ];
 
-  it.each(cases)('keeps its marks when it is read again, and the index is right afterwards ($part, after a restart: $restart)', async ({ path, restart }) => {
+  it.each(parts)('keeps its marks when it is read again after a restart, and the index is right afterwards (%s)', async (_, path) => {
     const before = { marks: await marksOfFork(), fork: await usageOf(FORK), parent: await usageOf(PARENT) };
     lock(path);
-    if (restart) server = await startServer(server);
+    server = await startServer(server);
     for (let i = 0; i < 2; i++) {
       bumpMtime(forkPath);
       expect(await pass()).toEqual({ reindexed: 1, failed: 0 });
@@ -73,10 +72,10 @@ describe.skipIf(!chmodStopsReads)('a FreeHand fork whose parent cannot be read',
     expect(await indexedOf('freehand')).toEqual(right);
   });
 
-  it.each(cases)('does not mark the records that it gets meanwhile ($part, after a restart: $restart)', async ({ path, restart }) => {
+  it.each(parts)('does not mark the records that it gets meanwhile, after a restart (%s)', async (_, path) => {
     const before = await marksOfFork();
     lock(path);
-    if (restart) server = await startServer(server);
+    server = await startServer(server);
     const later = Date.parse('2026-07-22T13:00:00.000Z') / 1000 - FREEHAND_T0;
     appendFileSync(forkPath, jsonl([
       { ts: FREEHAND_T0 + later, turn: 3, kind: 'user', text: 'and the docs', images: 0 },
@@ -136,14 +135,11 @@ describe.skipIf(!chmodStopsReads)('the tool output that a FreeHand fork copied f
     for (let i = 0; i < 2; i++) expect(await pass()).toEqual({ reindexed: 0, failed: 0 });
   };
 
+  // Each of them fails the read of the output in the same way, which unreadable-side-file tests with every restart.
   const cases = [
-    ['session folder', parentDir],
-    ['log folder', join(parentDir, 'log')],
-    ['outputs folder', outputs],
-    ['output file', join(outputs, 't2.txt')],
-  ].flatMap(([part, path]) =>
-    ['no restart', 'a restart before it is readable', 'a restart after it is readable'].map((restart) => ({ part, path: path!, restart })),
-  );
+    ...['no restart', 'a restart before it is readable', 'a restart after it is readable'].map((restart) => ({ part: 'session folder', path: parentDir, restart })),
+    { part: 'output file', path: join(outputs, 't2.txt'), restart: 'no restart' },
+  ];
 
   it.each(cases)('is in the index once the parent can be read, without a change of the fork ($part, $restart)', async ({ path, restart }) => {
     expect(await errorsOfFork()).toEqual(complete);

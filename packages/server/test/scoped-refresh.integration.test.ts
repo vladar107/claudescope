@@ -12,11 +12,12 @@ vi.setConfig({ testTimeout: 120_000, hookTimeout: 120_000 });
 
 const root = mkdtempSync(join(tmpdir(), 'claudescope-scoped-'));
 const M1 = randomUUID();
+const work = join(root, 'world');
+// Constant, as the paths are: the app that builds the fresh index serves every test and keeps what it read at its start.
+const IDENTITY = JSON.stringify({ id: randomUUID(), installNonce: 'nonce', createdAt: '2026-01-01T00:00:00.000Z' });
 
 let app: App;
 let fresh: App | null = null;
-let work = '';
-let worlds = 0;
 let clock = 0;
 let loads: string[] = [];
 const unreadable = new Set<string>();
@@ -88,7 +89,7 @@ const contentsOf = async (a: App): Promise<Record<string, Row[]>> => {
 async function expectFreshBuild(): Promise<void> {
   if (!fresh) {
     const { DUCKDB_PATH } = process.env;
-    process.env.DUCKDB_PATH = join(work, 'fresh.duckdb');
+    process.env.DUCKDB_PATH = join(root, 'fresh.duckdb');
     fresh = await bootApp(0);
     process.env.DUCKDB_PATH = DUCKDB_PATH;
   }
@@ -113,7 +114,9 @@ const editsOf = async (id: string): Promise<unknown[]> =>
   (await app.rows(`SELECT file_path FROM file_edits WHERE session_id = '${id}' ORDER BY file_path`)).map((r) => r.file_path);
 
 beforeEach(() => {
-  work = join(root, `w${++worlds}`);
+  rmSync(work, { recursive: true, force: true });
+  mkdirSync(join(work, 'home'), { recursive: true });
+  writeFileSync(join(work, 'home', 'machine.json'), IDENTITY);
   process.env.CLAUDE_PROJECTS_DIR = join(work, 'projects');
   process.env.CODEX_SESSIONS_DIR = join(work, 'codex');
   process.env.PI_SESSIONS_DIR = join(work, 'pi');
@@ -126,19 +129,26 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await app.close();
-  await fresh?.close();
-  fresh = null;
   vi.restoreAllMocks();
 });
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+afterAll(async () => {
+  await fresh?.close();
+  rmSync(root, { recursive: true, force: true });
+});
 
 describe('after every pass the index equals a fresh build', () => {
-  it('when files grow, a session appears, and a file is removed', async () => {
+  it('when files grow and a session appears, which leaves other sessions alone, and when a file is removed, which derives them again', async () => {
     put(file('a'), [prompt('a', 'a-1', 'first words'), reply('a', 'a-2')]);
     put(file('b'), [reply('b', 'b-1', { edit: '/tmp/proj/b.ts' })]);
     const subagent = join(claudeRoot(), 'enc-proj', 'b', 'subagents', 'agent-x.jsonl');
     put(subagent, [reply('b', 'x-1', { edit: '/tmp/proj/x.ts', extra: { isSidechain: true, agentId: 'x' } })]);
     await start();
+    const other = async (): Promise<unknown[]> => [
+      ...(await app.rows(`SELECT title, message_count FROM sessions WHERE id = 'other'`)),
+      ...(await app.rows(`SELECT usage_canonical FROM events WHERE uuid = 'o-2'`)),
+    ];
+    const derived = await other();
+    expect(derived).toEqual([{ title: 'unrelated', message_count: 2 }, { usage_canonical: true }]);
 
     grow(file('a'), reply('a', 'a-3'));
     await pass('scoped');
@@ -151,8 +161,14 @@ describe('after every pass the index equals a fresh build', () => {
     ]);
     expect(await editsOf('b')).toEqual(['/tmp/proj/b.ts', '/tmp/proj/x.ts', '/tmp/proj/x2.ts']);
 
+    await app.run(`UPDATE sessions SET title = 'marked', message_count = 99 WHERE id = 'other'`);
+    await app.run(`UPDATE events SET usage_canonical = FALSE WHERE uuid = 'o-2'`);
+    grow(file('a'), reply('a', 'a-5'));
+    await reindexed('scoped');
+    expect(await other()).toEqual([{ title: 'marked', message_count: 99 }, { usage_canonical: false }]);
     rmSync(subagent);
     await pass('full');
+    expect(await other()).toEqual(derived);
     expect(await editsOf('b')).toEqual(['/tmp/proj/b.ts']);
     grow(file('b'), reply('b', 'b-2'));
     await pass('scoped');
@@ -340,6 +356,7 @@ describe('a pass that removes deleted files stops at a failed write', () => {
     put(b, [title('b', 'Title of b'), reply('b', 'b-1', { edit: '/tmp/proj/b.ts' })]);
     put(file('keeps'), [reply('keeps', 'k-1', { edit: '/tmp/proj/k.ts' })]);
     await start();
+    const { loadSessionData } = await import('../src/data/sessions/loader.js');
     const before = await app.rows(`SELECT * FROM sessions WHERE id = 'b'`);
     const old = { content: readFileSync(b), time: statSync(b).mtime };
 
@@ -358,6 +375,7 @@ describe('a pass that removes deleted files stops at a failed write', () => {
     await app.reindex();
     expect((await sessions('message_count')).map((r) => r.id)).toEqual(back ? ['b', 'keeps'] : ['keeps']);
     expect(await app.rows(`SELECT * FROM sessions WHERE id = 'b'`)).toEqual(back ? before : []);
+    if (back) expect((await loadSessionData('b')).mainEvents.filter((e) => e.type === 'assistant')).toMatchObject([{ uuid: 'b-1' }]);
     expect([await editsOf('a'), await editsOf('b'), await editsOf('keeps')]).toEqual([[], back ? ['/tmp/proj/b.ts'] : [], ['/tmp/proj/k.ts']]);
     await expectRest();
   });
@@ -384,35 +402,13 @@ describe('a pass that removes deleted files stops at a failed write', () => {
 });
 
 describe('the path a pass takes', () => {
-  it('leaves other sessions alone after a load, and derives them again after a removal', async () => {
-    put(file('a'), [reply('a', 'a-1')]);
-    put(file('b'), [reply('b', 'b-1')]);
-    await start();
-    const other = async (): Promise<unknown[]> => [
-      ...(await app.rows(`SELECT title, message_count FROM sessions WHERE id = 'other'`)),
-      ...(await app.rows(`SELECT usage_canonical FROM events WHERE uuid = 'o-2'`)),
-    ];
-    const derived = await other();
-    expect(derived).toEqual([{ title: 'unrelated', message_count: 2 }, { usage_canonical: true }]);
-    await app.run(`UPDATE sessions SET title = 'marked', message_count = 99 WHERE id = 'other'`);
-    await app.run(`UPDATE events SET usage_canonical = FALSE WHERE uuid = 'o-2'`);
-
-    grow(file('a'), reply('a', 'a-2'));
-    await app.reindex();
-    expect(await other()).toEqual([{ title: 'marked', message_count: 99 }, { usage_canonical: false }]);
-    rmSync(file('b'));
-    await app.reindex();
-    expect(await other()).toEqual(derived);
-    await expectFreshBuild();
-  });
-
   it('is the full one after a restart, a failed file, a failed finalize, and with a relink', async () => {
     const more = (n: number): void => grow(file('a'), reply('a', `a-${n}`, { edit: `/tmp/proj/${n}.ts` }));
     put(file('a'), [reply('a', 'a-1')]);
     await start();
     await restart();
     more(2);
-    await pass('full');
+    await reindexed('full');
 
     put(file('bad'), [reply('bad', 'bad-1')]);
     broken.add(file('bad'));
@@ -429,7 +425,7 @@ describe('the path a pass takes', () => {
 
     writeMirrorMachine(join(work, 'home', 'mirror'), M1, JSON.stringify({ id: M1, name: 'laptop', home: '/home/remote' }));
     more(5);
-    await pass('full');
+    await reindexed('full');
     more(6);
     await pass('scoped');
   });
@@ -484,10 +480,13 @@ describe('reading a session for its file edits', () => {
     expect(await after(edit(4))).toEqual(['grows']);
     expect(await editsOf('grows')).toEqual(['/tmp/proj/2.ts', '/tmp/proj/4.ts']);
 
-    await restart();
-    grow(path, ...text(5));
-    expect(await loadedBy(() => reindexed('full'))).toEqual(['grows']);
-    expect(await after(text(6))).toEqual(afterText);
+    // A restart only forgets which edits are extracted, in the same way for every agent.
+    if (agent === 'claude-code') {
+      await restart();
+      grow(path, ...text(5));
+      expect(await loadedBy(() => reindexed('full'))).toEqual(['grows']);
+      expect(await after(text(6))).toEqual(afterText);
+    }
     await expectFreshBuild();
   });
 

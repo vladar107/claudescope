@@ -214,9 +214,11 @@ describe('FreeHand tool output that cannot be read', () => {
     before = await indexedOf('freehand');
   });
 
-  const parts = [['file', failedOutput], ['folder', outputs]] as const;
-  const restarts = ['no restart', 'a restart before it is readable', 'a restart after it is readable'] as const;
-  const cases = parts.flatMap(([part, path]) => restarts.map((restart) => ({ part, path, restart })));
+  // Reading the output fails in the same way for both, so a restart is tested with one of them.
+  const cases = [
+    ...['no restart', 'a restart before it is readable', 'a restart after it is readable'].map((restart) => ({ part: 'file', path: failedOutput, restart })),
+    { part: 'folder', path: outputs, restart: 'no restart' },
+  ];
 
   it.skipIf(!chmodStopsReads).each(cases)('is in the index once it can be read, without a change of the journal ($part, $restart)', async ({ path, restart }) => {
     lock(path);

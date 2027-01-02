@@ -77,14 +77,14 @@ describe('turning the setting off', () => {
     expect(await shown(w)).toEqual(withKept(before, () => true));
   });
 
-  it.each(cases.flatMap((c) => [false, true].map((atOnce) => ({ ...c, atOnce }))))(
-    'leaves the link of a deleted transcript whose session the agent still has in part ($layout, file $n, in the same pass: $atOnce)',
-    async ({ write, n, atOnce }) => {
+  // A deleted file keeps its link whatever else its session has, so one file of each layout is enough.
+  it.each(layouts.map(([layout, write], i) => ({ layout, write, n: i === 0 ? 0 : 1 })))(
+    'leaves the link of a deleted transcript whose session the agent still has in part ($layout, file $n)',
+    async ({ write, n }) => {
       const deleted = write()[n]!;
       await settle(w);
       const facts = factOf(deleted);
       rmSync(deleted);
-      if (!atOnce) await settle(w);
       keep(false);
       for (const step of ['turned off', 'after a restart', 'after a rebuild']) {
         if (step === 'after a restart') w = world = await start(w);
@@ -96,7 +96,7 @@ describe('turning the setting off', () => {
   );
 });
 
-/** Without the order of the messages, which has a test of its own. */
+/** Without the order of the messages, which is compared only right after the deletion. */
 function anyOrder(all: Shown): Shown {
   const byUuid = (a: { uuid: string }, b: { uuid: string }): number => (a.uuid < b.uuid ? -1 : a.uuid > b.uuid ? 1 : 0);
   const details = Object.entries(all.details).map(([id, d]) => [id, { ...d, thread: [...d.thread].sort(byUuid) }] as const);
@@ -104,16 +104,7 @@ function anyOrder(all: Shown): Shown {
 }
 
 describe('a session whose main thread is in two transcripts', () => {
-  it.each(cases)('keeps the order of its messages when one is deleted ($layout, file $n)', async ({ write, n }) => {
-    const paths = write();
-    await settle(w);
-    const before = turnsOf(await detailOf(w, 'parted'));
-    rmSync(paths[n]!);
-    await settle(w);
-    expect(turnsOf(await detailOf(w, 'parted'))).toEqual(before);
-  });
-
-  it.each(cases)('shows all messages as one that the agent still has when one is deleted ($layout, file $n)', async ({ write, n }) => {
+  it.each(cases)('shows all messages in their order, as one that the agent still has, when one is deleted ($layout, file $n)', async ({ write, n }) => {
     const paths = write();
     await settle(w);
     const before = await shown(w);
@@ -134,7 +125,9 @@ describe('a session whose main thread is in two transcripts', () => {
         expect((await w.app.inject({ method: 'DELETE', url: '/api/kept' })).statusCode).toBe(200);
       }
       await settle(w);
-      expect([step, anyOrder(await shown(w))]).toEqual([step, anyOrder(withKept(before, isKept))]);
+      const now = await shown(w);
+      if (step === 'deleted') expect(turnsOf(now.details.parted!)).toEqual(turnsOf(before.details.parted!));
+      expect([step, anyOrder(now)]).toEqual([step, anyOrder(withKept(before, isKept))]);
       expect([step, factOf(keptClaude(deleted)), factsOf(Object.keys(other))]).toEqual([step, facts, other]);
     }
     rmSync(paths[1 - n]!);

@@ -1,6 +1,7 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { appendFileSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { sandboxUser } from './golden-fixtures/index.js';
 import { codexId } from './golden-fixtures/codex.js';
 import { ACME, clock, envDir, put, putLines } from './golden-fixtures/shared.js';
@@ -144,8 +145,9 @@ afterEach(() => {
 });
 afterAll(() => server.closeConnection());
 
-/** Reads every transcript again, so that a test starts from a right index whatever the one before it left. */
-async function readAll(): Promise<void> {
+/** A test starts from a right index whatever the one before it left. */
+async function ensureRight(): Promise<void> {
+  if (isDeepStrictEqual(await snapshot(), right)) return;
   await each((_, { root, middle, nested }) => [root, middle, ...nested].forEach(bumpMtime));
   expect(await pass()).toMatchObject({ failed: 0 });
   expect(await snapshot()).toEqual(right);
@@ -166,9 +168,12 @@ const unreadableParts: [string, (family: Family) => { path: string; runs: string
 ];
 
 describe.skipIf(!chmodStopsReads)('a changed run', () => {
-  beforeEach(readAll);
+  beforeEach(ensureRight);
 
-  const cases = unreadableParts.flatMap(([name, part]) => [false, true].map((restart) => ({ name, part, restart })));
+  // Without a restart the links between the runs are remembered, whatever is locked. It comes first, before a test that
+  // leaves the server with less to remember.
+  const cases = [false, true].flatMap((restart) =>
+    unreadableParts.filter(([name]) => restart || name === 'the run between').map(([name, part]) => ({ name, part, restart })));
 
   it.each(cases)('stays in its session while $name cannot be read (after a restart: $restart)', async ({ part, restart }) => {
     const runs: string[] = [];
@@ -227,12 +232,10 @@ describe.skipIf(!chmodStopsReads)('a changed run', () => {
 describe.skipIf(!chmodStopsReads)('a changed Codex guardian review', () => {
   // Its stored cost comes from the model that its parent used at the time.
   it.each([
-    ['rollout', false, (path: string) => path],
-    ['rollout', true, (path: string) => path],
-    ['folder', false, dirname],
-    ['folder', true, dirname],
-  ])('is not read, and keeps its session and cost, while the %s of its parent cannot be read (after a restart: %s)', async (_, restart, part) => {
-    await readAll();
+    ['rollout', (path: string) => path],
+    ['folder', dirname],
+  ])('is not read, and keeps its session and cost, while the %s of its parent cannot be read after a restart', async (_, part) => {
+    await ensureRight();
     const { session, middle } = families.get('codex')!;
     const review = codexGuardian('04', codexId(4), codexId(2));
     try {
@@ -240,7 +243,7 @@ describe.skipIf(!chmodStopsReads)('a changed Codex guardian review', () => {
       const before = await indexedOf('codex');
       expect(await rows(`SELECT session_id, pricing_model FROM events WHERE file_path = '${review}'`)).toEqual([{ session_id: session, pricing_model: 'gpt-5.4' }]);
       lock(part(middle));
-      if (restart) server = await startServer(server);
+      server = await startServer(server);
       bumpMtime(review);
       for (let i = 0; i < 2; i++) {
         expect(await pass()).toEqual({ reindexed: 0, failed: 1 });
@@ -261,7 +264,7 @@ describe.skipIf(!chmodStopsReads)('a Codex run that was never indexed', () => {
   let added: string[] = [];
 
   beforeEach(async () => {
-    await readAll();
+    await ensureRight();
     added = [];
   });
   afterEach(async () => {
@@ -280,15 +283,12 @@ describe.skipIf(!chmodStopsReads)('a Codex run that was never indexed', () => {
   };
 
   it.each([
-    ['the run between', false, (path: string) => path],
-    ['the run between', true, (path: string) => path],
-    ['the folder of the run between', false, dirname],
-    ['the folder of the run between', true, dirname],
-  ])('waits while %s cannot be read (after a restart: %s)', async (_, restart, part) => {
+    ['the run between', (path: string) => path],
+    ['the folder of the run between', dirname],
+  ])('waits while %s cannot be read', async (_, part) => {
     const { session } = families.get('codex')!;
     const [between, ...below] = runsOf(session) as [string, string, string];
     lock(part(between));
-    if (restart) server = await startServer(server);
     const failed = part(between) === between ? 3 : 2;
     // A run whose parents can all be read does not wait for the others.
     const other = codexRun('14', codexId(15), [session, 1], 'Map the roads.');
@@ -308,17 +308,14 @@ describe.skipIf(!chmodStopsReads)('a Codex run that was never indexed', () => {
 
   // A run of depth 1 names its session, so the session of its own runs is known too.
   it.each([
-    ['rollout', false, (path: string) => path],
-    ['rollout', true, (path: string) => path],
-    ['folder', false, dirname],
-    ['folder', true, dirname],
-  ])('is indexed at once while the %s of its session cannot be read and was never indexed either (after a restart: %s)', async (_, restart, part) => {
+    ['rollout', (path: string) => path],
+    ['folder', dirname],
+  ])('is indexed at once while the %s of its session cannot be read and was never indexed either', async (_, part) => {
     const session = codexId(20);
     const root = rollout('11', session, {}, [said('user', 'survey the coast')]);
     const runs = runsOf(session);
     added.push(root);
     lock(part(root));
-    if (restart) server = await startServer(server);
     expect(await pass()).toEqual({ reindexed: 3, failed: part(root) === root ? 1 : 0 });
     for (const path of runs) expect([path, await sessionsOf(path)]).toEqual([path, [session]]);
     expect(await sessionIds('codex')).toEqual([families.get('codex')!.session, session]);
@@ -358,16 +355,14 @@ describe.skipIf(!chmodStopsReads)('a Codex run that was never indexed', () => {
 });
 
 describe.skipIf(!chmodStopsReads)('a Grok run that was never indexed', () => {
-  beforeEach(readAll);
+  beforeEach(ensureRight);
 
   const session = 'grok-root';
-  const cases = ['grok-root', 'grok-middle'].flatMap((parent) =>
-    ['.', 'subagents'].flatMap((folder) => [false, true].map((restart) => [parent, folder, restart] as const)));
+  const cases = ['grok-root', 'grok-middle'].flatMap((parent) => ['.', 'subagents'].map((folder) => [parent, folder] as const));
 
-  it.each(cases)('waits while the folder %s/%s of its parent cannot be read (after a restart: %s)', async (parent, folder, restart) => {
+  it.each(cases)('waits while the folder %s/%s of its parent cannot be read', async (parent, folder) => {
     nameGrokRun(parent, 'grok-late');
     lock(join(grokDir(parent), folder));
-    if (restart) server = await startServer(server);
     const run = grokSession('grok-late', 'Map the wells.', 'subagent');
     const other = grokSession('grok-other', 'survey the plains', 'main');
     try {

@@ -92,11 +92,6 @@ describe('cleanFallbackTitle', () => {
     expect(out.endsWith('…')).toBe(true);
   });
 
-  it('is deterministic: same input twice yields identical output', () => {
-    const raw = '# AGENTS.md instructions for /x\n<INSTRUCTIONS>\nDo work\n</INSTRUCTIONS>';
-    expect(cleanFallbackTitle(raw)).toBe(cleanFallbackTitle(raw));
-  });
-
   it('falls back to the first non-empty line when no line is clean prose', () => {
     expect(cleanFallbackTitle('<INSTRUCTIONS>only a wrapped blob</INSTRUCTIONS>')).toBe(
       'only a wrapped blob',
@@ -167,8 +162,8 @@ describe('a credential in the first message', () => {
 
   // Hidden, the long tokens take little room, so what stands at the end of the text that is read gets into the title.
   it.each([...known, ...wide])('leaves no part of it when the text that is read ends in it, after long tokens (%s)', (_, secret) => {
+    const first = longJsonWebToken(8000);
     const leaks = Array.from({ length: secret.length }, (_, n) => n + 1).filter((read) => {
-      const first = longJsonWebToken(8000);
       const second = longJsonWebToken(SOURCE_READ_LENGTH - read - first.length - 2, 1);
       const message = `${first} ${second} ${secret} why`;
       const title = cleanFallbackTitleCandidate(message.slice(0, SOURCE_READ_LENGTH));

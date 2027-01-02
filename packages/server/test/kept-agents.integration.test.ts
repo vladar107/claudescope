@@ -23,6 +23,7 @@ const indexed = join(sandboxHome(), 'indexed');
 const local = (id: string): boolean => before.list[id]!.machineName !== 'laptop';
 const synced = (id: string): boolean => before.list[id]!.connectorId !== 'opencode';
 const allKept = (): Shown => withKept(before, ({ id }) => local(id) && synced(id));
+const sourceFiles = (): string[] => syncedConnectors(w).flatMap((c) => c.roots().flatMap((r) => filesBelow(r.path)));
 
 const copy = (from: string, to: string): void => {
   rmSync(to, { recursive: true, force: true });
@@ -64,7 +65,8 @@ describe('the sessions of every agent', () => {
     expect(await keptState(w)).toEqual({ enabled: true, sessions: 0, usedBytes: 0, waiting: 0, failures: [] });
   });
 
-  it('are linked with their companions, as the same files, and nothing else is', () => {
+  it('are linked with their companions, as the same files, and nothing else is, and the originals never change', async () => {
+    const sources = factsOf(sourceFiles());
     const transcripts = transcriptsOf(w);
     expect(new Set(transcripts.map((t) => t.connector.id))).toEqual(new Set(syncedConnectors(w).map((c) => c.id)));
     const links = transcripts.flatMap((t) => [t.path, ...t.companions].map((path) => [keptPathOf(t, path), path] as const));
@@ -73,18 +75,51 @@ describe('the sessions of every agent', () => {
     const shared = syncedConnectors(w).flatMap((connector) =>
       connector.roots().flatMap((root) => connector.sync.sharedFiles(root).map((path) => keptPathOf({ connector, root }, path))));
     expect(filesBelow(KEPT)).toEqual([...links.map(([link]) => link), ...shared].sort());
+    for (const on of [false, true]) {
+      keep(on);
+      await settle(w);
+      expect(factsOf(sourceFiles())).toEqual(sources);
+    }
   });
 
-  it('stay complete once the agents have deleted them, also after a restart and a rebuild', async () => {
+  it('stay complete once the agents have deleted them, until all kept ones are deleted, which do not come back', async () => {
+    const originals = transcriptsOf(w).flatMap((t) => [t.path, ...t.companions].map((path) => [keptPathOf(t, path), factOf(path)] as const));
+    const expectAllKept = async (step: string): Promise<void> => {
+      expect([step, await shown(w)]).toEqual([step, allKept()]);
+      for (const [link, fact] of originals) expect([step, link, factOf(link)]).toEqual([step, link, fact]);
+    };
     deleteSources(w);
     await settle(w);
-    expect(await shown(w)).toEqual(allKept());
+    await expectAllKept('deleted');
+
+    const links = factsOf(filesBelow(KEPT));
+    for (const { id } of syncedConnectors(w)) {
+      await withThrowingDiscover(id, (path) => path.startsWith(KEPT), async () => {
+        await w.server.reindex();
+        expect((await sessionsOf(w)).map((s) => s.id).filter((s) => synced(s))).toEqual(Object.keys(before.list).filter(synced));
+      });
+    }
+    await settle(w);
+    expect(factsOf(filesBelow(KEPT))).toEqual(links);
+    await expectAllKept('after the listing of the kept folder failed');
+
     w = world = await start(w);
     await settle(w);
-    expect(await shown(w)).toEqual(allKept());
+    await expectAllKept('after a restart');
     await w.server.rebuildIndex();
     await settle(w);
-    expect(await shown(w)).toEqual(allKept());
+    await expectAllKept('after a rebuild');
+
+    const res = await w.app.inject({ method: 'DELETE', url: '/api/kept' });
+    expect([res.statusCode, res.json()]).toEqual([200, { enabled: true, sessions: 0, usedBytes: 0, waiting: 0, failures: [] }]);
+    expect(filesBelow(KEPT)).toEqual([]);
+    for (const rebuild of [false, true]) {
+      if (rebuild) await w.server.rebuildIndex();
+      await settle(w);
+      const left = await sessionsOf(w);
+      expect(left.filter((s) => s.kept)).toEqual([]);
+      expect(new Set(left.filter((s) => s.machineName !== 'laptop').map((s) => s.connectorId))).toEqual(new Set(['opencode']));
+    }
   });
 
   it('have their pages and images before the next pass has seen that they are deleted', async () => {
@@ -132,6 +167,7 @@ describe('the sessions of every agent', () => {
     const own = transcriptsOf(w).map((t) => t.path);
     const deleted = mains.filter((r) => own.includes(String(r.file_path)));
     deleted.forEach((r) => rmSync(String(r.file_path)));
+    const sources = factsOf(sourceFiles());
     await settle(w);
     const sessions = new Set(deleted.map((r) => String(r.session_id)));
     // So that there is something left of some of them.
@@ -140,6 +176,7 @@ describe('the sessions of every agent', () => {
     await w.server.rebuildIndex();
     await settle(w);
     expect(await shown(w)).toEqual(withKept(before, ({ id }) => sessions.has(id)));
+    expect(factsOf(sourceFiles())).toEqual(sources);
   });
 
   it('hide a subagent whose file is deleted alone, and show it again once the main file is deleted too', async () => {
@@ -172,86 +209,35 @@ describe('the sessions of every agent', () => {
       expect(await shown(w)).toEqual(before);
       // The links are those of the files that are there now.
       for (const t of transcriptsOf(w)) expect(factOf(keptPathOf(t, t.path))).toEqual(factOf(t.path));
-      deleteSources(w);
-      await settle(w);
-      expect(await shown(w)).toEqual(allKept());
     } finally {
       rmSync(aside, { recursive: true, force: true });
     }
   });
 
-  it('never have their files changed', async () => {
-    const files = transcriptsOf(w).flatMap((t) => [t.path, ...t.companions].map((path) => [path, keptPathOf(t, path)] as const));
-    const sources = syncedConnectors(w).flatMap((c) => c.roots().flatMap((r) => filesBelow(r.path)));
-    const originals = factsOf(sources);
-    await w.server.rebuildIndex();
-    await settle(w);
-    keep(false);
-    await settle(w);
-    expect(factsOf(sources)).toEqual(originals);
-    keep(true);
-    await settle(w);
-    expect(factsOf(sources)).toEqual(originals);
-    deleteSources(w);
-    for (const on of [true, false]) {
-      keep(on);
-      await settle(w);
-      await shown(w);
-      expect(Object.fromEntries(files.map(([path, link]) => [path, factOf(link)]))).toEqual(Object.fromEntries(files.map(([path]) => [path, originals[path]])));
-    }
-  });
-
-  it('lose their links when the setting is turned off, and those that were deleted stay', async () => {
-    const gone = new Set(['cc-main', 'grok-main', 'session-260709-main', 'copilot-main', 'pi-main', '11111111-0000-4000-8000-000000000000']);
+  it('lose their links when the setting is turned off, and those that were deleted stay, with the cost of their forks', async () => {
+    const pairs = await rows(
+      `SELECT DISTINCT e.forked_from_session_id AS parent, f.connector_id AS agent
+       FROM events e JOIN files f ON f.path = e.file_path WHERE e.forked_from_session_id IS NOT NULL`,
+    );
+    expect(new Set(pairs.map((p) => p.agent))).toEqual(new Set(['claude-code', 'codex', 'freehand']));
+    const gone = new Set([
+      ...pairs.map((p) => String(p.parent)),
+      'grok-main', 'session-260709-main', 'copilot-main', 'pi-main', '11111111-0000-4000-8000-000000000000',
+    ]);
     const files = (await rows('SELECT path, session_id FROM files')).filter((r) => gone.has(String(r.session_id))).map((r) => String(r.path));
     expect(new Set((await rows('SELECT session_id FROM files')).map((r) => r.session_id)).size).toBeGreaterThan(gone.size);
     const deleted = transcriptsOf(w).filter((t) => files.includes(t.path));
-    const links = deleted.flatMap((t) => [t.path, ...t.companions].map((path) => keptPathOf(t, path)));
+    const links = Object.fromEntries(deleted.flatMap((t) => [t.path, ...t.companions].map((path) => [keptPathOf(t, path), factOf(path)])));
     deleted.forEach(deleteTranscript);
     await settle(w);
     expect(await shown(w)).toEqual(withKept(before, ({ id }) => gone.has(id)));
     keep(false);
     await settle(w);
     expect(await shown(w)).toEqual(withKept(before, ({ id }) => gone.has(id)));
-    expect(filesBelow(KEPT).filter((path) => !['index.jsonl', 'history.jsonl'].includes(basename(path)))).toEqual(links.sort());
+    expect(factsOf(filesBelow(KEPT).filter((path) => !['index.jsonl', 'history.jsonl', 'session_index.jsonl'].includes(basename(path))))).toEqual(links);
     await w.server.rebuildIndex();
     await settle(w);
     expect(await shown(w)).toEqual(withKept(before, ({ id }) => gone.has(id)));
-  });
-
-  it('do not come back after all kept ones are deleted', async () => {
-    deleteSources(w);
-    await settle(w);
-    const res = await w.app.inject({ method: 'DELETE', url: '/api/kept' });
-    expect([res.statusCode, res.json()]).toEqual([200, { enabled: true, sessions: 0, usedBytes: 0, waiting: 0, failures: [] }]);
-    expect(filesBelow(KEPT)).toEqual([]);
-    for (const rebuild of [false, true]) {
-      if (rebuild) await w.server.rebuildIndex();
-      await settle(w);
-      const left = await sessionsOf(w);
-      expect(left.filter((s) => s.kept)).toEqual([]);
-      expect(new Set(left.filter((s) => s.machineName !== 'laptop').map((s) => s.connectorId))).toEqual(new Set(['opencode']));
-    }
-  });
-});
-
-describe('the cost of forks', () => {
-  it('stays the same in every agent when the session that they were forked from is deleted', async () => {
-    const pairs = await rows(
-      `SELECT DISTINCT e.session_id AS fork, e.forked_from_session_id AS parent, f.connector_id AS agent
-       FROM events e JOIN files f ON f.path = e.file_path WHERE e.forked_from_session_id IS NOT NULL`,
-    );
-    expect(new Set(pairs.map((p) => p.agent))).toEqual(new Set(['claude-code', 'codex', 'freehand']));
-    const parents = new Set(pairs.map((p) => String(p.parent)));
-    const files = await rows('SELECT path, session_id FROM files');
-    const ofParents = new Set(files.filter((r) => parents.has(String(r.session_id))).map((r) => String(r.path)));
-    transcriptsOf(w).filter((t) => ofParents.has(t.path)).forEach(deleteTranscript);
-    await settle(w);
-    const expected = withKept(before, ({ id }) => parents.has(id));
-    expect(await shown(w)).toEqual(expected);
-    await w.server.rebuildIndex();
-    await settle(w);
-    expect(await shown(w)).toEqual(expected);
   });
 });
 
@@ -285,21 +271,6 @@ describe('a source that cannot be read', () => {
     }
     await settle(w);
     expect(await shown(w)).toEqual(before);
-  });
-
-  it('keeps the kept sessions when it is the kept folder', async () => {
-    deleteSources(w);
-    await settle(w);
-    const links = factsOf(filesBelow(KEPT));
-    for (const { id } of syncedConnectors(w)) {
-      await withThrowingDiscover(id, (path) => path.startsWith(KEPT), async () => {
-        await w.server.reindex();
-        expect((await sessionsOf(w)).map((s) => s.id).filter((s) => synced(s))).toEqual(Object.keys(before.list).filter(synced));
-      });
-    }
-    await settle(w);
-    expect(factsOf(filesBelow(KEPT))).toEqual(links);
-    expect(await shown(w)).toEqual(allKept());
   });
 });
 

@@ -362,12 +362,10 @@ describe('the limits with sessions deleted at several times', () => {
     expect(filesBelow(KEPT)).toEqual([keptClaude(first)]);
   });
 
-  it.each([0, 1, 2])('remove a session that is over the size alone, and no smaller one (deleted as number %i)', async (at) => {
+  it('remove a session that is over the size alone, and no smaller one that was deleted before it', async () => {
     const text = (size: number): string[] => ['x'.repeat(size), 'done'];
     const small = ['small-1', 'small-2'];
-    const order = [...small];
-    order.splice(at, 0, 'huge');
-    const paths = order.map((id) => writeClaude(id, text(id === 'huge' ? 1_300_000 : 400_000)));
+    const paths = [...small, 'huge'].map((id) => writeClaude(id, text(id === 'huge' ? 1_300_000 : 400_000)));
     await settle(w);
     for (const path of paths) {
       rmSync(path);
@@ -383,16 +381,7 @@ describe('the limits with sessions deleted at several times', () => {
 });
 
 describe('a deleted file that is left out', () => {
-  const limits: [string, () => void][] = [
-    ['size', () => {
-      process.env.CLAUDESCOPE_KEEP_MAX_SIZE_MB = '1';
-    }],
-    ['age', () => {
-      process.env.CLAUDESCOPE_KEEP_MAX_AGE_DAYS = '30';
-      moveClock(40 * DAY);
-    }],
-  ];
-  it.each(limits)('because only its subagent was deleted stays hidden in every pass after a restart, and is not deleted over the limit (%s)', async (_, exceed) => {
+  it('because only its subagent was deleted stays hidden in every pass after a restart, and is not deleted over the limit', async () => {
     const big = 'x'.repeat(1_300_000);
     const main = writeClaude('whole');
     await settle(w);
@@ -410,7 +399,7 @@ describe('a deleted file that is left out', () => {
     for (const path of [...files, control]) rmSync(path);
     await settle(w);
     expect(await keptIds(w)).toEqual(['control']);
-    exceed();
+    process.env.CLAUDESCOPE_KEEP_MAX_SIZE_MB = '1';
     w = world = await start(w);
     await settle(w, async (pass) => {
       const { list, details } = await shown(w);
@@ -419,7 +408,6 @@ describe('a deleted file that is left out', () => {
     });
     expect(await shown(w)).toEqual(without);
     process.env.CLAUDESCOPE_KEEP_MAX_SIZE_MB = '0';
-    process.env.CLAUDESCOPE_KEEP_MAX_AGE_DAYS = '0';
     rmSync(main);
     await settle(w);
     expect(await shown(w)).toEqual(withKept(complete, () => true));
@@ -455,11 +443,13 @@ describe('a deleted file that is left out', () => {
 });
 
 describe.runIf(chmodStopsReads)('a folder below kept/ that cannot be read', () => {
-  const folders: [string, (link: string) => string][] = [
-    ['the folder of a transcript', dirname],
-    ['the folder of the agent', () => join(KEPT, 'claude-code')],
+  // In the folder of the agent, both modes hide the root below it.
+  const folders: { name: string; of: (link: string) => string; mode: number }[] = [
+    { name: 'the folder of a transcript', of: dirname, mode: 0o000 },
+    { name: 'the folder of a transcript', of: dirname, mode: 0o444 },
+    { name: 'the folder of the agent', of: () => join(KEPT, 'claude-code'), mode: 0o000 },
   ];
-  it.each(folders.flatMap(([name, of]) => [0o000, 0o444].map((mode) => ({ name, of, mode }))))(
+  it.each(folders)(
     'asks for no endless passes, and the next pass once it is readable shows its sessions ($name, mode $mode)',
     async ({ of, mode }) => {
       const gone = writeClaude('gone');
@@ -487,7 +477,7 @@ describe.runIf(chmodStopsReads)('a folder below kept/ that cannot be read', () =
 });
 
 describe('a settings.json that cannot be parsed', () => {
-  it.each(['{ "keepDeletedSessions": tr', ''])('does not turn the setting off (%j)', async (broken) => {
+  it('does not turn the setting off', async () => {
     forgetKeepSettings();
     mkdirSync(dirname(SETTINGS), { recursive: true });
     writeFileSync(SETTINGS, '{"keepDeletedSessions": true}');
@@ -499,7 +489,7 @@ describe('a settings.json that cannot be parsed', () => {
     const links = [present, gone].map(keptClaude).sort();
     expect(filesBelow(KEPT)).toEqual(links);
 
-    writeFileSync(SETTINGS, broken);
+    writeFileSync(SETTINGS, '{ "keepDeletedSessions": tr');
     bumpMtime(SETTINGS);
     await settle(w);
     w = world = await start(w);

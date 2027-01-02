@@ -41,39 +41,41 @@ afterAll(async () => {
   if (world) await stop(world);
 });
 
-describe.each(['EXDEV', 'ENOTSUP'])('a file system that refuses links with %s', (code) => {
-  it('gets no copies, is reported for each agent, and the sessions are indexed as without the setting', async () => {
-    writeAgents();
-    await settle(w);
-    const before = await shown(w);
-    await w.server.rebuildIndex();
-    linking.error = code;
-    keep(true);
-    await settle(w);
-    expect(await shown(w)).toEqual(before);
-    const { failures, ...state } = await keptState(w);
-    expect(state).toEqual({ enabled: true, sessions: 0, usedBytes: 0, waiting: 0 });
-    // Antigravity has several source folders, and is listed once as well.
-    const byAgent = (a: { connectorId: string }, b: { connectorId: string }): number => (a.connectorId < b.connectorId ? -1 : 1);
-    expect(failures.sort(byAgent)).toEqual(syncedConnectors(w).map((c) => ({ connectorId: c.id, reason: code })).sort(byAgent));
-    const copies = filesBelow(KEPT);
-    deleteSources(w);
-    await settle(w);
-    expect(await keptIds(w)).toEqual([]);
-    expect(copies).toEqual([]);
-  });
-});
-
-it('links the transcripts later, once the file system can', async () => {
+it('a file system that refuses links gets no copies, is reported for each agent, and the sessions are indexed as without the setting', async () => {
   writeAgents();
+  await settle(w);
+  const before = await shown(w);
+  await w.server.rebuildIndex();
   linking.error = 'EXDEV';
   keep(true);
   await settle(w);
+  expect(await shown(w)).toEqual(before);
+  const { failures, ...state } = await keptState(w);
+  expect(state).toEqual({ enabled: true, sessions: 0, usedBytes: 0, waiting: 0 });
+  // Antigravity has several source folders, and is listed once as well.
+  const byAgent = (a: { connectorId: string }, b: { connectorId: string }): number => (a.connectorId < b.connectorId ? -1 : 1);
+  expect(failures.sort(byAgent)).toEqual(syncedConnectors(w).map((c) => ({ connectorId: c.id, reason: 'EXDEV' })).sort(byAgent));
+  const copies = filesBelow(KEPT);
+  deleteSources(w);
+  await settle(w);
+  expect(await keptIds(w)).toEqual([]);
+  expect(copies).toEqual([]);
+});
+
+it.each(['EXDEV', 'ENOTSUP'])('links the transcripts later, once a file system that refused with %s can', async (code) => {
+  const { roots } = syncedConnectors(w).find(({ id }) => id === 'codex')!;
+  writeClaudeRun('later', 'r1');
+  const written = [writeClaude('later'), writeAgentSession('codex', roots()[0]!.path, { sessionId: 'later-too' })];
+  linking.error = code;
+  keep(true);
+  await settle(w);
+  expect((await keptState(w)).failures.map((f) => f.reason)).toEqual([code, code]);
   linking.error = '';
   const now = Date.now;
   vi.spyOn(Date, 'now').mockImplementation(() => now.call(Date) + 2 * 3_600_000);
   await settle(w);
   expect(await keptState(w)).toMatchObject({ waiting: 0, failures: [] });
+  expect(transcriptsOf(w).map((t) => t.path)).toEqual(expect.arrayContaining(written));
   for (const t of transcriptsOf(w)) expect(factOf(keptPathOf(t, t.path))).toEqual(factOf(t.path));
 });
 
@@ -95,8 +97,11 @@ it.runIf(chmodStopsReads)('reports the files of an agent that could not be linke
 });
 
 describe('a transcript that disappears while it is being linked', () => {
-  const cases = [false, true].flatMap((waited) => [false, true].map((companionsToo) => ({ waited, companionsToo })));
-  it.each(cases)('is kept for every agent, and no unfinished link is left (linked after its load: $waited, with its companions: $companionsToo)', async ({ waited, companionsToo }) => {
+  // When it is linked does not change what happens once it is gone, so each has one of the two ways to disappear.
+  it.each([
+    { waited: false, companionsToo: true },
+    { waited: true, companionsToo: false },
+  ])('is kept for every agent, and no unfinished link is left (linked after its load: $waited, with its companions: $companionsToo)', async ({ waited, companionsToo }) => {
     const agents = syncedConnectors(w);
     const idOf = (agent: string): string => `gone-${agent}`;
     const paths = agents.flatMap(({ id: agent, roots }) => {

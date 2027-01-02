@@ -108,7 +108,6 @@ afterAll(() => server.closeConnection());
 const HEADERS: [string, ZstdOptions][] = [
   ['with the size of the content', {}],
   ['without the size of the content', { sized: false }],
-  ['with a checksum', { checksum: true }],
 ];
 
 describe.each(HEADERS)('rollouts that were compressed %s', (_, opts) => {
@@ -135,7 +134,8 @@ describe.each(HEADERS)('rollouts that were compressed %s', (_, opts) => {
     expect(comparable(await everythingShown())).toEqual(comparable(plain));
   });
 
-  it.each([['the same', false], ['another', true]])(
+  // Without the size of the content they are read again whatever their time is.
+  it.each([['the same', false], ...(opts.sized === false ? [] : [['another', true] as const])] as const)(
     'stay the same sessions when that, or the way back, happens between two passes, with %s time',
     async (__, bumped) => {
       const paths = writeWorld();
@@ -254,7 +254,7 @@ it.each([['one block', 10_000], ['more than is read at first', 400_000]])(
 );
 
 describe('a damaged compressed rollout', () => {
-  it.each(HEADERS)('is never taken for a shorter one, wherever it is cut (%s)', async (_, opts) => {
+  it.each([...HEADERS, ['with a checksum', { checksum: true }] as const])('is never taken for a shorter one, wherever it is cut (%s)', async (_, opts) => {
     const codex = server.connectors.find((c) => c.id === 'codex')!;
     // Long and dull, so that it takes several blocks but few bytes.
     const path = session(1, 'many words '.repeat(40_000));
@@ -274,16 +274,16 @@ describe('a damaged compressed rollout', () => {
   });
 });
 
-describe.each(HEADERS.slice(0, 2))('a damaged compressed rollout, written %s', (_, opts) => {
-  const DAMAGES: [string, (whole: Buffer) => Buffer][] = [
-    ['cut after its header', (whole) => whole.subarray(0, 12)],
-    ['cut in the middle', (whole) => whole.subarray(0, whole.length >> 1)],
-    ['cut before its last byte', (whole) => whole.subarray(0, -1)],
-    ['garbage', () => GARBAGE],
-    ['empty', () => Buffer.alloc(0)],
+describe('a damaged compressed rollout in the index', () => {
+  const cut = (whole: Buffer): Buffer => whole.subarray(0, -1);
+  // All damage is found in one place. What differs is the size that the file tells: as if it were whole, or its own.
+  const DAMAGES: [string, ZstdOptions, (whole: Buffer) => Buffer][] = [
+    ['cut, with the size of the content', {}, cut],
+    ['garbage', {}, () => GARBAGE],
+    ['cut, without the size of the content', { sized: false }, cut],
   ];
 
-  it.each(DAMAGES)('keeps its rows while it is %s, and is indexed again once it is repaired', async (__, damage) => {
+  it.each(DAMAGES)('keeps its rows while it is %s, and is indexed again once it is repaired', async (_, opts, damage) => {
     const path = session(1);
     await settle(server);
     const before = await indexedOf('codex');
@@ -306,7 +306,7 @@ describe.each(HEADERS.slice(0, 2))('a damaged compressed rollout, written %s', (
     expect(await passOf(server)).toEqual({ reindexed: 0, failed: 0 });
   });
 
-  it.each(DAMAGES)('that was never indexed is indexed once it is no longer %s, with the run below it', async (__, damage) => {
+  it.each(DAMAGES.slice(0, 2))('that was never indexed is indexed once it is no longer %s, with the run below it', async (_, opts, damage) => {
     const parent = session(1);
     const between = rollout(2, runOf(1), said('user', 'Map the hills.'), used(10, 5));
     const nested = rollout(3, runOf(2, 2), said('user', 'Map the caves.'), used(10, 5));

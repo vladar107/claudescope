@@ -1,5 +1,6 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { dirname, join, sep } from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { codexId } from './golden-fixtures/codex.js';
 import { sandboxUser, writeAgents } from './golden-fixtures/index.js';
 import { ACME, clock, envDir, putLines } from './golden-fixtures/shared.js';
@@ -19,6 +20,7 @@ interface Session {
 }
 const sessions: Session[] = [];
 let right: Record<string, Indexed>;
+let restarted = false;
 
 /** A run in another folder than its session, which the Codex fixture does not have. */
 function writeCodexRunOfAnotherDay(): void {
@@ -50,6 +52,9 @@ beforeAll(async () => {
 });
 beforeEach(async () => {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
+  // A new process does not know what the edits were extracted from until it reads the files.
+  if (!restarted && isDeepStrictEqual(await indexedOfEach(ids), right)) return;
+  restarted = false;
   sessions.flatMap(({ edited, others }) => [...edited, ...others]).forEach(bumpMtime);
   await settle(server);
   expect(await indexedOfEach(ids)).toEqual(right);
@@ -74,7 +79,7 @@ describe.skipIf(!chmodStopsReads)('the file edits of a session whose other trans
   ];
   const restarts = ['no restart', 'a restart meanwhile', 'a restart after which it is readable'];
 
-  it.each(parts.flatMap(([part, of, agents]) => restarts.map((restart) => ({ part, restart, of, agents }))))(
+  it.each(restarts.flatMap((restart) => parts.map(([part, of, agents]) => ({ part, restart, of, agents }))))(
     'are there again once the $part of a transcript can be read again ($restart)',
     async ({ restart, of, agents }) => {
       const hidden = [...new Set(sessions.flatMap(({ edited }) => edited.map(of)))];
@@ -86,7 +91,10 @@ describe.skipIf(!chmodStopsReads)('the file edits of a session whose other trans
       // An unreadable file is tried once more, and then ever less often.
       await passOf(server);
       await expectIdle();
-      if (restart !== 'no restart') server = await startServer(server);
+      if (restart !== 'no restart') {
+        server = await startServer(server);
+        restarted = true;
+      }
       if (restart === 'a restart meanwhile') {
         await passOf(server);
         await passOf(server);

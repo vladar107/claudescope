@@ -1,156 +1,21 @@
-import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { randomUUID } from 'node:crypto';
-import {
-  appendFileSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, truncateSync, utimesSync, writeFileSync,
-} from 'node:fs';
-import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
-import { DuckDBConnection } from '@duckdb/node-api';
-import type { AgentConnector } from '../src/connectors/types.js';
-import { bootApp, reload, type App, type Row } from './index-upgrade-fixture.js';
-import { mirrorRoot, writeMirrorMachine } from './mirror-fixture.js';
+import { describe, expect, it } from 'vitest';
+import { readFileSync, rmSync, truncateSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { reload, type Row } from './index-upgrade-fixture.js';
+import { writeMirrorMachine } from './mirror-fixture.js';
 import { jsonl, ts } from './helpers.js';
-import { anthropicKey, githubToken } from '../../shared/test/fake-secrets.js';
+import {
+  M1, app, work, clock, world, file, touch, write, put, append, grow, reply, prompt, queued, title, custom, pr, start, restart, contentsOf,
+  freshBuild, passReads, pass, uuidsOf, useAddedLinesWorlds,
+} from './read-added-lines-fixture.js';
 
-vi.setConfig({ testTimeout: 180_000, hookTimeout: 120_000 });
-
-const root = mkdtempSync(join(tmpdir(), 'claudescope-added-'));
-const M1 = randomUUID();
-
-let app: App;
-let fresh: App | null = null;
-let work = '';
-let worlds = 0;
-let clock = 0;
-let revision = 1;
-/** What DuckDB read since the last pass began: the name of a transcript, or the uuids or types of the added lines. */
-let reads: (string | string[])[] = [];
-let whileReading: () => void = () => {};
-
-const file = (name: string, machine?: string): string =>
-  join(machine ? mirrorRoot(join(work, 'home', 'mirror'), machine, 'claude-code') : join(work, 'projects'), 'enc-proj', `${name}.jsonl`);
-const cacheDir = (): string => join(work, 'home', 'cache', 'claude-code');
-const cached = (): string[] => (existsSync(cacheDir()) ? readdirSync(cacheDir()) : []);
-
-function touch(path: string): void {
-  clock += 1;
-  utimesSync(path, 1000 + clock, 1000 + clock);
-}
-function write(path: string, content: string | Buffer): void {
-  mkdirSync(dirname(path), { recursive: true });
-  writeFileSync(path, content);
-  touch(path);
-}
-const put = (path: string, rows: unknown[]): void => write(path, jsonl(rows));
-function append(path: string, content: string | Buffer): void {
-  appendFileSync(path, content);
-  touch(path);
-}
-const grow = (path: string, ...rows: unknown[]): void => append(path, jsonl(rows));
-
-interface Turn { edit?: string; call?: string; out?: number; text?: string; extra?: object }
-const reply = (sessionId: string, uuid: string, { edit, call = `msg-${uuid}`, out = 5, text = `reply ${uuid}`, extra }: Turn = {}): object => ({
-  sessionId, cwd: '/tmp/proj', isSidechain: false, type: 'assistant', uuid, parentUuid: null, timestamp: ts(clock++ % 60),
-  message: {
-    role: 'assistant', id: call, model: 'claude-opus-4-8', usage: { input_tokens: 10, output_tokens: out },
-    content: [edit ? { type: 'tool_use', id: `call-${uuid}`, name: 'Edit', input: { file_path: edit, old_string: 'one', new_string: 'one\ntwo' } } : { type: 'text', text }],
-  },
-  ...extra,
-});
-const prompt = (sessionId: string, uuid: string, text: string, extra: object = {}): object => ({
-  sessionId, cwd: '/tmp/proj', isSidechain: false, type: 'user', uuid, parentUuid: null, timestamp: ts(clock++ % 60), message: { role: 'user', content: text }, ...extra,
-});
-const queued = (sessionId: string, uuid: string, text: unknown, attachment: object = {}): object => ({
-  sessionId, cwd: '/tmp/proj', isSidechain: false, type: 'attachment', uuid, parentUuid: null, timestamp: ts(0), attachment: { type: 'queued_command', prompt: text, ...attachment },
-});
-const title = (aiTitle: string, sessionId = 'a'): object => ({ type: 'ai-title', sessionId, aiTitle });
-const custom = (customTitle: string): object => ({ type: 'custom-title', sessionId: 'a', customTitle });
-const pr = (n: number): object => ({ type: 'pr-link', sessionId: 'a', prNumber: n, prRepository: 'acme/app', prUrl: `https://github.com/acme/app/pull/${n}`, timestamp: ts(9) });
-
-const patch = (connectors: readonly AgentConnector[]): void => {
-  const c = connectors.find(({ id }) => id === 'claude-code')!;
-  c.indexRevision += revision - 1;
-  const transcript = c.transcriptSql!.bind(c);
-  c.transcriptSql = (path) => {
-    const added = path.startsWith(cacheDir());
-    const lines = (): string[] => readFileSync(path, 'utf8').split('\n').flatMap((l) => {
-      try {
-        const row = JSON.parse(l) as { uuid?: string; type: string };
-        return [row.uuid ?? row.type];
-      } catch {
-        return [];
-      }
-    });
-    reads.push(added ? lines() : path.slice(path.lastIndexOf('enc-proj') + 9, -'.jsonl'.length));
-    whileReading();
-    return transcript(path);
-  };
-};
-
-async function start(): Promise<void> {
-  put(file('other'), [prompt('other', 'o-1', 'unrelated')]);
-  app = await bootApp(600_000, patch);
-  await app.reindex();
-}
-async function restart(): Promise<void> {
-  await app.close();
-  app = await bootApp(600_000, patch);
-}
-
-// Where a transcript was read to is no content of the index, and an empty list of project links means none.
-const contentsOf = async (a: App): Promise<Record<string, Row[]>> => {
-  const { meta, read_positions: _, ...tables } = await a.contents();
-  return { ...tables, meta: meta!.filter((r) => !(r.key === 'project_links' && r.value === '[]') && !String(r.key).startsWith('index_revision')) };
-};
-async function freshBuild(): Promise<Record<string, Row[]>> {
-  if (!fresh) {
-    const { DUCKDB_PATH } = process.env;
-    process.env.DUCKDB_PATH = join(work, 'fresh.duckdb');
-    fresh = await bootApp(0);
-    process.env.DUCKDB_PATH = DUCKDB_PATH;
-  }
-  await fresh.rebuildIndex();
-  return contentsOf(fresh);
-}
-
-/** Runs a pass and checks what DuckDB read in it. */
-async function passReads(...expected: (string | string[])[]): Promise<void> {
-  reads = [];
-  await app.reindex();
-  expect(reads).toEqual(expected);
-  expect(cached()).toEqual([]);
-}
-/** The same, and checks that the index equals a fresh build. */
-async function pass(...expected: (string | string[])[]): Promise<void> {
-  await passReads(...expected);
-  expect(await contentsOf(app)).toEqual(await freshBuild());
-}
-const uuidsOf = async (session: string): Promise<unknown[]> =>
-  (await app.rows(`SELECT uuid FROM events WHERE session_id = '${session}' ORDER BY uuid`)).map((r) => r.uuid);
-
-beforeEach(() => {
-  work = join(root, `w${++worlds}`);
-  process.env.CLAUDE_PROJECTS_DIR = join(work, 'projects');
-  process.env.CLAUDESCOPE_HOME = join(work, 'home');
-  process.env.DUCKDB_PATH = join(work, 'index.duckdb');
-  reads = [];
-  revision = 1;
-  whileReading = () => {};
-  vi.spyOn(console, 'warn').mockImplementation(() => {});
-});
-afterEach(async () => {
-  vi.restoreAllMocks();
-  await app.close();
-  await fresh?.close();
-  fresh = null;
-});
-afterAll(() => rmSync(root, { recursive: true, force: true }));
+useAddedLinesWorlds();
 
 describe('a transcript that only grew', () => {
   it('is read from where the last load ended, also after a restart', async () => {
     put(file('a'), [title('Same title'), pr(7), prompt('a', 'a-1', 'first words'), reply('a', 'a-2', { call: 'split', out: 3 })]);
     await start();
-    expect(reads).toEqual(expect.arrayContaining(['a', 'other']));
+    expect(world.reads).toEqual(expect.arrayContaining(['a', 'other']));
 
     grow(file('a'), title('Same title'), pr(7), reply('a', 'a-3', { call: 'split', out: 9, edit: '/tmp/proj/a.ts' }));
     await pass(['ai-title', 'pr-link', 'a-3']);
@@ -328,9 +193,9 @@ describe('a transcript is read in full', () => {
     ['had a line replaced', (path: string) => write(path, readFileSync(path, 'utf8').replaceAll('a-1', 'a-X'))],
   ])('again when it %s while it was read', async (_, change) => {
     put(file('a'), [reply('a', 'a-1')]);
-    whileReading = () => {
-      if (reads.at(-1) !== 'a') return;
-      whileReading = () => {};
+    world.whileReading = () => {
+      if (world.reads.at(-1) !== 'a') return;
+      world.whileReading = () => {};
       change(file('a'));
     };
     await start();
@@ -346,20 +211,20 @@ describe('a transcript is read in full', () => {
     await start();
     grow(file('a'), reply('a', 'a-2'));
     grow(file('b'), reply('b', 'b-2'));
-    reads = [];
+    world.reads = [];
     await app.reindex();
-    expect(reads).toEqual(expect.arrayContaining([['a-2'], ['b-2']]));
+    expect(world.reads).toEqual(expect.arrayContaining([['a-2'], ['b-2']]));
 
     await app.run(`UPDATE events SET text_content = 'old rows'`);
     if (what === 'schema') await app.run(`UPDATE meta SET value = 'another-version' WHERE key = 'schema_signature'`);
-    else revision = 2;
+    else world.revision = 2;
     await restart();
     grow(file('a'), reply('a', 'a-3'));
-    reads = [];
+    world.reads = [];
     await app.reindex();
-    expect(reads).toEqual(['a']);
+    expect(world.reads).toEqual(['a']);
     await reload(app);
-    expect([...reads].sort()).toEqual(['a', 'b', 'other']);
+    expect([...world.reads].sort()).toEqual(['a', 'b', 'other']);
     expect(await contentsOf(app)).toEqual(await freshBuild());
     grow(file('b'), reply('b', 'b-3'));
     await pass(['b-3']);
@@ -425,127 +290,5 @@ describe('a file that another one displaces in the pass that loaded it', () => {
     await app.reindex();
     expect([await uuidsOf('s'), await uuidsOf('r')]).toEqual([['s-1', 's-2'], ['r-1', 'r-2']]);
     expect(await contentsOf(app)).toEqual(await freshBuild());
-  });
-});
-
-describe('a load that stops halfway', () => {
-  const saved = (): string => join(work, 'saved.duckdb');
-  const run = DuckDBConnection.prototype.run;
-  /** Lets `from` statements of the next pass through, and then the given number fail. Returns all it saw. */
-  const failFrom = (from: number, count: number): string[] => {
-    const seen: string[] = [];
-    vi.spyOn(DuckDBConnection.prototype, 'run').mockImplementation(function (this: DuckDBConnection, sql, ...rest) {
-      const at = seen.push(String(sql).trim()) - 1;
-      if (at >= from && at < from + count) return Promise.reject(new Error('stopped'));
-      return run.call(this, sql, ...rest);
-    });
-    return seen;
-  };
-
-  const leak = prompt('a', 'a-leak', `use ${githubToken()}`);
-  const LOADS: [string, object[], (string | string[])[]][] = [
-    ['added lines', [leak, reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['a-leak', 'a-4']]],
-    ['the whole file', [title('New title'), pr(8), leak, reply('a', 'a-4', { edit: '/tmp/proj/a.ts' })], [['ai-title', 'pr-link', 'a-leak', 'a-4'], 'a']],
-  ];
-
-  /** Indexes a transcript and adds lines to it. `again` returns to that state, and `stops` are the statements to stop its load at. */
-  async function grownTranscript(added: object[], expected: (string | string[])[]) {
-    put(file('a'), [title('A title'), prompt('a', 'a-1', `the key is ${anthropicKey()}`), reply('a', 'a-2'), pr(7)]);
-    await start();
-    grow(file('a'), reply('a', 'a-3'));
-    await pass(['a-3']);
-    await app.close();
-    copyFileSync(process.env.DUCKDB_PATH!, saved());
-    const [old, { mtime }] = [readFileSync(file('a')), statSync(file('a'))];
-    const restoreOld = (): void => {
-      writeFileSync(file('a'), old);
-      utimesSync(file('a'), mtime, mtime);
-    };
-    grow(file('a'), ...added);
-    const grown = readFileSync(file('a'));
-    const again = async (): Promise<void> => {
-      await app.close();
-      copyFileSync(saved(), process.env.DUCKDB_PATH!);
-      write(file('a'), grown);
-      app = await bootApp(600_000, patch);
-      reads = [];
-    };
-
-    await again();
-    const statements = failFrom(0, 0);
-    await app.reindex();
-    vi.mocked(DuckDBConnection.prototype.run).mockRestore();
-    expect(reads).toEqual(expected);
-    const loading = statements.findIndex((s) => s.includes('FROM read_positions'));
-    const loaded = statements.findIndex((s) => s.startsWith('INSERT OR REPLACE INTO read_positions'));
-    // What only reads or stages leaves the index as it was. The statement after the last one is the first of the finalize.
-    const writes = [...statements.keys()].filter(
-      (n) => n > loading && n <= loaded && /^(INSERT|UPDATE|DELETE FROM (?!stage\.))/.test(statements[n]!),
-    );
-    expect(writes.at(-1)).toBe(loaded);
-    return { again, restoreOld, statements, stops: [...writes, loaded + 1] };
-  }
-
-  it.each(LOADS)('at any write leaves no event missing or doubled, when it reads %s', async (_, added, expected) => {
-    const { again, statements, stops } = await grownTranscript(added, expected);
-
-    // Without the time of each file, which differs between the rounds.
-    const withoutFiles = ({ files: _, secret_scans: scans, ...tables }: Record<string, Row[]>): Record<string, Row[]> => ({
-      ...tables, secret_scans: scans!.map(({ mtime_ms: _, ...scan }) => scan),
-    });
-    const beforeLast = withoutFiles(await freshBuild());
-    const last = reply('a', 'a-5');
-    grow(file('a'), last);
-    const complete = withoutFiles(await freshBuild());
-    for (const at of stops) {
-      for (const [how, count] of [['crash', Infinity], ['failure', 1]] as const) {
-        await again();
-        failFrom(at, count);
-        await app.reindex().catch(() => {});
-        vi.mocked(DuckDBConnection.prototype.run).mockRestore();
-        expect(cached()).toEqual([]);
-        if (how === 'crash') await restart();
-        else {
-          app.expireFailedLoadBackoffForTests();
-          await app.reindex();
-          expect(withoutFiles(await contentsOf(app)), `${how} at ${statements[at]}`).toEqual(beforeLast);
-        }
-        grow(file('a'), last);
-        await app.reindex();
-        await reload(app);
-        expect(withoutFiles(await contentsOf(app)), `${how} at ${statements[at]}, then grown`).toEqual(complete);
-      }
-    }
-  });
-
-  it.each(LOADS)('at any write leaves nothing of the longer version once the old one is back with its old time, when it reads %s', async (_, added, expected) => {
-    const { again, restoreOld, statements, stops } = await grownTranscript(added, expected);
-    restoreOld();
-    const old = await freshBuild();
-    for (const at of stops) {
-      for (const [how, count] of [['crash', Infinity], ['failure', 1]] as const) {
-        await again();
-        failFrom(at, count);
-        await app.reindex().catch(() => {});
-        vi.mocked(DuckDBConnection.prototype.run).mockRestore();
-        expect(reads).toEqual(expected);
-        restoreOld();
-        if (how === 'crash') await restart();
-        await app.reindex();
-        expect(await contentsOf(app), `${how} at ${statements[at]}`).toEqual(old);
-      }
-    }
-  });
-
-  it('leaves added lines on disk after a crash only until the next pass', async () => {
-    put(file('a'), [reply('a', 'a-1')]);
-    await start();
-    let name = '';
-    whileReading = () => { name = cached()[0]!; };
-    grow(file('a'), reply('a', 'a-2'));
-    await pass(['a-2']);
-    writeFileSync(join(cacheDir(), name), jsonl([reply('a', 'a-2')]));
-    await restart();
-    await pass();
   });
 });
