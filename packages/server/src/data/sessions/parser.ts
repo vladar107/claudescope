@@ -293,9 +293,18 @@ export interface AssembledRun {
   totalTokens: number;
 }
 
+export function assembleRunThread(
+  { events, copiedUuids }: Pick<SubagentSource, 'events' | 'copiedUuids'>,
+  opts: AssembleOptions = {},
+): ThreadItem[] {
+  const thread = assembleThread(events, opts);
+  if (copiedUuids) for (const turn of thread) if (copiedUuids.has(turn.uuid)) turn.copied = true;
+  return thread;
+}
+
 export function assembleRun(src: SubagentSource, opts: AssembleOptions = {}): AssembledRun {
-  const thread = assembleThread(src.events, opts);
-  const own = thread.filter((t) => !src.copiedUuids?.has(t.uuid));
+  const thread = assembleRunThread(src, opts);
+  const own = thread.filter((t) => !t.copied);
   const toolCallCount = own.reduce(
     (n, t) => n + t.blocks.filter((b) => b.kind === 'tool').length,
     0,

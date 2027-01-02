@@ -59,6 +59,8 @@ export interface ThreadItem {
   compaction?: CompactionInfo;
   /** A user turn that the agent's harness added, where the format marks it. */
   isMeta?: boolean;
+  /** A turn that a forked subagent took over from its parent. It is shown, but the run did not make it. */
+  copied?: boolean;
 }
 
 export function findTurnIndex(thread: readonly ThreadItem[], uuid: string): number {

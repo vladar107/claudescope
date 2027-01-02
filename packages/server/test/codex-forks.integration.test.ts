@@ -4,7 +4,10 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
 import type { DuckDBConnection } from '@duckdb/node-api';
-import type { SessionDetailResponse, ThreadItem } from '@claudescope/shared';
+import type {
+  ImpactResponse, SessionDetailResponse, SessionPageResponse, SubagentThreadsResponse, ThreadItem,
+} from '@claudescope/shared';
+import { buildChangeset } from '@claudescope/shared';
 import { jsonl } from './helpers.js';
 
 const work = mkdtempSync(join(tmpdir(), 'claudescope-codexforks-'));
@@ -33,8 +36,8 @@ const reply = (text: string): Rec => item({ type: 'message', role: 'assistant', 
 const shell = (call_id: string): Rec => item({ type: 'function_call', name: 'exec_command', arguments: '{"cmd":"ls"}', call_id });
 const shellOut = (call_id: string, exit: number): Rec =>
   item({ type: 'function_call_output', call_id, output: `Chunk ID: a1\nWall time: 0.1 seconds\nProcess exited with code ${exit}\nOutput:\nx` });
-const patch = (call_id: string, file: string): Rec =>
-  item({ type: 'custom_tool_call', name: 'apply_patch', call_id, input: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+b\n*** End Patch` });
+const patch = (call_id: string, file: string, text = 'b'): Rec =>
+  item({ type: 'custom_tool_call', name: 'apply_patch', call_id, input: `*** Begin Patch\n*** Update File: ${file}\n@@\n-a\n+${text}\n*** End Patch` });
 const patchOut = (call_id: string): Rec => item({ type: 'custom_tool_call_output', call_id, output: 'Done!' });
 const turnStart = (turn_id: string, cwd: string): Rec[] => [
   { type: 'event_msg', payload: { type: 'task_started', turn_id } },
@@ -90,16 +93,18 @@ function fork(parent: Thread, id: string, at: number, extra: Record<string, unkn
 }
 
 // The leading prefix sets the path order: a lower one sorts first.
-function save(t: Thread, prefix: string): void {
+function save(t: Thread, prefix: string): string {
   const dir = join(codexDir, '2026', '01', '01');
   mkdirSync(dir, { recursive: true });
+  const path = join(dir, `rollout-${prefix}-${t.id}.jsonl`);
   writeFileSync(
-    join(dir, `rollout-${prefix}-${t.id}.jsonl`),
+    path,
     jsonl([
       ...t.history.map((r) => ({ timestamp: stamp(t.at), ...r })),
       ...(own.get(t) ?? []).map((r, i) => ({ timestamp: stamp(t.at + 1 + i), ...r })),
     ]),
   );
+  return path;
 }
 
 const MAIN_CWD = '/tmp/cxfork-main';
@@ -153,19 +158,22 @@ const spawnedBy = (parent: Thread): Record<string, unknown> => ({
   thread_source: 'subagent',
   source: { subagent: { thread_spawn: { parent_thread_id: parent.id, depth: 1, agent_role: 'worker' } } },
 });
+const SHARED = `${TEAM_CWD}/shared.ts`;
+const FORKED = `${TEAM_CWD}/forked.ts`;
 const lead = thread(v7(1300), 0, TEAM_CWD);
 add(
   lead,
   ...turnStart(v7(1310), TEAM_CWD),
   user('lead question'),
-  shell('call_lead'), billed(lead, 1), shellOut('call_lead', 0),
+  shell('call_lead'), patch('call_lead_edit', SHARED, 'lead'), billed(lead, 1), shellOut('call_lead', 0), patchOut('call_lead_edit'),
   spawn('call_forked', 'forked work'), billed(lead, 2),
 );
 const forkedRun = fork(lead, v7(1350), 100, spawnedBy(lead));
 add(
   forkedRun,
   ...turnStart(v7(1360), TEAM_CWD),
-  shell('call_forked_own'), billed(forkedRun, 3), shellOut('call_forked_own', 0),
+  shell('call_forked_own'), patch('call_forked_shared', SHARED, 'forked'), patch('call_forked_file', FORKED, 'forked'), billed(forkedRun, 3),
+  shellOut('call_forked_own', 0), patchOut('call_forked_shared'), patchOut('call_forked_file'),
   spawn('call_nested', 'nested work'), billed(forkedRun, 4),
 );
 const nestedRun = fork(forkedRun, v7(1370), 200, spawnedBy(forkedRun));
@@ -185,6 +193,35 @@ add(
   spawn('call_plain', 'plain work'), billed(lead, 9), spawnOut('call_plain', plainRun),
   reply('lead answer'), billed(lead, 10),
 );
+
+// The rollout of the run between the lead and the nested runs is deleted after it was indexed.
+const GAP_CWD = '/tmp/cxfork-gap';
+const GAP_SHARED = `${GAP_CWD}/shared.ts`;
+const GAP_LOST = `${GAP_CWD}/lost.ts`;
+const GAP_OWN = `${GAP_CWD}/own.ts`;
+const gapLead = thread(v7(1400), 0, GAP_CWD);
+add(
+  gapLead,
+  ...turnStart(v7(1410), GAP_CWD),
+  user('gap question'),
+  patch('call_gap_lead', GAP_SHARED, 'lead'), billed(gapLead, 1), patchOut('call_gap_lead'),
+  spawn('call_gap_lost', 'lost work'), billed(gapLead, 2),
+);
+const lostRun = fork(gapLead, v7(1450), 100, spawnedBy(gapLead));
+add(
+  lostRun,
+  ...turnStart(v7(1460), GAP_CWD),
+  patch('call_lost_shared', GAP_SHARED, 'lost'), patch('call_lost_file', GAP_LOST, 'lost'), billed(lostRun, 3),
+  patchOut('call_lost_shared'), patchOut('call_lost_file'),
+  spawn('call_gap_nested', 'nested work'), billed(lostRun, 4),
+);
+const gapRuns = [1470, 1480].map((n, i) => {
+  const t = fork(lostRun, v7(n), 200 + 100 * i, spawnedBy(lostRun));
+  add(t, ...turnStart(v7(n + 1), GAP_CWD), reply('nested answer'), billed(t, 5));
+  return t;
+});
+add(gapRuns[1]!, patch('call_gap_own', GAP_OWN, 'own'), billed(gapRuns[1]!, 6), patchOut('call_gap_own'));
+add(gapLead, spawnOut('call_gap_lost', lostRun), reply('gap answer'), billed(gapLead, 7));
 
 const missing = thread(v7(500), 0, '/tmp/cxfork-orphan');
 add(
@@ -336,6 +373,9 @@ beforeAll(async () => {
   save(subagent, '1');
   save(lead, '9');
   for (const t of [forkedRun, nestedRun, plainRun]) save(t, '1');
+  save(gapLead, '9');
+  const lostPath = save(lostRun, '1');
+  for (const t of gapRuns) save(t, '1');
   for (const t of [...orphans, boundary, midTurn, compacting, legacyFork]) save(t, '1');
   for (const t of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords, staticCut]) save(t, '1');
   for (const t of [commandsWithRecords, commandsWithoutRecords]) save(t, '1');
@@ -351,6 +391,8 @@ beforeAll(async () => {
 
   app = Fastify();
   await registerRoutes(app);
+  await reindex();
+  rmSync(lostPath);
   await reindex();
   await app.ready();
   conn = await db.getConnection();
@@ -505,11 +547,11 @@ describe('counts of a subagent run', () => {
       const { meta: session, thread: main, subagents } = await load(query);
       const byId = new Map(subagents.map((r) => [r.agentId, [r.messageCount, r.toolCallCount, r.totalTokens]]));
       expect(Object.fromEntries(byId)).toEqual({
-        [forkedRun.id]: [3, 2, tokens(3, 4, 6)],
+        [forkedRun.id]: [3, 4, tokens(3, 4, 6)],
         [nestedRun.id]: [1, 1, tokens(5)],
         [plainRun.id]: [3, 1, tokens(7, 8)],
       });
-      expect(session).toMatchObject({ toolCallCount: 7, totalTokens: tokens(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) });
+      expect(session).toMatchObject({ toolCallCount: 10, totalTokens: tokens(1, 2, 3, 4, 5, 6, 7, 8, 9, 10) });
       expect(toolCalls(main) + subagents.reduce((n, r) => n + r.toolCallCount, 0)).toBe(session.toolCallCount);
     },
   );
@@ -518,7 +560,73 @@ describe('counts of a subagent run', () => {
     const { subagents } = await load('');
     const shown = subagents.find((r) => r.agentId === nestedRun.id)!.thread;
     expect(shown[0]!.blocks).toEqual([expect.objectContaining({ kind: 'text', text: 'lead question' })]);
-    expect(toolCalls(shown)).toBe(5);
+    expect(toolCalls(shown)).toBe(8);
+  });
+});
+
+describe('files changed by a session with forked runs', () => {
+  const fullAnswer = async (t: Thread) => {
+    const { thread: main, subagents } = (await get(`/api/sessions/${t.id}`)) as SessionDetailResponse;
+    return buildChangeset(main, subagents);
+  };
+  const pageOf = (t: Thread): Promise<SessionPageResponse> => get(`/api/sessions/${t.id}?images=url&subagents=summary`);
+  const webPage = async (t: Thread) => {
+    const { thread: main, subagents } = await pageOf(t);
+    // The page loads only the runs that name edited files.
+    const ids = subagents.filter((r) => r.editedFiles).map((r) => r.agentId);
+    const { runs } = (await get(`/api/sessions/${t.id}/subagents?ids=${ids}`)) as SubagentThreadsResponse;
+    const threads = new Map(runs.map((r) => [r.agentId, r.thread]));
+    return buildChangeset(main, subagents.map((r) => ({ ...r, thread: threads.get(r.agentId) ?? [] })));
+  };
+  const ways = [['full answer', fullAnswer], ['web page', webPage]] as const;
+
+  it.each(ways)('lists each edit once, and the own edits of a run, in the %s', async (_name, changesOf) => {
+    expect((await changesOf(lead)).map((c) => [c.path, c.edits])).toEqual([
+      [SHARED, [{ oldText: 'a', newText: 'lead' }, { oldText: 'a', newText: 'forked' }]],
+      [FORKED, [{ oldText: 'a', newText: 'forked' }]],
+    ]);
+  });
+
+  it.each(ways)('lists an edit once when only copies of it are left, in the %s', async (_name, changesOf) => {
+    const { subagents } = await pageOf(gapLead);
+    expect(subagents.map((r) => r.agentId).sort()).toEqual(gapRuns.map((t) => t.id));
+    expect((await changesOf(gapLead)).map((c) => [c.path, c.edits])).toEqual([
+      [GAP_SHARED, [{ oldText: 'a', newText: 'lead' }, { oldText: 'a', newText: 'lost' }]],
+      [GAP_LOST, [{ oldText: 'a', newText: 'lost' }]],
+      [GAP_OWN, [{ oldText: 'a', newText: 'own' }]],
+    ]);
+  });
+
+  it.each([
+    ['all runs are there', lead, [FORKED, SHARED]],
+    ['the run in the middle is missing', gapLead, [GAP_LOST, GAP_OWN, GAP_SHARED]],
+  ])('counts on the page the same files as the changeset when %s', async (_name, t, files) => {
+    const { thread: main, subagents } = await pageOf(t);
+    const counted = [...buildChangeset(main, []).map((c) => c.path), ...subagents.flatMap((r) => r.editedFiles ?? [])];
+    expect([...new Set(counted)].sort()).toEqual(files);
+    expect((await fullAnswer(t)).map((c) => c.path).sort()).toEqual(files);
+  });
+
+  it('keeps the copied edits in the threads of the runs', async () => {
+    const { runs } = (await get(`/api/sessions/${lead.id}/subagents?ids=${nestedRun.id}`)) as SubagentThreadsResponse;
+    const calls = runs.flatMap((r) => r.thread).flatMap((t) => t.blocks.flatMap((b) => (b.kind === 'tool' ? [b.id] : [])));
+    expect(calls).toEqual(expect.arrayContaining(['call_lead_edit', 'call_forked_shared', 'call_forked_file']));
+  });
+
+  it('counts each edit once in the index', async () => {
+    const { rows } = (await get(
+      `/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(TEAM_CWD)}`,
+    )) as ImpactResponse;
+    expect(Object.fromEntries(rows.map((r) => [r.key, [r.edits, r.additions, r.deletions]]))).toEqual({
+      [SHARED]: [2, 2, 2],
+      [FORKED]: [1, 1, 1],
+    });
+  });
+
+  it.each(ways)('still lists what a fork of the user copied, in the %s', async (_name, changesOf) => {
+    for (const t of [root, child, grandchild]) {
+      expect((await changesOf(t)).map((c) => [c.path, c.edits])).toEqual([[EDITED, [{ oldText: 'a', newText: 'b' }]]]);
+    }
   });
 });
 
