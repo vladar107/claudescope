@@ -49,11 +49,14 @@ Formats differ, so the same view can look different per agent. What an agent doe
   plaintext of its thinking blocks, so they show real reasoning rather than an
   empty placeholder. pi keeps no memory in its home dir, so it contributes nothing
   to the memory viewer.
-- **opencode is SQLite-backed.** opencode stores all sessions in one read-only
-  SQLite database (`opencode.db`), not per-session files; Claudescope reads it via
-  Node's built-in `node:sqlite`. Its reasoning renders in full (plaintext), its
-  file edits (made via `apply_patch`) show in the **Files changed** tab and as
-  diffs, and pasted screenshots embed. Like pi, it contributes no memory.
+- **opencode is SQLite-backed.** opencode stores all sessions in one SQLite
+  database (`opencode.db`), not per-session files; Claudescope reads a temporary
+  copy of it, so nothing in opencode's folder changes. The copy needs free disk
+  space. On a file system that cannot clone files, such as ext4 or NTFS, new
+  messages from a database of several gigabytes can show up a minute or more late.
+  Its reasoning renders in full (plaintext), its file edits (made via
+  `apply_patch`) show in the **Files changed** tab and as diffs, and pasted
+  screenshots embed. Like pi, it contributes no memory.
 - **GitHub Copilot CLI records an event-sourced stream**
   (`~/.copilot/session-state/<id>/events.jsonl`). Cost is **session-level** — only
   a cleanly-closed session reports tokens, so a crashed or still-running one shows

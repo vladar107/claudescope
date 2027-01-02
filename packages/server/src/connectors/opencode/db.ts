@@ -1,5 +1,6 @@
-import { DatabaseSync } from 'node:sqlite';
+import type { DatabaseSync } from 'node:sqlite';
 import { existsSync } from 'node:fs';
+import { readSharedCopy, sharedCopyVersion } from '../foreign-sqlite.js';
 import { statSource } from '../source-files.js';
 
 export interface OpencodeSessionMeta {
@@ -18,17 +19,16 @@ export interface OpencodeRawSession {
   partsByMessage: Map<string, string[]>;
 }
 
-function open(dbPath: string): InstanceType<typeof DatabaseSync> {
-  return new DatabaseSync(dbPath, { readOnly: true });
-}
+// Asked in every pass, and listing reads rows of every session.
+let listed: { dbPath: string; version: string; sessions: OpencodeSessionMeta[] } | null = null;
 
 export function listSessions(dbPath: string): OpencodeSessionMeta[] {
   const found = statSource(dbPath, () => {
     throw new Error(`cannot read ${dbPath}`);
   });
   if (!found) return [];
-  const db = open(dbPath);
-  try {
+  if (listed?.dbPath === dbPath && listed.version === sharedCopyVersion(dbPath)) return listed.sessions;
+  listed = readSharedCopy(dbPath, (db, version) => {
     const rows = db
       .prepare(
         `SELECT s.id AS id,
@@ -44,20 +44,19 @@ export function listSessions(dbPath: string): OpencodeSessionMeta[] {
          FROM session s`,
       )
       .all() as { id: string; mtime: number; size: number }[];
-    return rows.map((r) => ({
+    const sessions = rows.map((r) => ({
       id: String(r.id),
       mtimeMs: Math.floor(Number(r.mtime)),
       size: Number(r.size),
     }));
-  } finally {
-    db.close();
-  }
+    return { dbPath, version, sessions };
+  });
+  return listed.sessions;
 }
 
 export function statSession(dbPath: string, sessionId: string): { mtimeMs: number; size: number } | null {
   if (!existsSync(dbPath)) return null;
-  const db = open(dbPath);
-  try {
+  return readSharedCopy(dbPath, (db) => {
     const row = db
       .prepare(
         `SELECT max(
@@ -74,13 +73,11 @@ export function statSession(dbPath: string, sessionId: string): { mtimeMs: numbe
       .get(sessionId) as { mtime: number; size: number } | undefined;
     if (!row) return null;
     return { mtimeMs: Math.floor(Number(row.mtime)), size: Number(row.size) };
-  } finally {
-    db.close();
-  }
+  });
 }
 
 function resolveRootId(
-  db: InstanceType<typeof DatabaseSync>,
+  db: DatabaseSync,
   id: string,
   firstParent: string | null,
 ): string {
@@ -101,8 +98,7 @@ function resolveRootId(
 
 export function readSession(dbPath: string, sessionId: string): OpencodeRawSession | null {
   if (!existsSync(dbPath)) return null;
-  const db = open(dbPath);
-  try {
+  return readSharedCopy(dbPath, (db) => {
     const s = db
       .prepare('SELECT id, directory, title, parent_id FROM session WHERE id = ?')
       .get(sessionId) as
@@ -137,7 +133,5 @@ export function readSession(dbPath: string, sessionId: string): OpencodeRawSessi
       messages,
       partsByMessage,
     };
-  } finally {
-    db.close();
-  }
+  });
 }

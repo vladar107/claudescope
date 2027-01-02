@@ -4,6 +4,7 @@ import Fastify, { type FastifyInstance } from 'fastify';
 import type { KeptResponse, SessionDetailResponse, SessionMeta } from '@claudescope/shared';
 import type { AgentConnector, SourceRoot, SyncFiles } from '../src/connectors/types.js';
 import { envDir, putLines, sandboxHome } from './golden-fixtures/shared.js';
+import { closeDatabaseCopies } from './close-database-copies.js';
 import { normalise } from './golden.js';
 import { sha256 } from './helpers.js';
 import { passOf, startServer, type Server } from './unreadable-fixture.js';
@@ -51,6 +52,7 @@ export async function start(running?: World): Promise<World> {
 export async function stop(world: World): Promise<void> {
   await world.app.close();
   await world.server.closeConnection();
+  closeDatabaseCopies();
 }
 
 /** The passes that the server does until none is owed. */

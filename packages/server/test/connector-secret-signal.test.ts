@@ -5,6 +5,7 @@ import Fastify from 'fastify';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { SessionDetailResponse } from '@claudescope/shared';
 import { anthropicKey, chars, FAKE_SECRETS, githubToken } from '../../shared/test/fake-secrets.js';
+import { closeDatabaseCopies } from './close-database-copies.js';
 import { rollout } from './connector-fixtures/codex.js';
 import { sandboxUser, writeAgents } from './golden-fixtures/index.js';
 import { envDir, sandboxHome } from './golden-fixtures/shared.js';
@@ -164,6 +165,7 @@ it('takes no image for text, unless there is text beside it (codex)', () => {
 
 /** Changes every row of the caches, and returns how many files that were. */
 function rewriteCaches(change: (row: Row) => Row): number {
+  closeDatabaseCopies();
   let rewritten = 0;
   for (const entry of readdirSync(join(envDir('CLAUDESCOPE_HOME'), 'cache'), { recursive: true, withFileTypes: true })) {
     if (!entry.isFile()) continue;

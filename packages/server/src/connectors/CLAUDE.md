@@ -23,7 +23,8 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
   path instead. The rows are stored, and the transcript is loaded again once it can be read.
   Tell `cache.write` that the rows are not complete, or the secret scan trusts them.
 - Read another app's SQLite database through `readForeignDatabase`, which reads a
-  copy: even a read-only open can create or delete files beside the database.
+  copy: even a read-only open can create or delete files beside the database. For a large
+  one that is read often, use `readSharedCopy`.
 - A chat that the user started outside of any project gets `NO_PROJECT_CWD`, the same group
   for every agent. `(unknown — <agent>)` means that the folder is not recorded.
 - Declare `transcriptSql` only if each event row depends on its own line alone,
@@ -126,8 +127,8 @@ what users see per agent is in [`docs/agents.md`](../../../../docs/agents.md).
 
 ## opencode
 
-- One SQLite database, read with `node:sqlite`. A session is a synthetic file
-  `<dbPath>#<id>`.
+- One SQLite database with all sessions, read through `readSharedCopy`. A session is a
+  synthetic file `<dbPath>#<id>`.
 - `discover()` throws on an unreadable database, so its sessions are kept.
 - Edits come from `apply_patch` metadata. Child sessions carry `parent_id`, and
   the parent's `task` part names the child.
