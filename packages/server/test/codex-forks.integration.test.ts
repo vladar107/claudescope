@@ -223,6 +223,29 @@ const gapRuns = [1470, 1480].map((n, i) => {
 add(gapRuns[1]!, patch('call_gap_own', GAP_OWN, 'own'), billed(gapRuns[1]!, 6), patchOut('call_gap_own'));
 add(gapLead, spawnOut('call_gap_lost', lostRun), reply('gap answer'), billed(gapLead, 7));
 
+// Two runs forked from a lead whose rollout is missing, and one nested in the first of them.
+function leaderless(n: number, cwd: string) {
+  const files = { shared: `${cwd}/shared.ts`, nested: `${cwd}/nested.ts`, second: `${cwd}/second.ts` };
+  const lead = thread(v7(n), 0, cwd);
+  add(
+    lead,
+    ...turnStart(v7(n + 10), cwd),
+    user('leaderless question'),
+    patch('call_by_lead', files.shared, 'lead'), billed(lead, 1), patchOut('call_by_lead'),
+  );
+  const run = (parent: Thread, id: number, at: number, call: string, file: string, text: string): Thread => {
+    const t = fork(parent, v7(id), at, spawnedBy(parent));
+    add(t, ...turnStart(v7(id + 1), cwd), patch(call, file, text), billed(t, 2), patchOut(call));
+    return t;
+  };
+  const first = run(lead, n + 20, 100, 'call_by_first', files.shared, 'first');
+  const nested = run(first, n + 30, 200, 'call_by_nested', files.nested, 'nested');
+  const second = run(lead, n + 40, 300, 'call_by_second', files.second, 'second');
+  return { lead, files, cwd, runs: [first, nested, second] };
+}
+const neverThere = leaderless(1500, '/tmp/cxfork-never-there');
+const removed = leaderless(1600, '/tmp/cxfork-removed');
+
 const missing = thread(v7(500), 0, '/tmp/cxfork-orphan');
 add(
   missing,
@@ -376,6 +399,9 @@ beforeAll(async () => {
   save(gapLead, '9');
   const lostPath = save(lostRun, '1');
   for (const t of gapRuns) save(t, '1');
+  const removedPath = save(removed.lead, '9');
+  // The nested run comes first, so its copies are read before the run that made the edit.
+  for (const { runs } of [neverThere, removed]) for (const [i, t] of runs.entries()) save(t, i === 1 ? '0' : '1');
   for (const t of [...orphans, boundary, midTurn, compacting, legacyFork]) save(t, '1');
   for (const t of [scriptsCut, scriptsWithRecords, scriptsWithoutRecords, staticCut]) save(t, '1');
   for (const t of [commandsWithRecords, commandsWithoutRecords]) save(t, '1');
@@ -393,6 +419,7 @@ beforeAll(async () => {
   await registerRoutes(app);
   await reindex();
   rmSync(lostPath);
+  rmSync(removedPath);
   await reindex();
   await app.ready();
   conn = await db.getConnection();
@@ -605,6 +632,45 @@ describe('files changed by a session with forked runs', () => {
     const counted = [...buildChangeset(main, []).map((c) => c.path), ...subagents.flatMap((r) => r.editedFiles ?? [])];
     expect([...new Set(counted)].sort()).toEqual(files);
     expect((await fullAnswer(t)).map((c) => c.path).sort()).toEqual(files);
+  });
+
+  describe.each([['was never there', neverThere], ['was removed', removed]])('when the main rollout %s', (_case, session) => {
+    const { lead: main, files, cwd } = session;
+
+    it.each(ways)('lists an edit that several runs copied once, and the own edits of each run, in the %s', async (_name, changesOf) => {
+      expect(Object.fromEntries((await changesOf(main)).map((c) => [c.path, c.edits]))).toEqual({
+        [files.shared]: [{ oldText: 'a', newText: 'lead' }, { oldText: 'a', newText: 'first' }],
+        [files.nested]: [{ oldText: 'a', newText: 'nested' }],
+        [files.second]: [{ oldText: 'a', newText: 'second' }],
+      });
+    });
+
+    it.each([['full answer', ''], ['web page', '?images=url&subagents=summary']])(
+      'keeps the copied turns in the joined thread, in the %s',
+      async (_name, query) => {
+        const { thread: joined, subagents } = (await get(`/api/sessions/${main.id}${query}`)) as SessionDetailResponse;
+        expect(subagents).toEqual([]);
+        const shown = joined.flatMap((t) =>
+          t.blocks.flatMap((b) => {
+            const what = b.kind === 'tool' ? b.id : b.kind === 'text' ? b.text : '';
+            return what ? [`${what}${t.copied ? ' (copied)' : ''}`] : [];
+          }),
+        );
+        expect(shown.sort()).toEqual([
+          'call_by_first', 'call_by_first (copied)',
+          ...Array(3).fill('call_by_lead (copied)'),
+          'call_by_nested', 'call_by_second',
+          ...Array(3).fill('leaderless question (copied)'),
+        ]);
+      },
+    );
+
+    it('counts each edit once in the index', async () => {
+      const { rows } = (await get(`/api/analytics/impact?groupBy=file&project=${projectIdFromCwd(cwd)}`)) as ImpactResponse;
+      expect(Object.fromEntries(rows.map((r) => [r.key, r.edits]))).toEqual({
+        [files.shared]: 2, [files.nested]: 1, [files.second]: 1,
+      });
+    });
   });
 
   it('keeps the copied edits in the threads of the runs', async () => {

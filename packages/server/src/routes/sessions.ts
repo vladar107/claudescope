@@ -14,7 +14,7 @@ import type {
 import { SESSIONS_TOTAL_HEADER } from '@claudescope/shared';
 import { readRow } from '../db/row.js';
 import { BadRequestError, type RawQuery } from '../params.js';
-import { assembleThread, buildSubagentRuns } from '../data/sessions/parser.js';
+import { assembleMainThread, buildSubagentRuns } from '../data/sessions/parser.js';
 import { listSessions, sessionRow } from '../data/sessions/list.js';
 import { linkImages, loadSessionImage, type ImageRef } from '../data/sessions/images.js';
 import { answerChunks, threadsAnswerChunks } from '../data/sessions/answer-chunks.js';
@@ -165,7 +165,7 @@ export async function registerSessionsRoutes(app: FastifyInstance): Promise<void
         // A synchronous reader kept the news that the client has left from arriving.
         await nextTurn();
         signal.throwIfAborted();
-        let thread = page?.thread ?? assembleThread(data!.mainEvents, assemble);
+        let thread = page?.thread ?? assembleMainThread(data!, assemble);
         let runs = data ? buildSubagentRuns(thread, data.subagents, assemble) : [];
 
         const turns = page ? await settledTurns(thread, known, signal) : undefined;

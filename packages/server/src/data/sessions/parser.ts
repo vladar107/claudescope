@@ -11,7 +11,7 @@ import type {
   ToolInteraction,
   UserEvent,
 } from '@claudescope/shared';
-import type { SubagentHead, SubagentSource } from './loader.js';
+import type { SessionData, SubagentHead, SubagentSource } from './loader.js';
 
 function isConversational(e: RawEvent): e is UserEvent | AssistantEvent {
   return e.type === 'user' || e.type === 'assistant';
@@ -300,6 +300,13 @@ export function assembleRunThread(
   const thread = assembleThread(events, opts);
   if (copiedUuids) for (const turn of thread) if (copiedUuids.has(turn.uuid)) turn.copied = true;
   return thread;
+}
+
+export function assembleMainThread(
+  { mainEvents, copiedUuids }: Pick<SessionData, 'mainEvents' | 'copiedUuids'>,
+  opts: AssembleOptions = {},
+): ThreadItem[] {
+  return assembleRunThread({ events: mainEvents, copiedUuids }, opts);
 }
 
 export function assembleRun(src: SubagentSource, opts: AssembleOptions = {}): AssembledRun {

@@ -140,7 +140,8 @@ async function loadSession(
   }
   const mainEvents = main?.events ?? [];
   if (mainEvents.length === 0 && subagents.length > 0) {
-    return { mainEvents: subagents.flatMap((s) => s.events), subagents: [] };
+    const copiedUuids = new Set(subagents.flatMap((s) => [...(s.copiedUuids ?? [])]));
+    return { mainEvents: subagents.flatMap((s) => s.events), copiedUuids, subagents: [] };
   }
   return { mainEvents, subagents };
 }
